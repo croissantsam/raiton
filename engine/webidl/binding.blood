@@ -115,6 +115,66 @@ pub fn InterfaceBinding.member_count(b: InterfaceBinding) -> u64 {
     b.constructors.len() + b.attributes.len() + b.operations.len() + b.constants.len() + b.collections.len()
 }
 
+// Snapshot accessors used by the M4d DOM↔JavaScript host bridge
+// (engine/javascript/dom_bridge.blood). They return owned copies of the
+// public descriptor data so consumers never read binding internals.
+pub fn InterfaceBinding.interface_name(b: InterfaceBinding) -> str {
+    b.name.clone()
+}
+
+pub fn InterfaceBinding.parent_name(b: InterfaceBinding) -> Option<str> {
+    b.parent.clone()
+}
+
+pub fn InterfaceBinding.operation_names(b: InterfaceBinding) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i = 0
+    while i < b.operations.len() {
+        out.push(b.operations[i].name.clone())
+        i = i + 1
+    }
+    out
+}
+
+// (attribute name, readonly) in declaration order; static attributes are
+// skipped (none in the DOM subset).
+pub fn InterfaceBinding.attribute_entries(b: InterfaceBinding) -> Vec<(str, bool)> {
+    let out = Vec.new<(str, bool)>()
+    let i = 0
+    while i < b.attributes.len() {
+        if !b.attributes[i].static_ {
+            out.push((b.attributes[i].name.clone(), b.attributes[i].readonly))
+        }
+        i = i + 1
+    }
+    out
+}
+
+// (constant name, literal text) in declaration order.
+pub fn InterfaceBinding.constant_entries(b: InterfaceBinding) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let i = 0
+    while i < b.constants.len() {
+        out.push((b.constants[i].name.clone(), b.constants[i].value.clone()))
+        i = i + 1
+    }
+    out
+}
+
+pub fn InterfaceBinding.has_constructor(b: InterfaceBinding) -> bool {
+    !b.constructors.is_empty()
+}
+
+pub fn BindingTable.interface_names(t: BindingTable) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i = 0
+    while i < t.interfaces.len() {
+        out.push(t.interfaces[i].name.clone())
+        i = i + 1
+    }
+    out
+}
+
 pub fn BindingTable.interface(t: BindingTable, name: str) -> Option<InterfaceBinding> {
     let i = 0
     while i < t.interfaces.len() {

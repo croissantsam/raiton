@@ -52,7 +52,7 @@ therefore recorded before any implementation code (§12.1, §12.4).
    - **M4c — Event loop + Promises:** task queue + microtask queue,
      Promise jobs, `queueMicrotask`, timers through the platform
      interface, microtask checkpoint hook for MutationObserver
-     delivery. No DOM bindings yet.
+     delivery. DOM bindings are added later in M4d slices 2–5 (ADR-0005).
    - **M4d — WebIDL + DOM bindings:** WebIDL parser/generator in
      `engine/webidl`, explicit host interface between `dom` and
      `javascript` (events, document queries, MutationObserver), then

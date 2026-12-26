@@ -31,11 +31,11 @@ modelled by the directory layout; modules are `PLANNED` until funded.
 | `html` | HTML tokenizer | Implemented (documented subset) |
 | `dom` | DOM tree, mutations, serialization | Implemented (subset; no adoption agency) |
 | `css` | CSS tokenizer/parser | Implemented (Syntax 3 subset; no context-validity checks) |
-| `selectors` | Selector parsing/matching | Implemented (Level 4 subset; dynamic pseudos match false) |
+| `selectors` | Selector parsing/matching | Implemented (Level 4 subset; dynamic pseudos match false; scoped query helpers for the JS DOM bridge) |
 | `style` | Cascade, computed style | Implemented (core cascade subset incl. var() substitution) |
 | `layout` | Box/fragment layout | Implemented (block/inline subset; text stub metrics) |
-| `javascript` | ECMAScript runtime | PLANNED (M4) |
-| `webidl` | WebIDL binding generation | IMPLEMENTED (M4d slice 1: parser + binding table; DOM bridge/WPT runner pending) |
+| `javascript` | ECMAScript runtime + DOM host bridge | IN PROGRESS (M4a–M4c landed; M4b/M4d slices 2–9 DOM↔JS bridge, MutationObserver binding with spec-ordered microtask delivery, selector queries, live collections, WPT testharness/idlharness subset runner, inline event handler attributes and upstream WPT testharness support with a dom/collections baseline landed; remaining built-ins, more upstream WPT suites) |
+| `webidl` | WebIDL binding generation | IMPLEMENTED (M4d slices 1–5: parser + binding table + `DOM_IDL` subset incl. MutationObserver, querySelector and NodeList/HTMLCollection consumed by the JS DOM bridge; slice 6 adds a local testharness/idlharness subset runner; slice 7 adds inline event handler attributes (`attribute any on*`); slice 8 orders MutationObserver delivery in the JS bridge checkpoint; upstream WPT runner pending) |
 | `network` | HTTP/TLS transport | PLANNED (M5) |
 | `fetch` | Fetch API, navigation | PLANNED (M5) |
 | `images` | Image decoding | PLANNED (M6) |
@@ -56,11 +56,15 @@ modelled by the directory layout; modules are `PLANNED` until funded.
 - URL is a pure value module: owned `Url`, no I/O, no effects.
 - Arena ranges are (offset, len, generation) values — never pointers —
   so stale references fail instead of dangling (§5.3).
-- The JS runtime (future) keeps its own GC isolated from native memory.
+- The JS runtime keeps its own GC isolated from native memory. ADR-0005
+  bounds the DOM bridge: `javascript` depends on `dom`'s documented
+  id/string host surface and `webidl` descriptors; `dom`/`webidl` never
+  depend on `javascript`, and strings cross by copy.
 
 ## Decisions
 
 `docs/decisions/ADR-0001-single-package-layout.md`,
 `docs/decisions/ADR-0002-url-parser-scope.md`,
 `docs/decisions/ADR-0003-url-resolution.md`,
-`docs/decisions/ADR-0004-javascript-runtime.md`.
+`docs/decisions/ADR-0004-javascript-runtime.md`,
+`docs/decisions/ADR-0005-dom-js-bridge.md`.

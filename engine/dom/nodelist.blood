@@ -4,9 +4,11 @@ namespace raiton.dom
 //
 // NodeList is a value snapshot of node ids owned by the Document arena
 // (the Document owns all nodes; the list only holds ids). Per spec
-// `childNodes` is live; returning a snapshot is a documented limitation
-// until JS bindings (M4) need live collections. `querySelectorAll`
-// lists are static per spec and already match this model.
+// `childNodes` is live per spec; this core value snapshot remains a
+// documented limitation (the JS bridge exposes live NodeList wrappers
+// for `childNodes` and static ones for `querySelectorAll` in M4d slice
+// 5). `querySelectorAll` lists are static per spec and match both
+// models.
 
 pub struct NodeList {
     items: Vec<u64>,

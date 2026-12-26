@@ -1,0 +1,82 @@
+namespace raiton.selectors
+
+// Scoped selector queries (split from match.blood; M4d slice 4).
+// `query_selector_all_scoped` matches candidate elements below `root` in
+// tree order. `:scope` is the element itself for Element queries, the
+// document element for Document queries, and matches nothing for a
+// non-element scoping root such as DocumentFragment.
+
+pub fn query_selector_all_scoped(d: raiton.dom.Document, root: u64, selector: SelectorList) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let scope: Option<u64> = if d.is_element(root) {
+        Option.Some(root)
+    } else if d.node_kind(root) == "document" {
+        d.document_element()
+    } else {
+        Option.None
+    }
+    let order = d.preorder(root)
+    let i: u64 = if d.is_element(root) { 1 } else { 0 }
+    while i < order.len() {
+        let id = order[i]
+        if d.is_element(id) {
+            let j = 0
+            let hit = false
+            while j < selector.selectors.len() {
+                if matches_complex_scoped(d, id, selector.selectors[j].clone(), scope) {
+                    hit = true
+                }
+                j = j + 1
+            }
+            if hit {
+                out.push(id)
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn query_selector_scoped(d: raiton.dom.Document, root: u64, selector: SelectorList) -> Option<u64> {
+    let all = query_selector_all_scoped(d, root, selector)
+    if all.is_empty() {
+        Option.None
+    } else {
+        Option.Some(all[0])
+    }
+}
+
+pub fn query_selector_all(d: raiton.dom.Document, selector: SelectorList) -> Vec<u64> {
+    query_selector_all_scoped(d, d.root(), selector)
+}
+
+pub fn query_selector(d: raiton.dom.Document, selector: SelectorList) -> Option<u64> {
+    query_selector_scoped(d, d.root(), selector)
+}
+
+test "scoped selector queries" {
+    let d = raiton.dom.parse_document("<html><body><div id=\"a\"><p>x</p></div><div id=\"c\"><p>y</p></div></body></html>")?
+    let root = d.root()
+    let all = parse_selector_list_str("p")
+    let ps = match all {
+        Option.Some(l) => query_selector_all(d, l),
+        Option.None => Vec.new<u64>(),
+    }
+    assert ps.len() == 2
+    let scope_sel = parse_selector_list_str(":scope")
+    let html = match d.document_element() {
+        Option.Some(h) => h,
+        Option.None => 0,
+    }
+    let scope_hit: Option<u64> = match scope_sel {
+        Option.Some(l) => query_selector_scoped(d, root, l),
+        Option.None => Option.None,
+    }
+    assert scope_hit == Option.Some(html)
+    let child_sel = parse_selector_list_str(":scope > body > div > p")
+    let direct = match child_sel {
+        Option.Some(l) => query_selector_all_scoped(d, html, l),
+        Option.None => Vec.new<u64>(),
+    }
+    assert direct.len() == 2
+}

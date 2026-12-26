@@ -19,6 +19,34 @@ with `blood bench --samples 3` (release -O3, Darwin arm64, Blood
 | `raiton.javascript.bench_iter_js` | ~482120 (`--samples 3`) | 3.9 MiB | 2026-12-26 |
 | `raiton.javascript.bench_destructure_js` | ~610359 (`--samples 3`) | 4.3 MiB | 2026-12-26 |
 | `raiton.javascript.bench_promise_js` | ~137333 (`--samples 3`) | 4.0 MiB | 2026-12-26 |
+| `raiton.javascript.bench_weak_js` | ~117530 (`--samples 3`) | 3.6 MiB | 2026-12-26 |
+| `raiton.javascript.bench_dom_bridge` | ~84993 (`--samples 3`) | 69.2 MiB | 2026-12-26 |
+
+`bench_dom_bridge` parses the fixed document and compiles one fixed
+script once, then builds a fresh document-attached `Vm` (including
+`DOM_IDL` parse/binding-table build, prototype/constructor setup and
+`document` wrapper) and runs the cached script per iteration. The
+script creates/clones elements, registers and dispatches an `Event`,
+queries `innerHTML`/`childNodes`, removes the listener, and (since M4d
+slice 3) disconnects the previous `MutationObserver`, observes one
+attribute on `b`, sets the attribute, and lets the checkpoint deliver
+one observer callback before the script returns; since M4d slice 4 it
+also calls `document.querySelectorAll('p.x')` and
+`document.querySelector('#b')`; since M4d slice 5 it reads a cached
+live `childNodes` collection and appends/removes a node to trigger
+live-collection refresh; since M4d slice 7 it also assigns an inline
+`onclick` handler, dispatches a cancelable `click` event and clears the
+handler. Since M4d slice 8 the checkpoint also interleaves the
+mutation-observer notify microtask with real microtasks; the bench
+script is unchanged and pays the observer queue flag/ahead bookkeeping
+on mutations and at checkout. The latest `--samples 3` run reports
+roughly 84993 ns/iter (p95 ~94493), peak 69.2 MiB; earlier runs on the
+same machine ranged from ~180815 ns/iter/73.6 MiB to ~272595
+ns/iter/45.1 MiB, and 108727 ns/iter/86.7 MiB before slice 4 (high
+variance; no optimization attempted). Bridge startup (IDL generation)
+dominates fresh-VM setup; wrapper cache lookups, string copies, observer
+checkpoint work, selector parse/match, live-collection refresh and
+inline-handler compile/listener work dominate per-call work.
 
 `bench_eval_js` parses and compiles one fixed script once (a `sum(n)`
 function with a `for` loop, called with 20, returning 190) and then per
@@ -122,6 +150,16 @@ params, optional chaining, switch, for-in, per-iteration closures and
 it. Roughly 610 us per iteration with `--samples 3`, peak 4.3 MiB;
 iterator/rest allocation, spread copies, and fresh built-in graph setup
 dominate. Compare on the same machine; no optimization attempted.
+
+`bench_weak_js` parses and compiles one script once (20 iterations of
+fresh WeakMap key allocation and set/get, one rooted key, and a `has`
+check) and per iteration builds a fresh default `Vm` and runs it.
+Roughly 118 us per iteration with `--samples 3`, peak 3.6 MiB; fresh
+built-in graph setup (including WeakMap/WeakSet prototypes) and hidden
+weak-entry property work dominate. Slice 12 also refactored the GC
+mark phase into a helper (`gc_mark_drain`) with an ephemeron fixpoint
+pass; `bench_runtime_gc` measured ~3438 ns/iter with `--samples 3`
+(baseline ~3466), within small-sample variance.
 
 `bench_promise_js` parses and compiles one script once (an 8-link
 `Promise.then` chain, `Promise.all` over three promises, and one

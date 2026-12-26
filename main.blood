@@ -12,10 +12,11 @@ namespace raiton
 //   raiton paint <html|-> <css|-> [width]   print SVG rendering
 //   raiton paint-list <html|-> <css|-> [w]  print display list
 //   raiton tokens <file|->      print the HTML token stream
+//   raiton js <file|-> [html-file]  run JS (optionally with a DOM document)
 // Exit codes: 0 ok, 1 I/O or input-limit failure, 2 usage/invalid URL.
 
 priv fn usage() -> str {
-    "usage:\n  raiton url <absolute-url>\n  raiton resolve <base> <input>\n  raiton parse <file|->\n  raiton tokens <file|->\n  raiton css <file|->\n  raiton css-parse <file|->\n  raiton select <file|-> <selector>\n  raiton style <html|-> <css|-> [medium]\n  raiton layout <html|-> <css|-> [width]\n  raiton paint <html|-> <css|-> [width]\n  raiton paint-list <html|-> <css|-> [width]\n"
+    "usage:\n  raiton url <absolute-url>\n  raiton resolve <base> <input>\n  raiton parse <file|->\n  raiton tokens <file|->\n  raiton css <file|->\n  raiton css-parse <file|->\n  raiton select <file|-> <selector>\n  raiton style <html|-> <css|-> [medium]\n  raiton layout <html|-> <css|-> [width]\n  raiton paint <html|-> <css|-> [width]\n  raiton paint-list <html|-> <css|-> [width]\n  raiton js <file|-> [html-file]\n"
 }
 
 priv fn read_input(args: Vec<str>, index: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
@@ -252,6 +253,17 @@ priv fn load_all_sheets(doc: raiton.dom.Document, html_arg: str, css_text: str, 
         Result.Err(_) => {}
     }
     sheets
+}
+
+priv fn js_value_text(vm: raiton.javascript.Vm, v: raiton.javascript.Value) -> str fails { raiton.javascript.JsError } {
+    match v {
+        raiton.javascript.Value.String(_) => vm.string_value(v)?,
+        raiton.javascript.Value.Number(n) => "${n}",
+        raiton.javascript.Value.Boolean(b) => if b { "true" } else { "false" },
+        raiton.javascript.Value.Null => "null",
+        raiton.javascript.Value.Undefined => "undefined",
+        _ => "[object]",
+    }
 }
 
 pub fn main() fails { std.sys.IoError } {
@@ -551,6 +563,90 @@ pub fn main() fails { std.sys.IoError } {
             }
             return
         }
+        if cmd == "js" {
+            if args.len() < 2 {
+                std.sys.Stdio.write_out("error: js needs <file|-> [html-file]\n")?
+                std.sys.Process.exit(2)
+                return
+            }
+            let source_opt: Option<str> = try read_input(args, 1)
+            let source = match source_opt {
+                Option.Some(text) => text,
+                Option.None => {
+                    std.sys.Stdio.write_out("error: could not read JS input\n")?
+                    std.sys.Process.exit(1)
+                    return
+                }
+            }
+            let parsed_opt: Option<raiton.javascript.Script> = try raiton.javascript.parse_script(source)
+            match parsed_opt {
+                Option.None => {
+                    std.sys.Stdio.write_out("error: JavaScript syntax error\n")?
+                    std.sys.Process.exit(1)
+                }
+                Option.Some(script) => {
+                    let bc_opt: Option<raiton.javascript.Bytecode> = try raiton.javascript.compile_script(script)
+                    match bc_opt {
+                        Option.None => {
+                            std.sys.Stdio.write_out("error: JavaScript compile failure\n")?
+                            std.sys.Process.exit(1)
+                        }
+                        Option.Some(bc) => {
+                            let vm_opt: Option<raiton.javascript.Vm> = if args.len() > 2 {
+                                let html_opt: Option<str> = try read_input(args, 2)
+                                match html_opt {
+                                    Option.Some(html) => {
+                                        let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                                        match doc_opt {
+                                            Option.Some(doc) => try raiton.javascript.Vm.with_document(bc, doc),
+                                            Option.None => Option.None,
+                                        }
+                                    }
+                                    Option.None => Option.None,
+                                }
+                            } else {
+                                try raiton.javascript.Vm.default(bc)
+                            }
+                            match vm_opt {
+                                Option.None => {
+                                    std.sys.Stdio.write_out("error: could not start JavaScript VM\n")?
+                                    std.sys.Process.exit(1)
+                                }
+                                Option.Some(vm) => {
+                                    let ran: Option<raiton.javascript.Value> = try vm.run()
+                                    match ran {
+                                        Option.Some(result) => {
+                                            let reported_opt: Option<raiton.javascript.Value> = try vm.global_get("__raiton_result")
+                                            let value = match reported_opt {
+                                                Option.Some(reported) => match reported {
+                                                    raiton.javascript.Value.Undefined => result,
+                                                    _ => reported,
+                                                },
+                                                Option.None => result,
+                                            }
+                                            let text_opt: Option<str> = try js_value_text(vm, value)
+                                            let text = match text_opt {
+                                                Option.Some(t) => t,
+                                                Option.None => "",
+                                            }
+                                            let out = text.clone()
+                                            out.push("\n")
+                                            std.sys.Stdio.write_out(out)?
+                                        }
+                                        Option.None => {
+                                            std.sys.Stdio.write_out("error: JavaScript execution failed\n")?
+                                            std.sys.Process.exit(1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return
+        }
+
         if cmd == "parse" || cmd == "tokens" {
             let input: Option<str> = try read_input(args, 1)
             match input {
@@ -602,4 +698,5 @@ test "usage mentions subcommands" {
     assert u.contains("raiton resolve")
     assert u.contains("raiton parse")
     assert u.contains("raiton tokens")
+    assert u.contains("raiton js")
 }

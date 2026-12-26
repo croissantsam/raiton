@@ -44,6 +44,9 @@ pub struct Vm {
     iterator_proto: Value,
     date_proto: Value,
     promise_proto: Value,
+    aggregate_error_proto: Value,
+    weak_map_proto: Value,
+    weak_set_proto: Value,
     microtasks: Vec<VmJob>,
     tasks: Vec<VmJob>,
     timers: Vec<VmTimer>,
@@ -51,6 +54,10 @@ pub struct Vm {
     now_ms: u64,
     next_timer_id: u64,
     rng_state: u64,
+    dom_doc: Option<raiton.dom.Document>,
+    dom_wrappers: Value,
+    dom_protos: Vec<(str, Value)>,
+    dom_members: Vec<(str, str)>,
 }
 
 @derive(Copy)
@@ -103,6 +110,18 @@ pub fn Vm.default(bc: Bytecode) -> Vm fails { JsError } {
 }
 
 pub fn Vm.with_config(bc: Bytecode, config: RuntimeConfig) -> Vm fails { JsError } {
+    vm_new(bc, config, Option.None)?
+}
+
+pub fn Vm.with_document(bc: Bytecode, move doc: raiton.dom.Document) -> Vm fails { JsError } {
+    vm_new(bc, RuntimeConfig.default(), Option.Some(doc))?
+}
+
+pub fn Vm.with_document_config(bc: Bytecode, move doc: raiton.dom.Document, config: RuntimeConfig) -> Vm fails { JsError } {
+    vm_new(bc, config, Option.Some(doc))?
+}
+
+priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.dom.Document>) -> Vm fails { JsError } {
     let rt = Runtime.new(config)
     rt.disable_auto_gc()
     let global = rt.alloc_object()?
@@ -135,6 +154,9 @@ pub fn Vm.with_config(bc: Bytecode, config: RuntimeConfig) -> Vm fails { JsError
         iterator_proto: Value.Undefined,
         date_proto: Value.Undefined,
         promise_proto: Value.Undefined,
+        aggregate_error_proto: Value.Undefined,
+        weak_map_proto: Value.Undefined,
+        weak_set_proto: Value.Undefined,
         microtasks: Vec.new<VmJob>(),
         tasks: Vec.new<VmJob>(),
         timers: Vec.new<VmTimer>(),
@@ -142,10 +164,21 @@ pub fn Vm.with_config(bc: Bytecode, config: RuntimeConfig) -> Vm fails { JsError
         now_ms: 0,
         next_timer_id: 1,
         rng_state: 88172645463325252,
+        dom_doc: dom_doc,
+        dom_wrappers: Value.Undefined,
+        dom_protos: Vec.new<(str, Value)>(),
+        dom_members: Vec.new<(str, str)>(),
     }
     vm_init_builtins(mut vm)?
+    if vm.dom_doc.is_some() {
+        vm_init_dom_bridge(mut vm)?
+    }
     vm.rt.enable_auto_gc()
     vm
+}
+
+pub fn Vm.take_document(mut vm: Vm) -> Option<raiton.dom.Document> {
+    std.mem.replace(mut vm.dom_doc, Option.None)
 }
 
 pub fn Vm.heap_bytes(vm: Vm) -> u64 {
@@ -1611,6 +1644,172 @@ priv fn vm_promise_all(mut vm: Vm, args: Vec<Value>, race: bool) -> Value fails 
     }
 }
 
+priv fn vm_make_aggregate_error(mut vm: Vm, errors: Value, message: str) -> Value fails { JsError } {
+    let o = vm.rt.alloc_object()?
+    vm.rt.set_prototype(o, vm.aggregate_error_proto)?
+    if message.len() > 0 {
+        let sv = vm.rt.alloc_string(message)?
+        let mrec = PropertyRecord {
+            value: sv,
+            getter: Value.Undefined,
+            setter: Value.Undefined,
+            accessor: false,
+            writable: true,
+            enumerable: false,
+            configurable: true,
+        }
+        vm.rt.define_property(o, "message", move mrec)?
+    }
+    let rec = PropertyRecord {
+        value: errors,
+        getter: Value.Undefined,
+        setter: Value.Undefined,
+        accessor: false,
+        writable: true,
+        enumerable: false,
+        configurable: true,
+    }
+    vm.rt.define_property(o, "errors", move rec)?
+    o
+}
+
+priv fn vm_promise_any_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
+    if !vm_is_object_like(this_val) {
+        return Value.Undefined
+    }
+    let state = vm_hidden_get(mut vm, this_val, "__raiton_all_state")?
+    let settled_v = vm_hidden_get(mut vm, state, "__raiton_all_settled")?
+    let already = match settled_v {
+        Value.Boolean(b) => b,
+        _ => false,
+    }
+    if already {
+        return Value.Undefined
+    }
+    let child = vm_hidden_get(mut vm, state, "__raiton_all_child")?
+    let val = if args.len() > 0 { args[0] } else { Value.Undefined }
+    if !is_reject {
+        vm_hidden_set(mut vm, state, "__raiton_all_settled", Value.Boolean(true))?
+        vm_promise_resolve_internal(mut vm, child, val)?
+        return Value.Undefined
+    }
+    let idx_v = vm_hidden_get(mut vm, this_val, "__raiton_all_index")?
+    let idx = match idx_v {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+    let errors = vm_hidden_get(mut vm, state, "__raiton_all_errors")?
+    vm.rt.array_set(errors, idx, val)?
+    let rem_v = vm_hidden_get(mut vm, state, "__raiton_all_remaining")?
+    let rem = match rem_v {
+        Value.Number(n) => n.to_u64(),
+        _ => 1,
+    }
+    let next_rem = if rem > 0 { rem - 1 } else { 0 }
+    vm_hidden_set(mut vm, state, "__raiton_all_remaining", Value.Number(next_rem.to_f64()))?
+    if next_rem == 0 {
+        vm_hidden_set(mut vm, state, "__raiton_all_settled", Value.Boolean(true))?
+        let agg = vm_make_aggregate_error(mut vm, errors, "")?
+        vm_promise_reject_internal(mut vm, child, agg)?
+    }
+    Value.Undefined
+}
+
+priv fn vm_promise_settle_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
+    if !vm_is_object_like(this_val) {
+        return Value.Undefined
+    }
+    let state = vm_hidden_get(mut vm, this_val, "__raiton_all_state")?
+    let child = vm_hidden_get(mut vm, state, "__raiton_all_child")?
+    let val = if args.len() > 0 { args[0] } else { Value.Undefined }
+    let idx_v = vm_hidden_get(mut vm, this_val, "__raiton_all_index")?
+    let idx = match idx_v {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+    let results = vm_hidden_get(mut vm, state, "__raiton_all_results")?
+    let item = vm.rt.alloc_object()?
+    vm.rt.set_prototype(item, vm.object_proto)?
+    if is_reject {
+        vm.rt.set_property(item, "status", vm.rt.alloc_string("rejected")?)?
+        vm.rt.set_property(item, "reason", val)?
+    } else {
+        vm.rt.set_property(item, "status", vm.rt.alloc_string("fulfilled")?)?
+        vm.rt.set_property(item, "value", val)?
+    }
+    vm.rt.array_set(results, idx, item)?
+    let rem_v = vm_hidden_get(mut vm, state, "__raiton_all_remaining")?
+    let rem = match rem_v {
+        Value.Number(n) => n.to_u64(),
+        _ => 1,
+    }
+    let next_rem = if rem > 0 { rem - 1 } else { 0 }
+    vm_hidden_set(mut vm, state, "__raiton_all_remaining", Value.Number(next_rem.to_f64()))?
+    if next_rem == 0 {
+        vm_promise_resolve_internal(mut vm, child, results)?
+    }
+    Value.Undefined
+}
+
+// mode 2 = Promise.any, mode 3 = Promise.allSettled.
+priv fn vm_promise_combine(mut vm: Vm, args: Vec<Value>, mode: u64) -> Value fails { JsError } {
+    let result = vm_promise_new(mut vm)?
+    let arg = if args.len() > 0 { args[0] } else { Value.Undefined }
+    let items_res: Result<Value, JsError> = try vm_iterable_to_array(mut vm, arg)
+    match items_res {
+        Result.Err(e) => {
+            let reason = vm_error_to_value(mut vm, e)?
+            vm_promise_reject_internal(mut vm, result, reason)?
+            return result
+        }
+        Result.Ok(items) => {
+            let len = vm.rt.array_length(items)?
+            if len == 0 {
+                if mode == 3 {
+                    let empty = vm_new_array(mut vm)?
+                    vm_promise_resolve_internal(mut vm, result, empty)?
+                } else {
+                    let errors = vm_new_array(mut vm)?
+                    let agg = vm_make_aggregate_error(mut vm, errors, "")?
+                    vm_promise_reject_internal(mut vm, result, agg)?
+                }
+                return result
+            }
+            let state = vm.rt.alloc_object()?
+            vm.rt.set_prototype(state, vm.object_proto)?
+            vm_define_hidden_prop(mut vm, state, "__raiton_all_settled", Value.Boolean(false))?
+            vm_define_hidden_prop(mut vm, state, "__raiton_all_child", result)?
+            let results = vm_new_array(mut vm)?
+            if mode == 2 {
+                vm_define_hidden_prop(mut vm, state, "__raiton_all_errors", results)?
+            } else {
+                vm_define_hidden_prop(mut vm, state, "__raiton_all_results", results)?
+            }
+            vm_define_hidden_prop(mut vm, state, "__raiton_all_remaining", Value.Number(len.to_f64()))?
+            let i: u64 = 0
+            while i < len {
+                let item = vm.rt.array_get(items, i)?
+                let ip = vm_promise_resolve_value(mut vm, item)?
+                let cap = vm.rt.alloc_object()?
+                vm.rt.set_prototype(cap, vm.object_proto)?
+                vm_define_hidden_prop(mut vm, cap, "__raiton_all_state", state)?
+                vm_define_hidden_prop(mut vm, cap, "__raiton_all_index", Value.Number(i.to_f64()))?
+                let fid = if mode == 2 { NID_PROMISE_ANY_FULFILL } else { NID_PROMISE_SETTLE_FULFILL }
+                let rid = if mode == 2 { NID_PROMISE_ANY_REJECT } else { NID_PROMISE_SETTLE_REJECT }
+                let ff = vm_make_native(mut vm, fid)?
+                let fbound = vm.rt.alloc_bound_function(ff, cap, Vec.new<Value>())?
+                vm.rt.set_prototype(fbound, vm.function_proto)?
+                let rf = vm_make_native(mut vm, rid)?
+                let rbound = vm.rt.alloc_bound_function(rf, cap, Vec.new<Value>())?
+                vm.rt.set_prototype(rbound, vm.function_proto)?
+                let _child = vm_promise_then_internal(mut vm, ip, fbound, rbound)?
+                i = i + 1
+            }
+            result
+        }
+    }
+}
+
 // ---------- operators ----------
 
 priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails { JsError } {
@@ -1941,6 +2140,50 @@ const NID_SET_TIMEOUT: u64 = 244
 const NID_CLEAR_TIMEOUT: u64 = 245
 const NID_SET_INTERVAL: u64 = 246
 const NID_CLEAR_INTERVAL: u64 = 247
+const NID_WEAKMAP_CTOR: u64 = 248
+const NID_WEAKMAP_GET: u64 = 249
+const NID_WEAKMAP_SET: u64 = 250
+const NID_WEAKMAP_HAS: u64 = 251
+const NID_WEAKMAP_DELETE: u64 = 252
+const NID_WEAKSET_CTOR: u64 = 253
+const NID_WEAKSET_ADD: u64 = 254
+const NID_WEAKSET_HAS: u64 = 255
+const NID_WEAKSET_DELETE: u64 = 256
+const NID_PROMISE_ANY: u64 = 257
+const NID_PROMISE_ALLSETTLED: u64 = 258
+const NID_PROMISE_ANY_FULFILL: u64 = 259
+const NID_PROMISE_ANY_REJECT: u64 = 260
+const NID_PROMISE_SETTLE_FULFILL: u64 = 261
+const NID_PROMISE_SETTLE_REJECT: u64 = 262
+const NID_AGGREGATEERROR_CTOR: u64 = 263
+const NID_MATH_HYPOT: u64 = 264
+const NID_MATH_IMUL: u64 = 265
+const NID_MATH_CLZ32: u64 = 266
+const NID_MATH_FROUND: u64 = 267
+const NID_MATH_CBRT: u64 = 268
+const NID_MATH_EXPM1: u64 = 269
+const NID_MATH_LOG1P: u64 = 270
+const NID_MATH_SINH: u64 = 271
+const NID_MATH_COSH: u64 = 272
+const NID_MATH_TANH: u64 = 273
+const NID_MATH_ASINH: u64 = 274
+const NID_MATH_ACOSH: u64 = 275
+const NID_MATH_ATANH: u64 = 276
+const NID_DATE_SETTIME: u64 = 280
+const NID_DATE_SETMILLISECONDS: u64 = 281
+const NID_DATE_SETUTCMILLISECONDS: u64 = 282
+const NID_DATE_SETSECONDS: u64 = 283
+const NID_DATE_SETUTCSECONDS: u64 = 284
+const NID_DATE_SETMINUTES: u64 = 285
+const NID_DATE_SETUTCMINUTES: u64 = 286
+const NID_DATE_SETHOURS: u64 = 287
+const NID_DATE_SETUTCHOURS: u64 = 288
+const NID_DATE_SETDATE: u64 = 289
+const NID_DATE_SETUTCDATE: u64 = 290
+const NID_DATE_SETMONTH: u64 = 291
+const NID_DATE_SETUTCMONTH: u64 = 292
+const NID_DATE_SETFULLYEAR: u64 = 293
+const NID_DATE_SETUTCFULLYEAR: u64 = 294
 const MAX_JOB_QUEUE: u64 = 65536
 const MAX_MICROTASKS_PER_CHECKPOINT: u64 = 100000
 
@@ -2004,6 +2247,8 @@ priv fn vm_error_proto_for(vm: Vm, name: str) -> Value {
         vm.range_error_proto
     } else if name == "SyntaxError" {
         vm.syntax_error_proto
+    } else if name == "AggregateError" {
+        vm.aggregate_error_proto
     } else {
         vm.error_proto
     }
@@ -2061,6 +2306,12 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.rt.set_prototype(range_error_proto, error_proto)?
     let syntax_error_proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(syntax_error_proto, error_proto)?
+    let aggregate_error_proto = vm.rt.alloc_object()?
+    vm.rt.set_prototype(aggregate_error_proto, error_proto)?
+    let weak_map_proto = vm.rt.alloc_object()?
+    vm.rt.set_prototype(weak_map_proto, object_proto)?
+    let weak_set_proto = vm.rt.alloc_object()?
+    vm.rt.set_prototype(weak_set_proto, object_proto)?
     let regexp_proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(regexp_proto, object_proto)?
     let map_proto = vm.rt.alloc_object()?
@@ -2080,6 +2331,9 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.ref_error_proto = ref_error_proto
     vm.range_error_proto = range_error_proto
     vm.syntax_error_proto = syntax_error_proto
+    vm.aggregate_error_proto = aggregate_error_proto
+    vm.weak_map_proto = weak_map_proto
+    vm.weak_set_proto = weak_set_proto
     vm.regexp_proto = regexp_proto
     vm.map_proto = map_proto
     vm.set_proto = set_proto
@@ -2098,6 +2352,8 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.rt.set_property(range_error_proto, "name", ra_name)?
     let se_name = vm.rt.alloc_string("SyntaxError")?
     vm.rt.set_property(syntax_error_proto, "name", se_name)?
+    let ae_name = vm.rt.alloc_string("AggregateError")?
+    vm.rt.set_property(aggregate_error_proto, "name", ae_name)?
 
     // Prototype methods.
     vm_define_method(mut vm, object_proto, "hasOwnProperty", NID_OBJECT_HAS_OWN)?
@@ -2233,6 +2489,7 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     let _ref_error_ctor = vm_define_ctor(mut vm, "ReferenceError", NID_REFERROR_CTOR, ref_error_proto)?
     let _range_error_ctor = vm_define_ctor(mut vm, "RangeError", NID_RANGEERROR_CTOR, range_error_proto)?
     let _syntax_error_ctor = vm_define_ctor(mut vm, "SyntaxError", NID_SYNTAXERROR_CTOR, syntax_error_proto)?
+    let _aggregate_error_ctor = vm_define_ctor(mut vm, "AggregateError", NID_AGGREGATEERROR_CTOR, aggregate_error_proto)?
     let _regexp_ctor = vm_define_ctor(mut vm, "RegExp", NID_REGEXP_CTOR, regexp_proto)?
     vm_define_method(mut vm, iterator_proto, "next", NID_ITERATOR_NEXT)?
     vm_define_method(mut vm, iterator_proto, "@@iterator", NID_ITERATOR_SELF)?
@@ -2281,6 +2538,17 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.rt.define_property(set_proto, "size", move set_size_desc)?
     let _map_keep = map_ctor
     let _set_keep = set_ctor
+    let weak_map_ctor = vm_define_ctor(mut vm, "WeakMap", NID_WEAKMAP_CTOR, weak_map_proto)?
+    vm_define_method(mut vm, weak_map_proto, "get", NID_WEAKMAP_GET)?
+    vm_define_method(mut vm, weak_map_proto, "set", NID_WEAKMAP_SET)?
+    vm_define_method(mut vm, weak_map_proto, "has", NID_WEAKMAP_HAS)?
+    vm_define_method(mut vm, weak_map_proto, "delete", NID_WEAKMAP_DELETE)?
+    let _weak_map_keep = weak_map_ctor
+    let weak_set_ctor = vm_define_ctor(mut vm, "WeakSet", NID_WEAKSET_CTOR, weak_set_proto)?
+    vm_define_method(mut vm, weak_set_proto, "add", NID_WEAKSET_ADD)?
+    vm_define_method(mut vm, weak_set_proto, "has", NID_WEAKSET_HAS)?
+    vm_define_method(mut vm, weak_set_proto, "delete", NID_WEAKSET_DELETE)?
+    let _weak_set_keep = weak_set_ctor
     let date_proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(date_proto, object_proto)?
     vm.date_proto = date_proto
@@ -2313,6 +2581,21 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, date_proto, "toDateString", NID_DATE_TODATESTRING)?
     vm_define_method(mut vm, date_proto, "toTimeString", NID_DATE_TOTIMESTRING)?
     vm_define_method(mut vm, date_proto, "toUTCString", NID_DATE_TOUTCSTRING)?
+    vm_define_method(mut vm, date_proto, "setTime", NID_DATE_SETTIME)?
+    vm_define_method(mut vm, date_proto, "setMilliseconds", NID_DATE_SETMILLISECONDS)?
+    vm_define_method(mut vm, date_proto, "setUTCMilliseconds", NID_DATE_SETUTCMILLISECONDS)?
+    vm_define_method(mut vm, date_proto, "setSeconds", NID_DATE_SETSECONDS)?
+    vm_define_method(mut vm, date_proto, "setUTCSeconds", NID_DATE_SETUTCSECONDS)?
+    vm_define_method(mut vm, date_proto, "setMinutes", NID_DATE_SETMINUTES)?
+    vm_define_method(mut vm, date_proto, "setUTCMinutes", NID_DATE_SETUTCMINUTES)?
+    vm_define_method(mut vm, date_proto, "setHours", NID_DATE_SETHOURS)?
+    vm_define_method(mut vm, date_proto, "setUTCHours", NID_DATE_SETUTCHOURS)?
+    vm_define_method(mut vm, date_proto, "setDate", NID_DATE_SETDATE)?
+    vm_define_method(mut vm, date_proto, "setUTCDate", NID_DATE_SETUTCDATE)?
+    vm_define_method(mut vm, date_proto, "setMonth", NID_DATE_SETMONTH)?
+    vm_define_method(mut vm, date_proto, "setUTCMonth", NID_DATE_SETUTCMONTH)?
+    vm_define_method(mut vm, date_proto, "setFullYear", NID_DATE_SETFULLYEAR)?
+    vm_define_method(mut vm, date_proto, "setUTCFullYear", NID_DATE_SETUTCFULLYEAR)?
     let _date_keep = date_ctor
     let promise_proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(promise_proto, object_proto)?
@@ -2325,6 +2608,8 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, promise_ctor, "reject", NID_PROMISE_REJECT)?
     vm_define_method(mut vm, promise_ctor, "all", NID_PROMISE_ALL)?
     vm_define_method(mut vm, promise_ctor, "race", NID_PROMISE_RACE)?
+    vm_define_method(mut vm, promise_ctor, "any", NID_PROMISE_ANY)?
+    vm_define_method(mut vm, promise_ctor, "allSettled", NID_PROMISE_ALLSETTLED)?
     let _promise_keep = promise_ctor
     vm_define_method(mut vm, vm.global, "queueMicrotask", NID_QUEUE_MICROTASK)?
     vm_define_method(mut vm, vm.global, "setTimeout", NID_SET_TIMEOUT)?
@@ -2368,6 +2653,19 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, math_obj, "atan2", NID_MATH_ATAN2)?
     vm_define_method(mut vm, math_obj, "sign", NID_MATH_SIGN)?
     vm_define_method(mut vm, math_obj, "random", NID_MATH_RANDOM)?
+    vm_define_method(mut vm, math_obj, "hypot", NID_MATH_HYPOT)?
+    vm_define_method(mut vm, math_obj, "imul", NID_MATH_IMUL)?
+    vm_define_method(mut vm, math_obj, "clz32", NID_MATH_CLZ32)?
+    vm_define_method(mut vm, math_obj, "fround", NID_MATH_FROUND)?
+    vm_define_method(mut vm, math_obj, "cbrt", NID_MATH_CBRT)?
+    vm_define_method(mut vm, math_obj, "expm1", NID_MATH_EXPM1)?
+    vm_define_method(mut vm, math_obj, "log1p", NID_MATH_LOG1P)?
+    vm_define_method(mut vm, math_obj, "sinh", NID_MATH_SINH)?
+    vm_define_method(mut vm, math_obj, "cosh", NID_MATH_COSH)?
+    vm_define_method(mut vm, math_obj, "tanh", NID_MATH_TANH)?
+    vm_define_method(mut vm, math_obj, "asinh", NID_MATH_ASINH)?
+    vm_define_method(mut vm, math_obj, "acosh", NID_MATH_ACOSH)?
+    vm_define_method(mut vm, math_obj, "atanh", NID_MATH_ATANH)?
     vm.rt.set_property(vm.global, "Math", math_obj)?
     let json_obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(json_obj, object_proto)?
@@ -2606,6 +2904,164 @@ priv fn vm_date_from_components(mut vm: Vm, args: Vec<Value>, utc_mode: bool) ->
     let days = vm_date_days_from_civil(mut_y, mo + 1, d)
     let ms = days * 86400000 + h * 3600000 + mi * 60000 + se * 1000 + msv
     ms.to_f64()
+}
+
+priv fn vm_date_component(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64) -> f64 fails { JsError } {
+    if idx >= args.len() {
+        return default
+    }
+    match args[idx] {
+        Value.Undefined => default,
+        _ => vm_to_number(vm, args[idx])?,
+    }
+}
+
+priv fn vm_date_component_i64(x: f64) -> Option<i64> {
+    if std.f64.is_nan(x) {
+        return Option.None
+    }
+    let inf = std.f64.from_bits(std.f64.INF)
+    if x == inf || x == -inf {
+        return Option.None
+    }
+    let t = std.f64.trunc(x)
+    if t > 100000000.0 || t < -100000000.0 {
+        return Option.None
+    }
+    Option.Some(t.to_i64())
+}
+
+priv fn vm_date_make_ms(y: i64, mo: i64, day: i64, h: i64, mi: i64, se: i64, ms: i64) -> f64 {
+    let total_months = y * 12 + mo
+    let ny = vm_date_floor_div(total_months, 12)
+    let nm = total_months - ny * 12
+    let days = vm_date_days_from_civil(ny, nm + 1, 1) + (day - 1)
+    let total = days * 86400000 + h * 3600000 + mi * 60000 + se * 1000 + ms
+    vm_date_clip(total.to_f64())
+}
+
+// Local-time setters behave as UTC here (fixed zero offset, documented).
+priv fn vm_date_set_apply(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let cur = vm_this_date_ms(mut vm, this_val)?
+    if id == NID_DATE_SETTIME {
+        let n = if args.len() > 0 { vm_to_number(vm, args[0])? } else { std.f64.NAN }
+        let v = vm_date_clip(n)
+        let key = vm.rt.alloc_string("__raiton_date_ms")?
+        vm_set_property(mut vm, this_val, key, Value.Number(v))?
+        return Value.Number(v)
+    }
+    let is_year = id == NID_DATE_SETFULLYEAR || id == NID_DATE_SETUTCFULLYEAR
+    let base_valid = vm_date_valid(cur)
+    if !base_valid && !is_year {
+        return Value.Number(std.f64.NAN)
+    }
+    // setFullYear on an invalid date starts from +0 (spec).
+    let base = if base_valid { cur } else { 0.0 }
+    let p = vm_date_parts(base)
+    let mut_y = p.year
+    let mut_mo = p.month - 1
+    let mut_d = p.day
+    let mut_h = p.hour
+    let mut_mi = p.minute
+    let mut_se = p.second
+    let mut_ms = p.millisecond
+    let valid = true
+    if is_year {
+        let y = vm_date_component(mut vm, args, 0, p.year.to_f64())?
+        let mo = vm_date_component(mut vm, args, 1, (p.month - 1).to_f64())?
+        let d = vm_date_component(mut vm, args, 2, p.day.to_f64())?
+        match vm_date_component_i64(y) {
+            Option.Some(v) => mut_y = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(mo) {
+            Option.Some(v) => mut_mo = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(d) {
+            Option.Some(v) => mut_d = v,
+            Option.None => valid = false,
+        }
+    } else if id == NID_DATE_SETMONTH || id == NID_DATE_SETUTCMONTH {
+        let mo = vm_date_component(mut vm, args, 0, (p.month - 1).to_f64())?
+        let d = vm_date_component(mut vm, args, 1, p.day.to_f64())?
+        match vm_date_component_i64(mo) {
+            Option.Some(v) => mut_mo = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(d) {
+            Option.Some(v) => mut_d = v,
+            Option.None => valid = false,
+        }
+    } else if id == NID_DATE_SETDATE || id == NID_DATE_SETUTCDATE {
+        let d = vm_date_component(mut vm, args, 0, p.day.to_f64())?
+        match vm_date_component_i64(d) {
+            Option.Some(v) => mut_d = v,
+            Option.None => valid = false,
+        }
+    } else if id == NID_DATE_SETHOURS || id == NID_DATE_SETUTCHOURS {
+        let h = vm_date_component(mut vm, args, 0, p.hour.to_f64())?
+        let mi = vm_date_component(mut vm, args, 1, p.minute.to_f64())?
+        let se = vm_date_component(mut vm, args, 2, p.second.to_f64())?
+        let ms = vm_date_component(mut vm, args, 3, p.millisecond.to_f64())?
+        match vm_date_component_i64(h) {
+            Option.Some(v) => mut_h = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(mi) {
+            Option.Some(v) => mut_mi = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(se) {
+            Option.Some(v) => mut_se = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(ms) {
+            Option.Some(v) => mut_ms = v,
+            Option.None => valid = false,
+        }
+    } else if id == NID_DATE_SETMINUTES || id == NID_DATE_SETUTCMINUTES {
+        let mi = vm_date_component(mut vm, args, 0, p.minute.to_f64())?
+        let se = vm_date_component(mut vm, args, 1, p.second.to_f64())?
+        let ms = vm_date_component(mut vm, args, 2, p.millisecond.to_f64())?
+        match vm_date_component_i64(mi) {
+            Option.Some(v) => mut_mi = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(se) {
+            Option.Some(v) => mut_se = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(ms) {
+            Option.Some(v) => mut_ms = v,
+            Option.None => valid = false,
+        }
+    } else if id == NID_DATE_SETSECONDS || id == NID_DATE_SETUTCSECONDS {
+        let se = vm_date_component(mut vm, args, 0, p.second.to_f64())?
+        let ms = vm_date_component(mut vm, args, 1, p.millisecond.to_f64())?
+        match vm_date_component_i64(se) {
+            Option.Some(v) => mut_se = v,
+            Option.None => valid = false,
+        }
+        match vm_date_component_i64(ms) {
+            Option.Some(v) => mut_ms = v,
+            Option.None => valid = false,
+        }
+    } else {
+        let ms = vm_date_component(mut vm, args, 0, p.millisecond.to_f64())?
+        match vm_date_component_i64(ms) {
+            Option.Some(v) => mut_ms = v,
+            Option.None => valid = false,
+        }
+    }
+    let new_ms = if valid {
+        vm_date_make_ms(mut_y, mut_mo, mut_d, mut_h, mut_mi, mut_se, mut_ms)
+    } else {
+        std.f64.NAN
+    }
+    let key = vm.rt.alloc_string("__raiton_date_ms")?
+    vm_set_property(mut vm, this_val, key, Value.Number(new_ms))?
+    Value.Number(new_ms)
 }
 
 priv fn vm_this_date_ms(mut vm: Vm, this_val: Value) -> f64 fails { JsError } {
@@ -3455,8 +3911,12 @@ priv fn vm_object_tag(mut vm: Vm, v: Value) -> str fails { JsError } {
         Value.Object(_) => {
             if vm.rt.is_array(v) {
                 "Array"
+            } else if vm.rt.is_weak_map(v) {
+                "WeakMap"
             } else if vm.rt.is_map(v) {
                 "Map"
+            } else if vm.rt.is_weak_set(v) {
+                "WeakSet"
             } else if vm.rt.is_set(v) {
                 "Set"
             } else if vm.rt.is_regexp(v) {
@@ -3808,6 +4268,132 @@ priv fn vm_math_minmax(mut vm: Vm, args: Vec<Value>, is_max: bool) -> Value fail
         i = i + 1
     }
     Value.Number(acc)
+}
+
+priv fn vm_asinh(x: f64) -> f64 {
+    if std.f64.is_nan(x) {
+        return std.f64.NAN
+    }
+    let inf = std.f64.from_bits(std.f64.INF)
+    if x == inf {
+        return inf
+    }
+    if x == -inf {
+        return -inf
+    }
+    if x == 0.0 {
+        return x
+    }
+    let ax = std.f64.abs(x)
+    let r = if ax > 1.0e150 {
+        std.f64.ln(ax) + 0.6931471805599453
+    } else {
+        std.f64.ln(ax + std.f64.sqrt(ax * ax + 1.0))
+    }
+    if x < 0.0 {
+        -r
+    } else {
+        r
+    }
+}
+
+priv fn vm_acosh(x: f64) -> f64 {
+    if std.f64.is_nan(x) {
+        return std.f64.NAN
+    }
+    let inf = std.f64.from_bits(std.f64.INF)
+    if x < 1.0 {
+        return std.f64.NAN
+    }
+    if x == inf {
+        return inf
+    }
+    if x > 1.0e150 {
+        return std.f64.ln(x) + 0.6931471805599453
+    }
+    std.f64.ln(x + std.f64.sqrt(x * x - 1.0))
+}
+
+priv fn vm_atanh(x: f64) -> f64 {
+    if std.f64.is_nan(x) {
+        return std.f64.NAN
+    }
+    let inf = std.f64.from_bits(std.f64.INF)
+    if x > 1.0 || x < -1.0 {
+        return std.f64.NAN
+    }
+    if x == 1.0 {
+        return inf
+    }
+    if x == -1.0 {
+        return -inf
+    }
+    if x == 0.0 {
+        return x
+    }
+    0.5 * std.f64.ln((1.0 + x) / (1.0 - x))
+}
+
+priv fn vm_math_extra(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { JsError } {
+    if id == NID_MATH_HYPOT {
+        let acc = 0.0
+        let i: u64 = 0
+        while i < args.len() {
+            let x = vm_to_number(vm, args[i])?
+            if std.f64.is_nan(x) {
+                return Value.Number(std.f64.NAN)
+            }
+            acc = std.f64.hypot(acc, x)
+            i = i + 1
+        }
+        return Value.Number(acc)
+    }
+    if id == NID_MATH_IMUL {
+        let a = vm_to_uint32(vm_math_arg(vm, args, 0)?)
+        let b = vm_to_uint32(vm_math_arg(vm, args, 1)?)
+        let prod = (a & 4294967295) * (b & 4294967295)
+        return Value.Number(vm_sign32(prod & 4294967295).to_f64())
+    }
+    if id == NID_MATH_CLZ32 {
+        let x = vm_to_uint32(vm_math_arg(vm, args, 0)?)
+        if x == 0 {
+            return Value.Number(32.0)
+        }
+        let i: u64 = 0
+        while i < 32 {
+            let bit = (x >> (31 - i)) & 1
+            if bit == 1 {
+                return Value.Number(i.to_f64())
+            }
+            i = i + 1
+        }
+        return Value.Number(32.0)
+    }
+    let x = vm_math_arg(vm, args, 0)?
+    let y = if id == NID_MATH_FROUND {
+        std.f32.to_f64(std.f64.to_f32(x))
+    } else if id == NID_MATH_CBRT {
+        std.f64.cbrt(x)
+    } else if id == NID_MATH_EXPM1 {
+        std.f64.expm1(x)
+    } else if id == NID_MATH_LOG1P {
+        std.f64.log1p(x)
+    } else if id == NID_MATH_SINH {
+        std.f64.sinh(x)
+    } else if id == NID_MATH_COSH {
+        std.f64.cosh(x)
+    } else if id == NID_MATH_TANH {
+        std.f64.tanh(x)
+    } else if id == NID_MATH_ASINH {
+        vm_asinh(x)
+    } else if id == NID_MATH_ACOSH {
+        vm_acosh(x)
+    } else if id == NID_MATH_ATANH {
+        vm_atanh(x)
+    } else {
+        std.f64.NAN
+    }
+    Value.Number(y)
 }
 
 priv fn vm_hex_digit(b: u8) -> Option<u64> {
@@ -5076,6 +5662,9 @@ priv fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () f
 }
 
 priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    if id >= NID_DOM_BASE {
+        return vm_dom_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
     if id == NID_OBJECT_CTOR {
         if args.len() > 0 {
             match args[0] {
@@ -7413,6 +8002,163 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         }
         return vm_array_sort(mut vm, arr, cb, has_cb)?
     }
+    if id == NID_WEAKMAP_CTOR {
+        let m = vm.rt.alloc_weak_map()?
+        vm.rt.set_prototype(m, vm.weak_map_proto)?
+        if args.len() > 0 {
+            let arg = args[0]
+            let skip = match arg {
+                Value.Undefined => true,
+                Value.Null => true,
+                _ => false,
+            }
+            if !skip {
+                let items = vm_iterable_to_array(mut vm, arg)?
+                let n = vm.rt.array_length(items)?
+                let i: u64 = 0
+                while i < n {
+                    let entry = vm.rt.array_get(items, i)?
+                    let k = vm_get_property(mut vm, entry, Value.Number(0.0))?
+                    let v = vm_get_property(mut vm, entry, Value.Number(1.0))?
+                    if !vm_is_object_like(k) {
+                        fail .TypeError
+                    }
+                    vm.rt.map_set(m, k, v)?
+                    i = i + 1
+                }
+            }
+        }
+        return m
+    }
+    if id == NID_WEAKMAP_GET || id == NID_WEAKMAP_SET || id == NID_WEAKMAP_HAS || id == NID_WEAKMAP_DELETE {
+        if !vm.rt.is_weak_map(this_val) {
+            fail .TypeError
+        }
+        let k = if args.len() > 0 { args[0] } else { Value.Undefined }
+        if id == NID_WEAKMAP_SET {
+            if !vm_is_object_like(k) {
+                fail .TypeError
+            }
+            let v = if args.len() > 1 { args[1] } else { Value.Undefined }
+            vm.rt.map_set(this_val, k, v)?
+            return this_val
+        }
+        if !vm_is_object_like(k) {
+            if id == NID_WEAKMAP_HAS || id == NID_WEAKMAP_DELETE {
+                return Value.Boolean(false)
+            }
+            return Value.Undefined
+        }
+        if id == NID_WEAKMAP_GET {
+            match vm.rt.map_lookup(this_val, k)? {
+                Option.Some(v) => return v,
+                Option.None => return Value.Undefined,
+            }
+        }
+        if id == NID_WEAKMAP_HAS {
+            match vm.rt.map_lookup(this_val, k)? {
+                Option.Some(_) => return Value.Boolean(true),
+                Option.None => return Value.Boolean(false),
+            }
+        }
+        return Value.Boolean(vm.rt.map_delete(this_val, k)?)
+    }
+    if id == NID_WEAKSET_CTOR {
+        let st = vm.rt.alloc_weak_set()?
+        vm.rt.set_prototype(st, vm.weak_set_proto)?
+        if args.len() > 0 {
+            let arg = args[0]
+            let skip = match arg {
+                Value.Undefined => true,
+                Value.Null => true,
+                _ => false,
+            }
+            if !skip {
+                let vals = vm_iterable_to_array(mut vm, arg)?
+                let n = vm.rt.array_length(vals)?
+                let i: u64 = 0
+                while i < n {
+                    let v = vm.rt.array_get(vals, i)?
+                    if !vm_is_object_like(v) {
+                        fail .TypeError
+                    }
+                    vm.rt.set_add(st, v)?
+                    i = i + 1
+                }
+            }
+        }
+        return st
+    }
+    if id == NID_WEAKSET_ADD || id == NID_WEAKSET_HAS || id == NID_WEAKSET_DELETE {
+        if !vm.rt.is_weak_set(this_val) {
+            fail .TypeError
+        }
+        let v = if args.len() > 0 { args[0] } else { Value.Undefined }
+        if id == NID_WEAKSET_ADD {
+            if !vm_is_object_like(v) {
+                fail .TypeError
+            }
+            vm.rt.set_add(this_val, v)?
+            return this_val
+        }
+        if !vm_is_object_like(v) {
+            return Value.Boolean(false)
+        }
+        if id == NID_WEAKSET_HAS {
+            return Value.Boolean(vm.rt.set_has(this_val, v)?)
+        }
+        return Value.Boolean(vm.rt.set_delete(this_val, v)?)
+    }
+    if id == NID_PROMISE_ANY {
+        return vm_promise_combine(mut vm, args, 2)?
+    }
+    if id == NID_PROMISE_ALLSETTLED {
+        return vm_promise_combine(mut vm, args, 3)?
+    }
+    if id == NID_PROMISE_ANY_FULFILL {
+        return vm_promise_any_handler(mut vm, this_val, args, false)?
+    }
+    if id == NID_PROMISE_ANY_REJECT {
+        return vm_promise_any_handler(mut vm, this_val, args, true)?
+    }
+    if id == NID_PROMISE_SETTLE_FULFILL {
+        return vm_promise_settle_handler(mut vm, this_val, args, false)?
+    }
+    if id == NID_PROMISE_SETTLE_REJECT {
+        return vm_promise_settle_handler(mut vm, this_val, args, true)?
+    }
+    if id == NID_AGGREGATEERROR_CTOR {
+        let errors = vm_new_array(mut vm)?
+        if args.len() > 0 {
+            let e = args[0]
+            let skip = match e {
+                Value.Undefined => true,
+                Value.Null => true,
+                _ => false,
+            }
+            if !skip {
+                errors = vm_iterable_to_array(mut vm, e)?
+            }
+        }
+        let text = if args.len() > 1 {
+            match args[1] {
+                Value.Undefined => "",
+                _ => {
+                    let mv = vm_to_string_value(mut vm, args[1])?
+                    vm_to_key(vm, mv)?
+                }
+            }
+        } else {
+            ""
+        }
+        return vm_make_aggregate_error(mut vm, errors, text)?
+    }
+    if id >= NID_MATH_HYPOT && id <= NID_MATH_ATANH {
+        return vm_math_extra(mut vm, id, args)?
+    }
+    if id >= NID_DATE_SETTIME && id <= NID_DATE_SETUTCFULLYEAR {
+        return vm_date_set_apply(mut vm, id, this_val, args)?
+    }
     fail .Unsupported { feature: "native function" }
 }
 
@@ -8014,6 +8760,15 @@ priv fn vm_sync_roots(mut vm: Vm) {
     vm.rt.push_host_root(vm.iterator_proto)
     vm.rt.push_host_root(vm.date_proto)
     vm.rt.push_host_root(vm.promise_proto)
+    vm.rt.push_host_root(vm.aggregate_error_proto)
+    vm.rt.push_host_root(vm.weak_map_proto)
+    vm.rt.push_host_root(vm.weak_set_proto)
+    vm.rt.push_host_root(vm.dom_wrappers)
+    let dpi: u64 = 0
+    while dpi < vm.dom_protos.len() {
+        vm.rt.push_host_root(vm.dom_protos[dpi].1)
+        dpi = dpi + 1
+    }
     let mqi: u64 = 0
     while mqi < vm.microtasks.len() {
         let j = vm.microtasks[mqi]
@@ -8186,7 +8941,7 @@ pub fn Vm.run(mut vm: Vm) -> Value fails { JsError } {
         Result.Ok(v) => {
             vm.job_roots.clear()
             vm.job_roots.push(v)
-            let cp_res: Result<u64, JsError> = try vm_run_microtasks(mut vm)
+            let cp_res: Result<u64, JsError> = try vm_checkpoint(mut vm)
             vm.job_roots.clear()
             vm.rt.reset_gc_roots()
             cp_res?
@@ -8207,7 +8962,7 @@ pub fn Vm.run(mut vm: Vm) -> Value fails { JsError } {
 }
 
 pub fn Vm.run_microtask_checkpoint(mut vm: Vm) -> u64 fails { JsError } {
-    vm_run_microtasks(mut vm)?
+    vm_checkpoint(mut vm)?
 }
 
 pub fn Vm.advance_time(mut vm: Vm, by_ms: u64) -> u64 fails { JsError } {
@@ -8251,7 +9006,7 @@ pub fn Vm.advance_time(mut vm: Vm, by_ms: u64) -> u64 fails { JsError } {
                     vm.timers[mut_idx].args = Vec.new<Value>()
                 }
                 let _ = vm_call_sync(mut vm, cb, Value.Undefined, targs)?
-                let _ = vm_run_microtasks(mut vm)?
+                let _ = vm_checkpoint(mut vm)?
                 fired = fired + 1
                 if fired >= MAX_MICROTASKS_PER_CHECKPOINT {
                     fail .ResourceLimit { kind: "timers", limit: MAX_MICROTASKS_PER_CHECKPOINT }
@@ -8287,7 +9042,7 @@ pub fn Vm.run_next_task(mut vm: Vm) -> bool fails { JsError } {
         Option.None => false,
         Option.Some(job) => {
             vm_run_microtask_job(mut vm, job)?
-            let _ = vm_run_microtasks(mut vm)?
+            let _ = vm_checkpoint(mut vm)?
             true
         }
     }
@@ -8479,6 +9234,38 @@ pub fn bench_destructure_js(mut b: std.perf.Bencher) -> u64 {
 
 pub fn bench_iter_js(mut b: std.perf.Bencher) -> u64 {
     let src = r#"let sum = 0; for (let i = 0; i < 20; i++) { for (let x of [1, 2, 3, 4]) { sum += x; } } let m = new Map([[1, 'a'], [2, 'b']]); let s = 0; for (const pair of m) { s += pair[1].length; } let out = Array.from([3, 1, 2].values()).map(function(x) { return x * 2; }); let flat = [1, [2, [3]]].flat(2); return sum + s + out.length + flat.length;"#
+    let acc: u64 = 0
+    let script_opt: Option<Script> = try parse_script(src)
+    match script_opt {
+        Option.Some(script) => {
+            let bc_opt: Option<Bytecode> = try compile_script(script)
+            match bc_opt {
+                Option.Some(bc) => {
+                    while b.step() {
+                        let vm_opt: Option<Vm> = try Vm.default(bc)
+                        match vm_opt {
+                            Option.Some(vm) => {
+                                let res: Option<Value> = try vm.run()
+                                match res {
+                                    Option.Some(Value.Number(n)) => acc = acc.wrapping_add(n.to_u64()),
+                                    Option.Some(_) => acc = acc.wrapping_add(1),
+                                    Option.None => acc = acc.wrapping_add(2),
+                                }
+                            }
+                            Option.None => acc = acc.wrapping_add(3),
+                        }
+                    }
+                }
+                Option.None => acc = acc.wrapping_add(4),
+            }
+        }
+        Option.None => acc = acc.wrapping_add(5),
+    }
+    acc.black_box()
+}
+
+pub fn bench_weak_js(mut b: std.perf.Bencher) -> u64 {
+    let src = "let wm = new WeakMap(); let key = {}; let sum = 0; for (let i = 0; i < 20; i++) { let k = {}; wm.set(k, i); wm.set(key, i); sum += wm.get(key); } return sum + (wm.has(key) ? 1 : 0);"
     let acc: u64 = 0
     let script_opt: Option<Script> = try parse_script(src)
     match script_opt {
@@ -9061,7 +9848,7 @@ test "vm Math and JSON" {
     assert vm_eval_num("return Math.floor(2.9) + Math.ceil(2.1) + Math.abs(-4) + Math.round(2.5) + Math.trunc(-2.9);")? == 10.0
     assert vm_eval_num("return Math.max(1, 5, 3) + Math.min(1, 5, -3) + Math.pow(2, 10) + Math.sqrt(9);")? == 1029.0
     assert vm_eval_bool("return Math.log(Math.E) > 0.99 && Math.log2(8) === 3 && Math.log10(100) === 2 && Math.exp(0) === 1 && Math.sin(0) === 0 && Math.cos(0) === 1 && Math.sign(-3) === -1;")?
-    assert vm_eval_bool("return Math.PI > 3.14 && Math.PI < 3.15 && Math.SQRT2 > 1.4 && Math.E > 2.7 && Math.hypot === undefined;")?
+    assert vm_eval_bool("return Math.PI > 3.14 && Math.PI < 3.15 && Math.SQRT2 > 1.4 && Math.E > 2.7 && Math.hypot(3, 4) === 5;")?
     assert vm_eval_bool("let a = Math.random(); let b = Math.random(); return a >= 0 && a < 1 && b >= 0 && b < 1 && a !== b;")?
     assert vm_eval_bool("let o = JSON.parse('{\"a\":1,\"b\":[true,null,\"x\"]}'); return o.a === 1 && o.b[0] === true && o.b[1] === null && o.b[2] === 'x';")?
     assert vm_eval_bool(r#"return JSON.parse('"x\\n\\u0041"') === 'x' + String.fromCharCode(10) + 'A' && JSON.parse('"\\ud83d\\ude00"').length === 4;"#)?
@@ -9408,6 +10195,64 @@ test "vm event loop timers and host tasks" {
     }
     let q = vmm.global_get("called")?
     let _ = q
+}
+
+test "vm WeakMap and WeakSet" {
+    assert vm_eval_bool("let k = {}; let wm = new WeakMap([[k, 5]]); wm.set({}, 9); return wm.get(k) === 5 && wm.has(k) && !wm.has({}) && wm.delete(k) === true && wm.get(k) === undefined && wm.has(k) === false;")?
+    assert vm_eval_bool("let k1 = {}; let k2 = {}; let wm = new WeakMap(); wm.set(k1, 'a'); wm.set(k2, 'b'); wm.set(k1, 'c'); return wm.get(k1) === 'c' && wm.get(k2) === 'b' && wm.set(k1, 'd') === wm;")?
+    assert vm_eval_bool("let wm = new WeakMap(); try { wm.set(1, 2); return false; } catch (e) { return e instanceof TypeError; }")?
+    assert vm_eval_bool("let wm = new WeakMap(); return wm.get(1) === undefined && wm.has('x') === false && wm.delete(null) === false;")?
+    assert vm_eval_bool("return Object.prototype.toString.call(new WeakMap()) === '[object WeakMap]' && Object.prototype.toString.call(new WeakSet()) === '[object WeakSet]';")?
+    assert vm_eval_bool("try { Map.prototype.get.call(new WeakMap(), {}); return false; } catch (e) { return e instanceof TypeError; }")?
+    assert vm_eval_bool("try { WeakMap.prototype.get.call(new Map(), {}); return false; } catch (e) { return e instanceof TypeError; }")?
+    assert vm_eval_bool("let a = {}; let ws = new WeakSet([a]); return ws.has(a) && ws.add({}) === ws && ws.delete(a) && !ws.has(a);")?
+    assert vm_eval_bool("let ws = new WeakSet(); try { ws.add(1); return false; } catch (e) { return e instanceof TypeError; }")?
+    assert vm_eval_bool("let ws = new WeakSet(); return ws.has(1) === false && ws.delete(1) === false;")?
+    assert vm_eval_bool("try { WeakSet.prototype.add.call(new Set(), {}); return false; } catch (e) { return e instanceof TypeError; }")?
+    assert vm_eval_bool("let ws = new WeakSet({ [Symbol.iterator]: function() { return [{}][Symbol.iterator](); } }); return true;")?
+    // Ephemeron GC: unrooted keys and their values are collected under heap pressure.
+    let cfg = RuntimeConfig.new(65536, 64, 65536, 65536, 4096)
+    assert vm_eval_num_with(cfg, "let wm = new WeakMap(); for (let i = 0; i < 600; i++) { wm.set({ v: i }, { w: i }); } return 1;")? == 1.0
+    assert vm_eval_num_with(cfg, "let ws = new WeakSet(); for (let i = 0; i < 600; i++) { ws.add({ v: i }); } return 1;")? == 1.0
+    // A rooted key keeps its weakly held value alive across collections.
+    assert vm_eval_num_with(cfg, "let key = {}; let wm = new WeakMap(); wm.set(key, { x: 7 }); for (let i = 0; i < 300; i++) { let t = { a: i }; } return wm.get(key).x;")? == 7.0
+}
+
+test "vm Promise any allSettled and AggregateError" {
+    assert vm_global_str("var out = ''; Promise.any([Promise.reject('a'), 'b', 'c']).then(function(v) { out = v; });", "out")? == "b"
+    assert vm_global_str("var out = ''; Promise.any([Promise.reject('x'), Promise.reject('y')]).catch(function(e) { out = (e instanceof AggregateError ? 'ae' : 'no') + ':' + e.errors.join(','); });", "out")? == "ae:x,y"
+    assert vm_global_str("var out = ''; Promise.any([]).catch(function(e) { out = (e instanceof AggregateError) + ':' + e.errors.length; });", "out")? == "true:0"
+    assert vm_global_str("var out = ''; Promise.allSettled([1, Promise.reject('no')]).then(function(a) { out = a.length + ':' + a[0].status + ':' + a[0].value + ':' + a[1].status + ':' + a[1].reason; });", "out")? == "2:fulfilled:1:rejected:no"
+    assert vm_global_num("var out = 0; Promise.allSettled([]).then(function(a) { out = a.length; });", "out")? == 0.0
+    assert vm_global_str("var out = ''; Promise.any(3).catch(function(e) { out = e instanceof TypeError ? 'type' : 'other'; });", "out")? == "type"
+    assert vm_global_str("var out = ''; Promise.allSettled(3).catch(function(e) { out = e instanceof TypeError ? 'type' : 'other'; });", "out")? == "type"
+    assert vm_eval_bool("let e = new AggregateError([1,2], 'm'); return e instanceof AggregateError && e instanceof Error && e.name === 'AggregateError' && e.message === 'm' && e.errors.length === 2 && e.errors[1] === 2 && String(e).indexOf('AggregateError: m') === 0;")?
+    assert vm_eval_bool("let e = new AggregateError([], ''); return e instanceof AggregateError && e.errors.length === 0 && String(e) === 'AggregateError';")?
+}
+
+test "vm Math helper methods" {
+    assert vm_eval_bool("return Math.hypot(3, 4) === 5 && Math.hypot() === 0 && Math.hypot(3, 4, 12) === 13 && Math.imul(0xffffffff, 5) === -5 && Math.imul(2, 3) === 6;")?
+    assert vm_eval_bool("return Math.clz32(0) === 32 && Math.clz32(1) === 31 && Math.clz32(8) === 28 && Math.fround(1.1) !== 1.1 && Math.fround(1.5) === 1.5;")?
+    assert vm_eval_bool("return Math.abs(Math.cbrt(27) - 3) < 1e-12 && Math.cbrt(-8) === -2 && Math.expm1(0) === 0 && Math.log1p(0) === 0;")?
+    assert vm_eval_bool("return Math.sinh(0) === 0 && Math.cosh(0) === 1 && Math.tanh(0) === 0 && Math.asinh(0) === 0 && Math.acosh(1) === 0 && Math.atanh(0) === 0;")?
+    assert vm_eval_bool("return Math.asinh(1) > 0.88 && Math.asinh(1) < 0.89 && Math.acosh(2) > 1.31 && Math.acosh(2) < 1.32 && Math.atanh(0.5) > 0.54 && Math.atanh(0.5) < 0.55;")?
+    assert vm_eval_bool("return Number.isNaN(Math.acosh(0.5)) && Number.isNaN(Math.atanh(2)) && Math.hypot(Infinity, 3) === Infinity && Math.atanh(1) === Infinity;")?
+}
+
+test "vm Date setters" {
+    assert vm_eval_bool("let d = new Date(0); let r = d.setUTCHours(5, 30, 15, 250); return r === d.getTime() && r === (5 * 3600000 + 30 * 60000 + 15000 + 250);")?
+    assert vm_eval_str("let d = new Date(0); d.setUTCFullYear(2023, 10, 14); d.setUTCHours(22, 13, 20, 0); return d.toISOString();")? == "2023-11-14T22:13:20.000Z"
+    assert vm_eval_num("let d = new Date(0); d.setTime(1234); return d.getTime();")? == 1234.0
+    assert vm_eval_str("let d = new Date(0); d.setMonth(12); return d.toISOString();")? == "1971-01-01T00:00:00.000Z"
+    assert vm_eval_num("let d = new Date(0); d.setUTCMonth(0, 32); return d.getUTCDate() + d.getUTCMonth() * 100;")? == 101.0
+    assert vm_eval_str("let d = new Date(2023, 10, 14, 22, 13, 20); d.setUTCMilliseconds(123); return d.toISOString();")? == "2023-11-14T22:13:20.123Z"
+    assert vm_eval_str("let d = new Date(2023, 10, 14, 22, 13, 20); d.setUTCSeconds(5, 500); d.setUTCMinutes(7); return d.toISOString();")? == "2023-11-14T22:07:05.500Z"
+    assert vm_eval_num("let d = new Date(0); let r = d.setFullYear(2020); return d.getFullYear() * 10000 + (r === d.getTime() ? 1 : 0);")? == 20200001.0
+    assert vm_eval_num("let d = new Date(1700000000000); d.setUTCDate(1); return d.getUTCDate() * 10000000000 + d.getUTCMonth() * 100000000 + d.getUTCFullYear();")? == 11000002023.0
+    assert vm_eval_bool("let d = new Date(NaN); let r = d.setHours(1); return Number.isNaN(r) && Number.isNaN(d.getTime());")?
+    assert vm_eval_bool("let d = new Date(NaN); d.setFullYear(2020); return d.getUTCFullYear() === 2020 && d.getUTCMonth() === 0 && d.getUTCDate() === 1 && d.getUTCHours() === 0;")?
+    assert vm_eval_bool("let d = new Date(0); let r = d.setTime('nope'); return Number.isNaN(r) && Number.isNaN(d.getTime());")?
+    assert vm_eval_bool("try { Date.prototype.setHours.call({}, 1); return false; } catch (e) { return e instanceof TypeError; }")?
 }
 
 

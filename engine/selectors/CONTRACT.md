@@ -5,10 +5,21 @@ Specs: Selectors Level 4 (§6 grammar/whitespace rules, §15
 specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
 
 - Inputs: component-value lists (CSS preludes) or selector strings
-  (`parse_selector_list_str`); a `raiton.dom.Document` + element id.
+  (`parse_selector_list_str`); a `raiton.dom.Document` + element id
+  (or a scoping root node id for scoped queries).
 - Outputs: `SelectorList` of `ComplexSelector`s (compounds +
   combinators), `AnPlusB`, `PseudoArg`; query results are element
   ids in document (preorder) order; specificity `(a, b, c)` tuples.
+- Scoped queries (M4d slice 4, `query.blood`):
+  `query_selector_all_scoped(d, root, selector) -> Vec<u64>` and
+  `query_selector_scoped(d, root, selector) -> Option<u64>` return
+  matching descendants of `root` in tree order (the root itself is
+  excluded for Element roots). `:scope` matches the element root for
+  Element roots, the document element for Document roots, and nothing
+  for other roots (e.g. DocumentFragment). `query_selector_all(d, selector)`
+  and `query_selector(d, selector)` delegate with the document root.
+  `query.blood` was split from `match.blood` in the same namespace to keep
+  file sizes bounded.
 - Errors: `None` from parsers = invalid selector (whole list
   invalid per spec). Matching is total: unknown ids match nothing.
 - Ownership: AST owns its strings/vectors; matcher borrows the
@@ -33,5 +44,6 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   not implemented (parse valid, match false/none).
 - Required tests: grammar/whitespace validity cases, An+B forms,
   attribute operators/modifiers, structural/logical/:has counts,
-  spec specificity examples, seeded determinism property.
+  spec specificity examples, scoped query/`:scope` test in `query.blood`,
+  seeded determinism property.
   WPT selectors/ browser suite NOTRUN (full runner pending).

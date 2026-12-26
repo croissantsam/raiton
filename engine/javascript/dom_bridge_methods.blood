@@ -1,0 +1,571 @@
+namespace raiton.javascript
+
+// DOM bridge: EventTarget dispatch, method handlers, innerHTML setter,
+// and dynamic member dispatch entry (split from dom_bridge.blood).
+
+priv fn dom_dispatch_path(mut vm: Vm, target: u64) -> Vec<u64> {
+    let path = Vec.new<u64>()
+    let cur: Option<u64> = Option.Some(target)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                path.push(id)
+                cur = dom_parent_of(mut vm, id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    path
+}
+
+priv fn dom_dispatch_event(mut vm: Vm, this_val: Value, ev: Value) -> Value fails { JsError } {
+    let target_id = dom_require_this_node(mut vm, this_val)?
+    let ev_type = match dom_event_value(mut vm, ev, EV_TYPE)? {
+        Value.String(_) => vm_to_key(vm, dom_event_value(mut vm, ev, EV_TYPE)?)?,
+        _ => "",
+    }
+    let path = dom_dispatch_path(mut vm, target_id)
+    vm_hidden_set(mut vm, ev, EV_TARGET, this_val)?
+    vm_hidden_set(mut vm, ev, EV_CURRENT, Value.Null)?
+    vm_hidden_set(mut vm, ev, EV_PHASE, Value.Number(0.0))?
+    dom_event_set_flag(mut vm, ev, EV_STOP, false)?
+    dom_event_set_flag(mut vm, ev, EV_STOP_IMM, false)?
+
+    // Capture pass: root -> target.
+    let i = path.len()
+    let reached_target = false
+    while i > 0 {
+        if dom_event_flag(mut vm, ev, EV_STOP)? || dom_event_flag(mut vm, ev, EV_STOP_IMM)? {
+            break
+        }
+        i = i - 1
+        let nid = path[i]
+        let w = dom_wrap_node(mut vm, nid)?
+        let phase = if nid == target_id { 2.0 } else { 1.0 }
+        dom_invoke_listeners(mut vm, w, ev, ev_type, true, phase)?
+        if nid == target_id {
+            reached_target = true
+        }
+    }
+
+    if reached_target {
+        if !dom_event_flag(mut vm, ev, EV_STOP_IMM)? {
+            let tw = dom_wrap_node(mut vm, target_id)?
+            dom_invoke_listeners(mut vm, tw, ev, ev_type, false, 2.0)?
+        }
+        if dom_event_flag(mut vm, ev, EV_BUBBLES)? && !dom_event_flag(mut vm, ev, EV_STOP)? && !dom_event_flag(mut vm, ev, EV_STOP_IMM)? {
+            let j = 1
+            while j < path.len() {
+                if dom_event_flag(mut vm, ev, EV_STOP)? || dom_event_flag(mut vm, ev, EV_STOP_IMM)? {
+                    break
+                }
+                let nid2 = path[j]
+                let w2 = dom_wrap_node(mut vm, nid2)?
+                dom_invoke_listeners(mut vm, w2, ev, ev_type, false, 3.0)?
+                j = j + 1
+            }
+        }
+    }
+
+    let prevented = dom_event_flag(mut vm, ev, EV_DEFAULT)?
+    vm_hidden_set(mut vm, ev, EV_CURRENT, Value.Null)?
+    vm_hidden_set(mut vm, ev, EV_PHASE, Value.Number(0.0))?
+    dom_event_set_flag(mut vm, ev, EV_STOP, false)?
+    dom_event_set_flag(mut vm, ev, EV_STOP_IMM, false)?
+    Value.Boolean(!prevented)
+}
+
+priv fn dom_composed_path(mut vm: Vm, ev: Value) -> Value fails { JsError } {
+    let ids = Vec.new<u64>()
+    let t = dom_event_value(mut vm, ev, EV_TARGET)?
+    if vm_is_object_like(t) {
+        match dom_node_id(mut vm, t)? {
+            Option.Some(tid) => {
+                let cur: Option<u64> = Option.Some(tid)
+                let guard: u64 = 0
+                while guard < 1000000 {
+                    match cur {
+                        Option.Some(id) => {
+                            ids.push(id)
+                            cur = dom_parent_of(mut vm, id)
+                        }
+                        Option.None => break,
+                    }
+                    guard = guard + 1
+                }
+            }
+            Option.None => {}
+        }
+    }
+    dom_wrap_array(mut vm, ids)?
+}
+
+priv fn dom_query_all_ids(mut vm: Vm, root: u64, selector: raiton.selectors.SelectorList) -> Vec<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let ids = raiton.selectors.query_selector_all_scoped(d, root, selector)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            ids
+        }
+        Option.None => Vec.new<u64>(),
+    }
+}
+
+priv fn dom_query_one_id(mut vm: Vm, root: u64, selector: raiton.selectors.SelectorList) -> Option<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let found = raiton.selectors.query_selector_scoped(d, root, selector)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            found
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    if iface == "MutationObserver" {
+        return dom_mo_method_call(mut vm, name, this_val, args)?
+    }
+    if iface == "NodeList" || iface == "HTMLCollection" {
+        return dom_collection_method_call(mut vm, iface, name, this_val, args)?
+    }
+    // EventTarget.
+    if name == "addEventListener" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        let _ = id
+        let ltype = dom_arg_str(mut vm, args, 0)?
+        let cb = dom_arg(args, 1)
+        let opts = dom_capture_option(mut vm, args, 2)?
+        dom_add_listener(mut vm, this_val, ltype, cb, opts.0, opts.1)?
+        return Value.Undefined
+    }
+    if name == "removeEventListener" {
+        let id2 = dom_require_this_node(mut vm, this_val)?
+        let _ = id2
+        let ltype = dom_arg_str(mut vm, args, 0)?
+        let cb = dom_arg(args, 1)
+        let opts = dom_capture_option(mut vm, args, 2)?
+        dom_remove_listener(mut vm, this_val, ltype, cb, opts.0)?
+        return Value.Undefined
+    }
+    if name == "dispatchEvent" {
+        let ev = dom_require_event(mut vm, args, 0)?
+        return dom_dispatch_event(mut vm, this_val, ev)?
+    }
+
+    // Event.
+    if name == "preventDefault" {
+        if !dom_is_event(mut vm, this_val)? {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        if dom_event_flag(mut vm, this_val, EV_CANCELABLE)? {
+            dom_event_set_flag(mut vm, this_val, EV_DEFAULT, true)?
+        }
+        return Value.Undefined
+    }
+    if name == "stopPropagation" {
+        if !dom_is_event(mut vm, this_val)? {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        dom_event_set_flag(mut vm, this_val, EV_STOP, true)?
+        return Value.Undefined
+    }
+    if name == "stopImmediatePropagation" {
+        if !dom_is_event(mut vm, this_val)? {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        dom_event_set_flag(mut vm, this_val, EV_STOP, true)?
+        dom_event_set_flag(mut vm, this_val, EV_STOP_IMM, true)?
+        return Value.Undefined
+    }
+    if name == "composedPath" {
+        if !dom_is_event(mut vm, this_val)? {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        return dom_composed_path(mut vm, this_val)?
+    }
+
+    // Node.
+    if name == "appendChild" {
+        let parent = dom_require_this_node(mut vm, this_val)?
+        let child = dom_require_arg_node(mut vm, args, 0)?
+        dom_op_insert_before(mut vm, parent, child, Option.None)?
+        return dom_wrap_node(mut vm, child)?
+    }
+    if name == "insertBefore" {
+        let parent = dom_require_this_node(mut vm, this_val)?
+        let child = dom_require_arg_node(mut vm, args, 0)?
+        let refv = dom_arg(args, 1)
+        let reference: Option<u64> = match refv {
+            Value.Null => Option.None,
+            Value.Undefined => Option.None,
+            _ => match dom_node_id(mut vm, refv)? {
+                Option.Some(r) => Option.Some(r),
+                Option.None => {
+                    let ex = dom_type_error(mut vm, "Reference is not a Node.")?
+                    fail .Thrown { value: ex }
+                }
+            },
+        }
+        dom_op_insert_before(mut vm, parent, child, reference)?
+        return dom_wrap_node(mut vm, child)?
+    }
+    if name == "removeChild" {
+        let parent = dom_require_this_node(mut vm, this_val)?
+        let child = dom_require_arg_node(mut vm, args, 0)?
+        dom_op_remove_child(mut vm, parent, child)?
+        return dom_wrap_node(mut vm, child)?
+    }
+    if name == "replaceChild" {
+        let parent = dom_require_this_node(mut vm, this_val)?
+        let new_node = dom_require_arg_node(mut vm, args, 0)?
+        let old_node = dom_require_arg_node(mut vm, args, 1)?
+        if new_node == old_node {
+            return dom_wrap_node(mut vm, old_node)?
+        }
+        let ok_parent = match dom_parent_of(mut vm, old_node) {
+            Option.Some(p) => p == parent,
+            Option.None => false,
+        }
+        if !ok_parent {
+            let ex = dom_make_exception(mut vm, "NotFoundError", "The node was not found.")?
+            fail .Thrown { value: ex }
+        }
+        dom_op_insert_before(mut vm, parent, new_node, Option.Some(old_node))?
+        dom_op_remove_child(mut vm, parent, old_node)?
+        return dom_wrap_node(mut vm, old_node)?
+    }
+    if name == "cloneNode" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        let deep = dom_arg_bool(mut vm, args, 0)?
+        let nid = dom_op_clone_node(mut vm, id, deep)?
+        return dom_wrap_node(mut vm, nid)?
+    }
+    if name == "hasChildNodes" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        return Value.Boolean(!dom_children_of(mut vm, id).is_empty())
+    }
+    if name == "contains" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        let other = dom_arg(args, 0)
+        match other {
+            Value.Null => return Value.Boolean(false),
+            Value.Undefined => return Value.Boolean(false),
+            _ => {}
+        }
+        match dom_node_id(mut vm, other)? {
+            Option.Some(target) => {
+                let cur: Option<u64> = Option.Some(target)
+                let guard: u64 = 0
+                while guard < 1000000 {
+                    match cur {
+                        Option.Some(c) => {
+                            if c == id {
+                                return Value.Boolean(true)
+                            }
+                            cur = dom_parent_of(mut vm, c)
+                        }
+                        Option.None => break,
+                    }
+                    guard = guard + 1
+                }
+                return Value.Boolean(false)
+            }
+            Option.None => {
+                let ex = dom_type_error(mut vm, "Argument is not a Node.")?
+                fail .Thrown { value: ex }
+            }
+        }
+    }
+    if name == "getRootNode" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        let cur = id
+        let guard: u64 = 0
+        while guard < 1000000 {
+            match dom_parent_of(mut vm, cur) {
+                Option.Some(p) => cur = p,
+                Option.None => break,
+            }
+            guard = guard + 1
+        }
+        return dom_wrap_node(mut vm, cur)?
+    }
+
+    // Element.
+    if name == "getAttribute" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        match dom_get_attribute_of(mut vm, id, aname) {
+            Option.Some(s) => return vm.rt.alloc_string(s)?,
+            Option.None => return Value.Null,
+        }
+    }
+    if name == "setAttribute" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        if aname.len() == 0 {
+            let ex = dom_make_exception(mut vm, "InvalidCharacterError", "Empty attribute name.")?
+            fail .Thrown { value: ex }
+        }
+        let aval = dom_arg_str(mut vm, args, 1)?
+        dom_op_set_attribute(mut vm, id, aname, aval)?
+        dom_inline_attribute_changed(mut vm, this_val, aname, true, aval)?
+        return Value.Undefined
+    }
+    if name == "removeAttribute" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        let had_attr = match dom_get_attribute_of(mut vm, id, aname) {
+            Option.Some(_) => true,
+            Option.None => false,
+        }
+        dom_op_remove_attribute(mut vm, id, aname)?
+        if had_attr {
+            dom_inline_attribute_changed(mut vm, this_val, aname, false, "")?
+        }
+        return Value.Undefined
+    }
+    if name == "hasAttribute" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        return Value.Boolean(dom_get_attribute_of(mut vm, id, aname).is_some())
+    }
+    if name == "remove" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        match dom_parent_of(mut vm, id) {
+            Option.Some(p) => dom_op_remove_child(mut vm, p, id)?,
+            Option.None => {}
+        }
+        return Value.Undefined
+    }
+
+    // Document.
+    if name == "createElement" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let tag = dom_arg_str(mut vm, args, 0)?
+        if tag.len() == 0 {
+            let ex = dom_make_exception(mut vm, "InvalidCharacterError", "Empty tag name.")?
+            fail .Thrown { value: ex }
+        }
+        let eid = dom_op_create_element(mut vm, tag)?
+        return dom_wrap_node(mut vm, eid)?
+    }
+    if name == "createTextNode" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let data = dom_arg_str(mut vm, args, 0)?
+        let tid = dom_op_create_text_node(mut vm, data)?
+        return dom_wrap_node(mut vm, tid)?
+    }
+    if name == "createComment" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let data = dom_arg_str(mut vm, args, 0)?
+        let cid = dom_op_create_comment(mut vm, data)?
+        return dom_wrap_node(mut vm, cid)?
+    }
+    if name == "createDocumentFragment" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let fid = dom_op_create_fragment(mut vm)?
+        return dom_wrap_node(mut vm, fid)?
+    }
+    if name == "getElementById" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let wanted = dom_arg_str(mut vm, args, 0)?
+        return dom_null_or_wrap(mut vm, dom_get_element_by_id_of(mut vm, wanted))?
+    }
+    if name == "getElementsByTagName" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        let kind = dom_node_kind_of(mut vm, id)
+        if kind != "document" && kind != "element" {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        let tag = dom_arg_str(mut vm, args, 0)?
+        return dom_live_get_elements_by_tag_name(mut vm, this_val, id, tag)?
+    }
+    // ParentNode selector queries (Document, DocumentFragment, Element).
+    if name == "querySelector" || name == "querySelectorAll" {
+        let root = dom_require_this_node(mut vm, this_val)?
+        let kind = dom_node_kind_of(mut vm, root)
+        if kind != "document" && kind != "documentfragment" && kind != "element" {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        let sel_text = dom_arg_str(mut vm, args, 0)?
+        let parsed = raiton.selectors.parse_selector_list_str(sel_text)
+        let selector = match parsed {
+            Option.Some(list) => list,
+            Option.None => {
+                let ex = dom_make_exception(mut vm, "SyntaxError", "Invalid selector.")?
+                fail .Thrown { value: ex }
+            }
+        }
+        if name == "querySelector" {
+            let found = dom_query_one_id(mut vm, root, selector)
+            return dom_null_or_wrap(mut vm, found)?
+        }
+        let ids = dom_query_all_ids(mut vm, root, selector)
+        return dom_wrap_static_nodelist(mut vm, ids)?
+    }
+    fail .Unsupported { feature: "dom method" }
+}
+
+// ---------- innerHTML setter ----------
+
+priv fn dom_set_inner_html(mut vm: Vm, target: u64, html: str) -> () fails { JsError } {
+    let parsed: Result<raiton.dom.Document, raiton.html.TokenizeError> = try raiton.dom.parse_document(html)
+    let src = match parsed {
+        Result.Ok(d) => d,
+        Result.Err(_) => return (),
+    }
+    let order = src.preorder(src.root())
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let frag = mut_d.create_document_fragment()
+            let mappings = Vec.new<(u64, u64)>()
+            let failure: Option<raiton.dom.DomError> = Option.None
+            let i = 1
+            while i < order.len() {
+                if failure.is_some() {
+                    break
+                }
+                let sid = order[i]
+                let skind = src.node_kind(sid)
+                let created: u64 = frag
+                let skip_node = false
+                if skind == "element" {
+                    let tag = match src.tag_name(sid) {
+                        Option.Some(t) => t,
+                        Option.None => "",
+                    }
+                    created = mut_d.create_element(tag)
+                    let attrs = src.attributes_of(sid)
+                    let ai = 0
+                    while ai < attrs.len() {
+                        let r: Result<(), raiton.dom.DomError> = try mut_d.set_attribute(created, attrs[ai].0.clone(), attrs[ai].1.clone())
+                        match r {
+                            Result.Ok(_) => {}
+                            Result.Err(e) => {
+                                failure = Option.Some(e)
+                                break
+                            }
+                        }
+                        ai = ai + 1
+                    }
+                } else if skind == "text" {
+                    let data = match src.character_data(sid) {
+                        Option.Some(t) => t,
+                        Option.None => "",
+                    }
+                    created = mut_d.create_text_node(data)
+                } else if skind == "comment" {
+                    let data = match src.character_data(sid) {
+                        Option.Some(t) => t,
+                        Option.None => "",
+                    }
+                    created = mut_d.create_comment(data)
+                } else {
+                    skip_node = true
+                }
+                if failure.is_none() && !skip_node {
+                    let parent_sid = src.parent_of(sid)
+                    let parent_t: u64 = frag
+                    match parent_sid {
+                        Option.Some(ps) => {
+                            let pi = 0
+                            while pi < mappings.len() {
+                                if mappings[pi].0 == ps {
+                                    parent_t = mappings[pi].1
+                                }
+                                pi = pi + 1
+                            }
+                        }
+                        Option.None => {}
+                    }
+                    let ap: Result<(), raiton.dom.DomError> = try mut_d.append_child(parent_t, created)
+                    match ap {
+                        Result.Ok(_) => mappings.push((sid, created)),
+                        Result.Err(e) => failure = Option.Some(e),
+                    }
+                }
+                i = i + 1
+            }
+            if failure.is_none() {
+                let old = mut_d.children_of(target)
+                let ci = 0
+                while ci < old.len() {
+                    if failure.is_some() {
+                        break
+                    }
+                    let r2: Result<(), raiton.dom.DomError> = try mut_d.remove_child(target, old[ci])
+                    match r2 {
+                        Result.Ok(_) => {}
+                        Result.Err(e) => failure = Option.Some(e),
+                    }
+                    ci = ci + 1
+                }
+            }
+            if failure.is_none() {
+                let ins: Result<(), raiton.dom.DomError> = try mut_d.insert_before(target, frag, Option.None)
+                match ins {
+                    Result.Ok(_) => {}
+                    Result.Err(e) => failure = Option.Some(e),
+                }
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            match failure {
+                Option.Some(e) => Result.Err(e),
+                Option.None => Result.Ok(()),
+            }
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    match outcome {
+        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn vm_dom_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    let rel = id - NID_DOM_BASE
+    let idx = rel / 4
+    let kind = rel % 4
+    if idx >= vm.dom_members.len() {
+        fail .Unsupported { feature: "dom member" }
+    }
+    let iface = vm.dom_members[idx].0.clone()
+    let mname = vm.dom_members[idx].1.clone()
+    if kind == DOM_KIND_CTOR {
+        return dom_ctor_call(mut vm, iface, args, construct_obj)?
+    }
+    if kind == DOM_KIND_GET {
+        return dom_attr_get(mut vm, iface, mname, this_val)?
+    }
+    if kind == DOM_KIND_SET {
+        dom_attr_set(mut vm, iface, mname, this_val, args)?
+        return Value.Undefined
+    }
+    dom_method_call(mut vm, iface, mname, this_val, args)?
+}
+

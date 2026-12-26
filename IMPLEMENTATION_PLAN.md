@@ -12,9 +12,11 @@ exit criteria pass independently — never on code completion alone.
 - [x] Memory infrastructure: region arena + interner (`engine/memory`, `engine/core`)
 - [x] Module contracts for implemented modules; stubs for the rest
 - [x] Agent orchestration docs (`AGENTS.md`, `docs/agents/`)
-- [~] WPT runner: URL generated-test harness (`tools/wpt/`) with baseline
-      tracking. Full runner (manifest, testharness.js, reftests, server)
-      remains — see `docs/contracts/` plans in `KNOWN_LIMITATIONS.md`.
+- [~] WPT runner: URL generated-test harness, reftest runner (phase 1),
+      and testharness.js/idlharness.js subset runner (`tools/wpt/`) with
+      JSON reports and baseline tracking. Full upstream browser-suite
+      compatibility (browser harness features, iframes/modules, HTTPS,
+      print/screenshot) remains — see `KNOWN_LIMITATIONS.md`.
 
 ## M1 — Parsing — in progress
 
@@ -108,16 +110,51 @@ KNOWN_LIMITATIONS.md).
       `flatMap`/`findLast`/`findLastIndex`, Array/String/Map/Set iterators,
       Map/Set constructors/prototypes with SameValueZero keys and GC-traced
       storage, generic `Array.from`, `bench_iter_js`, inline/fuzz tests).
+      M4b slice 12 landed (WeakMap/WeakSet with ephemeron weak-key GC,
+      `Promise.any`/`Promise.allSettled` and `AggregateError`, Math
+      helpers (`hypot`/`imul`/`clz32`/`fround`/`cbrt`/`expm1`/`log1p`/
+      hyperbolic/inverse-hyperbolic), Date setters with component
+      normalization; inline/runtime/fuzz tests, `bench_weak_js`).
       Pending M4b remainder: remaining standard-library objects/methods
-      listed in `KNOWN_LIMITATIONS.md`, advanced regex features,
-      per-iteration loop bindings/TDZ, Test262 language subset.
+      listed in `KNOWN_LIMITATIONS.md`, advanced regex features, TDZ/
+      redeclaration checks, Test262 language subset.
 - [x] M4c event loop + Promises + microtask hook landed (FIFO microtask/task queues, deterministic virtual-clock timers, Promise constructor/then/catch/finally/resolve/reject/all/race, queueMicrotask, setTimeout/clearTimeout/setInterval/clearInterval, explicit `Vm.run_microtask_checkpoint` hook + end-of-script drain, MutationObserver delivery integration test, `bench_promise_js`);
 - [ ] M4d WebIDL + DOM bindings + WPT testharness runner: slice 1 landed
       (WebIDL tokenizer/parser/model, binding table with partials/mixins/
       includes/dictionary inheritance/duplicate/cycle validation, host-kind
       type mapping, limits, unit/fuzz tests, `bench_webidl_parse`);
-      remaining: DOM↔JS host bridge using the binding table, then WPT
-      `testharness.js`/`idlharness` runner.
+      slice 2 landed (DOM↔JavaScript host bridge in
+      `engine/javascript/dom_bridge.blood`: IDL-driven interface
+      prototypes/constructors/constants/member dispatch from
+      `webidl.DOM_IDL`, `Document` attachment to `Vm`, node wrappers with
+      identity cache, Node/Element/Document/CharacterData queries and
+      mutations, EventTarget/Event dispatch, innerHTML copy, DOMException
+      mapping, `bench_dom_bridge`, tests/fuzz); slice 3 landed
+      (MutationObserver/MutationRecord JS binding via
+      `dom_bridge_mutations.blood`, automatic delivery at VM microtask
+      checkpoints, DOM `take_pending_observer` + record accessors,
+      tests/fuzz/bench updates); slice 4 landed (querySelector/
+      querySelectorAll on Document/Element/DocumentFragment using
+      `raiton.selectors` scoped queries, `query.blood` split from
+      match, tests/fuzz/bench); M4d slice 5 landed (live collections);
+      M4d slice 6 landed (local WPT `testharness.js`/`idlharness.js`
+      subset runner in `tools/wpt/run_testharness.py` + harness shims +
+      `raiton js` CLI; 13 local fixture tests pass, JSON reports and
+      baseline); M4d slice 7 landed (inline `on*` event handler
+      attributes on Element/Document: content attribute compilation,
+      IDL properties, cancel on `return false`, dispatch integration
+      in `dom_bridge_inline.blood`, tests/fuzz/bench); M4d slice 8
+      landed (spec interleaved MutationObserver microtask ordering:
+      observe/mutations queue one notify microtask, `notify mutation
+      observers` snapshots pending observers in creation order, runs
+      between Promise/queueMicrotask jobs, callback mutations queue a
+      later microtask; `dom_bridge_mutation_queue.blood`, tests/fuzz/
+      bench); M4d slice 9 landed (upstream WPT testharness support:
+      `.window.js`/`.any.js` wrapping with META global/script handling,
+      harness `setup(fn)` and forwarded `step_func`/`step_func_done`
+      arguments, upstream `dom/collections` baseline with CI job
+      `wpt-testharness`: 12 PASS, 43 FAIL, 1 ERROR, 1 NOTRUN, floor 12);
+      remaining: more upstream WPT suites and bridge gaps they expose.
 
 ## M5–M9 — not started
 
@@ -138,15 +175,19 @@ Each module directory carries its contract and entry criteria.
 
 ## Next concrete steps
 
-1. Full WPT runner (§7.3) to execute browser testharness suites
-   (css-syntax, selectors, dom, html suites currently NOTRUN).
+1. Extend the WPT runner (§7.3) beyond the local testharness/idlharness
+   subset to more upstream browser testharness suites: `dom/collections`
+   now has a baseline (12 PASS, floor 12); css-syntax, selectors, other
+   dom and html suites are still NOTRUN, and the collection failures need
+   bridge work (named/indexed own properties, missing collection APIs).
 2. Live-range adjustment on tree mutations (needs Document-side
    range registry; M2 remainder, design decision).
 3. ~~Fuzz corpus growth under `tests/fuzz/` with `blood test --fuzz`.~~
    Done: adversarial URL/HTML/CSS/JS-lexer/JS-parser corpora,
    value-store and runtime/GC operation fuzz, JS compiler corpus/prefix
-   fuzz, JS VM corpus/prefix fuzz, and seeded DOM mutation/Range tape
-   fuzz (262 tests). Extend as parsers arrive (network M5, image M6).
+   fuzz, JS VM corpus/prefix fuzz, DOM bridge adversarial corpus, and
+   seeded DOM mutation/Range tape fuzz (289 tests). Extend as parsers
+   arrive (network M5, image M6).
 4. JavaScript runtime (M4) — M4a complete; M4b slice 1 landed (Runtime,
    GC heap, properties/prototypes/arrays); slice 2 landed (bytecode,
    compiler, stack VM/evaluation); slice 3 landed (exceptions, lexical
@@ -159,13 +200,28 @@ Each module directory carries its contract and entry criteria.
    descriptors/freeze/seal, Array sort); slice 9 landed (iterators and
    `for...of`, Array iterator helpers, Map/Set); slice 10 landed
    (destructuring/spread/rest, switch, labels, for-in, delete, optional
-   chaining, per-iteration let, iterator close); slice 11 landed (sparse
-   array holes for delete/in/keys, mid-pattern iterator close,
-   per-iteration destructuring in classic for, partial UTC Date). Next:
-   M4b remainder (remaining standard-library objects/methods, first-class
-   Symbol/Proxy/Reflect, Date setters/locale, advanced regex features,
-   Test262 language subset). M4c landed (event loop, Promises,
-   queueMicrotask, virtual-clock timers, microtask checkpoint hook and
-   MutationObserver delivery integration test). M4d slice 1 landed
-   (WebIDL parser + binding table + host-kind mapping, fuzz/bench). Next:
-   DOM↔JS host bridge and full WPT testharness runner, then M4b remainder.
+   chaining, per-iteration let, iterator close); slice 11 landed    (sparse array holes for delete/in/keys, mid-pattern iterator close,
+   per-iteration destructuring in classic for, partial UTC Date);
+   slice 12 landed (WeakMap/WeakSet with ephemeron weak-key GC,
+   Promise.any/allSettled and AggregateError, Math helpers, Date
+   setters). Next: M4b remainder (remaining standard-library
+   objects/methods, first-class Symbol/Proxy/Reflect, Date locale/
+   timezones, advanced regex features, Test262 language subset),
+   DOM↔JS host bridge and full WPT testharness runner. M4c landed (event
+   loop, Promises, queueMicrotask, virtual-clock timers, microtask
+   checkpoint hook and MutationObserver delivery integration test). M4d
+   slice 1 landed (WebIDL parser + binding table + host-kind mapping,
+   fuzz/bench). M4d slice 2 landed (DOM↔JS host bridge: WebIDL-driven
+   prototypes/wrappers/dispatch, events, innerHTML, DOMException errors,
+   docs ADR-0005, tests/fuzz/`bench_dom_bridge`). M4d slice 3 landed
+   (MutationObserver JS binding and automatic checkpoint delivery,
+   DOM record accessors + pending-observer drain, tests/fuzz/bench). M4d
+   slice 4 landed (`querySelector`/`querySelectorAll` on Document,
+   DocumentFragment and Element via scoped selector queries;
+   `engine/selectors/query.blood`, tests/fuzz/bench). M4d slice 5
+   landed (live `NodeList`/`HTMLCollection` bindings: live `childNodes`,
+   `children`, `getElementsByTagName` on Document and Element, static
+   `NodeList` for `querySelectorAll` and `MutationRecord` node lists,
+   `dom_bridge_collections.blood`, tests/fuzz/bench); remaining: WPT
+   `testharness.js`/`idlharness` runner (M4d slice 9 adds upstream
+   `.window.js`/`.any.js` wrapping and the `dom/collections` baseline).

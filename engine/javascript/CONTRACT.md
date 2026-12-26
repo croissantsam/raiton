@@ -14,10 +14,19 @@ helpers, Map/Set; M4b slice 10 landed: destructuring, spread/rest, switch,
 labels, for-in, delete, optional chaining, per-iteration let bindings,
 iterator close; M4b slice 11 landed: sparse array holes for delete/in/
 keys, mid-pattern iterator close, per-iteration destructuring in classic
-for, and a partial UTC-only Date built-in; M4c landed: task and
+for, and a partial UTC-only Date built-in; M4b slice 12 landed:
+WeakMap/WeakSet with ephemeron weak-key GC, Promise.any/
+Promise.allSettled and AggregateError, Math helpers, and Date setters;
+M4c landed: task and
 microtask queues, Promise, queueMicrotask, virtual-clock timers and the
-microtask checkpoint hook for host MutationObserver delivery).
-M4b remainder and M4d remain planned.
+microtask checkpoint hook for host MutationObserver delivery; M4d
+slices 2–9 landed: DOM↔JS host bridge, MutationObserver JS binding
+with spec-ordered microtask delivery, selector queries via
+`raiton.selectors`, live NodeList/HTMLCollection bindings, a WPT
+testharness/idlharness subset runner, inline event handler attributes,
+MutationObserver microtask ordering, upstream `.window.js`/`.any.js`
+wrapping and a `dom/collections` baseline).
+M4b remainder and the rest of M4d remain planned.
 Milestone: M4. ADR: `docs/decisions/ADR-0004-javascript-runtime.md`.
 Specs: ECMA-262, 17th edition (ES2026) — pinned 2026-12-26; HTML
 Standard event loop and microtask queue; Test262; WPT
@@ -830,11 +839,11 @@ M4c (event loop, Promises and microtask checkpoint, 2026-12-26):
   advance -> `ResourceLimit { kind: "timers" }`.
 - Public host API:
   - `Vm.run_microtask_checkpoint(mut vm) -> u64 fails { JsError }`:
-    drains queued microtasks (including newly queued ones) and returns
-    the count. This is the explicit microtask checkpoint hook the
-    embedder calls; after it returns the embedder may deliver DOM
-    MutationObserver records, invoke observer callbacks, then call the
-    checkpoint again to drain microtasks those callbacks queued.
+    runs the microtask checkpoint and returns the count of jobs run.
+    Since M4d slice 3 it drains queued microtasks, delivers pending DOM
+    MutationObserver records to JS callbacks, and repeats until both
+    are empty (see slice 3 below); embedders may still drive DOM
+    delivery manually through `Document.take_pending_observer`.
   - `Vm.enqueue_host_task(mut vm, callee: Value, move args: Vec<Value>)
     -> () fails { JsError }`, `Vm.run_next_task(mut vm) -> bool fails {
     JsError }`: host task queue; one task runs, then its microtasks drain
@@ -846,7 +855,8 @@ M4c (event loop, Promises and microtask checkpoint, 2026-12-26):
   - `Vm.pending_job_count(vm) -> u64`, `Vm.now_ms(vm) -> u64`, and
     `Vm.call(mut vm, callee, this_val, args) -> Value fails { JsError }`
     for host invocation of a JS callback.
-  - `Vm.run` drains the microtask queue at the end-of-script checkpoint.
+  - `Vm.run` runs the full checkpoint (microtasks plus pending mutation
+    observers) at the end-of-script checkpoint.
 - ECMAScript built-ins: `Promise` constructor (executor called
   synchronously with resolving functions; non-callable throws TypeError);
   `Promise.prototype.then`/`catch`/`finally`; `Promise.resolve`/
@@ -857,12 +867,13 @@ M4c (event loop, Promises and microtask checkpoint, 2026-12-26):
   `clearTimeout`, `setInterval`, `clearInterval` with trailing arguments.
   No `async`/`await` syntax.
 - Deliberate limits (also in `KNOWN_LIMITATIONS.md`): no unhandled
-  rejection tracking or host rejection events; no `Promise.any`/
-  `allSettled` or species/subclass hooks; timer delays use the virtual
+  rejection tracking or host rejection events; no species/subclass
+  hooks; timer delays use the virtual
   clock, not a platform wall clock; uncaught errors in queueMicrotask/
   timer callbacks propagate to the host and abort the checkpoint/advance;
   MutationObserver delivery is an embedder responsibility around the
-  explicit checkpoint hook.
+  explicit checkpoint hook. (Slice 12 adds `Promise.any`,
+  `Promise.allSettled`, and `AggregateError`.)
 - Tests/fuzz/bench: `vm promises and microtasks` (ordering, chains,
   executor, rejection, finally, thenables, self-resolution, all/race,
   error cases, GC pressure) and `vm event loop timers and host tasks`
@@ -870,3 +881,280 @@ M4c (event loop, Promises and microtask checkpoint, 2026-12-26):
   integration test `js microtask checkpoint delivers dom mutation
   observer records`; Promise/microtask/timer fuzz corpus entries;
   `bench_promise_js`. Total tests: 252; 26 benchmarks.
+
+Slice 12 (WeakMap/WeakSet, Promise.any/allSettled, Math helpers, Date setters, 2026-12-26):
+- Runtime weak collections: heap object slots carry a `weak` flag;
+  `Runtime.alloc_weak_map`/`alloc_weak_set` allocate weak storage using
+  the Map/Set fields, and `is_weak_map`/`is_weak_set` distinguish them
+  from Map/Set (`is_map`/`is_set` now reject weak objects). Marking uses
+  ephemeron fixpoint: a weak-map value is marked only when its key is
+  marked; weak-set values are never strong edges. GC sweep drops weak
+  entries whose keys/values did not survive and adjusts heap bytes.
+  `WeakMap` (`get`/`set`/`has`/`delete`) and `WeakSet` (`add`/`has`/
+  `delete`) require object keys (primitives throw TypeError on set/add;
+  get/has/delete return undefined/false/false per spec); constructors
+  accept iterables; `Object.prototype.toString` tags are `[object
+  WeakMap]`/`[object WeakSet]`.
+- Promises: `Promise.any` (first fulfillment; `AggregateError(errors)`
+  when all reject or the iterable is empty) and `Promise.allSettled`
+  (array of `{status:'fulfilled', value}`/`{status:'rejected', reason}`
+  in input order); non-iterable arguments reject with TypeError.
+  `AggregateError` is a global constructor (proto inherits `Error`,
+  `name` is `AggregateError`, own non-enumerable `errors` array and
+  optional `message`). Promise handlers use hidden heap properties so GC
+  traces them.
+- Math additions: `hypot`, `imul`, `clz32`, `fround`, `cbrt`, `expm1`,
+  `log1p`, `sinh`, `cosh`, `tanh`, `asinh`, `acosh`, `atanh` (hyperbolic
+  inverses implemented in VM helpers with NaN/infinity edge handling).
+- Date setters: `setTime` and all `set*`/`setUTC*` setters
+  (`Milliseconds`, `Seconds`, `Minutes`, `Hours`, `Date`, `Month`,
+  `FullYear`) mutate the stored time, normalize overflowing fields, return
+  the new time value, and keep invalid Dates invalid except `setTime`
+  and `setFullYear` (which restart from +0). Local setters use the fixed
+  zero UTC offset.
+- Tests/fuzz/bench: new `vm WeakMap and WeakSet` (including ephemeron GC
+  under a 64 KiB heap), `vm Promise any allSettled and AggregateError`,
+  `vm Math helper methods`, `vm Date setters`; runtime test `runtime weak
+  map and weak set GC semantics`; slice-12 VM fuzz corpus entries; new
+  `bench_weak_js`. Total tests: 267; 27 benchmarks.
+- Deliberate limits: WeakMap/WeakSet keys are objects only (no symbols);
+  Map/Set group helpers, Symbol primitives, Proxy/Reflect, BigInt, typed
+  arrays, and generators remain missing; Date has no locale/timezone
+  formatting (local = UTC); `Math` still lacks a few less-common helpers
+  (`random` is a deterministic LCG).
+
+M4d slice 2 — DOM↔JavaScript host bridge (`dom_bridge.blood`, 2026-12-26):
+- Boundary (ADR-0005): the bridge is owned by `raiton.javascript` and
+  calls `raiton.dom` only through its document host-facing id/string
+  functions plus `raiton.webidl` snapshot accessors and `DOM_IDL`.
+  `Vm` may own an attached `Document` (`Vm.with_document(bc, move doc)`,
+  `Vm.with_document_config(bc, move doc, config)`, `Vm.take_document(mut
+  vm) -> Option<Document>`); `dom`/`webidl` do not depend on
+  `javascript`.
+- Binding table use: `vm_init_dom_bridge` generates the table from
+  `DOM_IDL`, creates a prototype per interface with its parent chain,
+  installs operations/attributes/constants/constructors, creates an
+  interface object (global constructor) for every interface, and records
+  each member's `(interface, name)` for dynamic native-id dispatch
+  (`NID_DOM_BASE + index*4 + kind`: method/get/set/ctor). Calls dispatch
+  to generic host handlers that convert JS values to strings/ids and
+  DOM failures to `DOMException` errors (`TypeError` for illegal
+  invocation/arguments).
+- Wrappers: each arena node id maps to one cached plain JS object with
+  hidden `__raiton_node` id and the prototype for its kind; the cache,
+  prototypes and constructors are VM host roots. Strings cross by copy;
+  the JS heap never aliases arena memory.
+- Surface: Node/EventTarget/Document/Element/CharacterData/Text/Comment/
+  DocumentFragment/DocumentType wrappers, tree mutation and queries,
+  `innerHTML` get/set (cross-document copy through public dom APIs),
+  `outerHTML` get, snapshot arrays for `childNodes`/`children`/
+  `getElementsByTagName`, `Event` + `DOMException` constructors,
+  `addEventListener`/`removeEventListener`/`dispatchEvent` with
+  capture/target/bubble, `once`, `stopPropagation`,
+  `stopImmediatePropagation`, `preventDefault`, `composedPath`, and
+  `document`/`window`/`self` globals.
+- Tests/fuzz/bench: 7 `dom bridge` tests (wrappers/queries, mutations,
+  innerHTML/comments, event ordering, stop propagation/composedPath,
+  DOMException/TypeError mapping, owned-document mutation) plus wrapper
+  GC-root test, `dom bridge adversarial corpus` fuzz test, and
+  `bench_dom_bridge`. Total tests at slice 2: 277; 28 benchmarks
+  (slice 3: 281 tests; 29 benchmarks).
+- Deliberate limits at slice 2 (also in `KNOWN_LIMITATIONS.md`): no
+  MutationObserver JS binding or automatic microtask delivery yet (slice 3
+  adds both); no `querySelector`/`querySelectorAll`; collections are static
+  JS arrays; `outerHTML` is readonly; no shadow DOM/retargeting, passive
+  listeners, inline event handlers, node adoption/reparenting (DOM
+  `HasParent` errors map to `HierarchyRequestError`), or full WebIDL
+  coercions; listener exceptions propagate out of `dispatchEvent`;
+  NodeList/HTMLCollection liveness and CharacterData.length code-unit
+  details are approximated; at slice 4 the WPT `testharness.js` runner
+  remained NOTRUN (slice 6 adds a local subset runner; slice 9 adds
+  upstream `.window.js`/`.any.js` wrapping and a `dom/collections`
+  baseline of 12 PASS, 43 FAIL; other upstream suites remain NOTRUN).
+
+M4d slice 3 — MutationObserver JS binding and checkpoint delivery
+(2026-12-26):
+- DOM host additions (`engine/dom/mutations.blood`): `MutationRecord`
+  accessors (`record_kind`, `target_node`, `added_nodes`, `removed_nodes`,
+  `previous_sibling_id`, `next_sibling_id`, `attribute_name_value`,
+  `old_value_text`) and `Document.take_pending_observer(mut d) ->
+  Option<(u64, Vec<MutationRecord>)>`; `deliver_mutations` is built on the
+  same drain helper.
+- WebIDL (`engine/webidl/dom_idl.blood`): `MutationObserverInit`
+  dictionary, `MutationRecord` interface (`type`, `target`, `addedNodes`,
+  `removedNodes`, `previousSibling`, `nextSibling`, `attributeName`,
+  `oldValue`), `MutationCallback`, and `MutationObserver` interface
+  (`constructor(callback)`, `observe(Node, optional MutationObserverInit
+  = {})`, `disconnect()`, `takeRecords()`).
+- Binding (`engine/javascript/dom_bridge_mutations.blood`): MutationObserver
+  constructor/prototype/member dispatch; hidden observer flag/callback/id
+  properties; `MutationRecord` JS objects with prototype `MutationRecord`
+  and readonly getters (snapshot JS arrays for `addedNodes`/`removedNodes`);
+  options parsing and TypeError validation (`attributeOldValue` requires
+  `attributes`, `characterDataOldValue` requires `characterData`,
+  `attributeFilter` must be an array and requires `attributes`, non-object
+  options are TypeError); `DomError` maps to `DOMException`. A hidden
+  object property on `vm.global` (`__raiton_mutation_observers`) maps DOM
+  observer ids to wrappers and roots active observers; `observe` registers
+  the wrapper, `disconnect` removes it.
+- Checkpoint delivery: `vm_checkpoint` replaces direct `vm_run_microtasks`
+  calls in `Vm.run`, `Vm.run_microtask_checkpoint`, `Vm.advance_time` and
+  `Vm.run_next_task`. It loops JS microtask drain then
+  `vm_deliver_mutation_observers` (drains `Document.take_pending_observer`,
+  calls each callback as `(recordsArray, observer)` through `vm_call_sync`)
+  until both are empty; bounded by `MAX_MICROTASKS_PER_CHECKPOINT` and
+  `MAX_JOB_QUEUE` (`ResourceLimit`). Ordering is approximated: JS
+  microtasks queued before the checkpoint run before observer callbacks;
+  callbacks run before microtasks they queue; mutations made by callbacks
+  deliver in later rounds. This slice 3 approximation was superseded by
+  the spec interleaved order in slice 8 (below).
+- Tests/fuzz/bench: 3 `dom bridge mutation observer ...` tests (record
+  fields/order, `takeRecords`/`disconnect`/errors, checkpoint ordering and
+  reentrant delivery), 1 DOM `mutation record accessors and pending
+  observer draining` test, 2 MutationObserver fuzz sources in the DOM
+  bridge adversarial corpus, and `bench_dom_bridge` includes one observer
+  delivery per iteration. Total tests: 281; 29 benchmarks.
+- Deliberate limits: observer callback exceptions propagate and stop the
+  checkpoint; `MutationRecord` list properties are snapshot JS arrays (no
+  NodeList); no browser pipeline wiring.
+
+M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
+- WebIDL (`engine/webidl/dom_idl.blood`): `Element? querySelector(DOMString
+  selectors)` and `sequence<Element> querySelectorAll(DOMString selectors)`
+  on DocumentFragment, Element and Document (ParentNode subset; mixins are
+  not used in `DOM_IDL`).
+- Selector module (`engine/selectors/query.blood`, split from
+  `match.blood` to keep that file under the size limit):
+  `query_selector_all_scoped(d, root, selector) -> Vec<u64>` and
+  `query_selector_scoped(d, root, selector) -> Option<u64>` match
+  candidate elements below `root` in tree order. `:scope` is `root` for
+  Element queries, the document element for Document queries, and matches
+  nothing for a non-element root such as DocumentFragment.
+  `query_selector_all`/`query_selector` delegate with the document root;
+  public signatures are unchanged. Inline test `scoped selector queries`.
+- Bridge (`engine/javascript/dom_bridge_methods.blood`): method dispatch
+  for `querySelector`/`querySelectorAll` requires a node receiver whose
+  kind is `document`, `documentfragment` or `element` (otherwise TypeError).
+  It parses the DOMString with `raiton.selectors.parse_selector_list_str`;
+  `None` maps to a DOMException named `SyntaxError` with message "Invalid
+  selector.". The DOM document is taken/restored around the selector
+  query; results are wrapped as tree-order JS arrays (`querySelectorAll`)
+  or a first node wrapper/`null` (`querySelector`).
+- Boundary (ADR-0005 updated): `javascript` now depends on `dom` host
+  types/functions, `webidl` descriptors, and `raiton.selectors` scoped
+  query functions (`selectors` already depends on `dom`; `selectors`,
+  `dom` and `webidl` never depend on `javascript`; no cycle).
+- Tests/fuzz/bench: 2 `dom bridge query selector ...` tests (document,
+  element, fragment queries, `:scope`, static arrays, invalid selector and
+  brand errors) plus 1 selectors test, 2 querySelector fuzz sources in the
+  DOM bridge adversarial corpus, and `bench_dom_bridge` adds
+  `querySelectorAll('p.x')` and `querySelector('#b')` per iteration.
+  Total tests: 284; 29 benchmarks.
+- Deliberate limits: `querySelectorAll` returns a static JS array (not a
+  NodeList object); selector matching inherits the `raiton.selectors`
+  subset (dynamic-state pseudo-classes match false, named namespace
+  prefixes never match, no shadow scoping; `:has()` anchor behavior as in
+  selectors contract). No new DOM API was added: DOM keeps arena/tree
+  ownership and the bridge uses the existing Document access.
+- Collections (slice 5, `engine/javascript/dom_bridge_collections.blood`):
+  NodeList/HTMLCollection values are JS arrays (`Runtime.alloc_array`)
+  with the interface prototype (`@@iterator` copied from
+  `Array.prototype`) and hidden brand/metadata properties on a hidden
+  global registry (live) or unregistered (static). `childNodes`,
+  `children`, `Document.getElementsByTagName` and
+  `Element.getElementsByTagName` return cached live collections
+  (`children`/tag matching excludes the root for Element; `*` wildcard;
+  case-insensitive tags; `namedItem` matches `id` or `name`). `item`
+  coerces the argument as WebIDL unsigned long (NaN/negative/out of
+  range -> 0; missing argument -> 0) and returns `null` out of range.
+  Live collections recompute via existing DOM host helpers after
+  `insertBefore`/`removeChild`/`innerHTML`. `querySelectorAll` and
+  `MutationRecord.addedNodes`/`removedNodes` are static NodeList
+  wrappers. Brand errors throw TypeError "Illegal invocation.";
+  `new NodeList()`/`new HTMLCollection()` throw TypeError.
+- Tests/fuzz/bench: 2 `dom bridge ... collections` tests (live
+  identity/methods/for-of/liveness through append/remove/innerHTML/
+  textContent, static NodeList + MutationRecord + brand/constructor
+  errors), 2 collection fuzz sources (live access + illegal brand) in
+  the DOM bridge adversarial corpus, and `bench_dom_bridge` adds cached
+  live collection reads plus append/remove refresh per iteration.
+  Total tests: 286 at slice 5; 29 benchmarks (289 tests after slice 8).
+- Deliberate limits (slice 5): collections are real JS arrays
+  (`Array.isArray` true); no HTMLCollection named-property access; live
+  collections refresh only after bridge tree mutations; static
+  `querySelectorAll` NodeList; selector subset limits remain. No new
+  DOM API was added: collection ids use existing DOM helpers. The IDL
+  subset adds NodeList/HTMLCollection interfaces and types.
+- WPT runner tooling (slice 6, no JS runtime API change): `main.blood`
+  adds `raiton js <file|-> [html-file]` to run a script with an optional
+  parsed DOM document and print its result (or global `__raiton_result`
+  after the end-of-script microtask checkpoint). `tools/wpt/run_testharness.py`
+  concatenates local harness shims (`tools/wpt/harness/testharness.js`,
+  `idlharness.js`) and test scripts, runs them through `raiton js`, and
+  classifies PASS/FAIL/TIMEOUT/NOTRUN/ERROR with JSON reports/baseline.
+  Local fixtures: 4 files / 15 tests pass (`tools/wpt/testharness-baseline.json`)
+  after slice 9. Upstream WPT `testharness.js`/`webidl/` suites remain
+  NOTRUN. No Blood repository test count/benchmark count change in slice
+  6: 286 tests at slice 6; 29 benchmarks (289 tests after slice 8).
+- WPT runner tooling (slice 9, no JS runtime API change): harness
+  `setup(fn)`/`setup(fn, props)` and forwarded `step_func`/`step_func_done`
+  arguments via rest parameters; `tools/wpt/run_testharness.py` wraps
+  upstream `.window.js`/`.any.js` testharness items (META global/script,
+  blank document, worker-only/variant NOTRUN) and records an upstream
+  `dom/collections` baseline: 13 files, 12 PASS, 43 FAIL, 1 ERROR,
+  1 NOTRUN, floor 12 in `tools/wpt/testharness-upstream-baseline.json`,
+  CI job `wpt-testharness`. No Blood tests or benchmarks changed.
+- Inline event handlers (slice 7, `engine/javascript/dom_bridge_inline.blood`):
+  Element and Document gain 21 `attribute any on*` attributes in
+  `DOM_IDL` (documented HTML GlobalEventHandlers subset). Element content
+  attributes are compiled on wrapper creation and after bridge
+  `setAttribute`/`removeAttribute` using the Function constructor with a
+  single `event` parameter; IDL getter returns the handler function or
+  `null`, IDL setter accepts a callable or clears with any non-callable
+  value and does not modify the content attribute. Each wrapper has a
+  hidden handler-record map; a stable generated listener wrapper reads the
+  current handler and calls `preventDefault()` when the handler returns
+  `false`. Syntax errors in content attributes clear the handler.
+  Unsupported `on*` attributes remain ordinary attributes; Window
+  properties, automatic load events, inline scope extras, exact listener
+  ordering and listener exception reporting are documented gaps.
+  Tests/fuzz/bench: 2 inline-handler bridge tests, 3 fuzz sources,
+  `bench_dom_bridge` adds an inline property handler setup + click
+  dispatch + clear per iteration. Total tests then: 288 at slice 7;
+  29 benchmarks (289 tests after slice 8).
+
+M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
+- DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
+  the observer id to `pending_observers` (spec pending mutation observer
+  set) so notification microtasks are queued even before a matching
+  record exists; `Document.has_pending_observers(d) -> bool` exposes the
+  pending set to the bridge without draining it. `take_pending_observer`
+  still drains in observer creation order.
+- Bridge (`engine/javascript/dom_bridge_mutation_queue.blood`, split from
+  `dom_bridge_mutations.blood`): `dom_schedule_mutation_microtask` runs
+  after bridge mutations (`appendChild`, `insertBefore`, `removeChild`,
+  `setAttribute`, `removeAttribute`, text/comment data, `innerHTML`) and
+  after `observe()`. It sets the queued flag and records the current real
+  microtask count as the number of jobs ahead of the mutation-observer
+  microtask. `vm_checkpoint` pops real jobs through `vm_pop_microtask` /
+  `vm_run_microtask_job`, decrementing the ahead count, and runs
+  `vm_notify_mutation_observers` when queued and no real job is ahead.
+  Notify clears the flag, snapshots and empties all pending observers in
+  creation order, drains records (and transient registrations), and
+  invokes callbacks `(records, observer)` with `this` = observer wrapper.
+  Mutations inside callbacks see the flag cleared and queue a fresh
+  microtask at the current tail of the real queue. This supersedes the
+  slice 3 approximation (microtasks first, then observer callbacks).
+- Limits: observer callback exceptions propagate and stop the checkpoint
+  (no report-exception channel); remaining observers in the snapshotted
+  notify list are not called after an exception. The VM's real microtask
+  queue is unchanged; the bridge keeps its queue flag/ahead count as
+  hidden properties on the hidden observer registry object.
+- Tests/fuzz/bench: updated `dom bridge mutation observer checkpoint
+  ordering and reentrant delivery` expectation to `mo1;p;mo1;micro`;
+  added `dom bridge mutation observer spec microtask ordering` (promise
+  ahead/behind mutation, creation-order delivery) and DOM
+  `has_pending_observers` assertions; added 1 DOM bridge fuzz source
+  (corpus expectations 14 ok / 5 rejected); `bench_dom_bridge` now
+  includes mutation-observer queue state checks per iteration. Total
+  tests: 289; 29 benchmarks.

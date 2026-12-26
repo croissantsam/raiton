@@ -22,7 +22,8 @@ document must parse-or-fail cleanly and every successful parse must
 build-or-fail cleanly; an adversarial corpus covers malformed comments,
 strings, brackets, depth, Unicode identifiers, and unsupported forms.
 
-WPT: `testharness.js` `webidl/` + `idlharness` suites are NOTRUN until
-the DOM↔JavaScript binding bridge and WPT runner land (M4d next slice).
-Run the local tests with `blood test -k webidl` and fuzz prefixes with
-`blood test -k "webidl"`.
+WPT: upstream `webidl/` + `idlharness` suites remain NOTRUN. M4d slice 6
+adds `tools/wpt/run_testharness.py` with local harness shims; local DOM/IDL
+fixtures run 13 tests (7 idlharness interface checks) as a runner self-test,
+not upstream conformance. Run the local tests with `blood test -k webidl`
+and `python3 tools/wpt/run_testharness.py`.

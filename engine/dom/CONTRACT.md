@@ -37,6 +37,30 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   excepted — no round-trip-safe form exists).
 - Known gaps: adoption agency, formatting reconstruction, foster
   parenting, template contents.
+- Host-bridge query surface (M4d slices 2–3, consumed by
+  `engine/javascript/dom_bridge*.blood`, ADR-0005; ids/strings/results
+  only): `Document.node_kind(id) -> str` (`"document"`,
+  `"documentfragment"`, `"doctype"`, `"element"`, `"text"`,
+  `"comment"`, `""` for unknown), `Document.character_data(id) ->
+  Option<str>` (Text/Comment data), `Document.attributes_of(id) ->
+  Vec<(str, str)>` (resolved names in stored order),
+  `Document.doctype_name(id) -> Option<str>`,
+  `Document.set_comment_data(id, data)` (mirrors `set_text_data` for
+  comments and queues a `characterData` mutation record), and
+  `Document.take_pending_observer(mut d) -> Option<(u64,
+  Vec<MutationRecord>)>` (drains the next pending observer with its
+  queued records, in creation order; the JS bridge converts these to
+  `MutationRecord` objects), and `Document.has_pending_observers(d) ->
+  bool` (cheap pending-set query for the bridge mutation-observer
+  microtask queueing; `observe` adds the observer to the pending set).
+  `MutationRecord` accessors:
+  `record_kind() -> str`, `target_node() -> u64`, `added_nodes() ->
+  Vec<u64>`, `removed_nodes() -> Vec<u64>`, `previous_sibling_id() ->
+  Option<u64>`, `next_sibling_id() -> Option<u64>`,
+  `attribute_name_value() -> Option<str>`, `old_value_text() ->
+  Option<str>`. JS `querySelector`/`querySelectorAll` (M4d slice 4) are
+  resolved in the `javascript` bridge with `raiton.selectors` scoped
+  queries over the `Document`; the DOM module adds no selector API.
 
 ## Mutation observers (`mutations.blood`, implemented subset)
 
@@ -53,8 +77,12 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   delivery. `take_records` drains without delivering;
   `disconnect_observer` unregisters everywhere and clears queues.
 - `deliver_mutations(handler)` invokes the embedder closure per
-  pending observer in creation order with its drained records
-  (microtask delivery proper arrives with the JS event loop, M4).
+  pending observer in creation order with its drained records; since
+  M4d slices 3 and 8 the JavaScript bridge instead drains pending
+  observers through `take_pending_observer` at spec-ordered VM microtask
+  checkpoints, using `has_pending_observers` when queueing the notify
+  microtask (and `deliver_mutations` shares the same internal drain
+  helper).
   Mid-delivery external mutation is not expressible through the
   closure API (handler cannot reach the Document).
 
@@ -93,9 +121,12 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
 - Value snapshot of arena node ids: `NodeList.empty`, `NodeList.from`,
   `len`, `is_empty`, `item`, `index_of`, `contains`, `to_vec`;
   `Document.child_nodes` builds one from the current children.
-- Deviations: `childNodes` is live per spec; this snapshot is not
-  (documented). `querySelectorAll` lists are static per spec and match
-  this model.
+- Deviations: core `NodeList` is a snapshot; `childNodes` is live per
+  spec (documented). The JS bridge (M4d slice 5) exposes live
+  `NodeList`/`HTMLCollection` wrappers and refreshes them after bridge
+  mutations using existing DOM helpers; core `Document.child_nodes` is
+  unchanged. `querySelectorAll` lists are static per spec and match
+  both models.
 
 ## Events (`events.blood`, implemented subset)
 

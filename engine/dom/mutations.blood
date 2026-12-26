@@ -47,6 +47,39 @@ pub struct ObserverState {
     transient_nodes: Vec<u64>,
 }
 
+// Host-bridge accessors (M4d slice 3; ids/strings/results only).
+pub fn MutationRecord.record_kind(r: MutationRecord) -> str {
+    r.kind.clone()
+}
+
+pub fn MutationRecord.target_node(r: MutationRecord) -> u64 {
+    r.target
+}
+
+pub fn MutationRecord.added_nodes(r: MutationRecord) -> Vec<u64> {
+    r.added_nodes.clone()
+}
+
+pub fn MutationRecord.removed_nodes(r: MutationRecord) -> Vec<u64> {
+    r.removed_nodes.clone()
+}
+
+pub fn MutationRecord.previous_sibling_id(r: MutationRecord) -> Option<u64> {
+    r.previous_sibling
+}
+
+pub fn MutationRecord.next_sibling_id(r: MutationRecord) -> Option<u64> {
+    r.next_sibling
+}
+
+pub fn MutationRecord.attribute_name_value(r: MutationRecord) -> Option<str> {
+    r.attribute_name.clone()
+}
+
+pub fn MutationRecord.old_value_text(r: MutationRecord) -> Option<str> {
+    r.old_value.clone()
+}
+
 priv fn inclusive_ancestors(d: Document, target: u64) -> Vec<u64> {
     let out = Vec.new<u64>()
     let cur: Option<u64> = Option.Some(target)
@@ -260,7 +293,12 @@ pub fn Document.observe(mut d: Document, target: u64, observer_id: u64, move opt
     node.observers = kept
     node.observers.push(RegisteredObserver { observer_id: observer_id, options: options, transient: false, source_target: target })
     d.nodes[target] = move node
+    pending_push(mut d, observer_id)
     ()
+}
+
+pub fn Document.has_pending_observers(d: Document) -> bool {
+    !d.pending_observers.is_empty()
 }
 
 pub fn Document.disconnect_observer(mut d: Document, observer_id: u64) {
@@ -325,54 +363,82 @@ priv fn sort_ids(ids: Vec<u64>) -> Vec<u64> {
     out
 }
 
+priv fn drain_observer_records(mut d: Document, oid: u64) -> Vec<MutationRecord> {
+    let records: Vec<MutationRecord> = match observer_state_index(d, oid) {
+        Option.Some(si) => {
+            let q = d.mutation_observers[si].queue.clone()
+            d.mutation_observers[si].queue = Vec.new<MutationRecord>()
+            q
+        }
+        Option.None => Vec.new<MutationRecord>(),
+    }
+    // Remove transient registrations for this observer everywhere.
+    let ni = 0
+    while ni < d.nodes.len() {
+        let existing = d.nodes[ni].observers.clone()
+        let has_transient = false
+        let i = 0
+        while i < existing.len() {
+            if existing[i].transient && existing[i].observer_id == oid {
+                has_transient = true
+            }
+            i = i + 1
+        }
+        if has_transient {
+            let kept = Vec.new<RegisteredObserver>()
+            let j = 0
+            while j < existing.len() {
+                let entry = existing[j].clone()
+                if !(entry.transient && entry.observer_id == oid) {
+                    kept.push(entry)
+                }
+                j = j + 1
+            }
+            let node = d.nodes[ni].clone()
+            node.observers = kept
+            d.nodes[ni] = move node
+        }
+        ni = ni + 1
+    }
+    match observer_state_index(d, oid) {
+        Option.Some(si) => {
+            d.mutation_observers[si].transient_nodes = Vec.new<u64>()
+        }
+        Option.None => {}
+    }
+    records
+}
+
+// Host-facing delivery (M4d slice 3): take the next pending observer in
+// creation order (lowest id), drain its queue and clear its transient
+// registrations. The JS bridge loops on this instead of using the
+// non-capturing closure-based `deliver_mutations`.
+pub fn Document.take_pending_observer(mut d: Document) -> Option<(u64, Vec<MutationRecord>)> {
+    if d.pending_observers.is_empty() {
+        return Option.None
+    }
+    let notify_list = sort_ids(d.pending_observers)
+    let oid = notify_list[0]
+    let kept = Vec.new<u64>()
+    let i = 0
+    while i < d.pending_observers.len() {
+        if d.pending_observers[i] != oid {
+            kept.push(d.pending_observers[i])
+        }
+        i = i + 1
+    }
+    d.pending_observers = kept
+    let records = drain_observer_records(mut d, oid)
+    Option.Some((oid, records))
+}
+
 pub fn Document.deliver_mutations(mut d: Document, handler: (u64, Vec<MutationRecord>) -> ()) {
     let notify_list = sort_ids(d.pending_observers)
     d.pending_observers = Vec.new<u64>()
     let oi = 0
     while oi < notify_list.len() {
         let oid = notify_list[oi]
-        let records: Vec<MutationRecord> = match observer_state_index(d, oid) {
-            Option.Some(si) => {
-                let q = d.mutation_observers[si].queue.clone()
-                d.mutation_observers[si].queue = Vec.new<MutationRecord>()
-                q
-            }
-            Option.None => Vec.new<MutationRecord>(),
-        }
-        // Remove transient registrations for this observer everywhere.
-        let ni = 0
-        while ni < d.nodes.len() {
-            let existing = d.nodes[ni].observers.clone()
-            let has_transient = false
-            let i = 0
-            while i < existing.len() {
-                if existing[i].transient && existing[i].observer_id == oid {
-                    has_transient = true
-                }
-                i = i + 1
-            }
-            if has_transient {
-                let kept = Vec.new<RegisteredObserver>()
-                let j = 0
-                while j < existing.len() {
-                    let entry = existing[j].clone()
-                    if !(entry.transient && entry.observer_id == oid) {
-                        kept.push(entry)
-                    }
-                    j = j + 1
-                }
-                let node = d.nodes[ni].clone()
-                node.observers = kept
-                d.nodes[ni] = move node
-            }
-            ni = ni + 1
-        }
-        match observer_state_index(d, oid) {
-            Option.Some(si) => {
-                d.mutation_observers[si].transient_nodes = Vec.new<u64>()
-            }
-            Option.None => {}
-        }
+        let records = drain_observer_records(mut d, oid)
         if !records.is_empty() {
             handler(oid, records)
         }
@@ -493,6 +559,57 @@ pub fn Document.set_text_data(mut d: Document, node_id: u64, data: str) -> () fa
     node.kind = NodeKind.Text { data: data.clone() }
     d.nodes[node_id] = move node
     ()
+}
+
+pub fn Document.set_comment_data(mut d: Document, node_id: u64, data: str) -> () fails { DomError } {
+    if node_id >= d.nodes.len() {
+        fail .NoSuchNode { index: node_id }
+    }
+    if !is_comment_node(d, node_id) {
+        fail .WrongNodeKind { index: node_id }
+    }
+    let old: str = match d.character_data(node_id) {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    queue_mutation_record(mut d, "characterData", node_id, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
+    let node = d.nodes[node_id].clone()
+    node.kind = NodeKind.Comment { data: data.clone() }
+    d.nodes[node_id] = move node
+    ()
+}
+
+test "mutation record accessors and pending observer draining" {
+    let d = Document.new()
+    let target = d.create_element("div")
+    let child = d.create_element("span")
+    let oid = d.create_mutation_observer()
+    let opts = ObserveOptions { child_list: true, attributes: true, character_data: false, subtree: false, attribute_old_value: true, character_data_old_value: false, attribute_filter: Vec.new<str>() }
+    d.observe(target, oid, move opts)?
+    assert d.has_pending_observers()
+    d.append_child(target, child)?
+    d.set_attribute(target, "id", "x")?
+    match d.take_pending_observer() {
+        Option.Some(pair) => {
+            assert pair.0 == oid
+            let list = pair.1
+            assert list.len() == 2
+            assert list[0].record_kind() == "childList"
+            assert list[0].target_node() == target
+            assert list[0].added_nodes().len() == 1
+            assert list[0].removed_nodes().len() == 0
+            assert list[0].previous_sibling_id().is_none()
+            assert list[0].next_sibling_id().is_none()
+            assert list[0].attribute_name_value().is_none()
+            assert list[0].old_value_text().is_none()
+            assert list[1].record_kind() == "attributes"
+            assert list[1].attribute_name_value() == Option.Some("id")
+            assert list[1].old_value_text().is_none()
+        }
+        Option.None => assert false,
+    }
+    assert d.take_pending_observer().is_none()
+    assert !d.has_pending_observers()
 }
 
 pub fn bench_mutations(mut b: std.perf.Bencher) -> u64 {

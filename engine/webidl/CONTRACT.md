@@ -1,6 +1,6 @@
 # Contract — raiton.webidl
 
-Status: IMPLEMENTED (M4d slice 1: WebIDL parser and binding table).
+Status: IMPLEMENTED (M4d slices 1–5: WebIDL parser, binding table, and `DOM_IDL` source incl. NodeList/HTMLCollection consumed by the JS bridge; slice 6 local idlharness subset runner; slice 7 inline `on*` handler attributes as `attribute any`).
 Milestone: M4. Specs: WebIDL Standard
 (https://webidl.spec.whatwg.org/), grammar and the
 interface/dictionary/enum/typedef/callback/namespace/include definition
@@ -12,14 +12,16 @@ Owns WebIDL tokenization, parsing, the WebIDL model, binding-name
 construction/merging, and the mapping from WebIDL types to host boundary
 kinds. It does not own DOM tree/event/mutation behavior (`dom`), the JS
 heap or host objects (`javascript`), or the WPT runner (`tools/wpt`).
-The DOM↔JavaScript bridge that consumes this table and the WPT
-`testharness.js` runner are the remaining M4d slices.
+The DOM↔JavaScript bridge that consumes this table is landed (M4d
+slices 2–5); M4d slice 6 adds a local WPT `testharness.js`/`idlharness.js`
+subset runner (upstream WPT suites remain NOTRUN).
 
 ## Public surface
 
 Files: `model.blood` (model, limits, helpers), `parser.blood`
 (tokenizer, parser, parser tests, `bench_webidl_parse`), `binding.blood`
-(binding table, validation, type mapping, binding tests).
+(binding table, validation, type mapping, binding tests), `dom_idl.blood`
+(`DOM_IDL` subset source and binding-table test).
 
 Limits/constants:
 
@@ -100,6 +102,24 @@ Binding layer (`binding.blood`):
   `namespace(name)`, `enum_values(name)`, `callback(name)`,
   `typedef(name)`, `*_count()`, and `host_kind(ty: TypeRef) ->
   HostKind`.
+- Bridge snapshot accessors (M4d slice 2): `BindingTable.interface_names()`,
+  `InterfaceBinding.interface_name()`, `parent_name()`,
+  `operation_names()`, `attribute_entries() -> Vec<(str, bool)>` (name,
+  readonly), `constant_entries() -> Vec<(str, str)>`, and
+  `has_constructor()`. They return owned copies so consumers never read
+  binding internals.
+- `DOM_IDL: str` (`dom_idl.blood`): spec-shaped subset of WHATWG DOM
+  (Event, EventTarget, Node, CharacterData, Text, Comment, DocumentType,
+  DocumentFragment, Element, Document, DOMException, EventListener
+  callback, EventInit/AddEventListenerOptions dictionaries,
+  MutationObserverInit, MutationRecord, MutationCallback, MutationObserver,
+  and querySelector/querySelectorAll operations on DocumentFragment,
+  Element and Document) used by the JavaScript host bridge to build
+  prototypes, constructors, constants and member dispatch. Deviations
+  from the full DOM IDL: `outerHTML` is readonly, `Element` omits
+  `getElementsByTagName`/date insertion helpers, and
+  `MutationRecord`/`MutationObserver` are a subset (snapshot arrays for
+  node lists, no `attributeFilter` collection validation beyond arrays).
 - `HostKind`: `Void`, `Any`, `Boolean`, `Integer`, `BigInt`, `Number`,
   `String`, `Object`, `Symbol`, `Sequence`, `Record`, `Promise`,
   `Array`, `Enum`, `Dictionary`, `Callback`, `Interface`, `Unknown`.
@@ -135,7 +155,9 @@ named types, nullable `?`; default values: string/number/identifier
 
 Deliberate grammar gaps (parse with `Syntax`/`Unsupported`, documented
 in `KNOWN_LIMITATIONS.md`): unions `(A or B)`; inline callback/function
-types; async iterable; legacy `implements`, `serializer`, `jsonifier`,
+types — the DOM IDL subset therefore models inline event handler
+attributes (`onclick`, etc.) as `attribute any` rather than
+`EventHandler`; async iterable; legacy `implements`, `serializer`, `jsonifier`,
 `legacycaller`, `creator`; extended attribute values that are not
 identifiers/numbers/strings/parenthesized lists; `record` key-type
 restrictions; multiple extended-attribute bracket groups on one
@@ -174,7 +196,8 @@ constructor operation.
   named types resolve to interface/dictionary/enum/callback, otherwise
   through typedef aliases (bounded by `MAX_TYPE_DEPTH`), otherwise
   `Unknown`. Argument conversion, JS coercion, host object IDs, and DOM
-  dispatch are not in this slice.
+  dispatch live in the `javascript` bridge (`dom_bridge.blood`), which
+  consumes the binding table produced from `DOM_IDL`.
 
 ## Inputs, outputs, errors, ownership, lifetimes
 
@@ -192,11 +215,13 @@ constructor operation.
 
 - Parser/tokenizer unit tests, binding/merge/validation tests, limits
   tests, fuzz prefix + malformed corpus in `tests/fuzz/fuzz_tests.blood`,
-  and `bench_webidl_parse`. Total repository tests: 262; benchmarks: 27.
+  the `DOM_IDL` binding-table test, and `bench_webidl_parse`. Total
+  repository tests: 289; benchmarks: 29.
 - WebIDL Standard grammar/definition checks are covered by the local
-  tests; WPT `webidl/` + `idlharness` suites are NOTRUN because the DOM↔JS
-  bridge and WPT `testharness.js` runner are not implemented yet. They
-  are named here as the M4d target and must not be counted as passing.
+  tests; upstream WPT `webidl/` + `idlharness` suites remain NOTRUN
+  because the local harness shim covers only a subset (interface
+  exposure/prototype/member checks on fixtures). Local fixtures are not
+  upstream WPT and must not be counted as upstream passing.
 
 ## Performance and memory
 
@@ -209,10 +234,8 @@ on the same machine.
 
 ## Dependencies and next slice
 
-Depends on Blood std only (`std.bytes`, `std.text`). Consumed by the
-future DOM↔JavaScript bridge in `javascript`/`dom` via the binding table
-and `HostKind`; no production module imports `raiton.webidl` yet (hence
-`unwired_export` lint allowance). Next M4d work: explicit host bridge
-using these descriptors (JS `Value` ↔ opaque host ids, method/attribute
-dispatch, events, MutationObserver checkpoint delivery) and the WPT
-`testharness.js` runner.
+Depends on Blood std only (`std.bytes`, `std.text`). Consumed by
+`engine/javascript/dom_bridge*.blood` (`DOM_IDL` plus the snapshot
+accessors above) to build DOM interface prototypes and dispatch entries;
+`dom` and `webidl` never depend on `javascript` (ADR-0005). Next M4d
+work: upstream WPT suite compatibility and remaining DOM bridge gaps.

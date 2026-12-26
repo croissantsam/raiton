@@ -140,14 +140,117 @@ Missing, documented simplifications:
   setlike declarations) and required/optional dictionary-member
   inheritance conflicts are not validated; enum/typedef/callback names
   share one namespace only within the parsed input.
-- **No DOM↔JavaScript bridge yet.** The binding table and `HostKind` are
-  descriptors only: no JS host objects, `Value` conversions/coercions,
-  method/attribute dispatch, event handler plumbing, or MutationObserver
-  microtask delivery are wired to `dom`/`javascript` in this slice. No
-  production module consumes `raiton.webidl` yet.
+- **DOM↔JavaScript bridge is partial (M4d slices 2–8).**
+  `engine/javascript/dom_bridge*.blood` consumes `raiton.webidl`
+  (`DOM_IDL` and snapshot accessors) to create interface prototypes,
+  constructors, constants and member dispatch for a DOM subset
+  (EventTarget/Node/CharacterData/Text/Comment/DocumentType/
+  DocumentFragment/Element/Document/Event/DOMException/MutationObserver/
+  MutationRecord). `MutationObserver` supports `new MutationObserver(cb)`,
+  `observe(target, options)`, `disconnect()`, `takeRecords()`, and
+  `MutationRecord` readonly attributes (`type`, `target`, `addedNodes`,
+  `removedNodes`, `previousSibling`, `nextSibling`, `attributeName`,
+  `oldValue`); delivery runs automatically at VM microtask checkpoints
+  (`Vm.run`, `Vm.run_microtask_checkpoint`, `Vm.advance_time`,
+  `Vm.run_next_task`). `querySelector`/`querySelectorAll` work on
+  Document, DocumentFragment and Element through `raiton.selectors`
+  scoped queries (`engine/selectors/query.blood`): invalid selector
+  syntax throws DOMException `SyntaxError`, `:scope` is the element
+  itself for Element queries and the document element for Document
+  queries (no match for a non-element root such as DocumentFragment),
+  and results are `NodeList` wrappers in tree order. Live collections
+  (M4d slice 5): `childNodes` returns a live `NodeList`, `children` and
+  `getElementsByTagName` (Document, descendants for Element, `*`
+  wildcard, case-insensitive) return live `HTMLCollection`s with
+  `item()` and `namedItem()` (first element whose `id` or `name` equals
+  the argument); wrapper identity and collection identity are cached on
+  the node wrapper. `querySelectorAll` and `MutationRecord.addedNodes`/
+  `removedNodes` return static `NodeList` wrappers (the spec's
+  `querySelectorAll` result is static). Live collections are refreshed
+  eagerly by the bridge after tree mutations (`insertBefore`,
+  `removeChild`, `innerHTML`); a collection held across an engine-side
+  document mutation made outside the VM stays stale until the next
+  bridge mutation. Collections are implemented as JS arrays under the
+  hood (`Array.isArray(collection)` is true; prototype is
+  `NodeList`/`HTMLCollection` with `@@iterator` copied from
+  `Array.prototype`, and collection named properties such as
+  `collection.foo` are not supported; only `item`/`namedItem` lookup).
+  Inline event handlers (M4d slice 7): 21 element/document `on*`
+  attributes (`onblur`, `onchange`, `onclick`, `oncontextmenu`,
+  `ondblclick`, `onfocus`, `oninput`, `onkeydown`, `onkeypress`,
+  `onkeyup`, `onload`, `onmousedown`, `onmouseenter`, `onmouseleave`,
+  `onmousemove`, `onmouseout`, `onmouseover`, `onmouseup`, `onreset`,
+  `onscroll`, `onsubmit`) are `attribute any` IDL properties on Element
+  and Document. Content attributes compile through the Function
+  constructor as `function(event) { source }`, run with `this` = the
+  element and `return false` cancels a cancelable event; IDL getters
+  return the function or null, IDL setters take a callable or clear with
+  any non-callable value, and setting the IDL property does not change
+  the content attribute. Syntax errors in content attributes clear the
+  handler (no console exists to report them). Limits: no Window event
+  handler properties (`window.onload` etc.) and no automatic
+  load/DOMContentLoaded dispatch (handlers run only through
+  `dispatchEvent`); inline-handler scope extras (named element/form
+  variables) are absent; non-callable IDL assignments clear instead of
+  throwing; listener registration order relative to
+  `addEventListener` is approximated; unsupported `on*` attributes are
+  ordinary attributes only. Known gaps: selector matching inherits the
+  `raiton.selectors` subset (dynamic pseudo-classes match false, named
+  namespace prefixes never match, no shadow scoping), `outerHTML` is
+  readonly in the subset, no shadow DOM/retargeting or passive
+  listeners, node
+  adoption/reparenting is not implemented (`dom` `HasParent` errors map to
+  `HierarchyRequestError`), argument/return conversions are limited to
+  string/number/boolean/node coercions (no full WebIDL union/dictionary/
+  sequence handling), and listener exceptions propagate out of
+  `dispatchEvent`. MutationObserver delivery uses the spec's microtask
+  ordering (M4d slice 8): `observe()` and records queue one
+  mutation-observer microtask when the flag is false; at that microtask
+  the flag clears, pending observers are snapshotted in creation order
+  and emptied, records are drained and callbacks invoked. It interleaves
+  with Promise/`queueMicrotask` jobs in queue order, and a mutation made
+  by a callback queues a new microtask at the tail. Observer callback
+  exceptions still propagate and stop the checkpoint (there is no
+  report-exception channel). M4d slice 6 adds a local WPT
+  `testharness.js`/`idlharness.js` subset runner (now 15 local fixture
+  tests pass); M4d slice 9 adds upstream `.window.js`/`.any.js` wrapping
+  and an upstream `dom/collections` baseline: 12 PASS, 43 FAIL, 1 ERROR,
+  1 NOTRUN (file status 11 FAIL, 1 ERROR, 1 NOTRUN), floor 12. Most
+  upstream DOM suites remain NOTRUN; the collection failures are engine
+  gaps (named/indexed own-property semantics, missing
+  `getElementsByClassName`/`getElementsByTagNameNS`/`createElementNS`,
+  `DOMStringMap`/`NamedNodeMap`, empty-string `namedItem`).
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
-  IDL corpus. Do not count them as passing.
+  IDL corpus. The local WPT runner subset executes a local IDL fixture
+  (7 interface exposure/prototype/member checks) but not upstream WPT
+  files. Do not count fixtures as upstream WPT passing.
+- **WPT testharness/idlharness runner is a local subset (M4d slices 6/9).**
+  `tools/wpt/run_testharness.py` runs WPT-style HTML files and upstream
+  `.window.js`/`.any.js` testharness items through `raiton js` with
+  `tools/wpt/harness/{testharness,idlharness}.js` (local shims, not the
+  official upstream `testharness.js` file). Supported: inline/external
+  local scripts, local `/resources/testharness.js`/`idlharness.js`
+  mapping, sync `test`, `async_test` (`step_func`/`step_func_done` with
+  forwarded arguments and optional `this_obj`, `step`, `step_timeout`,
+  `done`, `add_cleanup`), `promise_test`, `setup(fn)`/`setup(props)`,
+  `promise_setup`, common `assert_*`/`assert` helpers, JSON reports and
+  PASS/FAIL/TIMEOUT/NOTRUN/ERROR classification. `.window.js`/`.any.js`
+  wrapping reads `// META: global=`/`script=`; window tests run with a
+  blank document; worker-only globals and `variant=` are NOTRUN. Limits:
+  the shim avoids JS `arguments` (not implemented by the VM) by using
+  rest parameters; timers are not advanced by the virtual clock, so
+  timer-only async tests stay pending -> TIMEOUT unless microtasks or
+  Promises finish them; `idlharness` checks interface exposure, parent
+  prototype chain, constants, attributes and operations only (no IDL
+  type/attributes/mixins/partial/union checks); module scripts, iframes,
+  external network scripts, server/HTTPS execution and screenshots are
+  outside the subset (classified NOTRUN/ERROR). Upstream `dom/collections`
+  results are recorded in `tools/wpt/testharness-upstream-baseline.json`
+  (12 PASS, 43 FAIL, 1 ERROR, 1 NOTRUN, floor 12) with the CI job
+  `wpt-testharness`; other upstream browser suites remain NOTRUN. Local
+  fixtures under `tools/wpt/fixtures/` (15 tests) are runner self-tests,
+  not upstream WPT conformance.
 - **Limits:** source 1 MiB default (`parse_limited` is caller-bounded),
   131072 tokens, 4096 definitions/members/enum values, 1024 arguments,
   256 extended attributes, type depth 32, default bracket depth 16;
@@ -155,17 +258,19 @@ Missing, documented simplifications:
 
 ## JavaScript (`engine/javascript`)
 
-- **M4a is complete; M4b slices 1–8 (Runtime/GC, bytecode/compiler/stack
+- **M4a is complete; M4b slices 1–12 (Runtime/GC, bytecode/compiler/stack
   VM, exceptions and lexical scoping, built-in prototypes and core
-  methods, RegExp, automatic GC, boxed primitives/Function constructor/bind, remaining core methods, Math/JSON, property descriptors/freeze/seal, Array sort) are landed** (`lexer.blood`, `parser.blood`, `ast.blood`,
+  methods, RegExp, automatic GC, boxed primitives/Function constructor/bind, remaining core methods, Math/JSON, property descriptors/freeze/seal, Array sort, iterators/Map/Set, language completion, sparse holes/Date, WeakMap/WeakSet/Promise.any/allSettled/AggregateError/Math helpers/Date setters) are landed** (`lexer.blood`, `parser.blood`, `ast.blood`,
   `value.blood`, `runtime.blood`, `bytecode.blood`, `vm.blood`,
   `error.blood`). Source can be evaluated through `evaluate`/`Vm`,
   including `try`/`catch`/`finally`/`throw`, block scopes, and core
   built-in constructors/methods and core RegExp support, but most of
   the standard library, advanced RegExp features, unhandled rejection
-  events, Promise combinators beyond all/race,
-  and WebIDL/DOM bindings are still missing. Nothing is wired into the browser pipeline. Module status is
-  IN PROGRESS (M4b remainder).
+  events and upstream WPT suites are still missing. M4d slices 2–8 add a
+  DOM↔JS host bridge consuming the WebIDL binding table, a
+  MutationObserver binding with spec-ordered microtask delivery, and
+  selector queries; nothing is wired into the browser pipeline yet. Module status is
+  IN PROGRESS (M4b/M4d remainder).
 - Bytecode compiler subset gaps (`bytecode.blood`):
   - Compiled subset is literals (number/string/boolean/null/regexp),
     templates, arrays/objects (data/shorthand/computed/method/spread),
@@ -234,19 +339,20 @@ Missing, documented simplifications:
     `preventExtensions`/`isFrozen`/`isSealed`/`isExtensible`,
     `Array.prototype.sort`, iterators/`for...of`, `Map`, `Set`, the Array
     iterator helpers, and the methods listed in `CONTRACT.md` slices 7–9
-    are supported (plus partial UTC `Date` and partial `Promise` with
-    microtasks/timers below). Missing: standard-library objects
-    `WeakMap`, `WeakSet`, `BigInt`, `Proxy`, `Reflect`, typed arrays,
+    are supported (plus partial UTC `Date`, partial `Promise` with
+    microtasks/timers, `WeakMap`/`WeakSet` with ephemeron weak-key GC,
+    `Promise.any`/`allSettled`/`AggregateError`, Math helpers, and Date
+    setters below). Missing: standard-library objects
+    `BigInt`, `Proxy`, `Reflect`, typed arrays,
     and generators; `Symbol` is not a first-class primitive type (only
     `Symbol.iterator` as the marker string `"@@iterator"`); Map/Set/
     string iterators snapshot their contents on creation while Array
-    iterators stay live; Map/Set lack `WeakMap`/`WeakSet` and group
+    iterators stay live; Map/Set lack group
     helpers; `String.prototype` Unicode/locale features
     (`normalize`, `localeCompare`) and replacement functions; Number
     radix other than 10, `toPrecision`, `toExponential`,
     `toLocaleString`; bound function `name`/`length` and
-    `Function.prototype.toString`; some `Math` helpers (`hypot`, `imul`,
-    `clz32`, `fround`, `cbrt`). Object-literal `get`/`set` syntax is not
+    `Function.prototype.toString`. Object-literal `get`/`set` syntax is not
     parsed (use `Object.defineProperty`); defining descriptors on array
     indices/length fails `Unsupported`; non-strict writes to frozen/non-
     writable properties are ignored rather than throwing; `Math.random`
@@ -257,11 +363,18 @@ Missing, documented simplifications:
     milliseconds, ISO string, components), `Date.now`/`parse`/`UTC`,
     `getTime`/`valueOf`, UTC and local getters (same values; fixed UTC
     offset), `getTimezoneOffset` (always 0), `toISOString`/`toJSON`/
-    `toString`/`toDateString`/`toTimeString`/`toUTCString`. Missing:
-    setters, locale/format methods, timezone parsing and non-ISO date
-    formats; `Date.now()` and no-argument `new Date()` use a fixed
-    deterministic timestamp (`1700000000000`, 2023-11-14T22:13:20Z), not
-    the host clock.
+    `toString`/`toDateString`/`toTimeString`/`toUTCString`, and all
+    `set*`/`setUTC*` setters (local setters behave as UTC; time fields
+    normalize with overflow; setters on an invalid Date return NaN and
+    keep it invalid except `setTime` and `setFullYear`, which restart
+    from +0 per spec). Missing: locale/format methods, timezone parsing
+    and non-ISO date formats; `Date.now()` and no-argument `new Date()`
+    use a fixed deterministic timestamp (`1700000000000`,
+    2023-11-14T22:13:20Z), not the host clock. `WeakMap`/`WeakSet` keys
+    must be objects (functions included; there are no symbol primitives),
+    expose only `get`/`set`/`has`/`delete` and `add`/`has`/`delete`
+    (no `size` or iteration per spec); weak keys/values are traced with
+    ephemeron marking and dead entries are dropped during GC sweep.
   - String operations are UTF-8 byte based (`length`, `slice`, `charAt`,
     `indexOf`, `split` indices count bytes, not UTF-16 code units);
     `toUpperCase`/`toLowerCase` change ASCII letters only. Arrays have
@@ -387,8 +500,7 @@ Missing, documented simplifications:
     pattern-parameter metadata are not reconstructed; `for-in` enumerates
     own enumerable keys and the prototype chain for objects/arrays/strings
     (no proxy traps); built-in prototype methods are non-enumerable.
-  - M4c event loop/Promise limits: `Promise.any` and `Promise.allSettled`
-    are missing; subclassing/species, `async`/`await`, and generators are
+  - M4c event loop/Promise limits:     subclassing/species, `async`/`await`, and generators are
     not supported; unhandled rejections are not tracked and no host
     `unhandledrejection` event fires; uncaught errors in `queueMicrotask`
     or timer callbacks propagate to the host and stop the checkpoint/
@@ -399,8 +511,13 @@ Missing, documented simplifications:
     advance run before the call returns, each followed by a microtask
     drain. Microtask checkpoints are explicit (`Vm.run_microtask_checkpoint`
     and end of `Vm.run`); no checkpoint runs automatically inside every
-    host call. MutationObserver records are delivered by the embedder
-    around that hook (no DOM bindings yet). Queue limits: 65536 total
+    host call. Since M4d slice 3 the checkpoint also delivers pending DOM
+    MutationObserver records to JS callbacks in spec microtask order
+    (slice 8): observer notifications interleave with Promise/
+    `queueMicrotask` jobs in queue order, and callback mutations queue a
+    later notification microtask. Observer callback exceptions propagate
+    and stop the checkpoint.
+    Queue limits: 65536 total
     jobs (`ResourceLimit { kind: "job queue" }`), 100000 microtasks per
     checkpoint, 100000 timer callbacks per advance.
   - Test262 language suites remain NOTRUN (no runner; VM/built-in
@@ -481,12 +598,20 @@ Missing, documented simplifications:
   Misnested formatting elements are closed by popping to the matching
   end tag (diverges from spec for `<b><p></b></p>`-style cases).
 - Events are implemented at engine level (capture/target/bubble
-  dispatch in `engine/dom/events.blood`) but there are no
-  JavaScript bindings (M4), no passive listeners, no shadow-tree
-  retargeting, and no trusted/input-generated events (no platform
-  input yet). MutationObserver is implemented in
-  `engine/dom/mutations.blood` (explicit delivery; microtask
-  integration arrives with the JS event loop).
+  dispatch in `engine/dom/events.blood`); M4d slice 2 adds a JavaScript
+  `EventTarget`/`Event` binding in `engine/javascript/dom_bridge.blood`
+  (browser-side propagation walks the DOM host interface; engine-level
+  `Document` listeners and JS listeners are separate). There are no
+  passive listeners, no shadow-tree retargeting, and no
+  trusted/input-generated events (no platform input yet).
+  MutationObserver is implemented in `engine/dom/mutations.blood`
+  (explicit `deliver_mutations`/`take_pending_observer` delivery; the JS
+  `MutationObserver` binding in `dom_bridge_mutations.blood` queues and
+  consumes pending records at VM microtask checkpoints in
+  `dom_bridge_mutation_queue.blood`). `observe()` adds the observer to
+  the pending set and `has_pending_observers` exposes pending state to
+  the bridge. Delivery ordering and snapshot-list limits are documented
+  under the WebIDL/JavaScript sections.
 - **Range is a value object, not a live range.** Implemented
   (`range.blood`): setStart/setEnd, setStartBefore/After,
   setEndBefore/After, selectNode, selectNodeContents, collapse,
@@ -514,7 +639,9 @@ Missing, documented simplifications:
 - **NodeList is a snapshot, not live.** `Document.child_nodes` returns
   a value snapshot of child ids; per spec `Node.childNodes` is live
   (documented deviation). `querySelectorAll` lists are static per spec
-  and match this model.
+  and match this model; the JS bridge resolves `querySelector`/
+  `querySelectorAll` through `raiton.selectors` scoped queries and maps
+  invalid selector syntax to DOMException `SyntaxError`.
 - Serializer escapes attributes with `&`/`"` only (no U+00A0 special
   case) and writes raw text for script/style/xmp/iframe/noembed/
   noframes/plaintext children per HTML fragment serialization.
@@ -545,8 +672,13 @@ Missing, documented simplifications:
   lexical scopes/hoisting, core built-in prototypes/methods and Error
   objects, subset RegExp, automatic GC with VM roots, boxed primitives,
   Function constructor/bind, remaining core methods, Math/JSON,
+  WeakMap/WeakSet, Promise.any/allSettled, Math helpers, Date setters,
   property descriptors/freeze/seal, Array sort), but most of the
   standard library, advanced
-  RegExp features, event loop, and DOM bindings are still missing; network, canvas, WebGL and
-  browser-API modules do not exist yet. Marketing-level claims about
-  unimplemented areas are prohibited by §2.2.
+  RegExp features and upstream WPT suites are still missing (the event
+  loop/Promises and M4d slices 2–8 DOM bridge/spec-ordered
+  MutationObserver delivery/selector queries/live collections/local WPT
+  subset runner/inline event handlers are landed);
+  network, canvas, WebGL and browser-API modules do
+  not exist yet. Marketing-level claims about unimplemented areas are
+  prohibited by §2.2.

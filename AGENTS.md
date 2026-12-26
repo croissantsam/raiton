@@ -53,6 +53,27 @@ Iterate with `blood test` (selected tests) while editing.
 - Toolchain is pinned (`toolchain: "0.0.23"` in `package.blood`).
   In CI use `blood toolchain install 0.0.23` explicitly.
 
+## File size rule (keep files small)
+
+Agents must keep source files small enough to read, review and edit
+in one pass:
+
+- Target 500 lines per `.blood` file. Hard limit: **1000 lines**.
+- If a file reaches 1000 lines while you edit it, split it by topic
+  before you finish. Put the new files in the same module folder
+  and keep the same namespace (`namespace raiton.<module>` applies to
+  every file in the folder; there are no imports).
+- Name the split files after their topic (`vm_string.blood`,
+  `vm_json.blood`, `vm_promise.blood`), not `part2`.
+- Do not grow an already oversized file (`vm.blood`,
+  `runtime.blood`, `bytecode.blood`). When a task must touch one,
+  move the code you touch into a new topic file and call it from the
+  old file. Record the split in the task report.
+- The same idea applies to docs: keep each root doc below ~300
+  lines and move detail into `engine/<module>/` or `docs/`.
+- Check with `wc -l engine/**/*.blood` before you finish. CI or a
+  reviewer may reject any file over the hard limit.
+
 ## Module status discipline
 
 A module is `PLANNED` until code + tests + bench (where relevant) land

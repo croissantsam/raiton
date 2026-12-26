@@ -703,6 +703,11 @@ test "js vm adversarial corpus and prefixes evaluate or fail cleanly" {
     corpus.push("let out = 0; Promise.resolve(1).then(function(x) { return x + 1; }).then(function(x) { out = x; }); queueMicrotask(function() { out += 1; }); return out;")
     corpus.push("Promise.reject('e').then(function(x) { return x; }).catch(function(e) { return e; }); Promise.all([1, Promise.resolve(2), { then: function(res) { res(3); } }]); return 0;")
     corpus.push("let id = setTimeout(function(a) { return a; }, 10, 2); clearTimeout(id); let p = new Promise(function(resolve, reject) { throw 'boom'; }); p.catch(function() {}); return 0;")
+    corpus.push("let wm = new WeakMap(); let k = {}; wm.set(k, 1); let ws = new WeakSet(); ws.add(k); return (wm.has(k) ? 1 : 0) + (ws.has(k) ? 1 : 0);")
+    corpus.push("Promise.any([Promise.reject('a'), Promise.resolve('b')]).then(function(v) { return v; }); Promise.allSettled([1, Promise.reject('e')]); return 0;")
+    corpus.push("let e = new AggregateError([1, 2], 'm'); return e.errors.length;")
+    corpus.push("return Math.hypot(3, 4) + Math.imul(2, 3) + Math.clz32(8) + Math.fround(1.5) + Math.cbrt(8) + Math.asinh(0);")
+    corpus.push("let d = new Date(0); d.setUTCFullYear(2023, 10, 14); d.setUTCHours(22, 13, 20, 0); return d.getTime();")
     let cfg = raiton.javascript.RuntimeConfig.new(65536, 12, 4096, 4096, 256)
     let checked: u64 = 0
     let i: u64 = 0
@@ -1344,4 +1349,63 @@ test "webidl parser handles adversarial corpus without traps" {
         i = i + 1
     }
     assert corpus.len() == 18
+}
+
+test "dom bridge adversarial corpus returns cleanly" {
+    let sources = Vec.new<str>()
+    sources.push("let d = document.getElementById('a'); d.appendChild(d); return 0;")
+    sources.push("document.body.appendChild(42); return 0;")
+    sources.push("document.createElement(''); return 0;")
+    sources.push("document.getElementById('a').setAttribute('', 'x'); return 0;")
+    sources.push("document.body.removeChild(document.getElementById('a')); return 0;")
+    sources.push("let x = document.getElementById('a'); x.innerHTML = '<b>hi</b><i>yo</i>'; return x.children.length;")
+    sources.push("let x = document.getElementById('a'); x.innerHTML = '</div><div'; return x.childNodes.length;")
+    sources.push("let e = new Event('x', {bubbles: true}); let n = 0; document.addEventListener('x', function() { n = n + 1; }); document.body.dispatchEvent(e); return n;")
+    sources.push("let e = new DOMException('m', 'Weird'); return e.name.length + (e instanceof Error ? 1 : 0);")
+    sources.push("let d = document.getElementById('a'); let c = d.cloneNode(true); return c.innerHTML.length;")
+    sources.push("document.createElement.call(document.body, 'p'); return 0;")
+    sources.push("let t = document.createTextNode('x'); t.data = null; return t.data.length;")
+    sources.push("let o = new MutationObserver(function(m) { let n = m.length; }); o.observe(document.body, {childList: true, subtree: true}); document.body.appendChild(document.createElement('p')); return 0;")
+    sources.push("let o = new MutationObserver(7); return 0;")
+    sources.push("let f = document.createDocumentFragment(); let d = document.createElement('div'); d.innerHTML = '<p>hi</p>'; f.appendChild(d); return f.querySelectorAll('p').length;")
+    sources.push("document.querySelector('div >'); return 0;")
+    sources.push("let a = document.getElementById('a'); let k = a.childNodes; let b = k.length; a.appendChild(document.createElement('b')); return b + k.length + a.children.length;")
+    sources.push("NodeList.prototype.item.call(document.body, 0); return 0;")
+    sources.push("let a = document.getElementById('a'); a.setAttribute('onclick', 'return false;'); let e = new Event('click', {cancelable: true}); return a.dispatchEvent(e) ? 0 : 1;")
+    sources.push("let a = document.getElementById('a'); a.setAttribute('onclick', 'return ('); return a.onclick === null ? 1 : 0;")
+    sources.push("let a = document.getElementById('a'); a.onclick = function() {}; a.onclick = null; return a.getAttribute('onclick') === null;")
+    sources.push("let log = ''; let o = new MutationObserver(function() { log = log + 'm'; }); let a = document.getElementById('a'); o.observe(a, {attributes: true}); Promise.resolve().then(function() { a.setAttribute('x', '1'); }); return 0;")
+    let ok: u64 = 0
+    let rejected: u64 = 0
+    let i = 0
+    while i < sources.len() {
+        let doc = raiton.dom.parse_document("<html><body><div id=\"a\"><span>x</span></div></body></html>")?
+        let parsed: Option<raiton.javascript.Script> = try raiton.javascript.parse_script(sources[i])
+        match parsed {
+            Option.Some(script) => {
+                let compiled: Option<raiton.javascript.Bytecode> = try raiton.javascript.compile_script(script)
+                match compiled {
+                    Option.Some(bc) => {
+                        let made: Option<raiton.javascript.Vm> = try raiton.javascript.Vm.with_document(bc, move doc)
+                        match made {
+                            Option.Some(vm) => {
+                                let ran: Option<raiton.javascript.Value> = try vm.run()
+                                match ran {
+                                    Option.Some(_) => ok = ok + 1,
+                                    Option.None => rejected = rejected + 1,
+                                }
+                            }
+                            Option.None => rejected = rejected + 1,
+                        }
+                    }
+                    Option.None => rejected = rejected + 1,
+                }
+            }
+            Option.None => rejected = rejected + 1,
+        }
+        i = i + 1
+    }
+    assert ok >= 14
+    assert rejected >= 5
+    assert ok + rejected == sources.len()
 }

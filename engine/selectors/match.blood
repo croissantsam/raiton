@@ -676,40 +676,6 @@ pub fn matches_selector(d: raiton.dom.Document, element: u64, selector: Selector
     false
 }
 
-pub fn query_selector_all(d: raiton.dom.Document, selector: SelectorList) -> Vec<u64> {
-    let out = Vec.new<u64>()
-    let scope: Option<u64> = d.document_element()
-    let order = d.preorder(d.root())
-    let i = 0
-    while i < order.len() {
-        let id = order[i]
-        if d.is_element(id) {
-            let j = 0
-            let hit = false
-            while j < selector.selectors.len() {
-                if matches_complex_scoped(d, id, selector.selectors[j].clone(), scope) {
-                    hit = true
-                }
-                j = j + 1
-            }
-            if hit {
-                out.push(id)
-            }
-        }
-        i = i + 1
-    }
-    out
-}
-
-pub fn query_selector(d: raiton.dom.Document, selector: SelectorList) -> Option<u64> {
-    let all = query_selector_all(d, selector)
-    if all.is_empty() {
-        Option.None
-    } else {
-        Option.Some(all[0])
-    }
-}
-
 // ---------- specificity (§15) ----------
 
 priv fn spec_cmp(a: (u64, u64, u64), b: (u64, u64, u64)) -> i64 {

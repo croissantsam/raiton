@@ -117,6 +117,7 @@ priv struct HeapObjectSlot {
     map_vals: Vec<Value>,
     set: bool,
     set_vals: Vec<Value>,
+    weak: bool,
     extensible: bool,
     frozen: bool,
 }
@@ -429,6 +430,7 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         })
@@ -453,6 +455,7 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         }
@@ -486,6 +489,7 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         })
@@ -510,6 +514,7 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         }
@@ -543,6 +548,7 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         })
@@ -567,6 +573,7 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         }
@@ -600,6 +607,7 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         })
@@ -624,6 +632,7 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: false,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         }
@@ -657,6 +666,7 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: true,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         })
@@ -681,6 +691,7 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             map_vals: Vec.new<Value>(),
             set: true,
             set_vals: Vec.new<Value>(),
+            weak: false,
             extensible: true,
             frozen: false,
         }
@@ -694,7 +705,7 @@ pub fn Runtime.is_map(rt: Runtime, v: Value) -> bool {
         Value.Object(h) => {
             if rt_object_valid(rt, h) {
                 let slot = rt.objects[h.index()]
-                slot.occupied && slot.map
+                slot.occupied && slot.map && !slot.weak
             } else {
                 false
             }
@@ -708,13 +719,67 @@ pub fn Runtime.is_set(rt: Runtime, v: Value) -> bool {
         Value.Object(h) => {
             if rt_object_valid(rt, h) {
                 let slot = rt.objects[h.index()]
-                slot.occupied && slot.set
+                slot.occupied && slot.set && !slot.weak
             } else {
                 false
             }
         }
         _ => false,
     }
+}
+
+pub fn Runtime.is_weak_map(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                let slot = rt.objects[h.index()]
+                slot.occupied && slot.map && slot.weak
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.is_weak_set(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                let slot = rt.objects[h.index()]
+                slot.occupied && slot.set && slot.weak
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.alloc_weak_map(mut rt: Runtime) -> Value fails { JsError } {
+    let m = rt.alloc_map()?
+    match m {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].weak = true
+            }
+        }
+        _ => (),
+    }
+    m
+}
+
+pub fn Runtime.alloc_weak_set(mut rt: Runtime) -> Value fails { JsError } {
+    let s = rt.alloc_set()?
+    match s {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].weak = true
+            }
+        }
+        _ => (),
+    }
+    s
 }
 
 priv fn map_key_eq(a: Value, b: Value) -> bool {
@@ -2479,27 +2544,16 @@ test "runtime descriptors freeze and GC accessor edges" {
 
 // ---------- mark-and-sweep GC ----------
 
-pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
-    // Mark phase: iterative worklist over roots and transitive edges.
-    let work = Vec.new<Value>()
-    let r: u64 = 0
-    while r < rt.roots.len() {
-        let rv = rt.roots[r]
-        work.push(rv)
-        r = r + 1
+priv fn gc_value_marked(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.String(h) => rt_string_valid(rt, h) && rt.strings[h.index()].marked,
+        Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].marked,
+        Value.Function(h) => rt_function_valid(rt, h) && rt.functions[h.index()].marked,
+        _ => true,
     }
-    let hr: u64 = 0
-    while hr < rt.host_roots.len() {
-        let hv = rt.host_roots[hr]
-        work.push(hv)
-        hr = hr + 1
-    }
-    let tr: u64 = 0
-    while tr < rt.temp_roots.len() {
-        let tv = rt.temp_roots[tr]
-        work.push(tv)
-        tr = tr + 1
-    }
+}
+
+priv fn gc_mark_drain(mut rt: Runtime, mut work: Vec<Value>) {
     while !work.is_empty() {
         let v: Value = match try work.pop() {
             Result.Ok(x) => x,
@@ -2525,18 +2579,20 @@ pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
                         work.push(ev)
                         i = i + 1
                     }
-                    let mkn = rt.objects[h.index()].map_keys.len()
-                    let mi: u64 = 0
-                    while mi < mkn {
-                        work.push(rt.objects[h.index()].map_keys[mi])
-                        work.push(rt.objects[h.index()].map_vals[mi])
-                        mi = mi + 1
-                    }
-                    let ssn = rt.objects[h.index()].set_vals.len()
-                    let si: u64 = 0
-                    while si < ssn {
-                        work.push(rt.objects[h.index()].set_vals[si])
-                        si = si + 1
+                    if !rt.objects[h.index()].weak {
+                        let mkn = rt.objects[h.index()].map_keys.len()
+                        let mi: u64 = 0
+                        while mi < mkn {
+                            work.push(rt.objects[h.index()].map_keys[mi])
+                            work.push(rt.objects[h.index()].map_vals[mi])
+                            mi = mi + 1
+                        }
+                        let ssn = rt.objects[h.index()].set_vals.len()
+                        let si: u64 = 0
+                        while si < ssn {
+                            work.push(rt.objects[h.index()].set_vals[si])
+                            si = si + 1
+                        }
                     }
                     let proto = rt.objects[h.index()].prototype
                     work.push(proto)
@@ -2580,6 +2636,118 @@ pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
             }
             _ => (),
         }
+    }
+}
+
+pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
+    // Mark phase: iterative worklist over roots and transitive edges.
+    let work = Vec.new<Value>()
+    let r: u64 = 0
+    while r < rt.roots.len() {
+        let rv = rt.roots[r]
+        work.push(rv)
+        r = r + 1
+    }
+    let hr: u64 = 0
+    while hr < rt.host_roots.len() {
+        let hv = rt.host_roots[hr]
+        work.push(hv)
+        hr = hr + 1
+    }
+    let tr: u64 = 0
+    while tr < rt.temp_roots.len() {
+        let tv = rt.temp_roots[tr]
+        work.push(tv)
+        tr = tr + 1
+    }
+    gc_mark_drain(mut rt, mut work)
+    // Ephemeron fixpoint for weak maps: a weak map value is reachable
+    // only when its key is already marked. Weak sets contribute no
+    // strong edges at all.
+    let ephemeron_done = false
+    while !ephemeron_done {
+        let more = Vec.new<Value>()
+        let wi: u64 = 0
+        while wi < rt.objects.len() {
+            if rt.objects[wi].occupied && rt.objects[wi].marked && rt.objects[wi].weak && rt.objects[wi].map {
+                let n = rt.objects[wi].map_keys.len()
+                let i: u64 = 0
+                while i < n {
+                    let k = rt.objects[wi].map_keys[i]
+                    let v = rt.objects[wi].map_vals[i]
+                    if gc_value_marked(rt, k) && !gc_value_marked(rt, v) {
+                        more.push(v)
+                    }
+                    i = i + 1
+                }
+            }
+            wi = wi + 1
+        }
+        if more.is_empty() {
+            ephemeron_done = true
+        } else {
+            gc_mark_drain(mut rt, mut more)
+        }
+    }
+    // Drop weak entries whose keys did not survive marking.
+    let wc: u64 = 0
+    while wc < rt.objects.len() {
+        if rt.objects[wc].occupied && rt.objects[wc].marked && rt.objects[wc].weak {
+            if rt.objects[wc].map {
+                let kept_k = Vec.new<Value>()
+                let kept_v = Vec.new<Value>()
+                let n = rt.objects[wc].map_keys.len()
+                let i: u64 = 0
+                let removed: u64 = 0
+                while i < n {
+                    let k = rt.objects[wc].map_keys[i]
+                    let v = rt.objects[wc].map_vals[i]
+                    if gc_value_marked(rt, k) {
+                        kept_k.push(k)
+                        kept_v.push(v)
+                    } else {
+                        removed = removed + 1
+                    }
+                    i = i + 1
+                }
+                if removed > 0 {
+                    let cost = removed * 16
+                    if rt.objects[wc].bytes >= cost {
+                        rt.objects[wc].bytes = rt.objects[wc].bytes - cost
+                    }
+                    if rt.heap_bytes >= cost {
+                        rt.heap_bytes = rt.heap_bytes - cost
+                    }
+                    rt.objects[wc].map_keys = kept_k
+                    rt.objects[wc].map_vals = kept_v
+                }
+            } else if rt.objects[wc].set {
+                let kept = Vec.new<Value>()
+                let n = rt.objects[wc].set_vals.len()
+                let i: u64 = 0
+                let removed: u64 = 0
+                while i < n {
+                    let v = rt.objects[wc].set_vals[i]
+                    if gc_value_marked(rt, v) {
+                        kept.push(v)
+                    } else {
+                        removed = removed + 1
+                    }
+                    i = i + 1
+                }
+                if removed > 0 {
+                    let cost = removed * 8
+                    if rt.objects[wc].bytes >= cost {
+                        rt.objects[wc].bytes = rt.objects[wc].bytes - cost
+                    }
+                    if rt.heap_bytes >= cost {
+                        rt.heap_bytes = rt.heap_bytes - cost
+                    }
+                    rt.objects[wc].set_vals = kept
+                }
+            }
+        }
+        wc = wc + 1
     }
     // Sweep phase: free unmarked slots and reset marks on survivors.
     let freed_strings: u64 = 0
@@ -2633,6 +2801,7 @@ pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
                 rt.objects[oi].map_vals = Vec.new<Value>()
                 rt.objects[oi].set = false
                 rt.objects[oi].set_vals = Vec.new<Value>()
+                rt.objects[oi].weak = false
                 rt.objects[oi].extensible = true
                 rt.objects[oi].frozen = false
                 rt.free_objects.push(oi)
@@ -3207,5 +3376,56 @@ test "runtime map and set storage, key equality, clear and GC edges" {
     let entries = rt.set_entries(st)?
     assert entries.len() == 1
     let _ = rt.pop_root()
+    let _ = rt.pop_root()
+}
+
+test "runtime weak map and weak set GC semantics" {
+    let rt = Runtime.new(RuntimeConfig.default())
+    let wm = rt.alloc_weak_map()?
+    assert rt.is_weak_map(wm)
+    assert !rt.is_map(wm)
+    rt.push_root(wm)
+    let dead_k = rt.alloc_object()?
+    let dead_v = rt.alloc_object()?
+    assert rt.map_set(wm, dead_k, dead_v)?
+    let live_k = rt.alloc_object()?
+    let live_v = rt.alloc_object()?
+    assert rt.map_set(wm, live_k, live_v)?
+    rt.push_root(live_k)
+    let stats = rt.collect()
+    assert stats.freed_objects >= 2
+    assert !rt.validate(dead_k)
+    assert !rt.validate(dead_v)
+    assert rt.validate(live_k)
+    assert rt.validate(live_v)
+    assert rt.map_size(wm)? == 1
+    assert rt.map_lookup(wm, dead_k)?.is_none()
+    assert rt.map_lookup(wm, live_k)?.is_some()
+    let _ = rt.pop_root()
+    let stats2 = rt.collect()
+    assert stats2.freed_objects >= 2
+    assert !rt.validate(live_k)
+    assert !rt.validate(live_v)
+    assert rt.map_size(wm)? == 0
+    let _ = rt.pop_root()
+    let ws = rt.alloc_weak_set()?
+    assert rt.is_weak_set(ws)
+    assert !rt.is_set(ws)
+    rt.push_root(ws)
+    let a = rt.alloc_object()?
+    assert rt.set_add(ws, a)?
+    let _ = rt.collect()
+    assert !rt.validate(a)
+    assert rt.set_size(ws)? == 0
+    let b_obj = rt.alloc_object()?
+    rt.push_root(b_obj)
+    assert rt.set_add(ws, b_obj)?
+    let _ = rt.collect()
+    assert rt.set_size(ws)? == 1
+    assert rt.validate(b_obj)
+    let _ = rt.pop_root()
+    let _ = rt.collect()
+    assert !rt.validate(b_obj)
+    assert rt.set_size(ws)? == 0
     let _ = rt.pop_root()
 }

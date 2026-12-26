@@ -33,6 +33,8 @@ treat single small-sample numbers as approximate.
 | raiton.javascript.bench_iter_js | ~482120 (`--samples 3`) | 3.9 MiB |
 | raiton.javascript.bench_destructure_js | ~610359 (`--samples 3`) | 4.3 MiB |
 | raiton.javascript.bench_promise_js | ~137333 (`--samples 3`) | 4.0 MiB |
+| raiton.javascript.bench_weak_js | ~117530 (`--samples 3`) | 3.6 MiB |
+| raiton.javascript.bench_dom_bridge | ~84993 (`--samples 3`) | 69.2 MiB |
 | raiton.webidl.bench_webidl_parse | ~7824 (`--samples 3`) | 2.2 MiB |
 
 Notes: workloads are fixed small inputs in each `bench_*` function

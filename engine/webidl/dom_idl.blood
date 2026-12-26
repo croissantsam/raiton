@@ -1,0 +1,258 @@
+namespace raiton.webidl
+
+// DOM WebIDL subset used by the M4d slice 2 JavaScript host bridge
+// (engine/javascript/dom_bridge.blood). The bridge parses this source
+// with `generate` and builds its interface prototypes and dispatch
+// members from the resulting BindingTable. This is a spec-shaped subset
+// of WHATWG DOM (https://dom.spec.whatwg.org/); deviations are listed in
+// engine/webidl/CONTRACT.md and KNOWN_LIMITATIONS.md.
+
+pub const DOM_IDL: str = r#"
+callback EventListener = undefined (Event event);
+
+dictionary EventInit {
+  boolean bubbles = false;
+  boolean cancelable = false;
+};
+
+dictionary AddEventListenerOptions {
+  boolean capture = false;
+  boolean once = false;
+};
+
+dictionary MutationObserverInit {
+  boolean childList = false;
+  boolean attributes = false;
+  boolean characterData = false;
+  boolean subtree = false;
+  boolean attributeOldValue = false;
+  boolean characterDataOldValue = false;
+  sequence<DOMString> attributeFilter;
+};
+
+interface Event {
+  constructor(DOMString type, optional EventInit eventInitDict = {});
+  readonly attribute DOMString type;
+  readonly attribute any target;
+  readonly attribute any currentTarget;
+  readonly attribute unsigned short eventPhase;
+  readonly attribute boolean bubbles;
+  readonly attribute boolean cancelable;
+  readonly attribute boolean defaultPrevented;
+  readonly attribute boolean isTrusted;
+  undefined stopPropagation();
+  undefined stopImmediatePropagation();
+  undefined preventDefault();
+  sequence<any> composedPath();
+};
+
+interface EventTarget {
+  undefined addEventListener(DOMString type, EventListener callback, optional AddEventListenerOptions options = {});
+  undefined removeEventListener(DOMString type, EventListener callback, optional AddEventListenerOptions options = {});
+  boolean dispatchEvent(Event event);
+};
+
+interface NodeList {
+  readonly attribute unsigned long length;
+  Node? item(unsigned long index);
+};
+
+interface HTMLCollection {
+  readonly attribute unsigned long length;
+  Element? item(unsigned long index);
+  Element? namedItem(DOMString name);
+};
+
+interface Node : EventTarget {
+  const unsigned short ELEMENT_NODE = 1;
+  const unsigned short ATTRIBUTE_NODE = 2;
+  const unsigned short TEXT_NODE = 3;
+  const unsigned short CDATA_SECTION_NODE = 4;
+  const unsigned short PROCESSING_INSTRUCTION_NODE = 7;
+  const unsigned short COMMENT_NODE = 8;
+  const unsigned short DOCUMENT_NODE = 9;
+  const unsigned short DOCUMENT_TYPE_NODE = 10;
+  const unsigned short DOCUMENT_FRAGMENT_NODE = 11;
+  readonly attribute unsigned short nodeType;
+  readonly attribute DOMString nodeName;
+  attribute DOMString? nodeValue;
+  attribute DOMString? textContent;
+  readonly attribute any parentNode;
+  readonly attribute any parentElement;
+  readonly attribute NodeList childNodes;
+  readonly attribute any firstChild;
+  readonly attribute any lastChild;
+  readonly attribute any previousSibling;
+  readonly attribute any nextSibling;
+  readonly attribute any ownerDocument;
+  readonly attribute boolean isConnected;
+  Node appendChild(Node node);
+  Node insertBefore(Node node, Node? child);
+  Node removeChild(Node child);
+  Node replaceChild(Node node, Node child);
+  Node cloneNode(optional boolean deep = false);
+  boolean hasChildNodes();
+  boolean contains(Node? other);
+  Node getRootNode();
+};
+
+interface CharacterData : Node {
+  attribute DOMString data;
+  readonly attribute unsigned long length;
+};
+
+interface Text : CharacterData {
+};
+
+interface Comment : CharacterData {
+};
+
+interface DocumentType : Node {
+  readonly attribute DOMString name;
+};
+
+interface DocumentFragment : Node {
+  Element? querySelector(DOMString selectors);
+  NodeList querySelectorAll(DOMString selectors);
+};
+
+interface Element : Node {
+  readonly attribute DOMString tagName;
+  readonly attribute DOMString localName;
+  attribute DOMString id;
+  attribute DOMString className;
+  readonly attribute HTMLCollection children;
+  attribute DOMString innerHTML;
+  readonly attribute DOMString outerHTML;
+  attribute any onblur;
+  attribute any onchange;
+  attribute any onclick;
+  attribute any oncontextmenu;
+  attribute any ondblclick;
+  attribute any onfocus;
+  attribute any oninput;
+  attribute any onkeydown;
+  attribute any onkeypress;
+  attribute any onkeyup;
+  attribute any onload;
+  attribute any onmousedown;
+  attribute any onmouseenter;
+  attribute any onmouseleave;
+  attribute any onmousemove;
+  attribute any onmouseout;
+  attribute any onmouseover;
+  attribute any onmouseup;
+  attribute any onreset;
+  attribute any onscroll;
+  attribute any onsubmit;
+  DOMString? getAttribute(DOMString name);
+  undefined setAttribute(DOMString name, DOMString value);
+  undefined removeAttribute(DOMString name);
+  boolean hasAttribute(DOMString name);
+  Element? querySelector(DOMString selectors);
+  NodeList querySelectorAll(DOMString selectors);
+  HTMLCollection getElementsByTagName(DOMString qualifiedName);
+  undefined remove();
+};
+
+interface Document : Node {
+  readonly attribute DocumentType? doctype;
+  readonly attribute Element? documentElement;
+  readonly attribute Element? head;
+  readonly attribute Element? body;
+  attribute any onblur;
+  attribute any onchange;
+  attribute any onclick;
+  attribute any oncontextmenu;
+  attribute any ondblclick;
+  attribute any onfocus;
+  attribute any oninput;
+  attribute any onkeydown;
+  attribute any onkeypress;
+  attribute any onkeyup;
+  attribute any onload;
+  attribute any onmousedown;
+  attribute any onmouseenter;
+  attribute any onmouseleave;
+  attribute any onmousemove;
+  attribute any onmouseout;
+  attribute any onmouseover;
+  attribute any onmouseup;
+  attribute any onreset;
+  attribute any onscroll;
+  attribute any onsubmit;
+  Element createElement(DOMString localName);
+  Text createTextNode(DOMString data);
+  Comment createComment(DOMString data);
+  DocumentFragment createDocumentFragment();
+  Element? getElementById(DOMString elementId);
+  HTMLCollection getElementsByTagName(DOMString qualifiedName);
+  Element? querySelector(DOMString selectors);
+  NodeList querySelectorAll(DOMString selectors);
+};
+
+interface DOMException {
+  constructor(optional DOMString message = "", optional DOMString name = "Error");
+  readonly attribute DOMString name;
+  readonly attribute DOMString message;
+};
+
+interface MutationRecord {
+  readonly attribute DOMString type;
+  readonly attribute Node target;
+  readonly attribute NodeList addedNodes;
+  readonly attribute NodeList removedNodes;
+  readonly attribute any previousSibling;
+  readonly attribute any nextSibling;
+  readonly attribute DOMString? attributeName;
+  readonly attribute DOMString? oldValue;
+};
+
+callback MutationCallback = undefined (sequence<MutationRecord> mutations, MutationObserver observer);
+
+interface MutationObserver {
+  constructor(MutationCallback callback);
+  undefined observe(Node target, optional MutationObserverInit options = {});
+  undefined disconnect();
+  sequence<MutationRecord> takeRecords();
+};
+"#
+
+test "dom idl subset generates binding table" {
+    let t = generate(DOM_IDL)?
+    assert t.interface_count() == 15
+    assert t.callback_count() == 2
+    assert t.dictionary_count() == 3
+    let names = t.interface_names()
+    assert names[0] == "Event"
+    assert names.len() == 15
+    let node = t.interface("Node") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "Node" }
+    assert node.interface_name() == "Node"
+    assert node.parent_name() == Option.Some("EventTarget")
+    assert node.operation("appendChild").is_some()
+    let ops = node.operation_names()
+    assert ops.len() == 8
+    let attrs = node.attribute_entries()
+    assert attrs.len() == 13
+    assert attrs[0].0 == "nodeType"
+    assert attrs[0].1 == true
+    let consts = node.constant_entries()
+    assert consts.len() == 9
+    assert consts[0].0 == "ELEMENT_NODE"
+    assert consts[0].1 == "1"
+    assert node.has_constructor() == false
+    let ev = t.interface("Event") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "Event" }
+    assert ev.has_constructor() == true
+    let el = t.interface("Element") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "Element" }
+    assert el.parent_name() == Option.Some("Node")
+    assert el.attribute("innerHTML").is_some()
+    assert el.attribute("onclick").is_some()
+    let doc = t.interface("Document") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "Document" }
+    assert doc.attribute("onclick").is_some()
+    let nl = t.interface("NodeList") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "NodeList" }
+    assert nl.has_constructor() == false
+    assert nl.operation_names().len() == 1
+    let hc = t.interface("HTMLCollection") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "HTMLCollection" }
+    assert hc.operation_names().len() == 2
+    assert hc.attribute_entries().len() == 1
+}

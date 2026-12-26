@@ -9,9 +9,14 @@ structural pseudo-classes incl. `:nth-*` with `of S`, logical
 pseudo-classes `:not`/`:is`/`:where`/`:has`, `:lang`/`:dir`,
 :link-family, basic form-state pseudo-classes, and pseudo-elements
 (parsed; element matching false). Dynamic-state pseudo-classes
-parse as valid but match false (no browsing context yet).
+parse as valid but match false (no browsing context yet). Scoped query
+helpers (`query.blood`: `query_selector_all_scoped`,
+`query_selector_scoped`, plus the document-level `query_selector_all`/
+`query_selector`) serve the JS `querySelector`/`querySelectorAll`
+bindings (M4d slice 4).
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
 `selectors.blood` (parsing, An+B microsyntax, namespaces) and
 `match.blood` (query counts, structural/logical pseudos,
-specificity spec examples), plus seeded property test.
+specificity spec examples), `query.blood` (scoped queries and `:scope`),
+plus seeded property test.

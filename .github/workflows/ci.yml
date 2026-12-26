@@ -35,6 +35,27 @@ jobs:
       - name: WPT URL conformance vs baseline floor
         run: sh tools/wpt/run_url_wpt.sh
 
+  wpt-testharness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood (pinned by package.blood)
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          blood toolchain install 0.0.23
+      - name: Sparse-checkout WPT dom/collections + harness resources
+        uses: actions/checkout@v4
+        with:
+          repository: web-platform-tests/wpt
+          path: wpt
+          sparse-checkout: |
+            dom/collections
+            resources
+            common
+      - name: WPT testharness (upstream dom/collections) vs baseline floor
+        run: python3 tools/wpt/run_testharness.py --wpt-dir wpt --suite dom/collections/ --baseline tools/wpt/testharness-upstream-baseline.json --timeout 20
+
   wpt-ref:
     runs-on: ubuntu-latest
     steps:

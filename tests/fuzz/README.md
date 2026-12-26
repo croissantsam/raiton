@@ -33,7 +33,7 @@ Deterministic adversarial corpora (`fuzz_tests.blood`):
   `Function` construction/`bind`, remaining Object/Array/String/Number
   methods, `Math`/`JSON.parse`/`JSON.stringify` (including invalid JSON
   and cycles), property descriptors/accessors/`freeze`/`seal`, `Array.sort`,
-  `for...of`/iterators/Array helper methods/`Map`/`Set`, destructuring/spread/rest/switch/labels/for-in/delete/optional chaining/per-iteration let/iterator close, sparse array holes/mid-pattern iterator close/per-iteration destructuring/partial UTC Date, Promise chains/microtasks/timers, RegExp literals/constructor/test/exec and string regex
+  `for...of`/iterators/Array helper methods/`Map`/`Set`/`WeakMap`/`WeakSet`, destructuring/spread/rest/switch/labels/for-in/delete/optional chaining/per-iteration let/iterator close, sparse array holes/mid-pattern iterator close/per-iteration destructuring/partial UTC Date/Date setters, Promise chains/microtasks/timers/`any`/`allSettled`/`AggregateError`, Math helpers, RegExp literals/constructor/test/exec and string regex
   methods), runtime-error, caught-
   runtime-error/SyntaxError, and uncaught-throw scripts (ReferenceError,
   TypeError, caught Error objects, invalid RegExp patterns, deep
@@ -58,6 +58,13 @@ Deterministic adversarial corpora (`fuzz_tests.blood`):
   subtree MutationObserver. Every step checks tree invariants (parent
   back-links, no duplicate children, no cycles), valid observer record
   targets/kinds, and total serialization.
+- DOM bridge adversarial corpus: malformed tree/attribute/event/DOMException
+  calls plus MutationObserver observe/disconnect and promise-ordering
+  sources, valid Fragment `querySelectorAll`, live-collection access,
+  illegal-brand, inline-handler (valid and invalid source) and
+  invalid-selector sources run through fresh document-attached VM
+  sessions; each source runs or fails with a documented `JsError`
+  without trapping.
 - WebIDL corpus and prefix sweep: malformed/limit/Unsupported inputs
   (comments, strings, brackets, Unicode identifiers, missing members,
   invalid argument order) and every prefix of a complex DOM-like IDL

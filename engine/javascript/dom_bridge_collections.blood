@@ -1,0 +1,275 @@
+namespace raiton.javascript
+
+// M4d slice 5: live NodeList and HTMLCollection bindings.
+//
+// Collections are represented by JS arrays whose prototype is the
+// NodeList or HTMLCollection interface prototype. Array storage gives
+// indexed access, `length`, and iteration for free; methods (`item`,
+// `namedItem`) dispatch through the interface prototype. Live
+// collections carry hidden metadata (root node id, mode, filter) and
+// are registered on a hidden global array; the bridge refreshes every
+// live collection after each tree mutation. Static NodeList results
+// (querySelectorAll, MutationRecord node lists) share the same
+// representation but are not registered for refresh.
+//
+// Deviation: collections are real JS arrays (Array.isArray true) rather
+// than WebIDL objects with indexed properties; the prototype chain is
+// still NodeList/HTMLCollection -> Object.prototype (plus `@@iterator`
+// installed from Array.prototype). Documented in KNOWN_LIMITATIONS.md.
+
+priv const COLL_BRAND: str = "__raiton_collection"
+priv const COLL_ROOT: str = "__raiton_coll_root"
+priv const COLL_MODE: str = "__raiton_coll_mode"
+priv const COLL_FILTER: str = "__raiton_coll_filter"
+priv const COLL_CACHE: str = "__raiton_collections"
+priv const COLL_LIVE_LIST: str = "__raiton_live_collections"
+
+priv fn dom_ascii_lower(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_collection_fill(mut vm: Vm, coll: Value, ids: Vec<u64>) -> () fails { JsError } {
+    let i: u64 = 0
+    while i < ids.len() {
+        let w = dom_wrap_node(mut vm, ids[i])?
+        vm.rt.array_set(coll, i, w)?
+        i = i + 1
+    }
+    let want: u64 = ids.len()
+    while vm.rt.array_length(coll)? > want {
+        let _ = vm.rt.array_pop(coll)?
+    }
+    ()
+}
+
+priv fn dom_new_collection(mut vm: Vm, iface: str, ids: Vec<u64>) -> Value fails { JsError } {
+    let arr = vm.rt.alloc_array()?
+    let proto = match dom_proto_lookup(vm, iface) {
+        Option.Some(p) => p,
+        Option.None => vm.array_proto,
+    }
+    vm.rt.set_prototype(arr, proto)?
+    let brand = vm.rt.alloc_string(iface)?
+    vm_define_hidden_prop(mut vm, arr, COLL_BRAND, brand)?
+    dom_collection_fill(mut vm, arr, ids)?
+    arr
+}
+
+priv fn dom_wrap_static_nodelist(mut vm: Vm, ids: Vec<u64>) -> Value fails { JsError } {
+    dom_new_collection(mut vm, "NodeList", ids)?
+}
+
+priv fn dom_collection_this(mut vm: Vm, iface: str, this_val: Value) -> Value fails { JsError } {
+    let ok = vm_is_object_like(this_val) && vm.rt.is_array(this_val) && vm.rt.has_own_property(this_val, COLL_BRAND)?
+    if !ok {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    let brand_val = vm.rt.get_property(this_val, COLL_BRAND)?
+    let brand = vm_to_key(vm, brand_val)?
+    if brand != iface {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    this_val
+}
+
+priv fn dom_collection_length_value(mut vm: Vm, iface: str, this_val: Value) -> Value fails { JsError } {
+    let c = dom_collection_this(mut vm, iface, this_val)?
+    let n = vm.rt.array_length(c)?
+    Value.Number(n.to_f64())
+}
+
+priv fn dom_collection_index(mut vm: Vm, args: Vec<Value>) -> u64 fails { JsError } {
+    let v = dom_arg(args, 0)
+    let n = vm_to_number(vm, v)?
+    if n != n || n < 1.0 {
+        return 0
+    }
+    if n > 9007199254740991.0 {
+        return 0
+    }
+    n.to_u64()
+}
+
+priv fn dom_collection_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    if name == "item" {
+        let c = dom_collection_this(mut vm, iface, this_val)?
+        let idx = dom_collection_index(mut vm, args)?
+        let n = vm.rt.array_length(c)?
+        if idx < n {
+            return vm.rt.array_get(c, idx)?
+        }
+        return Value.Null
+    }
+    if name == "namedItem" && iface == "HTMLCollection" {
+        let c = dom_collection_this(mut vm, iface, this_val)?
+        let wanted = dom_arg_str(mut vm, args, 0)?
+        let n = vm.rt.array_length(c)?
+        let i: u64 = 0
+        while i < n {
+            let w = vm.rt.array_get(c, i)?
+            match dom_node_id(mut vm, w)? {
+                Option.Some(id) => {
+                    let hit = match dom_get_attribute_of(mut vm, id, "id") {
+                        Option.Some(s) => s == wanted,
+                        Option.None => false,
+                    }
+                    if !hit {
+                        hit = match dom_get_attribute_of(mut vm, id, "name") {
+                            Option.Some(s) => s == wanted,
+                            Option.None => false,
+                        }
+                    }
+                    if hit {
+                        return w
+                    }
+                }
+                Option.None => {}
+            }
+            i = i + 1
+        }
+        return Value.Null
+    }
+    fail .Unsupported { feature: "collection method" }
+}
+
+priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec<u64> {
+    if mode == "childNodes" {
+        return dom_children_of(mut vm, root)
+    }
+    if mode == "children" {
+        let all = dom_children_of(mut vm, root)
+        let out = Vec.new<u64>()
+        let i = 0
+        while i < all.len() {
+            if dom_node_kind_of(mut vm, all[i]) == "element" {
+                out.push(all[i])
+            }
+            i = i + 1
+        }
+        return out
+    }
+    // mode == "tag": descendants in tree order, case-insensitive tag name,
+    // "*" matches all elements.
+    let out = Vec.new<u64>()
+    let order = dom_preorder_of(mut vm, root)
+    let root_is_el = dom_node_kind_of(mut vm, root) == "element"
+    let start: u64 = if root_is_el { 1 } else { 0 }
+    let target = dom_ascii_lower(filter)
+    let wildcard = target == "*"
+    let i: u64 = start
+    while i < order.len() {
+        let id = order[i]
+        if dom_node_kind_of(mut vm, id) == "element" {
+            let hit = if wildcard {
+                true
+            } else {
+                match dom_tag_name_of(mut vm, id) {
+                    Option.Some(t) => dom_ascii_lower(t) == target,
+                    Option.None => false,
+                }
+            }
+            if hit {
+                out.push(id)
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn dom_collection_cache(mut vm: Vm, wrapper: Value) -> Value fails { JsError } {
+    if vm.rt.has_own_property(wrapper, COLL_CACHE)? {
+        return vm.rt.get_property(wrapper, COLL_CACHE)?
+    }
+    let map = dom_blank_object(mut vm)?
+    vm_define_hidden_prop(mut vm, wrapper, COLL_CACHE, map)?
+    map
+}
+
+priv fn dom_live_list(mut vm: Vm) -> Value fails { JsError } {
+    if vm.rt.has_own_property(vm.global, COLL_LIVE_LIST)? {
+        return vm.rt.get_property(vm.global, COLL_LIVE_LIST)?
+    }
+    let arr = vm_new_array(mut vm)?
+    vm_define_hidden_prop(mut vm, vm.global, COLL_LIVE_LIST, arr)?
+    arr
+}
+
+priv fn dom_live_collection(mut vm: Vm, wrapper: Value, root: u64, mode: str, filter: str) -> Value fails { JsError } {
+    let iface = if mode == "childNodes" { "NodeList" } else { "HTMLCollection" }
+    let cache_key = if mode == "childNodes" {
+        "childNodes"
+    } else if mode == "children" {
+        "children"
+    } else {
+        "tag:${filter}"
+    }
+    let cache = dom_collection_cache(mut vm, wrapper)?
+    if vm.rt.has_property(cache, cache_key)? {
+        return vm.rt.get_property(cache, cache_key)?
+    }
+    let ids = dom_collection_ids(mut vm, root, mode, filter)
+    let coll = dom_new_collection(mut vm, iface, ids)?
+    vm_define_hidden_prop(mut vm, coll, COLL_ROOT, Value.Number(root.to_f64()))?
+    let mode_v = vm.rt.alloc_string(mode)?
+    vm_define_hidden_prop(mut vm, coll, COLL_MODE, mode_v)?
+    let filter_v = vm.rt.alloc_string(filter)?
+    vm_define_hidden_prop(mut vm, coll, COLL_FILTER, filter_v)?
+    let live = dom_live_list(mut vm)?
+    let n = vm.rt.array_length(live)?
+    vm.rt.array_set(live, n, coll)?
+    vm.rt.set_property(cache, cache_key, coll)?
+    coll
+}
+
+priv fn dom_live_get_elements_by_tag_name(mut vm: Vm, wrapper: Value, root: u64, tag: str) -> Value fails { JsError } {
+    let lower = dom_ascii_lower(tag)
+    dom_live_collection(mut vm, wrapper, root, "tag", lower)?
+}
+
+priv fn dom_refresh_collections(mut vm: Vm) -> () fails { JsError } {
+    if !vm.rt.has_own_property(vm.global, COLL_LIVE_LIST)? {
+        return ()
+    }
+    let live = vm.rt.get_property(vm.global, COLL_LIVE_LIST)?
+    let n = vm.rt.array_length(live)?
+    let i: u64 = 0
+    while i < n {
+        let coll = vm.rt.array_get(live, i)?
+        let root = match vm.rt.get_property(coll, COLL_ROOT)? {
+            Value.Number(v) => v.to_u64(),
+            _ => 0,
+        }
+        let mode = match vm.rt.get_property(coll, COLL_MODE)? {
+            Value.String(_) => vm_to_key(vm, vm.rt.get_property(coll, COLL_MODE)?)?,
+            _ => "",
+        }
+        let filter = match vm.rt.get_property(coll, COLL_FILTER)? {
+            Value.String(_) => vm_to_key(vm, vm.rt.get_property(coll, COLL_FILTER)?)?,
+            _ => "",
+        }
+        if mode != "" {
+            let ids = dom_collection_ids(mut vm, root, mode, filter)
+            dom_collection_fill(mut vm, coll, ids)?
+        }
+        i = i + 1
+    }
+    ()
+}

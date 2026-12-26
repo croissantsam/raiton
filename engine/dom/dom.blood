@@ -506,6 +506,62 @@ pub fn Document.child_count(d: Document, id: u64) -> u64 {
     d.nodes[id].children.len()
 }
 
+// Host-bridge query surface (M4d slice 2, engine/javascript/dom_bridge.blood):
+// node kind tags, character data for Text/Comment, resolved attribute
+// pairs, and doctype name. Strings and ids only; no arena exposure.
+pub fn Document.node_kind(d: Document, id: u64) -> str {
+    if id >= d.nodes.len() {
+        return ""
+    }
+    match d.nodes[id].kind {
+        NodeKind.Document => "document",
+        NodeKind.DocumentFragment => "documentfragment",
+        NodeKind.Doctype(_) => "doctype",
+        NodeKind.Element { tag: _ } => "element",
+        NodeKind.Text { data: _ } => "text",
+        NodeKind.Comment { data: _ } => "comment",
+    }
+}
+
+pub fn Document.character_data(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.Text { data } => Option.Some(data),
+        NodeKind.Comment { data } => Option.Some(data),
+        _ => Option.None,
+    }
+}
+
+pub fn Document.attributes_of(d: Document, id: u64) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    if id >= d.nodes.len() {
+        return out
+    }
+    let attrs = d.nodes[id].attrs.clone()
+    let i = 0
+    while i < attrs.len() {
+        let aname: str = match try d.interner.get(attrs[i].0) {
+            Result.Ok(s) => s,
+            Result.Err(_) => "",
+        }
+        out.push((aname, attrs[i].1.clone()))
+        i = i + 1
+    }
+    out
+}
+
+pub fn Document.doctype_name(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.Doctype(name) => Option.Some(name),
+        _ => Option.None,
+    }
+}
+
 pub fn Document.tag_name(d: Document, id: u64) -> Option<str> {
     if id >= d.nodes.len() {
         return Option.None
