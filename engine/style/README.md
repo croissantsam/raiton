@@ -1,0 +1,18 @@
+# style — raiton.style
+
+Style engine: cascade and computed values (CSS Cascade core subset),
+consuming DOM trees, CSS stylesheets, and selector matching (§3.2).
+
+Status: Implemented (subset). Origins UA/author/inline with
+!important tiers, specificity + source-order tiebreaks, a 67-property
+supported longhand set with inherited/initial values, CSS-wide
+keywords (inherit/initial/unset/revert), var() substitution with
+fallbacks and cycle detection, `all` shorthand expansion for
+CSS-wide keywords, custom properties (stored + inherited),
+@media medium filtering, CSS nesting
+flattened via :is(parent) substitution, and a built-in UA stylesheet.
+
+Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in `style.blood`
+(cascade battles, importance tiers, keywords, custom properties,
+media filtering, nesting, full property-set coverage) plus seeded
+property test over random stylesheets.

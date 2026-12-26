@@ -1,0 +1,552 @@
+# Known Limitations
+
+Everything below is a real gap between current code and the target
+specification. Update this file in the same change that fixes or
+introduces a limitation. Compiler: Blood **0.0.23** pinned in
+`package.blood`.
+
+## URL (`engine/url`)
+
+- **IDNA is a documented subset.** Mapping (fullwidth folding,
+  ideographic dots, a Default_Ignorable subset, ASCII+Latin-1 case
+  folding) + RFC 3492 punycode are implemented, and the generated
+  WPT corpus passes 864/864. Not implemented: Unicode normalization
+  (input assumed NFC), CONTEXTJ/joining-type validation, the full
+  DISALLOWED tables (subset: replacement char, noncharacters,
+  private-use ranges), and full case-folding for scripts beyond
+  Latin-1. Non-NFC or exotic-script labels may therefore differ
+  from UTS46-conformant browsers (the browser idna test suite is
+  NOTRUN — it needs the full WPT runner).
+- Percent-encoding is applied at parse time to stored components;
+  there is no mutation API, so re-encoding on set is not applicable yet.
+- Username/password `set` operations and `canParse`/`createObjectURL`
+  style APIs do not exist yet.
+
+## HTML tokenizer (`engine/html`)
+
+Implemented: data/tag/attribute/comment/doctype/bogus-comment states,
+character references, RAWTEXT (script/style), RCDATA (title/textarea).
+Missing, documented simplifications:
+
+- Script-data escaped states (`<!--` inside script, double-escaped
+  transitions) — content is scanned raw to the matching end tag.
+- PLAINTEXT state and CDATA sections (foreign content).
+- Full named character reference table: ~55 names implemented of the
+  ~2200-entry HTML table. Numeric references are complete (including
+  the Windows-1252 C1 remapping).
+- Doctype token carries only the name (no public/system identifiers,
+  quirks detection).
+- Tokenizer errors are not reported (WHATWG parse errors are advisory;
+  the tree builder has no error channel yet).
+
+## CSS (`engine/css`)
+
+- Parser implements CSS Syntax §5 only: "valid in the current
+  context" CSSOM checks (unknown properties/at-rules in context,
+  selector validity) are not performed.
+- §5.5.5 as written drops the pending declaration list at block end;
+  we flush it (browser behavior) — a documented spec deviation.
+- Custom-property original text is not retained; values are stored
+  as decoded component lists.
+- Serialization is a subset (§9): hash tokens serialize their value
+  raw, url tokens serialize in quoted `url("...")` form (reparsing
+  yields a function token, stable from the second round).
+- WPT `css/css-syntax/` tests are browser testharness files and are
+  NOTRUN; current evidence is spec-derived tests + property/fuzz.
+
+## Selectors (`engine/selectors`)
+
+- Dynamic-state pseudo-classes (:hover, :focus, :visited, …) and
+  validation-state pseudo-classes parse as valid but match false:
+  there is no browsing context, interaction state, or constraint
+  validation yet. :target likewise (no document URL/fragment).
+- :dir `auto` matches false (no bidi algorithm); missing dir
+  defaults to ltr. :nth-col/:nth-last-col match false (no table
+  column model). :host/:host-context match false (no shadow trees).
+- Named namespace prefixes never match (single null namespace;
+  `*|x` and `|x` do). :scope is the element itself for matches()
+  and the document element for query_selector_all.
+- Matcher recursion is proportional to compounds + ancestor depth;
+  pathological deep trees with descendant combinators could exhaust
+  the native stack (fuzz corpus uses bounded depth).
+
+## Style (`engine/style`)
+
+- var() substitution IS implemented (fallbacks, nesting, graph-based
+  cycle detection making cycle members guaranteed-invalid). One
+  deviation: guaranteed-invalid custom properties are stored as
+  absent (get() returns None) rather than present-but-empty; this
+  keeps fallback semantics correct across inheritance at the cost
+  of the introspection value. @property registration is not done.
+- Shorthand properties (margin, padding, border, font, background,
+  flex, grid, …) are not expanded; only the 67 supported longhands
+  plus custom properties compute. `all` is supported for CSS-wide
+  keyword values only.
+- @media parenthesized conditions (min-width etc.) are treated as
+  true; only the medium type (and `not`) is evaluated. @supports
+  is treated as true. @layer ordering is ignored (source order).
+- Relative units (em, %, vh…) are not resolved to used values;
+  specified values are the computed values in this milestone.
+- No incremental invalidation: compute_styles recomputes wholesale.
+- UA stylesheet is a documented subset (display defaults, heading
+  sizes, bold/italic, link color/underline, body margins).
+
+## Layout (`engine/layout`)
+
+- Text metrics are a stub: char width = font-size/2, line-height
+  normal = 1.25×font-size, absolute-size keywords from the CSS2.1
+  suggestion table. No font loading/shaping/kerning/bidi.
+- No floats, positioning (relative offsets ignored; absolute/fixed
+  laid out static), clearance, fragmentation, or multi-column.
+  Table-internal display values are laid out as plain blocks.
+  Flex/grid containers are treated as blocks (children laid out in
+  normal flow) — their items do NOT get flex/grid layout yet.
+- Percent heights are treated as auto. Inline margins/padding/
+  borders do not affect inline layout. Invalid length keywords
+  fall back to 0 at used-value time instead of declaration drop.
+- No incremental layout: layout_document recomputes wholesale and
+  recomputes horizontal resolution/effective margins per query
+  (see PERFORMANCE.md in the module).
+
+## Paint (`engine/paint`)
+
+- Rasterization is an SVG serialization stub; there is no pixel
+  rasterizer, image decoding/painting, gradients, or opacity.
+- Border corners are square (horizontal edges span full width);
+  no clipping stacks or stacking contexts (normal flow only).
+- Damage tracking is geometry-only: style/color changes that do
+  not move boxes report no damage. Style-change invalidation is
+  compositor work (M6).
+- System colors map to fixed SVG names (canvastext→black,
+  linktext→blue, canvas→white).
+
+## WebIDL (`engine/webidl`)
+
+- **Grammar subset (M4d slice 1).** Supported forms are listed in
+  `engine/webidl/CONTRACT.md`. Not implemented: unions `(A or B)`,
+  inline callback/function types, async iterable, legacy `implements`/
+  `serializer`/`jsonifier`/`legacycaller`/`creator`, repeated extended
+  attribute groups, non-identifier/number/string/parenthesized extended
+  attribute values, `record` key restrictions, and multiple `includes`
+  ordering beyond partials-then-includes. Default compound values lose
+  whitespace and string quotes (decoded tokens are concatenated); a
+  grammar form outside the subset fails cleanly with `Syntax`/
+  `Unsupported`, never silently.
+- **Binding validation gaps.** Interface/dictionary parents must be
+  defined in the same binding input (no external IDL imports);
+  dictionary parent fields are not flattened by `BindingTable.dictionary`
+  (callers walk `parent`); overload signatures are preserved but not
+  checked for ambiguity; collection conflicts (multiple iterable/maplike/
+  setlike declarations) and required/optional dictionary-member
+  inheritance conflicts are not validated; enum/typedef/callback names
+  share one namespace only within the parsed input.
+- **No DOM↔JavaScript bridge yet.** The binding table and `HostKind` are
+  descriptors only: no JS host objects, `Value` conversions/coercions,
+  method/attribute dispatch, event handler plumbing, or MutationObserver
+  microtask delivery are wired to `dom`/`javascript` in this slice. No
+  production module consumes `raiton.webidl` yet.
+- **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
+  binding tests use representative DOM-like fragments, not the full WPT
+  IDL corpus. Do not count them as passing.
+- **Limits:** source 1 MiB default (`parse_limited` is caller-bounded),
+  131072 tokens, 4096 definitions/members/enum values, 1024 arguments,
+  256 extended attributes, type depth 32, default bracket depth 16;
+  overflow returns `WebIdlError.Limit { kind, limit }`.
+
+## JavaScript (`engine/javascript`)
+
+- **M4a is complete; M4b slices 1–8 (Runtime/GC, bytecode/compiler/stack
+  VM, exceptions and lexical scoping, built-in prototypes and core
+  methods, RegExp, automatic GC, boxed primitives/Function constructor/bind, remaining core methods, Math/JSON, property descriptors/freeze/seal, Array sort) are landed** (`lexer.blood`, `parser.blood`, `ast.blood`,
+  `value.blood`, `runtime.blood`, `bytecode.blood`, `vm.blood`,
+  `error.blood`). Source can be evaluated through `evaluate`/`Vm`,
+  including `try`/`catch`/`finally`/`throw`, block scopes, and core
+  built-in constructors/methods and core RegExp support, but most of
+  the standard library, advanced RegExp features, unhandled rejection
+  events, Promise combinators beyond all/race,
+  and WebIDL/DOM bindings are still missing. Nothing is wired into the browser pipeline. Module status is
+  IN PROGRESS (M4b remainder).
+- Bytecode compiler subset gaps (`bytecode.blood`):
+  - Compiled subset is literals (number/string/boolean/null/regexp),
+    templates, arrays/objects (data/shorthand/computed/method/spread),
+    identifiers/globals, `this`, `var`/`let`/`const` including
+    destructuring declarations, unary/binary/conditional/sequence/
+    assignment/compound/logical-identifier assignment/update
+    expressions, destructuring assignment, `if`/`else`, `while`/
+    `do-while`/`for`/`for-in`/`for-of`, `switch`, labeled statements and
+    labeled `break`/`continue`, functions/arrows with destructuring/
+    default/rest parameters, calls/methods/`new` with spread, `return`,
+    `delete`, optional chaining, `try`/`catch`/`finally`/`throw`,
+    `debugger`.
+  - Rejected with `JsError.Unsupported { feature }` (no source offset
+    yet): logical assignment to a property (`obj.x &&= 1`), compound
+    destructuring assignment, optional chaining in `delete`/update
+    targets, update/assignment to an invalid target, unknown break/
+    continue labels, `break`/`continue` outside a loop, and class
+    bodies/private names (parser may also reject).
+  - `try`/`catch`/`finally`/`throw` now compile. `finally` is lowered by
+    duplicating the finalizer code on normal completion, exception
+    rethrow, and each abrupt exit (`return`/`break`/`continue`) that
+    crosses it; nested finalizers are emitted inner-to-outer. This keeps
+    the compiler simple but increases bytecode size on try-heavy code,
+    so `max_bytecode_bytes` may reject scripts that a single-copy
+    encoding would accept. The temporary hidden binding used by the
+    exception-path finalizer has an internal name (`__raiton_fin_N`).
+  - Template literals with an invalid escape (`cooked == None`) are now
+    rejected by the parser with `SyntaxError { offset }` at the token
+    start, matching ES2018+ template semantics; the lexer still exposes
+    `cooked == None` on the token. Tagged templates remain unparsed.
+  - Bytecode size is a deterministic estimate (16-byte base per
+    instruction plus string/constant bytes; 24-byte base for string-
+    operand instructions, constants have 8/16-byte bases plus string
+    bytes), not the VM's packed encoding. `max_source_bytes` uses the
+    parser's source byte count; both limits are enforced before each
+    instruction/constant is appended.
+  - Compilation clones portions of the AST (`Script.body()` is a clone;
+    vec/member traversals clone fields/expressions), so compile cost and
+    memory are higher than a move-based lowering. No optimization yet.
+  - Evaluation is provided by `vm.blood` (slice 2 step 2). Compiler
+    still emits name-based `GetName`/`SetName`/`DeclareName`/
+    `DeclareFunction` operations, so the VM does dynamic environment
+    lookup; there are no resolved slots, inline caches, or bytecode
+    error offsets. RegExp pattern syntax is validated at runtime by
+    `regex_compile` (not by the parser), so an invalid regex literal
+    fails when evaluated rather than at parse time.
+- Stack VM and evaluation gaps (`vm.blood`, `runtime.blood`):
+  - Exceptions are partial: `try`/`catch`/`finally` and explicit
+    `throw <value>` work (including throws across calls, rethrow after
+    `finally`, and return/break/continue through finalizers). Uncaught
+    throws fail with `JsError.Thrown { value }`. Runtime failures
+    `TypeError`, `ReferenceError`, and `RangeError` are converted to JS
+    `Error` objects and are catchable by `try`/`catch`; when uncaught
+    they still return the original `JsError` variant. `ResourceLimit`,
+    `Unsupported`, `InvalidHandle`, `SyntaxError`, and `HostError` are
+    not catchable by JS. A `SyntaxError` constructor exists for regex
+    pattern/flag errors; caught runtime errors have empty `message`
+    text.
+  - Built-ins are partial (M4b slices 4, 5, 7, 8, and 9). Each `Vm` builds
+    fresh `Object`/`Function`/`Array`/`String`/`Number`/`Boolean`/
+    `Error`/`TypeError`/`ReferenceError`/`RangeError`/`SyntaxError`/
+    `RegExp`/`Map`/`Set` constructors and their `.prototype` objects, plus
+    `Math`, `JSON`, and a minimal `Symbol` namespace object. Boxed `String`/`Number`/`Boolean` objects,
+    `Function(...)`/`new Function(...)`, `Function.prototype.bind`,
+    property descriptors/accessors, `Object.freeze`/`seal`/
+    `preventExtensions`/`isFrozen`/`isSealed`/`isExtensible`,
+    `Array.prototype.sort`, iterators/`for...of`, `Map`, `Set`, the Array
+    iterator helpers, and the methods listed in `CONTRACT.md` slices 7–9
+    are supported (plus partial UTC `Date` and partial `Promise` with
+    microtasks/timers below). Missing: standard-library objects
+    `WeakMap`, `WeakSet`, `BigInt`, `Proxy`, `Reflect`, typed arrays,
+    and generators; `Symbol` is not a first-class primitive type (only
+    `Symbol.iterator` as the marker string `"@@iterator"`); Map/Set/
+    string iterators snapshot their contents on creation while Array
+    iterators stay live; Map/Set lack `WeakMap`/`WeakSet` and group
+    helpers; `String.prototype` Unicode/locale features
+    (`normalize`, `localeCompare`) and replacement functions; Number
+    radix other than 10, `toPrecision`, `toExponential`,
+    `toLocaleString`; bound function `name`/`length` and
+    `Function.prototype.toString`; some `Math` helpers (`hypot`, `imul`,
+    `clz32`, `fround`, `cbrt`). Object-literal `get`/`set` syntax is not
+    parsed (use `Object.defineProperty`); defining descriptors on array
+    indices/length fails `Unsupported`; non-strict writes to frozen/non-
+    writable properties are ignored rather than throwing; `Math.random`
+    is a deterministic per-`Vm` LCG, not an OS/cryptographic source;
+    `JSON.parse` has no reviver and caps nesting at 256; `JSON.stringify`
+    has no context argument and keeps non-ASCII bytes unchanged.
+    `Date` is a partial UTC-only implementation: constructor (no args,
+    milliseconds, ISO string, components), `Date.now`/`parse`/`UTC`,
+    `getTime`/`valueOf`, UTC and local getters (same values; fixed UTC
+    offset), `getTimezoneOffset` (always 0), `toISOString`/`toJSON`/
+    `toString`/`toDateString`/`toTimeString`/`toUTCString`. Missing:
+    setters, locale/format methods, timezone parsing and non-ISO date
+    formats; `Date.now()` and no-argument `new Date()` use a fixed
+    deterministic timestamp (`1700000000000`, 2023-11-14T22:13:20Z), not
+    the host clock.
+  - String operations are UTF-8 byte based (`length`, `slice`, `charAt`,
+    `indexOf`, `split` indices count bytes, not UTF-16 code units);
+    `toUpperCase`/`toLowerCase` change ASCII letters only. Arrays have
+    explicit `undefined` slots instead of holes, so `map`/`filter`/
+    `reduce` visit every index. `Object.keys`/`values`/`entries`/`assign`
+    include array indices plus own *enumerable* named properties;
+    named properties track writable/enumerable/configurable and accessor
+    descriptors; property order is insertion order. Array indices and
+    `length` use implicit descriptor flags (indices writable/enumerable/
+    configurable, `length` non-enumerable/non-configurable). `Function.prototype` is an
+    ordinary prototype object, not a callable function. `String`/
+    `Number`/`Boolean` called without `new` perform JS-like conversion;
+    with `new` they create boxed objects whose internal value is traced
+    by GC. Boxed string `length` and indexed char reads use UTF-8 byte
+    positions; primitive property writes are unsupported. Bound
+    functions store traced target/this/args and work with calls,
+    `call`/`apply`, `new`, and `instanceof`.
+  - Scoping is a subset of ECMAScript lexical scope. Blocks, try
+    bodies, catch bindings, and `for` headers now get runtime block
+    environments; `let`/`const` bind in the current environment and
+    shadow outer names; catch parameters are scoped; `var` and function
+    declarations hoist to the function/script environment (var
+    declarations are created as `undefined` and initialized in place).
+    Still missing: TDZ checks, redeclaration/early errors, distinct
+    per-iteration bindings for `for (let ...)` (closures created in a
+    loop share the loop environment), and block-level function semantics
+    (block function declarations hoist to the function/script
+    environment). Every block allocates an environment object at
+    runtime, even when it has no lexical declarations, so tight loops
+    pay allocation cost (measured in `bench_eval_js`). Unqualified
+    assignment to an undeclared name creates a global property
+    (sloppy-mode behavior).
+  - `this` is simplified: plain calls pass `undefined` as `this` (sloppy
+    mode would use the global object); there is no strict mode;
+    `arguments`, `new.target`, `super`, and function `name`/`length`
+    properties are not provided. Arrow functions capture the creating
+    `this`.
+  - Operators/coercions are a core subset: `+` concatenates when either
+    operand is a string, otherwise both convert to number; objects and
+    functions convert to `NaN` numerically (no user `valueOf`/`toString`
+    calls) and to fixed placeholder strings in string contexts. Loose
+    equality is approximate (no object-to-primitive conversion). String
+    to number accepts trimmed decimal/scientific text (no hex/octal/
+    binary string forms). Bitwise operations use 32-bit conversion on
+    finite numbers; huge/Infinity values map to 0. Number to string uses
+    fixed/scientific formats (10 decimals trimmed, 6 for scientific),
+    not exact ECMA-262 `Number::toString`.
+  - Arrays support indexed elements, `length` reads, and core
+    `Array.prototype` methods; `length` assignment returns `Unsupported
+    { feature: "array length assignment" }`; holes are explicit
+    `Undefined` slots; numeric keys outside the array-index range become
+    named properties.
+  - RegExp support is a documented subset (`regexp.blood`): literals,
+    `.` (not newline), `^`/`$` (`m`), classes/ranges, standard digit/
+    word/space/boundary escapes, control/hex/unicode escapes, capturing
+    and non-capturing `(?:...)` groups, alternation, and greedy/lazy
+    quantifiers; flags `g`, `i`, `m`; `RegExp` constructor and literals,
+    `test`/`exec`/`toString`, string `match`/`search`/`replace`/`split`
+    with RegExp. Missing: backreferences, lookaround, named groups,
+    `s/u/y/d/v` flags, control/name/property escapes, negated class
+    escapes inside `[...]`, function replacers and dollar-backtick/
+    dollar-quote patterns. Matching is byte based (indices are UTF-8
+    byte offsets, not UTF-16 code units); each operation recompiles the
+    pattern; quantifiers over 1000 are rejected; matching stops with
+    `ResourceLimit { kind: "regexp" }` after 100000 steps; `split` omits
+    captures; `exec` result arrays omit `groups`; RegExp own properties
+    are enumerable. The `delete` operator is rejected by the compiler as
+    `Unsupported { feature: "delete operator" }`.
+  - Automatic GC (slice 6) runs only when heap reservation exceeds the
+    limit, and is non-moving/stop-the-world (no incremental or
+    generational policy). VM roots are synced before each top-level
+    instruction; values allocated during an instruction are temporary
+    roots, so collection is safe inside allocations but not incremental.
+    Direct `Runtime` callers must keep retained values on `push_root`
+    across allocations. Job-queue roots arrive with M4c.
+- Runtime/GC slice 1/2/6 gaps (`runtime.blood`):
+  - Automatic collection reclaims unrooted garbage and retries; a
+    breached heap limit still returns `ResourceLimit { kind: "heap" }`
+    when the rooted live set does not fit. Heap accounting uses
+    conservative byte estimates, and roots are explicit plus VM host/temp
+    root sets; job queues and live DOM bindings roots arrive with M4c/M4d.
+  - Heap accounting uses conservative byte estimates, not exact
+    allocator bytes. `Vm.with_config` uses `max_stack_depth`; `evaluate_with_config`
+    uses `max_bytecode_bytes` and `max_source_bytes`. `compile_script`
+    alone still uses the default constants rather than a runtime config.
+  - Objects have a string-keyed ordered property map and a prototype
+    link only. There are no property descriptors (writable/enumerable/
+    configurable), getters/setters, symbols, integer/array-index
+    property unification, `defineProperty`/`getOwnPropertyDescriptor`,
+    or enumeration APIs. `delete_property` removes an own property.
+  - Arrays store elements in a separate `Vec<Value>` with
+    `array_get`/`array_set`/`array_length`/`array_pop`; there is no
+    `"length"` property, no sparse-element representation (growth fills
+    explicit `Undefined` slots), and numeric keys are not visible
+    through `get_property` (the VM handles them at the property layer).
+  - Function records now store code index, `has_code`, closure
+    environment, captured `this`, properties, and a prototype link; the
+    VM creates a `.prototype` object for normal functions (not arrows)
+    and sets function objects' prototype to `Function.prototype`. Native
+    built-ins use a code sentinel (`code >= 10^12`). Still missing:
+    `name`/`length` own properties set by the engine, `arguments`,
+    `caller`, `bind`, dynamic `Function` construction, and
+    constructability checks beyond arrow rejection.
+  - Strings are interned per `Runtime`; `string_value` copies text out.
+    String operations are limited to the listed `String.prototype`
+    methods and byte-based length/property lookup.
+  - The M4a `ValueStore` (`value.blood`) is a standalone pre-GC table
+    implementation and is not used by `Runtime`; handles from one store
+    are not valid in another.
+  - Slice 10/11 language limits: `for...of` and destructuring array
+    patterns call iterator `return()` on abrupt exit/throw, including an
+    exception raised while binding a destructuring array pattern mid-way
+    (throwing default/iterator error); classic `for (let ...)` bindings,
+    including destructuring patterns, are per-iteration; `delete a[i]`
+    marks a sparse array hole that `in`, `hasOwn`, `Object.keys`,
+    `Object.getOwnPropertyNames` and `for-in` skip; other array methods
+    still treat holes as `undefined` and shift/splice do not preserve
+    hole positions; `delete name` does not distinguish an implicit global
+    from a declared binding; optional chaining in `delete`/update targets
+    and optional-chain assignment are rejected; `continue label` only
+    targets loops; duplicate labels are not rejected; rest-parameter
+    metadata (`Function.prototype.toString`, function `length`) and
+    pattern-parameter metadata are not reconstructed; `for-in` enumerates
+    own enumerable keys and the prototype chain for objects/arrays/strings
+    (no proxy traps); built-in prototype methods are non-enumerable.
+  - M4c event loop/Promise limits: `Promise.any` and `Promise.allSettled`
+    are missing; subclassing/species, `async`/`await`, and generators are
+    not supported; unhandled rejections are not tracked and no host
+    `unhandledrejection` event fires; uncaught errors in `queueMicrotask`
+    or timer callbacks propagate to the host and stop the checkpoint/
+    timer advance (no `window.onerror`-style reporting); timer delays use
+    the injected virtual clock (`Vm.advance_time`, starting at 0), not the
+    OS clock, and `setTimeout`/`setInterval` do not apply browser nesting
+    clamps; timers run in (deadline, id) order; all timers due at an
+    advance run before the call returns, each followed by a microtask
+    drain. Microtask checkpoints are explicit (`Vm.run_microtask_checkpoint`
+    and end of `Vm.run`); no checkpoint runs automatically inside every
+    host call. MutationObserver records are delivered by the embedder
+    around that hook (no DOM bindings yet). Queue limits: 65536 total
+    jobs (`ResourceLimit { kind: "job queue" }`), 100000 microtasks per
+    checkpoint, 100000 timer callbacks per advance.
+  - Test262 language suites remain NOTRUN (no runner; VM/built-in
+    subset incomplete).
+- Value model gaps (`value.blood`):
+  - Object and function tables hold empty generation-checked slots
+    only: no properties, prototypes, callable/bytecode payloads, or
+    closures yet (M4b).
+  - No GC: string entries are interned and kept alive by a manual
+    reference count; object/function slots live until `release` is
+    called. Cycles, reachability, and automatic collection arrive in
+    M4b.
+  - No equality/coercion/operator operations on `Value` yet; only
+    `type_name`, handle validation, string resolution, and release.
+  - Limits are table-entry counts and string byte length
+    (`string_length`, `strings`, `objects`, `functions`); the broader
+    heap/bytecode/stack limits are M4b.
+- Parser subset gaps (ECMA-262 grammar not yet parsed):
+  - Destructuring binding/assignment patterns (array/object, nested,
+    defaults, rest), default/rest parameters, and spread in calls/arrays/
+    objects are parsed; object-literal shorthand defaults are accepted
+    only in arrow parameter cover grammar. No `with` or `for await`.
+  - No classes, generators, `async`/`await` functions or expressions,
+    `yield`, modules (`import`/`export`), `with`, `super`, `new.target`,
+    tagged templates, getters/setters, or `for await`.
+  - Strict mode is not implemented: `"use strict"` is parsed as an
+    ordinary string expression statement, and strict-mode early errors
+    are not enforced. Strict reserved words are not rejected as
+    binding names except `let` in declarations/parameters.
+  - Object/array/function/statement contexts: trailing commas in
+    parameters/arguments/arrays/objects are accepted; holes in array
+    literals are represented.
+  - Early errors not enforced: top-level `return` (the VM returns the
+    value); `break`/`continue` outside loops/switch (the compiler rejects
+    them as `Unsupported`); unknown/duplicate labels; catch parameter
+    redeclaration, `let`/`const` duplicate declarations, and TDZ use; mixing
+    `??` with `&&`/`||` without parentheses; an unparenthesised unary
+    expression as the left operand of `**`; duplicate object literal
+    keys; duplicate `case` values; `delete` of an unqualified
+    identifier; assignment to non-simple targets is rejected, and
+    compound assignment to destructuring patterns is unsupported.
+  - RegExp flags are validated (allowed set, duplicates, `u`+`v`);
+    RegExp pattern syntax is validated at runtime by `regex_compile`,
+    not by the parser.
+  - Regex-vs-division is resolved by parser context (not by a general
+    token-grammar re-scan); lookahead after an identifier/`)` assumes
+    `/` is division, matching the ECMAScript grammar.
+  - Parser recursion depth is bounded by `DEFAULT_MAX_DEPTH = 256`
+    (`ResourceLimit { kind: "stack" }`); source size is bounded by the
+    lexer limit.
+  - `Script.body()` clones the AST (`Vec<Stmt>`); there is no view or
+    move-out API yet.
+- Lexical grammar subset gaps:
+  - Unicode `ID_Start`/`ID_Continue` tables are not implemented: ASCII
+    letters, `$`, `_` and any code point ≥ U+0080 are accepted as
+    identifier start/continue; Unicode escapes are decoded.
+  - BigInt literals (`1n`) are rejected with `SyntaxError`.
+  - Legacy leading-zero numeric literals (`0777`) lex as decimal, not
+    octal; sloppy octal string escapes are accepted and decoded.
+  - Lone surrogates in strings/escapes are replaced with U+FFFD
+    (strings are stored as UTF-8).
+  - Regex literals are scanned only when the parser passes
+    `allow_regex`; pattern and flag validity are not checked yet.
+  - `#` private names are rejected (`SyntaxError`); `#!` hashbang is
+    accepted only at source start.
+  - Keywords are emitted as `Identifier(str)` plus `is_keyword` /
+    `is_strict_reserved` / `is_contextual_word` helpers; the parser
+    decides their role.
+- Test262 files under `test/language/` (lexical and parser suites) are
+  identified in `engine/javascript/CONTRACT.md` but NOTRUN (no JS test
+  runner).
+
+## DOM (`engine/dom`)
+
+- Tree builder is a stack-based subset: no adoption-agency algorithm,
+  no active formatting elements reconstruction, no foster parenting,
+  no `<template>` contents, no form-element pointer semantics.
+  Misnested formatting elements are closed by popping to the matching
+  end tag (diverges from spec for `<b><p></b></p>`-style cases).
+- Events are implemented at engine level (capture/target/bubble
+  dispatch in `engine/dom/events.blood`) but there are no
+  JavaScript bindings (M4), no passive listeners, no shadow-tree
+  retargeting, and no trusted/input-generated events (no platform
+  input yet). MutationObserver is implemented in
+  `engine/dom/mutations.blood` (explicit delivery; microtask
+  integration arrives with the JS event loop).
+- **Range is a value object, not a live range.** Implemented
+  (`range.blood`): setStart/setEnd, setStartBefore/After,
+  setEndBefore/After, selectNode, selectNodeContents, collapse,
+  cloneRange, detach (no-op), comparePoint, compareBoundaryPoints (all
+  four constants), commonAncestorContainer, isPointInRange,
+  intersectsNode, stringifier `text` (UTF-16 code unit offsets),
+  deleteContents, extractContents, cloneContents, insertNode,
+  surroundContents. Gaps:
+  - live-range adjustment on DOM tree mutations/insertions is NOT
+    done: ranges are not registered with the Document, so tree edits
+    can leave a Range's boundary points out of date (insertNode still
+    updates a collapsed range's end as §5.6 requires).
+  - extractContents/cloneContents return a DocumentFragment node in
+    the same Document arena; cloning a Document node is rejected.
+  - `Document.insert_before` is a pre-insert subset (container
+    parents, no cycles, Document element/doctype/text limits, fragment
+    expansion); other `Document`/`DocumentType`/`DocumentFragment`
+    constraint combinations are not enforced.
+  - `Document.append_child` keeps its permissive child-kind contract
+    but rejects cycles (self/ancestor insertion fails
+    `HierarchyRequest`). Use `insert_before` when child-kind and
+    Document limits must be validated.
+  - WPT `dom/ranges/` is browser testharness.js and is NOTRUN until
+    the M4 JS runtime.
+- **NodeList is a snapshot, not live.** `Document.child_nodes` returns
+  a value snapshot of child ids; per spec `Node.childNodes` is live
+  (documented deviation). `querySelectorAll` lists are static per spec
+  and match this model.
+- Serializer escapes attributes with `&`/`"` only (no U+00A0 special
+  case) and writes raw text for script/style/xmp/iframe/noembed/
+  noframes/plaintext children per HTML fragment serialization.
+- `textContent` follows the DOM spec (Text descendants only; comments
+  excluded).
+
+## Memory (`engine/memory`)
+
+- Only the region (arena) allocator exists. Slab/pool/scratch/frame
+  allocators (§5.2) need benchmarks and lifetime analysis first.
+- Arena copy-out copies; there is no zero-copy view API yet (ranges
+  are values, bytes/text clone out).
+
+## Toolchain / process
+
+- `blood-lint.json` allows `unwired_export`: engine library APIs are
+  not yet consumed by the binary entry point. Revisit as modules wire
+  into the pipeline; other lints must stay clean.
+- WPT runner phase 1 covers URL data tests (generated Blood
+  tests) and reftests via strict SVG-equality (see `tools/wpt/`).
+  Not implemented: testharness.js/idlharness.js execution (needs
+  the M4 JS runtime), HTTPS serving, trickle pipes, print-reftests,
+  and pixel comparison (no rasterizer yet). The SVG oracle is
+  stricter than visual equality — text fragmentation/whitespace
+  differences count as FAIL even when pixels would match.
+- JavaScript has lexer/parser/AST/value model, runtime/GC slice 1, and
+  M4b slices 2–8 (bytecode, compiler, stack VM/evaluation, exceptions,
+  lexical scopes/hoisting, core built-in prototypes/methods and Error
+  objects, subset RegExp, automatic GC with VM roots, boxed primitives,
+  Function constructor/bind, remaining core methods, Math/JSON,
+  property descriptors/freeze/seal, Array sort), but most of the
+  standard library, advanced
+  RegExp features, event loop, and DOM bindings are still missing; network, canvas, WebGL and
+  browser-API modules do not exist yet. Marketing-level claims about
+  unimplemented areas are prohibited by §2.2.

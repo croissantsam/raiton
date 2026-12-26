@@ -1,0 +1,44 @@
+# Contract — raiton.style
+
+Status: IMPLEMENTED (subset). Milestone: M3.
+Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
+(property definitions subset), HTML rendering (UA stylesheet subset).
+
+- Inputs: `raiton.dom.Document`, author `Vec<Stylesheet>`, medium
+  name for @media (e.g. "screen"/"print").
+- Outputs: `ComputedStyles` — per-node property values addressable
+  by interned ids; `get(el, prop)` / `get_text(el, prop)` (serialized
+  component list). Every element node receives the full supported
+  property set (67 longhands, `supported_properties()`), plus any
+  custom properties declared on it or inherited.
+- Errors: none in computation (invalid selectors/rules/declarations
+  are dropped upstream per CSS error handling; unknown properties
+  ignored). Style computation is total over DOM inputs.
+- Ownership: ComputedStyles owns the interner and all values;
+  Document and stylesheets are borrowed for the call.
+- Lifetimes: document lifetime; recompute wholesale after DOM or
+  stylesheet mutation (incremental invalidation is future work).
+- Allocations: per element per property candidate evaluation;
+  values clone on store. Baseline in PERFORMANCE.md.
+- Effects: none (pure). Inline `style` attributes are parsed with
+  the CSS declaration-list parser (size limits apply upstream).
+- Cascade: tiers UA-normal < author-normal < inline-normal <
+  author-!important < inline-!important < UA-!important; then
+  specificity (match_specificity: most specific *matching* selector
+  in the list); then source order (UA sheet, author sheets in
+  order, inline position). `all` expands only for CSS-wide keyword
+  values and does not affect custom properties.
+- Keywords: inherit/initial/unset per spec; revert falls back to
+  the UA winner (else unset behavior); revert-layer treated as unset.
+- var() substitution IS performed at computed-value time
+  (fallbacks, nested var(), graph-based cycle detection;
+  guaranteed-invalid customs are stored as absent — see
+  KNOWN_LIMITATIONS.md). Deviations: shorthands (except `all`)
+  not expanded;
+  @media parenthesized conditions treated as true; @supports
+  treated as true; @layer ordering ignored; relative font-size/%
+  units not resolved (specified values are computed values here).
+- Required tests: specificity/order/importance battles, keyword
+  resolution, inheritance, UA defaults, custom property storage,
+  media filtering, nesting, full-set coverage, seeded property
+  (totality + determinism over random stylesheets).

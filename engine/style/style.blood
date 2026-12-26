@@ -1,0 +1,1403 @@
+namespace raiton.style
+
+// Style engine: cascade + computed values (CSS Cascade 5 core
+// algorithm subset), instruction §9. Consumes raiton.dom trees,
+// raiton.css stylesheets and raiton.selectors matching.
+//
+// Scope (CONTRACT.md): origins UA/author/inline with !important
+// tiers, specificity then source order; supported longhand property
+// set with inherited/initial values; CSS-wide keywords (inherit,
+// initial, unset, revert; revert-layer treated as unset); `all`
+// shorthand for CSS-wide keywords; custom properties stored and
+// inherited (var() substitution is a follow-up — values are stored
+// unsubstituted); @media evaluation against a single medium name
+// (conditions in parentheses treated as true); @supports treated
+// as true; @layer ordering ignored (flattened in source order);
+// CSS nesting flattened by :is(parent) substitution. Shorthand
+// properties other than `all` are not expanded.
+
+pub struct ComputedStyles {
+    interner: raiton.core.Interner,
+    by_node: Vec<Vec<(u64, Vec<raiton.css.ComponentValue>)>>,
+}
+
+priv struct PropDef {
+    name: str,
+    inherited: bool,
+    initial: str,
+}
+
+priv fn property_defs() -> Vec<PropDef> {
+    let defs = Vec.new<PropDef>()
+    // Inherited properties.
+    defs.push(PropDef { name: "color", inherited: true, initial: "canvastext" })
+    defs.push(PropDef { name: "font-family", inherited: true, initial: "serif" })
+    defs.push(PropDef { name: "font-size", inherited: true, initial: "medium" })
+    defs.push(PropDef { name: "font-style", inherited: true, initial: "normal" })
+    defs.push(PropDef { name: "font-weight", inherited: true, initial: "normal" })
+    defs.push(PropDef { name: "line-height", inherited: true, initial: "normal" })
+    defs.push(PropDef { name: "letter-spacing", inherited: true, initial: "normal" })
+    defs.push(PropDef { name: "word-spacing", inherited: true, initial: "normal" })
+    defs.push(PropDef { name: "text-align", inherited: true, initial: "start" })
+    defs.push(PropDef { name: "text-indent", inherited: true, initial: "0" })
+    defs.push(PropDef { name: "visibility", inherited: true, initial: "visible" })
+    defs.push(PropDef { name: "white-space", inherited: true, initial: "normal" })
+    defs.push(PropDef { name: "cursor", inherited: true, initial: "auto" })
+    defs.push(PropDef { name: "direction", inherited: true, initial: "ltr" })
+    defs.push(PropDef { name: "quotes", inherited: true, initial: "auto" })
+    defs.push(PropDef { name: "list-style-type", inherited: true, initial: "disc" })
+    defs.push(PropDef { name: "list-style-position", inherited: true, initial: "outside" })
+    defs.push(PropDef { name: "list-style-image", inherited: true, initial: "none" })
+    defs.push(PropDef { name: "border-collapse", inherited: true, initial: "separate" })
+    defs.push(PropDef { name: "border-spacing", inherited: true, initial: "0" })
+    defs.push(PropDef { name: "caption-side", inherited: true, initial: "top" })
+    defs.push(PropDef { name: "empty-cells", inherited: true, initial: "show" })
+    defs.push(PropDef { name: "widows", inherited: true, initial: "2" })
+    defs.push(PropDef { name: "orphans", inherited: true, initial: "2" })
+    // Non-inherited properties.
+    defs.push(PropDef { name: "display", inherited: false, initial: "inline" })
+    defs.push(PropDef { name: "position", inherited: false, initial: "static" })
+    defs.push(PropDef { name: "float", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "clear", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "width", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "height", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "min-width", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "min-height", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "max-width", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "max-height", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "margin-top", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "margin-right", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "margin-bottom", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "margin-left", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "padding-top", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "padding-right", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "padding-bottom", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "padding-left", inherited: false, initial: "0" })
+    defs.push(PropDef { name: "border-top-width", inherited: false, initial: "medium" })
+    defs.push(PropDef { name: "border-right-width", inherited: false, initial: "medium" })
+    defs.push(PropDef { name: "border-bottom-width", inherited: false, initial: "medium" })
+    defs.push(PropDef { name: "border-left-width", inherited: false, initial: "medium" })
+    defs.push(PropDef { name: "border-top-style", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "border-right-style", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "border-bottom-style", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "border-left-style", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "border-top-color", inherited: false, initial: "currentcolor" })
+    defs.push(PropDef { name: "border-right-color", inherited: false, initial: "currentcolor" })
+    defs.push(PropDef { name: "border-bottom-color", inherited: false, initial: "currentcolor" })
+    defs.push(PropDef { name: "border-left-color", inherited: false, initial: "currentcolor" })
+    defs.push(PropDef { name: "background-color", inherited: false, initial: "transparent" })
+    defs.push(PropDef { name: "background-image", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "opacity", inherited: false, initial: "1" })
+    defs.push(PropDef { name: "z-index", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "overflow-x", inherited: false, initial: "visible" })
+    defs.push(PropDef { name: "overflow-y", inherited: false, initial: "visible" })
+    defs.push(PropDef { name: "text-decoration-line", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "vertical-align", inherited: false, initial: "baseline" })
+    defs.push(PropDef { name: "box-sizing", inherited: false, initial: "content-box" })
+    defs.push(PropDef { name: "top", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "right", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "bottom", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "left", inherited: false, initial: "auto" })
+    defs
+}
+
+pub fn supported_properties() -> Vec<str> {
+    let defs = property_defs()
+    let out = Vec.new<str>()
+    let i = 0
+    while i < defs.len() {
+        out.push(defs[i].name.clone())
+        i = i + 1
+    }
+    out
+}
+
+priv fn sel_lower(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn sel_eq_ci(a: str, b: str) -> bool {
+    sel_lower(a) == sel_lower(b)
+}
+
+priv fn initial_components(text: str) -> Vec<raiton.css.ComponentValue> {
+    match try raiton.css.parse_component_values(text) {
+        Result.Ok(v) => v,
+        Result.Err(_) => Vec.new<raiton.css.ComponentValue>(),
+    }
+}
+
+priv struct FlatDecl {
+    decl: raiton.css.Declaration,
+    order: u64,
+}
+
+priv struct FlatRule {
+    selectors: raiton.selectors.SelectorList,
+    decls: Vec<FlatDecl>,
+}
+
+priv fn comp_is_ws(c: raiton.css.ComponentValue) -> bool {
+    match c {
+        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => true,
+        _ => false,
+    }
+}
+
+// @media evaluation: comma alternatives of [not]? [only]? <type>
+// with parenthesized conditions treated as true (documented).
+priv fn media_matches(prelude: Vec<raiton.css.ComponentValue>, medium: str) -> bool {
+    // Split on top-level comma components.
+    let alternatives = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let cur = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < prelude.len() {
+        match prelude[i].clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Comma) => {
+                alternatives.push(move cur)
+                cur = Vec.new<raiton.css.ComponentValue>()
+            }
+            c => cur.push(c),
+        }
+        i = i + 1
+    }
+    alternatives.push(move cur)
+    let want = sel_lower(medium)
+    let a = 0
+    while a < alternatives.len() {
+        let alt = alternatives[a].clone()
+        let neg = false
+        let word = ""
+        let seen_type = false
+        let j = 0
+        while j < alt.len() {
+            match alt[j].clone() {
+                raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                    let low = sel_lower(v)
+                    if low == "not" && !seen_type {
+                        neg = true
+                    } else if low == "only" && !seen_type {
+                    } else if !seen_type {
+                        word = low
+                        seen_type = true
+                    }
+                }
+                _ => {}
+            }
+            j = j + 1
+        }
+        let matched = false
+        if seen_type {
+            matched = word == "all" || word == want
+        } else {
+            // No type word (e.g. only conditions): behaves as "all".
+            matched = true
+        }
+        if neg {
+            matched = !matched
+        }
+        if matched {
+            return true
+        }
+        a = a + 1
+    }
+    false
+}
+
+priv fn nest_transform(parent: Option<Vec<raiton.css.ComponentValue>>, child: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    match parent {
+        Option.None => child,
+        Option.Some(pcomps) => {
+            let out = Vec.new<raiton.css.ComponentValue>()
+            let is_func = raiton.css.ComponentValue.Function { name: "is", contents: pcomps.clone() }
+            let colon_tok = raiton.css.ComponentValue.Token(raiton.css.Token.Colon)
+            let i: u64 = 0
+            while i < child.len() && comp_is_ws(child[i].clone()) {
+                i = i + 1
+            }
+            let is_amp = match i < child.len() {
+                true => match child[i].clone() {
+                    raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 38,
+                    _ => false,
+                },
+                false => false,
+            }
+            if is_amp {
+                out.push(colon_tok.clone())
+                out.push(is_func)
+                let k: u64 = i + 1
+                while k < child.len() {
+                    out.push(child[k].clone())
+                    k = k + 1
+                }
+                return out
+            }
+            let is_comb = match i < child.len() {
+                true => match child[i].clone() {
+                    raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 62 || cp == 43 || cp == 126,
+                    _ => false,
+                },
+                false => false,
+            }
+            out.push(colon_tok)
+            out.push(is_func)
+            if !is_comb {
+                out.push(raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace))
+            }
+            let k: u64 = i
+            while k < child.len() {
+                out.push(child[k].clone())
+                k = k + 1
+            }
+            out
+        }
+    }
+}
+
+priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raiton.css.ComponentValue>>, medium: str, mut out: Vec<FlatRule>, mut counter: u64) {
+    let idx = 0
+    while idx < items.len() {
+        match items[idx].clone() {
+            raiton.css.BlockItem.Declarations(_) => {}
+            raiton.css.BlockItem.Rule(rule) => {
+                match rule {
+                    raiton.css.Rule.At { name, prelude, block } => {
+                        let lname = sel_lower(name)
+                        let go = if lname == "media" {
+                            media_matches(prelude, medium)
+                        } else if lname == "supports" || lname == "layer" {
+                            true
+                        } else {
+                            false
+                        }
+                        if go {
+                            match block {
+                                Option.Some(inner) => {
+                                    collect_rules(inner, parent, medium, mut out, mut counter)
+                                }
+                                Option.None => {}
+                            }
+                        }
+                    }
+                    raiton.css.Rule.Qualified { prelude, declarations, children } => {
+                        let transformed = nest_transform(parent, prelude)
+                        match raiton.selectors.parse_selector_list(transformed.clone()) {
+                            Option.Some(selectors) => {
+                                let flat_decls = Vec.new<FlatDecl>()
+                                let d = 0
+                                while d < declarations.len() {
+                                    flat_decls.push(FlatDecl { decl: declarations[d].clone(), order: counter })
+                                    counter = counter + 1
+                                    d = d + 1
+                                }
+                                let rule_idx = out.len()
+                                out.push(FlatRule { selectors: selectors, decls: flat_decls })
+                                // Children: nested declarations apply to this
+                                // rule; nested rules recurse with transformed
+                                // prelude as their parent components.
+                                let child_parent: Option<Vec<raiton.css.ComponentValue>> = Option.Some(transformed)
+                                let cidx = 0
+                                while cidx < children.len() {
+                                    match children[cidx].clone() {
+                                        raiton.css.Rule.NestedDeclarations(decls) => {
+                                            let dd = 0
+                                            while dd < decls.len() {
+                                                out[rule_idx].decls.push(FlatDecl { decl: decls[dd].clone(), order: counter })
+                                                counter = counter + 1
+                                                dd = dd + 1
+                                            }
+                                        }
+                                        child_rule => {
+                                            let wrapped = Vec.new<raiton.css.BlockItem>()
+                                            wrapped.push(raiton.css.BlockItem.Rule(child_rule))
+                                            collect_rules(wrapped, child_parent, medium, mut out, mut counter)
+                                        }
+                                    }
+                                    cidx = cidx + 1
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
+                    raiton.css.Rule.NestedDeclarations(_) => {}
+                }
+            }
+        }
+        idx = idx + 1
+    }
+}
+
+priv fn rule_items(sheet: raiton.css.Stylesheet) -> Vec<raiton.css.BlockItem> {
+    let items = Vec.new<raiton.css.BlockItem>()
+    let i = 0
+    while i < sheet.rules.len() {
+        items.push(raiton.css.BlockItem.Rule(sheet.rules[i].clone()))
+        i = i + 1
+    }
+    items
+}
+
+priv const UA_CSS: str = r#"html,body,div,p,ul,ol,dl,dt,dd,h1,h2,h3,h4,h5,h6,figure,figcaption,blockquote,pre,form,fieldset,table,thead,tbody,tfoot,tr,td,th,section,article,nav,header,footer,main,aside,address,hr,summary,details { display: block }
+head,title,meta,link,style,script { display: none }
+ul,ol { list-style-type: disc }
+li { display: list-item }
+b,strong { font-weight: bold }
+i,em { font-style: italic }
+h1 { font-size: 2em }
+h2 { font-size: 1.5em }
+h3 { font-size: 1.17em }
+h4 { font-size: 1em }
+h5 { font-size: 0.83em }
+h6 { font-size: 0.67em }
+a:link { color: linktext }
+a { text-decoration-line: underline }
+body { margin-top: 8px; margin-right: 8px; margin-bottom: 8px; margin-left: 8px }"#;
+
+priv fn tier_for(origin: u64, important: bool) -> i64 {
+    // origin: 0 UA, 1 author, 2 inline
+    if origin == 0 {
+        if important { 5 } else { 0 }
+    } else if origin == 1 {
+        if important { 3 } else { 1 }
+    } else {
+        if important { 4 } else { 2 }
+    }
+}
+
+@derive(Copy)
+priv struct CandidateKey {
+    tier: i64,
+    spec: (u64, u64, u64),
+    order: u64,
+}
+
+priv fn key_better(a: CandidateKey, b: CandidateKey) -> bool {
+    if a.tier != b.tier {
+        return a.tier > b.tier
+    }
+    let cmp = raiton.selectors.compare_specificity(a.spec, b.spec)
+    if cmp != 0 {
+        return cmp > 0
+    }
+    a.order > b.order
+}
+
+// Returns the CSS-wide keyword if the value's single non-whitespace
+// component is an ident inherit/initial/unset/revert/revert-layer.
+priv fn css_wide_keyword(value: Vec<raiton.css.ComponentValue>) -> Option<str> {
+    let found: Option<str> = Option.None
+    let count: u64 = 0
+    let i = 0
+    while i < value.len() {
+        match value[i].clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => {}
+            raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                count = count + 1
+                found = Option.Some(sel_lower(v))
+            }
+            _ => {
+                count = count + 1
+                found = Option.None
+            }
+        }
+        i = i + 1
+    }
+    if count != 1 {
+        return Option.None
+    }
+    match found {
+        Option.Some(k) => {
+            if k == "inherit" || k == "initial" || k == "unset" || k == "revert" || k == "revert-layer" {
+                Option.Some(k)
+            } else {
+                Option.None
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn find_def(defs: Vec<PropDef>, name: str) -> Option<u64> {
+    let i = 0
+    while i < defs.len() {
+        if defs[i].name == name {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn compute_styles(doc: raiton.dom.Document, author_sheets: Vec<raiton.css.Stylesheet>, medium: str) -> ComputedStyles {
+    let defs = property_defs()
+    let initials = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let di = 0
+    while di < defs.len() {
+        initials.push(initial_components(defs[di].initial.clone()))
+        di = di + 1
+    }
+    let ua_sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet(UA_CSS) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+    }
+    let ua_flats = Vec.new<FlatRule>()
+    let ua_counter: u64 = 0
+    collect_rules(rule_items(ua_sheet), Option.None, medium, mut ua_flats, mut ua_counter)
+    let author_flats = Vec.new<FlatRule>()
+    let author_counter: u64 = 0
+    let si = 0
+    while si < author_sheets.len() {
+        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, mut author_flats, mut author_counter)
+        si = si + 1
+    }
+
+    let interner = raiton.core.Interner.new()
+    let by_node = Vec.new<Vec<(u64, Vec<raiton.css.ComponentValue>)>>()
+    let ni = 0
+    while ni < doc.node_count() {
+        by_node.push(Vec.new<(u64, Vec<raiton.css.ComponentValue>)>())
+        ni = ni + 1
+    }
+
+    let order = doc.preorder(doc.root())
+    let oi = 0
+    while oi < order.len() {
+        let el = order[oi]
+        if doc.is_element(el) {
+            // Best candidate per supported property.
+            let best_keys = Vec.new<Option<CandidateKey>>()
+            let best_vals = Vec.new<Vec<raiton.css.ComponentValue>>()
+            let ua_vals = Vec.new<Option<Vec<raiton.css.ComponentValue>>>()
+            let bi = 0
+            while bi < defs.len() {
+                best_keys.push(Option.None)
+                best_vals.push(Vec.new<raiton.css.ComponentValue>())
+                ua_vals.push(Option.None)
+                bi = bi + 1
+            }
+            // Custom property winners: (name, key, value)
+            let custom_winners = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
+
+            apply_origin_flats(doc, el, ua_flats, 0, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+            apply_origin_flats(doc, el, author_flats, 1, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+            match doc.get_attribute(el, "style") {
+                Option.Some(style_text) => {
+                    match try raiton.css.parse_declaration_list(style_text) {
+                        Result.Ok(decls) => {
+                            let dj = 0
+                            while dj < decls.len() {
+                                let key = CandidateKey { tier: tier_for(2, decls[dj].important), spec: (0, 0, 0), order: dj }
+                                apply_candidate(decls[dj], move key, 2, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                                dj = dj + 1
+                            }
+                        }
+                        Result.Err(_) => {}
+                    }
+                }
+                Option.None => {}
+            }
+
+            let computed = Vec.new<(u64, Vec<raiton.css.ComponentValue>)>()
+            let parent_el: Option<u64> = match doc.parent_of(el) {
+                Option.Some(p) => {
+                    if doc.is_element(p) {
+                        Option.Some(p)
+                    } else {
+                        Option.None
+                    }
+                }
+                Option.None => Option.None,
+            }
+            // Raw custom properties: inherited (parent's substituted
+            // values) overridden by this element's cascade winners.
+            let raw_customs = Vec.new<(str, Vec<raiton.css.ComponentValue>)>()
+            let invalid_customs = Vec.new<str>()
+            match parent_el {
+                Option.Some(p) => {
+                    let parent_props = by_node[p].clone()
+                    let ci2 = 0
+                    while ci2 < parent_props.len() {
+                        let (pid, pval) = parent_props[ci2].clone()
+                        let pname: str = match try interner.get(pid) {
+                            Result.Ok(s) => s,
+                            Result.Err(_) => "",
+                        }
+                        if pname.starts_with("--") {
+                            raw_customs.push((pname, pval))
+                        }
+                        ci2 = ci2 + 1
+                    }
+                }
+                Option.None => {}
+            }
+            let wi = 0
+            while wi < custom_winners.len() {
+                let (wname, _wkey, wval) = custom_winners[wi].clone()
+                match css_wide_keyword(wval) {
+                    Option.Some(k) => {
+                        if k == "initial" {
+                            let kept = Vec.new<(str, Vec<raiton.css.ComponentValue>)>()
+                            let ri = 0
+                            while ri < raw_customs.len() {
+                                if raw_customs[ri].0 != wname {
+                                    kept.push(raw_customs[ri].clone())
+                                }
+                                ri = ri + 1
+                            }
+                            raw_customs = kept
+                            invalid_customs.push(wname.clone())
+                        }
+                    }
+                    Option.None => {
+                        set_named_custom(mut raw_customs, wname, wval.clone())
+                    }
+                }
+                wi = wi + 1
+            }
+            let resolver = VarResolver.new(raw_customs.clone(), invalid_customs.clone())
+            // Resolve supported properties (with var() substitution).
+            let pi = 0
+            while pi < defs.len() {
+                let def = defs[pi]
+                let value = resolve_property(pi, def, initials[pi], best_keys[pi], best_vals[pi], ua_vals[pi], parent_el, interner, by_node, defs, mut resolver)
+                let pid = interner.intern(def.name)
+                computed.push((pid, value))
+                pi = pi + 1
+            }
+            // Store resolved custom properties. Guaranteed-invalid
+            // ones (cyclic, or `initial`) are stored as ABSENT: child
+            // elements then see them as undefined, which correctly
+            // triggers var() fallbacks (get() returns None for them —
+            // documented deviation from browsers' "" serialization).
+            let ri2 = 0
+            while ri2 < raw_customs.len() {
+                let cname = raw_customs[ri2].0.clone()
+                let resolved = resolver.resolve_custom(cname)
+                match resolved {
+                    Option.Some(v) => {
+                        let cid = interner.intern(cname)
+                        set_custom(mut computed, cid, v)
+                    }
+                    Option.None => {}
+                }
+                ri2 = ri2 + 1
+            }
+            by_node[el] = move computed
+        }
+        oi = oi + 1
+    }
+    ComputedStyles { interner: interner, by_node: by_node }
+}
+
+
+// ---------- var() substitution (CSS Variables §3) ----------
+
+priv struct VarResolver {
+    raw: Vec<(str, Vec<raiton.css.ComponentValue>)>,
+    invalid: Vec<str>,
+    cyclic: Vec<str>,
+    memo: Vec<(str, Option<Vec<raiton.css.ComponentValue>>)>,
+}
+
+priv fn collect_var_refs(tokens: Vec<raiton.css.ComponentValue>, mut out: Vec<str>) {
+    let i = 0
+    while i < tokens.len() {
+        match tokens[i].clone() {
+            raiton.css.ComponentValue.Function { name, contents } => {
+                if sel_eq_ci(name, "var") {
+                    let j: u64 = 0
+                    while j < contents.len() && comp_is_ws(contents[j].clone()) {
+                        j = j + 1
+                    }
+                    if j < contents.len() {
+                        match contents[j].clone() {
+                            raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                                if v.starts_with("--") {
+                                    out.push(v)
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                collect_var_refs(contents, mut out)
+            }
+            raiton.css.ComponentValue.SimpleBlock { contents, .. } => {
+                collect_var_refs(contents, mut out)
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+}
+
+priv fn VarResolver.find_raw(r: VarResolver, name: str) -> Option<Vec<raiton.css.ComponentValue>> {
+    let i = 0
+    while i < r.raw.len() {
+        if r.raw[i].0 == name {
+            return Option.Some(r.raw[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn VarResolver.compute_cyclic(r: VarResolver) -> Vec<str> {
+    let cyclic = Vec.new<str>()
+    let ni = 0
+    while ni < r.raw.len() {
+        let start_name = r.raw[ni].0.clone()
+        let stack = Vec.new<str>()
+        let seen = Vec.new<str>()
+        match r.find_raw(start_name) {
+            Option.Some(toks) => {
+                let refs = Vec.new<str>()
+                collect_var_refs(toks, mut refs)
+                let ri = 0
+                while ri < refs.len() {
+                    stack.push(refs[ri].clone())
+                    ri = ri + 1
+                }
+            }
+            Option.None => {}
+        }
+        let on_cycle = false
+        while !stack.is_empty() {
+            let popped: Option<str> = try stack.pop()
+            match popped {
+                Option.Some(cur_name) => {
+                    if cur_name == start_name {
+                        on_cycle = true
+                        break
+                    }
+                    if seen.contains(cur_name.clone()) {
+                        continue
+                    }
+                    seen.push(cur_name.clone())
+                    match r.find_raw(cur_name) {
+                        Option.Some(toks) => {
+                            let refs2 = Vec.new<str>()
+                            collect_var_refs(toks, mut refs2)
+                            let rj = 0
+                            while rj < refs2.len() {
+                                match r.find_raw(refs2[rj].clone()) {
+                                    Option.Some(_) => stack.push(refs2[rj].clone()),
+                                    Option.None => {}
+                                }
+                                rj = rj + 1
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        if on_cycle {
+            cyclic.push(start_name)
+        }
+        ni = ni + 1
+    }
+    cyclic
+}
+
+priv fn VarResolver.new(move raw: Vec<(str, Vec<raiton.css.ComponentValue>)>, move invalid: Vec<str>) -> VarResolver {
+    let r = VarResolver { raw: raw, invalid: invalid, cyclic: Vec.new<str>(), memo: Vec.new<(str, Option<Vec<raiton.css.ComponentValue>>)>() }
+    let cyc = r.compute_cyclic()
+    r.cyclic = cyc
+    r
+}
+
+priv fn VarResolver.memo_get(r: VarResolver, name: str) -> Option<Option<Vec<raiton.css.ComponentValue>>> {
+    let i = 0
+    while i < r.memo.len() {
+        if r.memo[i].0 == name {
+            return Option.Some(r.memo[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn VarResolver.memo_set(mut r: VarResolver, name: str, move value: Option<Vec<raiton.css.ComponentValue>>) {
+    let i = 0
+    while i < r.memo.len() {
+        if r.memo[i].0 == name {
+            r.memo[i] = (name.clone(), value)
+            return
+        }
+        i = i + 1
+    }
+    r.memo.push((name.clone(), value))
+}
+
+priv fn VarResolver.substitute_tokens(mut r: VarResolver, tokens: Vec<raiton.css.ComponentValue>) -> Option<Vec<raiton.css.ComponentValue>> {
+    let out = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < tokens.len() {
+        match tokens[i].clone() {
+            raiton.css.ComponentValue.Function { name, contents } => {
+                if sel_eq_ci(name, "var") {
+                    let j: u64 = 0
+                    while j < contents.len() && comp_is_ws(contents[j].clone()) {
+                        j = j + 1
+                    }
+                    let custom_name: str = if j < contents.len() {
+                        match contents[j].clone() {
+                            raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => v,
+                            _ => return Option.None,
+                        }
+                    } else {
+                        return Option.None
+                    }
+                    if !custom_name.starts_with("--") {
+                        return Option.None
+                    }
+                    j = j + 1
+                    while j < contents.len() && comp_is_ws(contents[j].clone()) {
+                        j = j + 1
+                    }
+                    let fallback: Option<Vec<raiton.css.ComponentValue>> = if j >= contents.len() {
+                        Option.None
+                    } else {
+                        match contents[j].clone() {
+                            raiton.css.ComponentValue.Token(raiton.css.Token.Comma) => {
+                                Option.Some(contents.slice(j + 1, contents.len()))
+                            }
+                            _ => return Option.None,
+                        }
+                    }
+                    match r.resolve_custom(custom_name) {
+                        Option.Some(vals) => {
+                            let vi = 0
+                            while vi < vals.len() {
+                                out.push(vals[vi].clone())
+                                vi = vi + 1
+                            }
+                        }
+                        Option.None => {
+                            match fallback {
+                                Option.Some(fb) => {
+                                    match r.substitute_tokens(fb) {
+                                        Option.Some(v) => {
+                                            let vi = 0
+                                            while vi < v.len() {
+                                                out.push(v[vi].clone())
+                                                vi = vi + 1
+                                            }
+                                        }
+                                        Option.None => return Option.None,
+                                    }
+                                }
+                                Option.None => return Option.None,
+                            }
+                        }
+                    }
+                } else {
+                    match r.substitute_tokens(contents) {
+                        Option.Some(inner) => out.push(raiton.css.ComponentValue.Function { name: name, contents: inner }),
+                        Option.None => return Option.None,
+                    }
+                }
+            }
+            raiton.css.ComponentValue.SimpleBlock { opening, contents } => {
+                match r.substitute_tokens(contents) {
+                    Option.Some(inner) => out.push(raiton.css.ComponentValue.SimpleBlock { opening: opening, contents: inner }),
+                    Option.None => return Option.None,
+                }
+            }
+            comp => out.push(comp),
+        }
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
+priv fn VarResolver.resolve_custom(mut r: VarResolver, name: str) -> Option<Vec<raiton.css.ComponentValue>> {
+    match r.memo_get(name) {
+        Option.Some(memo) => return memo,
+        Option.None => {}
+    }
+    if r.cyclic.contains(name) || r.invalid.contains(name) {
+        r.memo_set(name, Option.None)
+        return Option.None
+    }
+    let raw: Vec<raiton.css.ComponentValue> = match r.find_raw(name) {
+        Option.Some(v) => v,
+        Option.None => {
+            r.memo_set(name, Option.None)
+            return Option.None
+        }
+    }
+    let result = r.substitute_tokens(raw)
+    r.memo_set(name, result.clone())
+    result
+}
+
+priv fn trim_components(values: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    let lo: u64 = 0
+    while lo < values.len() && comp_is_ws(values[lo].clone()) {
+        lo = lo + 1
+    }
+    let hi: u64 = values.len()
+    while hi > lo && comp_is_ws(values[hi - 1].clone()) {
+        hi = hi - 1
+    }
+    values.slice(lo, hi)
+}
+
+
+priv fn set_named_custom(mut props: Vec<(str, Vec<raiton.css.ComponentValue>)>, name: str, move value: Vec<raiton.css.ComponentValue>) {
+    let i = 0
+    while i < props.len() {
+        if props[i].0 == name {
+            props[i] = (name.clone(), value)
+            return
+        }
+        i = i + 1
+    }
+    props.push((name.clone(), value))
+}
+
+priv fn set_custom(mut props: Vec<(u64, Vec<raiton.css.ComponentValue>)>, id: u64, move value: Vec<raiton.css.ComponentValue>) {
+    let i = 0
+    while i < props.len() {
+        if props[i].0 == id {
+            props[i] = (id, value)
+            return
+        }
+        i = i + 1
+    }
+    props.push((id, value))
+}
+
+priv fn apply_origin_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
+    let fi = 0
+    while fi < flats.len() {
+        match raiton.selectors.match_specificity(doc, el, flats[fi].selectors) {
+            Option.Some(spec) => {
+                let dj = 0
+                while dj < flats[fi].decls.len() {
+                    let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
+                    apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                    dj = dj + 1
+                }
+            }
+            Option.None => {}
+        }
+        fi = fi + 1
+    }
+}
+
+priv fn apply_candidate(decl: raiton.css.Declaration, move key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
+    let raw_name = decl.name.clone()
+    if raw_name.starts_with("--") {
+        let replaced = false
+        let i = 0
+        while i < custom_winners.len() {
+            if custom_winners[i].0 == raw_name {
+                if key_better(key, custom_winners[i].1) {
+                    custom_winners[i] = (raw_name.clone(), key, decl.value.clone())
+                }
+                replaced = true
+                break
+            }
+            i = i + 1
+        }
+        if !replaced {
+            custom_winners.push((raw_name, key, decl.value.clone()))
+        }
+        return
+    }
+    let name = sel_lower(raw_name)
+    if name == "all" {
+        match css_wide_keyword(decl.value) {
+            Option.Some(_) => {
+                let i = 0
+                while i < defs.len() {
+                    consider(i, decl, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+                    i = i + 1
+                }
+            }
+            Option.None => {}
+        }
+        return
+    }
+    match find_def(defs, name) {
+        Option.Some(idx) => {
+            consider(idx, decl, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+        }
+        Option.None => {}
+    }
+}
+
+priv fn consider(idx: u64, decl: raiton.css.Declaration, move key: CandidateKey, origin: u64, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    if origin == 0 {
+        ua_vals[idx] = Option.Some(decl.value.clone())
+    }
+    match best_keys[idx] {
+        Option.Some(cur) => {
+            if key_better(key, cur) {
+                best_keys[idx] = Option.Some(key)
+                best_vals[idx] = decl.value.clone()
+            }
+        }
+        Option.None => {
+            best_keys[idx] = Option.Some(key)
+            best_vals[idx] = decl.value.clone()
+        }
+    }
+}
+
+priv fn parent_value(interner: raiton.core.Interner, by_node: Vec<Vec<(u64, Vec<raiton.css.ComponentValue>)>>, parent_el: Option<u64>, def_name: str, move initial: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    match parent_el {
+        Option.None => initial,
+        Option.Some(p) => {
+            match interner.lookup(def_name) {
+                Option.Some(pid) => {
+                    let props = by_node[p].clone()
+                    let i = 0
+                    while i < props.len() {
+                        if props[i].0 == pid {
+                            return props[i].1.clone()
+                        }
+                        i = i + 1
+                    }
+                    initial
+                }
+                Option.None => initial,
+            }
+        }
+    }
+}
+
+priv fn resolve_property(idx: u64, def: PropDef, initial: Vec<raiton.css.ComponentValue>, best_key: Option<CandidateKey>, best_vals: Vec<raiton.css.ComponentValue>, ua_val: Option<Vec<raiton.css.ComponentValue>>, parent_el: Option<u64>, interner: raiton.core.Interner, by_node: Vec<Vec<(u64, Vec<raiton.css.ComponentValue>)>>, defs: Vec<PropDef>, mut resolver: VarResolver) -> Vec<raiton.css.ComponentValue> {
+    let _ = idx
+    let _ = defs
+    match best_key {
+        Option.None => {
+            if def.inherited {
+                parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+            } else {
+                initial
+            }
+        }
+        Option.Some(_) => {
+            match css_wide_keyword(best_vals) {
+                Option.Some(k) => {
+                    if k == "inherit" {
+                        parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                    } else if k == "initial" {
+                        initial
+                    } else if k == "unset" {
+                        if def.inherited {
+                            parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                        } else {
+                            initial
+                        }
+                    } else {
+                        // revert / revert-layer
+                        match ua_val {
+                            Option.Some(ua) => {
+                                match css_wide_keyword(ua) {
+                                    Option.Some(_) => {
+                                        if def.inherited {
+                                            parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                        } else {
+                                            initial
+                                        }
+                                    }
+                                    Option.None => {
+                                        match resolver.substitute_tokens(ua) {
+                                            Option.Some(v) => {
+                                                let trimmed = trim_components(v)
+                                                if trimmed.is_empty() {
+                                                    if def.inherited {
+                                                        parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                                    } else {
+                                                        initial.clone()
+                                                    }
+                                                } else {
+                                                    trimmed
+                                                }
+                                            }
+                                            Option.None => {
+                                                if def.inherited {
+                                                    parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                                } else {
+                                                    initial.clone()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Option.None => {
+                                if def.inherited {
+                                    parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                } else {
+                                    initial
+                                }
+                            }
+                        }
+                    }
+                }
+                Option.None => {
+                    match resolver.substitute_tokens(best_vals) {
+                        Option.Some(v) => {
+                            let trimmed = trim_components(v)
+                            if trimmed.is_empty() {
+                                if def.inherited {
+                                    parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                } else {
+                                    initial.clone()
+                                }
+                            } else {
+                                trimmed
+                            }
+                        }
+                        Option.None => {
+                            if def.inherited {
+                                parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                            } else {
+                                initial.clone()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn ComputedStyles.get(styles: ComputedStyles, el: u64, property: str) -> Option<Vec<raiton.css.ComponentValue>> {
+    if el >= styles.by_node.len() {
+        return Option.None
+    }
+    let key_name = if property.starts_with("--") {
+        property.clone()
+    } else {
+        sel_lower(property)
+    }
+    match styles.interner.lookup(key_name) {
+        Option.None => Option.None,
+        Option.Some(pid) => {
+            let props = styles.by_node[el].clone()
+            let i = 0
+            while i < props.len() {
+                if props[i].0 == pid {
+                    return Option.Some(props[i].1.clone())
+                }
+                i = i + 1
+            }
+            Option.None
+        }
+    }
+}
+
+pub fn ComputedStyles.get_text(styles: ComputedStyles, el: u64, property: str) -> Option<str> {
+    match styles.get(el, property) {
+        Option.Some(v) => Option.Some(raiton.css.serialize_components(v)),
+        Option.None => Option.None,
+    }
+}
+
+
+pub enum SheetSource {
+    Inline(str),
+    External(str),
+}
+
+priv fn media_attr_ok(doc: raiton.dom.Document, el: u64, medium: str) -> bool {
+    match doc.get_attribute(el, "media") {
+        Option.None => true,
+        Option.Some(m) => {
+            let low = sel_lower(m)
+            low == "" || low == "all" || low == medium
+        }
+    }
+}
+
+// Stylesheets referenced by the document itself, in document order:
+// <style> element contents and <link rel=stylesheet href> targets
+// (media-filtered against `medium`). Pure: external targets are
+// returned as hrefs for the caller to load.
+pub fn document_stylesheets(doc: raiton.dom.Document, medium: str) -> Vec<SheetSource> {
+    let out = Vec.new<SheetSource>()
+    let order = doc.preorder(doc.root())
+    let i = 0
+    while i < order.len() {
+        let el = order[i]
+        if doc.is_element(el) {
+            match doc.tag_name(el) {
+                Option.Some(tag) => {
+                    if tag == "style" && media_attr_ok(doc, el, medium) {
+                        let text = doc.text_content(el)
+                        if text != "" {
+                            out.push(SheetSource.Inline(text))
+                        }
+                    } else if tag == "link" {
+                        let rel_hit = match doc.get_attribute(el, "rel") {
+                            Option.Some(rel) => {
+                                let low = sel_lower(rel)
+                                let parts = low.split(" ")
+                                let found = false
+                                let pi = 0
+                                while pi < parts.len() {
+                                    if parts[pi] == "stylesheet" {
+                                        found = true
+                                    }
+                                    pi = pi + 1
+                                }
+                                found
+                            }
+                            Option.None => false,
+                        }
+                        if rel_hit && media_attr_ok(doc, el, medium) {
+                            match doc.get_attribute(el, "href") {
+                                Option.Some(href) => {
+                                    if href != "" {
+                                        out.push(SheetSource.External(href))
+                                    }
+                                }
+                                Option.None => {}
+                            }
+                        }
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+// document_stylesheets with external targets loaded through `loader`
+// (href -> contents) and everything parsed; unloadable or unparsable
+// sheets are skipped (CSS error handling drops bad sheets).
+pub fn collect_stylesheets(doc: raiton.dom.Document, medium: str, loader: (str) -> Option<str>) -> Vec<raiton.css.Stylesheet> {
+    let out = Vec.new<raiton.css.Stylesheet>()
+    let sources = document_stylesheets(doc, medium)
+    let i = 0
+    while i < sources.len() {
+        match sources[i].clone() {
+            SheetSource.Inline(text) => {
+                match try raiton.css.parse_stylesheet(text) {
+                    Result.Ok(sheet) => out.push(sheet),
+                    Result.Err(_) => {}
+                }
+            }
+            SheetSource.External(href) => {
+                match loader(href.clone()) {
+                    Option.Some(text) => {
+                        match try raiton.css.parse_stylesheet(text) {
+                            Result.Ok(sheet) => out.push(sheet),
+                            Result.Err(_) => {}
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+test "document stylesheets collected in order with media filter" {
+    let d = raiton.dom.parse_document("<html><head><style>p{color:red}</style><link rel=stylesheet href=a.css><link rel=stylesheet media=print href=b.css><link rel=icon href=f.ico></head><body><p>x</p></body></html>")?
+    let sources = document_stylesheets(d, "screen")
+    assert sources.len() == 2
+    match sources[0].clone() {
+        SheetSource.Inline(t) => assert t.contains("color:red"),
+        _ => assert false,
+    }
+    match sources[1].clone() {
+        SheetSource.External(h) => assert h == "a.css",
+        _ => assert false,
+    }
+    let loaded = collect_stylesheets(d, "screen", { (href) -> Option<str> => {
+        if href == "a.css" {
+            Option.Some("p{font-weight:bold}")
+        } else {
+            Option.None
+        }
+    } })
+    assert loaded.len() == 2
+}
+
+pub fn bench_compute_styles(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    while b.step() {
+        let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document("<html><body><div id=a class=x><p id=b>hi<span id=c>deep</span></p><p>two</p></div></body></html>")
+        let sheet_opt: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(":root{--c: red} div{color:red} .x{color:blue} #a{color:green} p{font-weight:bold; color: var(--c)} div p{margin-top:1px}")
+        match (doc_opt, sheet_opt) {
+            (Option.Some(doc), Option.Some(sheet)) => {
+                let styles = compute_styles(doc, Vec.filled<raiton.css.Stylesheet>(1, sheet), "screen")
+                match styles.get_text(doc.root(), "color") {
+                    Option.Some(_) => acc = acc.wrapping_add(1),
+                    Option.None => acc = acc.wrapping_add(2),
+                }
+            }
+            _ => acc = acc.wrapping_add(3),
+        }
+    }
+    acc.black_box()
+}
+
+priv fn styles_for(html: str, css: str) -> Option<(raiton.dom.Document, ComputedStyles)> {
+    let doc: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+    match doc {
+        Option.Some(d) => {
+            match try raiton.css.parse_stylesheet(css) {
+                Result.Ok(sheet) => {
+                    let sheets = Vec.new<raiton.css.Stylesheet>()
+                    sheets.push(sheet)
+                    Option.Some((d.clone(), compute_styles(d, sheets, "screen")))
+                }
+                Result.Err(_) => Option.None,
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn text_of(styles: ComputedStyles, d: raiton.dom.Document, id_name: str, prop: str) -> str {
+    let el = d.get_element_by_id(id_name) ?? 9999
+    match styles.get_text(el, prop) {
+        Option.Some(v) => v,
+        Option.None => "<none>",
+    }
+}
+
+test "specificity and inheritance in the cascade" {
+    let pair = styles_for("<html><body><div id=a class=x><p id=b>hi<span id=c>deep</span></p></div></body></html>", "div{color:red} .x{color:blue} #a{color:green} p{font-weight:bold} div p{color:purple} span{color:inherit}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    assert text_of(styles, d, "a", "color") == "green"
+    assert text_of(styles, d, "b", "color") == "purple"
+    assert text_of(styles, d, "c", "color") == "purple"
+    assert text_of(styles, d, "c", "font-weight") == "bold"
+    assert text_of(styles, d, "b", "display") == "block"
+    assert text_of(styles, d, "c", "display") == "inline"
+}
+
+test "important tiers and source order" {
+    let pair = styles_for("<html><body><p id=b style=\"color: blue\">x</p></body></html>", "#b{color:red !important}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "red"
+    let pair2 = styles_for("<html><body><p id=b style=\"color: blue !important\">x</p></body></html>", "#b{color:red !important}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "blue"
+    let pair3 = styles_for("<html><body><p id=b>x</p></body></html>", "p{color:red} p{color:teal}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "b", "color") == "teal"
+}
+
+test "css-wide keywords unset initial revert" {
+    let pair = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color:unset}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "olive"
+    let pair2 = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color:initial}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "canvastext"
+    let pair3 = styles_for("<html><body><div id=a>x</div></body></html>", "div{display:inline} div{display:revert}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "a", "display") == "block"
+}
+
+test "custom properties inherit and var substitutes" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--c: red} p{--d: blue; color: var(--c)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "--c") == "red"
+    assert text_of(pair.1, pair.0, "b", "--d") == "blue"
+    assert text_of(pair.1, pair.0, "b", "color") == "red"
+}
+
+test "media medium filtering and invalid rules dropped" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", "@media screen { p{color: pink} } @media print { p{color: gray} }") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "pink"
+    let pair2 = styles_for("<html><body><p id=b>x</p></body></html>", "p::before span{color:red} p{unknown-prop: x; color: teal}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "teal"
+    assert text_of(pair2.1, pair2.0, "b", "unknown-prop") == "<none>"
+}
+
+test "nested rules apply with parent selector" {
+    let pair = styles_for("<html><body><div id=a><p id=b>x</p></div></body></html>", "div{color:red; &:hover{color:blue} p{font-style:italic}}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "a", "color") == "red"
+    assert text_of(pair.1, pair.0, "b", "font-style") == "italic"
+    assert text_of(pair.1, pair.0, "b", "color") == "red"
+}
+
+test "every element gets the supported property set" {
+    let pair = styles_for("<html><body><div><p>x</p></div></body></html>", "") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    let props = supported_properties()
+    assert props.len() == 67
+    let order = d.preorder(d.root())
+    let i = 0
+    while i < order.len() {
+        if d.is_element(order[i]) {
+            let j = 0
+            while j < props.len() {
+                assert styles.get(order[i], props[j].clone()).is_some()
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+}
+
+test "var fallback and undefined invalid-at-computed-time" {
+    let pair = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color: var(--missing, blue)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "blue"
+    let pair2 = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color: var(--missing)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "olive"
+    let pair3 = styles_for("<html><body><p id=b>x</p></body></html>", "p{display: var(--missing)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "b", "display") == "inline"
+    let pair4 = styles_for("<html><body><p id=b>x</p></body></html>", "p{margin-top: var(--missing,)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair4.1, pair4.0, "b", "margin-top") == "0"
+}
+
+test "var nested fallbacks and custom referencing custom" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--b: teal; --a: var(--b)} p{color: var(--a); margin-top: var(--missing, var(--b))}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "teal"
+    assert text_of(pair.1, pair.0, "b", "margin-top") == "teal"
+}
+
+test "var cycles are guaranteed-invalid" {
+    let pair = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", ":root{--x: var(--y); --y: var(--x)} p{color: var(--x, orange)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "orange"
+    let pair2 = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", ":root{--x: var(--y); --y: var(--x)} p{color: var(--x)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "olive"
+    let pair3 = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--s: var(--s, red)} p{color: var(--s, blue)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "b", "color") == "blue"
+}
+
+test "custom property names are case sensitive" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--C: red} p{color: var(--c, blue)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "blue"
+    assert text_of(pair.1, pair.0, "b", "--C") == "red"
+}
+
+test "initial keyword makes custom property guaranteed-invalid" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--c: red} p{--c: initial; color: var(--c, green)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "green"
+    assert text_of(pair.1, pair.0, "b", "--c") == "<none>"
+}
+
+test "var inside multi-token values" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--w: 3px; --s: solid} p{margin-top: var(--w); border-top-width: var(--w); border-top-style: var(--s)}") ?? (raiton.dom.Document.new(), compute_styles(raiton.dom.Document.new(), Vec.new<raiton.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "margin-top") == "3px"
+    assert text_of(pair.1, pair.0, "b", "border-top-width") == "3px"
+}

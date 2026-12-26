@@ -1,0 +1,771 @@
+namespace raiton.dom
+
+// Mutation observers (DOM Standard §4.4-4.5 subset), instruction M2.
+// Observers are numeric ids (embedder allocates via
+// create_mutation_observer for creation-order delivery). Records
+// are queued on DOM mutations (append/remove child, set/remove
+// attribute, text data change) for interested observers and
+// delivered explicitly via deliver_mutations (microtask delivery
+// arrives with the JS event loop in M4 — documented).
+//
+// Scope (CONTRACT.md): childList/attributes/characterData records
+// with subtree + attributeFilter + oldValue options per §4.4
+// queue algorithm, transient observers for detached subtrees,
+// takeRecords, disconnect. No shadow trees.
+
+pub struct MutationRecord {
+    kind: str,
+    target: u64,
+    added_nodes: Vec<u64>,
+    removed_nodes: Vec<u64>,
+    previous_sibling: Option<u64>,
+    next_sibling: Option<u64>,
+    attribute_name: Option<str>,
+    old_value: Option<str>,
+}
+
+pub struct ObserveOptions {
+    child_list: bool,
+    attributes: bool,
+    character_data: bool,
+    subtree: bool,
+    attribute_old_value: bool,
+    character_data_old_value: bool,
+    attribute_filter: Vec<str>,
+}
+
+pub struct RegisteredObserver {
+    observer_id: u64,
+    options: ObserveOptions,
+    transient: bool,
+    source_target: u64,
+}
+
+pub struct ObserverState {
+    id: u64,
+    queue: Vec<MutationRecord>,
+    transient_nodes: Vec<u64>,
+}
+
+priv fn inclusive_ancestors(d: Document, target: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let cur: Option<u64> = Option.Some(target)
+    while true {
+        match cur {
+            Option.Some(id) => {
+                out.push(id)
+                cur = d.parent_of(id)
+            }
+            Option.None => break,
+        }
+    }
+    out
+}
+
+priv fn observer_state_index(d: Document, observer_id: u64) -> Option<u64> {
+    let i = 0
+    while i < d.mutation_observers.len() {
+        if d.mutation_observers[i].id == observer_id {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn pending_push(mut d: Document, observer_id: u64) {
+    if !d.pending_observers.contains(observer_id) {
+        d.pending_observers.push(observer_id)
+    }
+}
+
+
+priv fn maybe_clone_old(wants: bool, old: Option<str>) -> Option<str> {
+    if wants {
+        old.clone()
+    } else {
+        Option.None
+    }
+}
+
+priv fn queue_mutation_record(mut d: Document, kind: str, target: u64, attribute_name: Option<str>, old_value: Option<str>, added: Vec<u64>, removed: Vec<u64>, prev_sib: Option<u64>, next_sib: Option<u64>) {
+    // interestedObservers: (observer_id, mapped_old_value) deduped,
+    // later registrations may overwrite the mapped old value.
+    let interested = Vec.new<(u64, Option<str>)>()
+    let ancestors = inclusive_ancestors(d, target)
+    let ai = 0
+    while ai < ancestors.len() {
+        let node = ancestors[ai]
+        let regs = d.nodes[node].observers.clone()
+        let ri = 0
+        while ri < regs.len() {
+            let reg = regs[ri].clone()
+            let skip = false
+            if node != target && !reg.options.subtree {
+                skip = true
+            }
+            if kind == "attributes" && !reg.options.attributes {
+                skip = true
+            }
+            if kind == "attributes" && !reg.options.attribute_filter.is_empty() {
+                match attribute_name {
+                    Option.Some(aname) => {
+                        let in_filter = false
+                        let fi = 0
+                        while fi < reg.options.attribute_filter.len() {
+                            if reg.options.attribute_filter[fi] == aname {
+                                in_filter = true
+                            }
+                            fi = fi + 1
+                        }
+                        if !in_filter {
+                            skip = true
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+            if kind == "characterData" && !reg.options.character_data {
+                skip = true
+            }
+            if kind == "childList" && !reg.options.child_list {
+                skip = true
+            }
+            if !skip {
+                let wants_old = (kind == "attributes" && reg.options.attribute_old_value) || (kind == "characterData" && reg.options.character_data_old_value)
+                let mapped_old: Option<str> = maybe_clone_old(wants_old, old_value)
+                let replaced = false
+                let ii = 0
+                while ii < interested.len() {
+                    if interested[ii].0 == reg.observer_id {
+                        interested[ii] = (reg.observer_id, mapped_old.clone())
+                        replaced = true
+                        break
+                    }
+                    ii = ii + 1
+                }
+                if !replaced {
+                    interested.push((reg.observer_id, mapped_old))
+                }
+            }
+            ri = ri + 1
+        }
+        ai = ai + 1
+    }
+    if interested.is_empty() {
+        return
+    }
+    let ii = 0
+    while ii < interested.len() {
+        let oid = interested[ii].0
+        let mapped_old = interested[ii].1.clone()
+        match observer_state_index(d, oid) {
+            Option.Some(si) => {
+                d.mutation_observers[si].queue.push(MutationRecord {
+                    kind: kind.clone(),
+                    target: target,
+                    added_nodes: added.clone(),
+                    removed_nodes: removed.clone(),
+                    previous_sibling: prev_sib,
+                    next_sibling: next_sib,
+                    attribute_name: attribute_name.clone(),
+                    old_value: mapped_old,
+                })
+                pending_push(mut d, oid)
+            }
+            Option.None => {}
+        }
+        ii = ii + 1
+    }
+}
+
+priv fn queue_tree_mutation_record(mut d: Document, target: u64, added: Vec<u64>, removed: Vec<u64>, prev_sib: Option<u64>, next_sib: Option<u64>) {
+    queue_mutation_record(mut d, "childList", target, Option.None, Option.None, added, removed, prev_sib, next_sib)
+}
+
+priv fn add_transient_observers(mut d: Document, node: u64, old_parent: u64) {
+    let ancestors = inclusive_ancestors(d, old_parent)
+    let ai = 0
+    while ai < ancestors.len() {
+        let anc = ancestors[ai]
+        let regs = d.nodes[anc].observers.clone()
+        let ri = 0
+        while ri < regs.len() {
+            let reg = regs[ri].clone()
+            if reg.options.subtree && !reg.transient {
+                let exists = false
+                let existing = d.nodes[node].observers.clone()
+                let ei = 0
+                while ei < existing.len() {
+                    let e = existing[ei].clone()
+                    if e.transient && e.observer_id == reg.observer_id && e.source_target == anc {
+                        exists = true
+                    }
+                    ei = ei + 1
+                }
+                if !exists {
+                    d.nodes[node].observers.push(RegisteredObserver { observer_id: reg.observer_id, options: reg.options, transient: true, source_target: anc })
+                    match observer_state_index(d, reg.observer_id) {
+                        Option.Some(si) => {
+                            if !d.mutation_observers[si].transient_nodes.contains(node) {
+                                d.mutation_observers[si].transient_nodes.push(node)
+                            }
+                        }
+                        Option.None => {}
+                    }
+                    pending_push(mut d, reg.observer_id)
+                }
+            }
+            ri = ri + 1
+        }
+        ai = ai + 1
+    }
+}
+
+pub fn Document.create_mutation_observer(mut d: Document) -> u64 {
+    let next_id: u64 = 1
+    let i = 0
+    while i < d.mutation_observers.len() {
+        if d.mutation_observers[i].id >= next_id {
+            next_id = d.mutation_observers[i].id + 1
+        }
+        i = i + 1
+    }
+    d.mutation_observers.push(ObserverState { id: next_id, queue: Vec.new<MutationRecord>(), transient_nodes: Vec.new<u64>() })
+    next_id
+}
+
+pub fn Document.observe(mut d: Document, target: u64, observer_id: u64, move options: ObserveOptions) -> () fails { DomError } {
+    if target >= d.nodes.len() {
+        fail .NoSuchNode { index: target }
+    }
+    match observer_state_index(d, observer_id) {
+        Option.Some(_) => {}
+        Option.None => {
+            d.mutation_observers.push(ObserverState { id: observer_id, queue: Vec.new<MutationRecord>(), transient_nodes: Vec.new<u64>() })
+        }
+    }
+    // Replace this observer's existing registrations on target.
+    let kept = Vec.new<RegisteredObserver>()
+    let existing = d.nodes[target].observers.clone()
+    let i = 0
+    while i < existing.len() {
+        let entry = existing[i].clone()
+        if entry.observer_id != observer_id {
+            kept.push(entry)
+        }
+        i = i + 1
+    }
+    let node = d.nodes[target].clone()
+    node.observers = kept
+    node.observers.push(RegisteredObserver { observer_id: observer_id, options: options, transient: false, source_target: target })
+    d.nodes[target] = move node
+    ()
+}
+
+pub fn Document.disconnect_observer(mut d: Document, observer_id: u64) {
+    let ni = 0
+    while ni < d.nodes.len() {
+        let existing = d.nodes[ni].observers.clone()
+        let has = false
+        let i = 0
+        while i < existing.len() {
+            if existing[i].observer_id == observer_id {
+                has = true
+            }
+            i = i + 1
+        }
+        if has {
+            let kept = Vec.new<RegisteredObserver>()
+            let j = 0
+            while j < existing.len() {
+                if existing[j].observer_id != observer_id {
+                    kept.push(existing[j].clone())
+                }
+                j = j + 1
+            }
+            let node = d.nodes[ni].clone()
+            node.observers = kept
+            d.nodes[ni] = move node
+        }
+        ni = ni + 1
+    }
+    match observer_state_index(d, observer_id) {
+        Option.Some(si) => {
+            d.mutation_observers[si].queue = Vec.new<MutationRecord>()
+            d.mutation_observers[si].transient_nodes = Vec.new<u64>()
+        }
+        Option.None => {}
+    }
+    let kept_pending = Vec.new<u64>()
+    let pi = 0
+    while pi < d.pending_observers.len() {
+        if d.pending_observers[pi] != observer_id {
+            kept_pending.push(d.pending_observers[pi])
+        }
+        pi = pi + 1
+    }
+    d.pending_observers = kept_pending
+}
+
+pub fn Document.take_records(mut d: Document, observer_id: u64) -> Vec<MutationRecord> {
+    match observer_state_index(d, observer_id) {
+        Option.Some(si) => {
+            let q = d.mutation_observers[si].queue.clone()
+            d.mutation_observers[si].queue = Vec.new<MutationRecord>()
+            q
+        }
+        Option.None => Vec.new<MutationRecord>(),
+    }
+}
+
+priv fn sort_ids(ids: Vec<u64>) -> Vec<u64> {
+    let out = ids.clone()
+    out.sort()
+    out
+}
+
+pub fn Document.deliver_mutations(mut d: Document, handler: (u64, Vec<MutationRecord>) -> ()) {
+    let notify_list = sort_ids(d.pending_observers)
+    d.pending_observers = Vec.new<u64>()
+    let oi = 0
+    while oi < notify_list.len() {
+        let oid = notify_list[oi]
+        let records: Vec<MutationRecord> = match observer_state_index(d, oid) {
+            Option.Some(si) => {
+                let q = d.mutation_observers[si].queue.clone()
+                d.mutation_observers[si].queue = Vec.new<MutationRecord>()
+                q
+            }
+            Option.None => Vec.new<MutationRecord>(),
+        }
+        // Remove transient registrations for this observer everywhere.
+        let ni = 0
+        while ni < d.nodes.len() {
+            let existing = d.nodes[ni].observers.clone()
+            let has_transient = false
+            let i = 0
+            while i < existing.len() {
+                if existing[i].transient && existing[i].observer_id == oid {
+                    has_transient = true
+                }
+                i = i + 1
+            }
+            if has_transient {
+                let kept = Vec.new<RegisteredObserver>()
+                let j = 0
+                while j < existing.len() {
+                    let entry = existing[j].clone()
+                    if !(entry.transient && entry.observer_id == oid) {
+                        kept.push(entry)
+                    }
+                    j = j + 1
+                }
+                let node = d.nodes[ni].clone()
+                node.observers = kept
+                d.nodes[ni] = move node
+            }
+            ni = ni + 1
+        }
+        match observer_state_index(d, oid) {
+            Option.Some(si) => {
+                d.mutation_observers[si].transient_nodes = Vec.new<u64>()
+            }
+            Option.None => {}
+        }
+        if !records.is_empty() {
+            handler(oid, records)
+        }
+        oi = oi + 1
+    }
+}
+
+priv fn lower_ascii(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn Document.set_attribute(mut d: Document, el: u64, name: str, value: str) -> () fails { DomError } {
+    if el >= d.nodes.len() {
+        fail .NoSuchNode { index: el }
+    }
+    if !d.is_element(el) {
+        fail .WrongNodeKind { index: el }
+    }
+    let lname = lower_ascii(name)
+    let name_id = d.interner.intern(lname)
+    let attrs = d.nodes[el].attrs.clone()
+    let old_value: Option<str> = Option.None
+    let i = 0
+    while i < attrs.len() {
+        if attrs[i].0 == name_id {
+            old_value = Option.Some(attrs[i].1.clone())
+        }
+        i = i + 1
+    }
+    queue_mutation_record(mut d, "attributes", el, Option.Some(lname.clone()), old_value, Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
+    let node = d.nodes[el].clone()
+    let replaced = false
+    let j = 0
+    while j < node.attrs.len() {
+        if node.attrs[j].0 == name_id {
+            node.attrs[j] = (name_id, value.clone())
+            replaced = true
+            break
+        }
+        j = j + 1
+    }
+    if !replaced {
+        node.attrs.push((name_id, value.clone()))
+    }
+    d.nodes[el] = move node
+    ()
+}
+
+pub fn Document.remove_attribute(mut d: Document, el: u64, name: str) -> () fails { DomError } {
+    if el >= d.nodes.len() {
+        fail .NoSuchNode { index: el }
+    }
+    if !d.is_element(el) {
+        fail .WrongNodeKind { index: el }
+    }
+    let lname = lower_ascii(name)
+    match d.interner.lookup(lname) {
+        Option.None => {
+            return ()
+        }
+        Option.Some(name_id) => {
+            let attrs = d.nodes[el].attrs.clone()
+            let old_value: Option<str> = Option.None
+            let found = false
+            let i = 0
+            while i < attrs.len() {
+                if attrs[i].0 == name_id {
+                    old_value = Option.Some(attrs[i].1.clone())
+                    found = true
+                }
+                i = i + 1
+            }
+            if !found {
+                return ()
+            }
+            queue_mutation_record(mut d, "attributes", el, Option.Some(lname.clone()), old_value, Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
+            let kept = Vec.new<(u64, str)>()
+            let j = 0
+            while j < attrs.len() {
+                if attrs[j].0 != name_id {
+                    kept.push(attrs[j].clone())
+                }
+                j = j + 1
+            }
+            let node = d.nodes[el].clone()
+            node.attrs = kept
+            d.nodes[el] = move node
+            ()
+        }
+    }
+}
+
+pub fn Document.set_text_data(mut d: Document, node_id: u64, data: str) -> () fails { DomError } {
+    if node_id >= d.nodes.len() {
+        fail .NoSuchNode { index: node_id }
+    }
+    let old: str = match d.text_data(node_id) {
+        Option.Some(t) => t,
+        Option.None => fail .WrongNodeKind { index: node_id },
+    }
+    queue_mutation_record(mut d, "characterData", node_id, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
+    let node = d.nodes[node_id].clone()
+    node.kind = NodeKind.Text { data: data.clone() }
+    d.nodes[node_id] = move node
+    ()
+}
+
+pub fn bench_mutations(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    let d = Document.new()
+    let parent: u64 = d.root()
+    let depth: u64 = 0
+    while depth < 8 {
+        let el = d.create_element("div")
+        let ok: Option<()> = try d.append_child(parent, el)
+        let _ = ok
+        parent = el
+        depth = depth + 1
+    }
+    let oid = d.create_mutation_observer()
+    let observed: Option<()> = try d.observe(parent, oid, ObserveOptions { child_list: true, attributes: false, character_data: false, subtree: true, attribute_old_value: false, character_data_old_value: false, attribute_filter: Vec.new<str>() })
+    let _ = observed
+    while b.step() {
+        let child = d.create_element("span")
+        let added: Option<()> = try d.append_child(parent, child)
+        match added {
+            Option.Some(_) => {}
+            Option.None => {
+                acc = acc.wrapping_add(1000000)
+                continue
+            }
+        }
+        d.deliver_mutations({ (_oid, records) -> () => {
+            acc = acc.wrapping_add(records.len())
+        } })
+        let removed: Option<()> = try d.remove_child(parent, child)
+        match removed {
+            Option.Some(_) => {}
+            Option.None => acc = acc.wrapping_add(2000000),
+        }
+        d.deliver_mutations({ (_oid, records) -> () => {
+            acc = acc.wrapping_add(records.len())
+        } })
+        let _ = d.take_records(oid)
+    }
+    acc.black_box()
+}
+
+priv fn obs_options() -> ObserveOptions {
+    ObserveOptions { child_list: false, attributes: false, character_data: false, subtree: false, attribute_old_value: false, character_data_old_value: false, attribute_filter: Vec.new<str>() }
+}
+
+priv fn deliver_into(mut d: Document, mut log: Vec<MutationRecord>, mut oids: Vec<u64>) {
+    d.deliver_mutations({ (oid, records) -> () => {
+        let i = 0
+        while i < records.len() {
+            log.push(records[i].clone())
+            oids.push(oid)
+            i = i + 1
+        }
+    } })
+}
+
+priv fn sample_doc() -> (Document, u64, u64, u64) {
+    let d = Document.new()
+    let html = d.create_element("html")
+    let body = d.create_element("body")
+    let div = d.create_element("div")
+    let p = d.create_element("p")
+    let ok1: Option<()> = try d.append_child(d.root(), html)
+    let _ = ok1
+    let ok2: Option<()> = try d.append_child(html, body)
+    let _ = ok2
+    let ok3: Option<()> = try d.append_child(body, div)
+    let _ = ok3
+    let ok4: Option<()> = try d.append_child(div, p)
+    let _ = ok4
+    (d, div, p, p)
+}
+
+test "childList records carry siblings" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let p = parts.2
+    let oid = d.create_mutation_observer()
+    let opts = obs_options()
+    opts.child_list = true
+    d.observe(div, oid, move opts)?
+    let span = d.create_element("span")
+    d.append_child(div, span)?
+    d.remove_child(div, p)?
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    assert log.len() == 2
+    assert log[0].kind == "childList"
+    assert log[0].target == div
+    assert log[0].added_nodes.len() == 1 && log[0].added_nodes[0] == span
+    assert log[0].removed_nodes.is_empty()
+    assert log[0].previous_sibling == Option.Some(p)
+    assert log[0].next_sibling == Option.None
+    assert log[1].removed_nodes.len() == 1 && log[1].removed_nodes[0] == p
+    assert log[1].previous_sibling == Option.None
+    assert log[1].next_sibling == Option.Some(span)
+    assert oids[0] == oid && oids[1] == oid
+}
+
+test "subtree option gates descendant records" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let p = parts.2
+    let oid_direct = d.create_mutation_observer()
+    let oid_sub = d.create_mutation_observer()
+    let o1 = obs_options()
+    o1.child_list = true
+    d.observe(div, oid_direct, move o1)?
+    let o2 = obs_options()
+    o2.child_list = true
+    o2.subtree = true
+    d.observe(div, oid_sub, move o2)?
+    let b = d.create_element("b")
+    d.append_child(p, b)?
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    assert log.len() == 1
+    assert oids[0] == oid_sub
+    assert log[0].target == p
+}
+
+test "attribute records old values and filter" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let oid = d.create_mutation_observer()
+    let opts = obs_options()
+    opts.attributes = true
+    opts.attribute_old_value = true
+    d.observe(div, oid, move opts)?
+    let oid2 = d.create_mutation_observer()
+    let opts2 = obs_options()
+    opts2.attributes = true
+    opts2.attribute_filter = Vec.filled<str>(1, "id")
+    d.observe(div, oid2, move opts2)?
+    d.set_attribute(div, "class", "x")?
+    d.set_attribute(div, "class", "y")?
+    d.set_attribute(div, "id", "main")?
+    d.remove_attribute(div, "class")?
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    assert log.len() == 5
+    assert log[0].kind == "attributes"
+    assert log[0].attribute_name == Option.Some("class")
+    assert log[0].old_value == Option.None
+    assert log[1].old_value == Option.Some("x")
+    assert log[2].attribute_name == Option.Some("id")
+    assert log[3].old_value == Option.Some("y")
+    assert oids[0] == oid && oids[1] == oid && oids[2] == oid && oids[3] == oid
+    assert oids[4] == oid2
+    assert log[4].attribute_name == Option.Some("id")
+    let filtered = d.take_records(oid2)
+    assert filtered.is_empty()
+}
+
+test "characterData records with old value" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let p = parts.2
+    let text = d.create_text_node("hello")
+    d.append_child(p, text)?
+    let oid = d.create_mutation_observer()
+    let opts = obs_options()
+    opts.character_data = true
+    opts.character_data_old_value = true
+    d.observe(text, oid, move opts)?
+    let oid2 = d.create_mutation_observer()
+    let opts2 = obs_options()
+    opts2.character_data = true
+    opts2.subtree = true
+    d.observe(div, oid2, move opts2)?
+    d.set_text_data(text, "bye")?
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    assert log.len() == 2
+    assert log[0].kind == "characterData"
+    assert log[0].target == text
+    assert log[0].old_value == Option.Some("hello")
+    assert oids[0] == oid
+    assert oids[1] == oid2
+}
+
+test "takeRecords drains and disconnect stops delivery" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let oid = d.create_mutation_observer()
+    let opts = obs_options()
+    opts.child_list = true
+    d.observe(div, oid, move opts)?
+    let span = d.create_element("span")
+    d.append_child(div, span)?
+    let taken = d.take_records(oid)
+    assert taken.len() == 1
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    assert log.is_empty()
+    let b = d.create_element("b")
+    d.append_child(div, b)?
+    d.disconnect_observer(oid)
+    deliver_into(mut d, mut log, mut oids)
+    assert log.is_empty()
+    assert d.take_records(oid).is_empty()
+}
+
+test "transient observers track detached subtree until delivery" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let oid = d.create_mutation_observer()
+    let opts = obs_options()
+    opts.child_list = true
+    opts.subtree = true
+    d.observe(div, oid, move opts)?
+    let p2 = d.create_element("p")
+    d.append_child(div, p2)?
+    d.remove_child(div, p2)?
+    let span = d.create_element("span")
+    d.append_child(p2, span)?
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    assert log.len() == 3
+    assert log[2].target == p2
+    assert log[2].added_nodes.len() == 1 && log[2].added_nodes[0] == span
+    let b = d.create_element("b")
+    d.append_child(p2, b)?
+    deliver_into(mut d, mut log, mut oids)
+    assert log.len() == 3
+}
+
+test "re-observe replaces options for same target" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let oid = d.create_mutation_observer()
+    let o1 = obs_options()
+    o1.child_list = true
+    d.observe(div, oid, move o1)?
+    let o2 = obs_options()
+    o2.attributes = true
+    d.observe(div, oid, move o2)?
+    let span = d.create_element("span")
+    d.append_child(div, span)?
+    d.set_attribute(div, "id", "x")?
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    assert log.len() == 1
+    assert log[0].kind == "attributes"
+}
+
+test "wrong node kinds fail" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let p = parts.2
+    let text = d.create_text_node("t")
+    d.append_child(p, text)?
+    let bad1: Option<()> = try d.set_attribute(text, "id", "x")
+    assert bad1.is_none()
+    let bad2: Option<()> = try d.set_text_data(div, "x")
+    assert bad2.is_none()
+    let bad3: Option<()> = try d.observe(9999, 1, obs_options())
+    assert bad3.is_none()
+}

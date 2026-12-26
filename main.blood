@@ -1,0 +1,605 @@
+namespace raiton
+
+// Raiton CLI: the M0/M1 vertical slice entry point.
+//   raiton url <absolute-url>   parse a WHATWG URL, print components
+//   raiton resolve <base> <in>  resolve a reference against a base URL
+//   raiton parse <file|->       tokenize + tree-build + serialize HTML
+//   raiton css <file|->         print the CSS token stream
+//   raiton css-parse <file|->   parse a stylesheet, print reserialized
+//   raiton select <file|-> <s>  print elements matching a selector
+//   raiton style <html> <css> [medium]  print computed styles
+//   raiton layout <html|-> <css|-> [width]  print layout box tree
+//   raiton paint <html|-> <css|-> [width]   print SVG rendering
+//   raiton paint-list <html|-> <css|-> [w]  print display list
+//   raiton tokens <file|->      print the HTML token stream
+// Exit codes: 0 ok, 1 I/O or input-limit failure, 2 usage/invalid URL.
+
+priv fn usage() -> str {
+    "usage:\n  raiton url <absolute-url>\n  raiton resolve <base> <input>\n  raiton parse <file|->\n  raiton tokens <file|->\n  raiton css <file|->\n  raiton css-parse <file|->\n  raiton select <file|-> <selector>\n  raiton style <html|-> <css|-> [medium]\n  raiton layout <html|-> <css|-> [width]\n  raiton paint <html|-> <css|-> [width]\n  raiton paint-list <html|-> <css|-> [width]\n"
+}
+
+priv fn read_input(args: Vec<str>, index: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    if index >= args.len() || args[index] == "-" {
+        let bytes = std.sys.Stdio.read_all_bytes(16777216)?
+        bytes.to_str()?
+    } else {
+        std.sys.Fs.read_text(args[index])?
+    }
+}
+
+priv fn escape_debug(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b == 34 {
+            out.push_str("\\\"")
+        } else if b == 92 {
+            out.push_str("\\\\")
+        } else if b == 10 {
+            out.push_str("\\n")
+        } else if b == 13 {
+            out.push_str("\\r")
+        } else if b == 9 {
+            out.push_str("\\t")
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn token_line(t: raiton.html.Token) -> str {
+    let out = ""
+    match t {
+        raiton.html.Token.Text(s) => {
+            out.push("Text \"")
+            out.push(escape_debug(s))
+            out.push("\"\n")
+        }
+        raiton.html.Token.StartTag { name, attrs, self_closing } => {
+            out.push("StartTag <")
+            out.push(name)
+            let i = 0
+            while i < attrs.len() {
+                out.push(" ")
+                out.push(attrs[i].0)
+                out.push("=\"")
+                out.push(escape_debug(attrs[i].1))
+                out.push("\"")
+                i = i + 1
+            }
+            if self_closing {
+                out.push("/")
+            }
+            out.push(">\n")
+        }
+        raiton.html.Token.EndTag { name } => {
+            out.push("EndTag </")
+            out.push(name)
+            out.push(">\n")
+        }
+        raiton.html.Token.Comment(c) => {
+            out.push("Comment \"")
+            out.push(escape_debug(c))
+            out.push("\"\n")
+        }
+        raiton.html.Token.Doctype(name) => {
+            out.push("Doctype \"")
+            out.push(escape_debug(name))
+            out.push("\"\n")
+        }
+        raiton.html.Token.Eof => {
+            out.push("Eof\n")
+        }
+    }
+    out
+}
+
+priv fn format_url(u: raiton.url.Url) -> str {
+    let out = ""
+    out.push("href: ")
+    out.push(u.serialize())
+    out.push("\norigin: ")
+    out.push(u.origin())
+    out.push("\nprotocol: ")
+    out.push(u.scheme)
+    out.push(":\nhostname: ")
+    out.push(u.hostname())
+    out.push("\nhost: ")
+    out.push(u.host())
+    out.push("\npathname: ")
+    out.push(u.pathname())
+    out.push("\nsearch: ")
+    out.push(u.search())
+    out.push("\nhash: ")
+    out.push(u.hash())
+    out.push("\nusername: ")
+    out.push(u.username)
+    out.push("\n")
+    out
+}
+
+
+priv fn css_token_kind(t: raiton.css.Token) -> str {
+    match t {
+        raiton.css.Token.Whitespace => "Whitespace",
+        raiton.css.Token.Ident(_) => "Ident",
+        raiton.css.Token.Function(_) => "Function",
+        raiton.css.Token.AtKeyword(_) => "AtKeyword",
+        raiton.css.Token.Hash { .. } => "Hash",
+        raiton.css.Token.String(_) => "String",
+        raiton.css.Token.BadString => "BadString",
+        raiton.css.Token.Url(_) => "Url",
+        raiton.css.Token.BadUrl => "BadUrl",
+        raiton.css.Token.Number { .. } => "Number",
+        raiton.css.Token.Percentage { .. } => "Percentage",
+        raiton.css.Token.Dimension { .. } => "Dimension",
+        raiton.css.Token.UnicodeRange { .. } => "UnicodeRange",
+        raiton.css.Token.Colon => "Colon",
+        raiton.css.Token.Semicolon => "Semicolon",
+        raiton.css.Token.Comma => "Comma",
+        raiton.css.Token.LeftParen => "LeftParen",
+        raiton.css.Token.RightParen => "RightParen",
+        raiton.css.Token.LeftSquare => "LeftSquare",
+        raiton.css.Token.RightSquare => "RightSquare",
+        raiton.css.Token.LeftCurly => "LeftCurly",
+        raiton.css.Token.RightCurly => "RightCurly",
+        raiton.css.Token.Cdo => "Cdo",
+        raiton.css.Token.Cdc => "Cdc",
+        raiton.css.Token.Delim(_) => "Delim",
+        raiton.css.Token.Eof => "Eof",
+    }
+}
+
+priv fn css_token_line(t: raiton.css.Token) -> str {
+    let out = ""
+    out.push(css_token_kind(t))
+    let body = raiton.css.serialize_token(t)
+    if body != "" {
+        out.push(" ")
+        out.push(body)
+    }
+    out.push("\n")
+    out
+}
+
+
+priv fn parent_dir_of(path: str) -> str {
+    if path == "-" {
+        return ""
+    }
+    let b = std.bytes.of_str(path)
+    let last: i64 = -1
+    let i = 0
+    while i < b.len() {
+        if b[i] == 47 {
+            last = i.to_i64()
+        }
+        i = i + 1
+    }
+    if last < 0 {
+        return ""
+    }
+    if last == 0 {
+        return "/"
+    }
+    match try std.text.from_utf8_slice(b.slice(0, last.to_u64()).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn join_local(base: str, href: str) -> str {
+    if href.starts_with("/") {
+        return href.clone()
+    }
+    if base.is_empty() {
+        return href.clone()
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_str(base)
+    if !base.ends_with("/") {
+        out.push_byte(47)
+    }
+    out.push_str(href)
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Document stylesheets (from <style>/<link>, resolved relative to the
+// HTML file) followed by the explicit CSS argument, in cascade order.
+priv fn load_all_sheets(doc: raiton.dom.Document, html_arg: str, css_text: str, medium: str) -> Vec<raiton.css.Stylesheet> needs { std.sys.Fs } {
+    let sheets = Vec.new<raiton.css.Stylesheet>()
+    let base = parent_dir_of(html_arg)
+    let sources = raiton.style.document_stylesheets(doc, medium)
+    let i = 0
+    while i < sources.len() {
+        match sources[i].clone() {
+            raiton.style.SheetSource.Inline(text) => {
+                match try raiton.css.parse_stylesheet(text) {
+                    Result.Ok(sheet) => sheets.push(sheet),
+                    Result.Err(_) => {}
+                }
+            }
+            raiton.style.SheetSource.External(href) => {
+                if !(href.starts_with("http://") || href.starts_with("https://") || href.starts_with("//")) {
+                    let path = join_local(base, href)
+                    let loaded: Option<str> = try std.sys.Fs.read_text(path)
+                    match loaded {
+                        Option.Some(text) => {
+                            match try raiton.css.parse_stylesheet(text) {
+                                Result.Ok(sheet) => sheets.push(sheet),
+                                Result.Err(_) => {}
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    match try raiton.css.parse_stylesheet(css_text) {
+        Result.Ok(sheet) => sheets.push(sheet),
+        Result.Err(_) => {}
+    }
+    sheets
+}
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 1 {
+            std.sys.Stdio.write_out(usage())?
+            return
+        }
+        let cmd = args[0].clone()
+        if cmd == "url" {
+            if args.len() < 2 {
+                std.sys.Stdio.write_out("error: missing URL argument\n")?
+                std.sys.Process.exit(2)
+            }
+            let parsed: Option<raiton.url.Url> = try raiton.url.parse(args[1])
+            match parsed {
+                Option.Some(u) => {
+                    std.sys.Stdio.write_out(format_url(u))?
+                }
+                Option.None => {
+                    std.sys.Stdio.write_out("error: invalid URL\n")?
+                    std.sys.Process.exit(2)
+                }
+            }
+            return
+        }
+        if cmd == "resolve" {
+            if args.len() < 3 {
+                std.sys.Stdio.write_out("error: resolve needs <base> <input>\n")?
+                std.sys.Process.exit(2)
+            }
+            let base_parsed: Option<raiton.url.Url> = try raiton.url.parse(args[1])
+            match base_parsed {
+                Option.Some(base) => {
+                    let resolved: Option<raiton.url.Url> = try raiton.url.resolve(base, args[2])
+                    match resolved {
+                        Option.Some(u) => {
+                            std.sys.Stdio.write_out(format_url(u))?
+                        }
+                        Option.None => {
+                            std.sys.Stdio.write_out("error: invalid URL reference\n")?
+                            std.sys.Process.exit(2)
+                        }
+                    }
+                }
+                Option.None => {
+                    std.sys.Stdio.write_out("error: invalid base URL\n")?
+                    std.sys.Process.exit(2)
+                }
+            }
+            return
+        }
+
+        if cmd == "css" || cmd == "css-parse" {
+            let input: Option<str> = try read_input(args, 1)
+            match input {
+                Option.Some(text) => {
+                    if cmd == "css" {
+                        let tokenized: Option<Vec<raiton.css.Token>> = try raiton.css.tokenize(text)
+                        match tokenized {
+                            Option.Some(tokens) => {
+                                let out = ""
+                                let show = tokens.clone()
+                                let i = 0
+                                while i < show.len() {
+                                    out.push(css_token_line(show[i].clone()))
+                                    i = i + 1
+                                }
+                                std.sys.Stdio.write_out(out)?
+                            }
+                            Option.None => {
+                                std.sys.Stdio.write_out("error: input exceeds size limit\n")?
+                                std.sys.Process.exit(1)
+                            }
+                        }
+                    } else {
+                        let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                        match parsed {
+                            Option.Some(sheet) => {
+                                let rendered = raiton.css.serialize_stylesheet(sheet)
+                                if !rendered.ends_with("\n") {
+                                    rendered.push("\n")
+                                }
+                                std.sys.Stdio.write_out(rendered)?
+                            }
+                            Option.None => {
+                                std.sys.Stdio.write_out("error: input exceeds size limit\n")?
+                                std.sys.Process.exit(1)
+                            }
+                        }
+                    }
+                }
+                Option.None => {
+                    std.sys.Stdio.write_out("error: could not read input\n")?
+                    std.sys.Process.exit(1)
+                }
+            }
+            return
+        }
+
+        if cmd == "select" {
+            if args.len() < 3 {
+                std.sys.Stdio.write_out("error: select needs <file|-> <selector>\n")?
+                std.sys.Process.exit(2)
+            }
+            let input: Option<str> = try read_input(args, 1)
+            match input {
+                Option.Some(text) => {
+                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(text)
+                    match doc_opt {
+                        Option.Some(doc) => {
+                            match raiton.selectors.parse_selector_list_str(args[2]) {
+                                Option.Some(list) => {
+                                    let hits = raiton.selectors.query_selector_all(doc, list)
+                                    let out = ""
+                                    let i = 0
+                                    while i < hits.len() {
+                                        out.push(doc.serialize(hits[i]))
+                                        out.push("\n")
+                                        i = i + 1
+                                    }
+                                    std.sys.Stdio.write_out(out)?
+                                }
+                                Option.None => {
+                                    std.sys.Stdio.write_out("error: invalid selector\n")?
+                                    std.sys.Process.exit(2)
+                                }
+                            }
+                        }
+                        Option.None => {
+                            std.sys.Stdio.write_out("error: input exceeds size limit\n")?
+                            std.sys.Process.exit(1)
+                        }
+                    }
+                }
+                Option.None => {
+                    std.sys.Stdio.write_out("error: could not read input\n")?
+                    std.sys.Process.exit(1)
+                }
+            }
+            return
+        }
+
+        if cmd == "style" {
+            if args.len() < 3 {
+                std.sys.Stdio.write_out("error: style needs <html|-> <css|-> [medium]\n")?
+                std.sys.Process.exit(2)
+            }
+            let html_input: Option<str> = try read_input(args, 1)
+            let css_input: Option<str> = try read_input(args, 2)
+            match (html_input, css_input) {
+                (Option.Some(html), Option.Some(css)) => {
+                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                    match doc_opt {
+                        Option.Some(doc) => {
+                            let medium = if args.len() > 3 { args[3] } else { "screen" }
+                            let sheets = load_all_sheets(doc, args[1], css, medium)
+                            let styles = raiton.style.compute_styles(doc, sheets, medium)
+                            let props = raiton.style.supported_properties()
+                            let out = ""
+                            let order = doc.preorder(doc.root())
+                            let i = 0
+                            while i < order.len() {
+                                let el = order[i]
+                                if doc.is_element(el) {
+                                    let tag = doc.tag_name(el) ?? "?"
+                                    out.push("<")
+                                    out.push(tag)
+                                    out.push("> ")
+                                    let j = 0
+                                    while j < props.len() {
+                                        if j > 0 {
+                                            out.push("; ")
+                                        }
+                                        out.push(props[j].clone())
+                                        out.push("=")
+                                        match styles.get_text(el, props[j]) {
+                                            Option.Some(v) => out.push(v),
+                                            Option.None => out.push("?"),
+                                        }
+                                        j = j + 1
+                                    }
+                                    out.push("\n")
+                                }
+                                i = i + 1
+                            }
+                            std.sys.Stdio.write_out(out)?
+                        }
+                        _ => {
+                            std.sys.Stdio.write_out("error: input exceeds size limit\n")?
+                            std.sys.Process.exit(1)
+                        }
+                    }
+                }
+                _ => {
+                    std.sys.Stdio.write_out("error: could not read input\n")?
+                    std.sys.Process.exit(1)
+                }
+            }
+            return
+        }
+
+        if cmd == "layout" {
+            if args.len() < 3 {
+                std.sys.Stdio.write_out("error: layout needs <html|-> <css|-> [width]\n")?
+                std.sys.Process.exit(2)
+            }
+            let vw: i64 = if args.len() > 3 {
+                let parsed_vw: Option<i64> = try std.num.parse_i64(args[3])
+                match parsed_vw {
+                    Option.Some(v) => v,
+                    Option.None => {
+                        std.sys.Stdio.write_out("error: invalid viewport width\n")?
+                        std.sys.Process.exit(2)
+                        800
+                    }
+                }
+            } else {
+                800
+            }
+            let html_input: Option<str> = try read_input(args, 1)
+            let css_input: Option<str> = try read_input(args, 2)
+            match (html_input, css_input) {
+                (Option.Some(html), Option.Some(css)) => {
+                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                    match doc_opt {
+                        Option.Some(doc) => {
+                            let sheets = load_all_sheets(doc, args[1], css, "screen")
+                            let styles = raiton.style.compute_styles(doc, sheets, "screen")
+                            let tree = raiton.layout.layout_document(doc, styles, vw)
+                            std.sys.Stdio.write_out(tree.serialize())?
+                        }
+                        _ => {
+                            std.sys.Stdio.write_out("error: input exceeds size limit\n")?
+                            std.sys.Process.exit(1)
+                        }
+                    }
+                }
+                _ => {
+                    std.sys.Stdio.write_out("error: could not read input\n")?
+                    std.sys.Process.exit(1)
+                }
+            }
+            return
+        }
+
+        if cmd == "paint" || cmd == "paint-list" {
+            if args.len() < 3 {
+                std.sys.Stdio.write_out("error: paint needs <html|-> <css|-> [width]\n")?
+                std.sys.Process.exit(2)
+            }
+            let vw: i64 = if args.len() > 3 {
+                let parsed_vw: Option<i64> = try std.num.parse_i64(args[3])
+                match parsed_vw {
+                    Option.Some(v) => v,
+                    Option.None => {
+                        std.sys.Stdio.write_out("error: invalid viewport width\n")?
+                        std.sys.Process.exit(2)
+                        800
+                    }
+                }
+            } else {
+                800
+            }
+            let html_input: Option<str> = try read_input(args, 1)
+            let css_input: Option<str> = try read_input(args, 2)
+            match (html_input, css_input) {
+                (Option.Some(html), Option.Some(css)) => {
+                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                    match doc_opt {
+                        Option.Some(doc) => {
+                            let sheets = load_all_sheets(doc, args[1], css, "screen")
+                            let styles = raiton.style.compute_styles(doc, sheets, "screen")
+                            let tree = raiton.layout.layout_document(doc, styles, vw)
+                            let root_id = tree.root()
+                            let root_rect = tree.rect_at(root_id) ?? raiton.layout.Rect { x: 0, y: 0, width: vw, height: 0 }
+                            let list = raiton.paint.build_display_list(tree, doc, styles)
+                            if cmd == "paint" {
+                                let rendered = raiton.paint.to_svg(list, root_rect.width, root_rect.height)
+                                rendered.push("\n")
+                                std.sys.Stdio.write_out(rendered)?
+                            } else {
+                                std.sys.Stdio.write_out(raiton.paint.serialize_debug(list))?
+                            }
+                        }
+                        _ => {
+                            std.sys.Stdio.write_out("error: input exceeds size limit\n")?
+                            std.sys.Process.exit(1)
+                        }
+                    }
+                }
+                _ => {
+                    std.sys.Stdio.write_out("error: could not read input\n")?
+                    std.sys.Process.exit(1)
+                }
+            }
+            return
+        }
+        if cmd == "parse" || cmd == "tokens" {
+            let input: Option<str> = try read_input(args, 1)
+            match input {
+                Option.Some(text) => {
+                    let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
+                    match tokenized {
+                        Option.Some(tokens) => {
+                            if cmd == "tokens" {
+                                let out = ""
+                                let show = tokens.clone()
+                                let i = 0
+                                while i < show.len() {
+                                    out.push(token_line(show[i].clone()))
+                                    i = i + 1
+                                }
+                                std.sys.Stdio.write_out(out)?
+                            } else {
+                                let doc = raiton.dom.build(move tokens)
+                                let rendered = doc.serialize(doc.root)
+                                rendered.push("\n")
+                                std.sys.Stdio.write_out(rendered)?
+                            }
+                        }
+                        Option.None => {
+                            std.sys.Stdio.write_out("error: input exceeds size limit\n")?
+                            std.sys.Process.exit(1)
+                        }
+                    }
+                }
+                Option.None => {
+                    std.sys.Stdio.write_out("error: could not read input\n")?
+                    std.sys.Process.exit(1)
+                }
+            }
+            return
+        }
+        std.sys.Stdio.write_out(usage())?
+        std.sys.Process.exit(2)
+    }
+}
+
+test "escape_debug escapes quotes and control chars" {
+    assert escape_debug("a\"b\nc\\d") == "a\\\"b\\nc\\\\d"
+}
+
+test "usage mentions subcommands" {
+    let u = usage()
+    assert u.contains("raiton url")
+    assert u.contains("raiton resolve")
+    assert u.contains("raiton parse")
+    assert u.contains("raiton tokens")
+}

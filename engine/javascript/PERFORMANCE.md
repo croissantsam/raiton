@@ -1,0 +1,133 @@
+# Performance — raiton.javascript
+
+Benchmarks are `bench_*` functions in `engine/javascript/*.blood`, run
+with `blood bench --samples 3` (release -O3, Darwin arm64, Blood
+0.0.23). Baselines are copied to `docs/performance/README.md`.
+
+| Benchmark | Median ns/iter | Peak RSS | Date |
+|---|---:|---:|---|
+| `raiton.javascript.bench_lex_js` | ~26336 (`--samples 3`) | 2.2 MiB | 2026-12-26 |
+| `raiton.javascript.bench_parse_js` | ~36090 (`--samples 3`) | 2.3 MiB | 2026-12-26 |
+| `raiton.javascript.bench_value_ops` | ~178.9 (`--samples 3`) | 2.1 MiB | 2026-12-26 |
+| `raiton.javascript.bench_runtime_gc` | ~3466 (`--samples 3`) | 2.2 MiB | 2026-12-26 |
+| `raiton.javascript.bench_compile_js` | ~24423 (`--samples 3`) | 2.4 MiB | 2026-12-26 |
+| `raiton.javascript.bench_eval_js` | ~95708 (`--samples 3`) | 3.0 MiB | 2026-12-26 |
+| `raiton.javascript.bench_regexp_js` | ~222.9 (`--samples 3`) | 2.1 MiB | 2026-12-26 |
+| `raiton.javascript.bench_auto_gc_js` | ~4580958 (`--samples 3`) | 4.3 MiB | 2026-12-26 |
+| `raiton.javascript.bench_builtin_js` | ~219439 (`--samples 3`) | 3.5 MiB | 2026-12-26 |
+| `raiton.javascript.bench_stdlib_js` | ~127316 (`--samples 3`) | 3.4 MiB | 2026-12-26 |
+| `raiton.javascript.bench_iter_js` | ~482120 (`--samples 3`) | 3.9 MiB | 2026-12-26 |
+| `raiton.javascript.bench_destructure_js` | ~610359 (`--samples 3`) | 4.3 MiB | 2026-12-26 |
+| `raiton.javascript.bench_promise_js` | ~137333 (`--samples 3`) | 4.0 MiB | 2026-12-26 |
+
+`bench_eval_js` parses and compiles one fixed script once (a `sum(n)`
+function with a `for` loop, called with 20, returning 190) and then per
+iteration builds a fresh default `Vm` (new `Runtime`, global object and
+root) and runs the cached bytecode. After slice 7, each fresh `Vm`
+allocates the larger built-in graph (prototypes, constructors, all
+registered native methods/constants including Math/JSON and Object
+descriptor/freeze methods), and every block/`for` iteration enters a
+fresh block environment (object allocation plus property writes). The
+same workload measures roughly 348 us per iteration in the latest
+`--samples 3` run, peak 2.9 MiB (this run had high machine variance;
+compare runs on the same machine)
+(sample-to-sample machine variance is large; compare runs on the same
+machine). Allocation of the fresh runtime/global, built-ins, block
+environments, and explicit frame/stack vectors dominate. No
+optimization has been attempted; the small-sample median is
+approximate.
+
+`bench_builtin_js` parses and compiles one script once (bound call,
+boxed `Number`, split/map/join, `Object.assign`/`keys`) and per
+iteration builds a fresh default `Vm` and runs it. Roughly 171 us per
+iteration with `--samples 3`, peak 3.3 MiB; fresh built-in graph setup
+plus bound/native method dispatch dominate.
+
+`bench_stdlib_js` parses and compiles one script once
+(`Object.defineProperty`, `Math` calls, `Array.sort` with a comparator,
+`JSON.parse`/`JSON.stringify`) and per iteration builds a fresh default
+`Vm` and runs it. Roughly 62.9 us per iteration with `--samples 3`,
+peak 3.3 MiB; descriptor setup, JSON parsing/escaping, and comparator
+calls dominate.
+
+`bench_auto_gc_js` parses and compiles one closure/array allocation loop
+(400 iterations) once, then per iteration builds a fresh `Vm` with a
+64 KiB heap limit and runs it. Allocation pressure triggers automatic
+mark-and-sweep collections while closures, arrays, and environment
+objects are live; the roughly 0.96 ms per iteration with `--samples 3`,
+peak 3.4 MiB, includes fresh runtime/built-in setup, the evaluation,
+and repeated stop-the-world collections. Slice 6 added host-root
+re-sync per instruction to the VM loop, reflected in `bench_eval_js`.
+The latest run reports roughly 2.58 ms per iteration (server/machine
+variance is large; the allocation/GC structure is unchanged).
+`bench_regexp_js` compiles the pattern `a(b+)c|xyz` with flag `i` once,
+then measures `regex_find` on `xxaBBc xyz`. Roughly 184 ns per match
+with `--samples 3`, peak 2.1 MiB. The matcher uses an explicit
+backtracking stack and a 100000-step budget; patterns are recompiled on
+each JS RegExp operation (`test`/`exec`/string methods), so compilation
+cost is not included in this bench.
+
+`bench_compile_js` parses one fixed ~230-byte script once (a recursive
+`fib` function, a template literal with `${}`, a `for` loop, and a regex
+literal) and compiles it to `Bytecode` once per iteration from that
+parsed `Script`, including source/bytecode limit checks, builder
+vectors, constant pools, and jump patching. Roughly 5.9 us per iteration
+with `--samples 3`; no optimization has been attempted and the
+small-sample median is approximate.
+
+`bench_runtime_gc` builds a fresh default `Runtime`, allocates one
+rooted holder object plus 16 objects with interned strings and
+properties, runs `collect()` with the root held, pops the root, and
+collects again. Roughly 2.2 us per iteration with `--samples 3`; the
+number covers allocation, property storage, and a small mark-and-sweep
+pass; automatic-GC evaluation is measured separately by
+`bench_auto_gc_js`; method/builtin work by `bench_builtin_js` and
+`bench_stdlib_js`.
+
+`bench_value_ops` builds a fresh `ValueStore`, interns/resolves/releases
+one short string and allocates/releases one object slot per iteration.
+It measures the per-operation table overhead (around 117 ns with
+`--samples 3`); object/function payload and GC costs are not included
+yet (M4b).
+
+`bench_parse_js` parses one fixed ~210-byte script (a recursive `fib`
+function, a template literal with `${}`, a `for` loop, and a regex
+literal) into a `Script` once per iteration from a fresh parser and
+lexer. As with `bench_lex_js`, the input is small, so setup and AST
+allocation dominate; the small-sample median is approximate.
+
+`bench_lex_js` lexes one fixed ~150-byte script (a recursive `fib`
+function, a template literal with `${}`, block comment, hex/float
+numbers, and a regex literal) once per iteration, starting from a
+fresh `Lexer`. The input is small, so per-call setup (source clone,
+`Vec` allocation) is a large part of the number; treat the single
+small-sample median as approximate. No optimization has been attempted
+yet; measure before/after with interleaved runs (§6.3) before recording
+any improvement.
+
+
+`bench_iter_js` parses and compiles one script once (nested `for...of`
+over an array, Map iteration, `Array.from` over `values()` plus `map`,
+and `flat(2)`) and per iteration builds a fresh default `Vm` and runs it.
+Roughly 482 us per iteration with `--samples 3`, peak 3.9 MiB; fresh
+built-in graph setup (including Map/Set/iterator prototypes), iterator
+result object allocation per element, and native callback dispatch
+dominate. Machine variance in this run was high; compare on the same
+machine.
+
+`bench_destructure_js` parses and compiles one script once (destructuring
+with defaults/rest/computed keys, array/object/call/new spread, rest
+params, optional chaining, switch, for-in, per-iteration closures and
+`fs.map`/`reduce`) and per iteration builds a fresh default `Vm` and runs
+it. Roughly 610 us per iteration with `--samples 3`, peak 4.3 MiB;
+iterator/rest allocation, spread copies, and fresh built-in graph setup
+dominate. Compare on the same machine; no optimization attempted.
+
+`bench_promise_js` parses and compiles one script once (an 8-link
+`Promise.then` chain, `Promise.all` over three promises, and one
+`queueMicrotask`) and per iteration builds a fresh default `Vm`, runs
+the script, and drains the microtask queue at the end-of-script
+checkpoint. Roughly 137 us per iteration with `--samples 3`, peak
+4.0 MiB; fresh built-in graph setup, hidden Promise/reaction property
+allocation, and queued job objects dominate. Compare on the same
+machine; no optimization attempted.

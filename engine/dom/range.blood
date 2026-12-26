@@ -1,0 +1,1633 @@
+namespace raiton.dom
+
+// DOM Range (DOM Standard §5.2-5.6), instruction M2.
+//
+// Boundary points are (node, offset) pairs over the Document arena.
+// Offsets count UTF-16 code units for CharacterData nodes and child
+// indices for Document/Element nodes, matching the spec (helpers
+// below convert to UTF-8 byte offsets for text extraction).
+//
+// Scope (CONTRACT.md): boundary-point API — set/collapse/select,
+// comparePoint, compareBoundaryPoints, cloneRange, commonAncestorContainer,
+// isPointInRange, intersectsNode, stringifier text(), detach (no-op);
+// plus the §5.6 mutations deleteContents, extractContents,
+// cloneContents, insertNode and surroundContents (extract/clone return
+// DocumentFragment node ids in the same Document arena).
+// Live-range adjustment on tree mutations is NOT implemented (ranges
+// are values, not registered with the Document; documented in
+// KNOWN_LIMITATIONS.md). WPT dom/ranges/ is browser testharness.js,
+// currently NOTRUN (needs the M4 JS runtime).
+
+@derive(Copy, Eq, Show)
+pub enum CompareResult {
+    Before,
+    Equal,
+    After,
+}
+
+@derive(Copy, Eq, Show)
+pub enum CompareHow {
+    StartToStart,
+    StartToEnd,
+    EndToEnd,
+    EndToStart,
+}
+
+@derive(Copy)
+pub struct BoundaryPoint {
+    node: u64,
+    offset: u64,
+}
+
+@derive(Copy)
+pub struct Range {
+    start: BoundaryPoint,
+    end: BoundaryPoint,
+}
+
+pub fn Document.create_range(d: Document) -> Range {
+    let p = BoundaryPoint { node: d.root, offset: 0 }
+    Range { start: p, end: p }
+}
+
+priv fn is_doctype_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Doctype(_) => true,
+        _ => false,
+    }
+}
+
+priv fn root_of(d: Document, id: u64) -> u64 {
+    let cur = id
+    while true {
+        match d.parent_of(cur) {
+            Option.Some(p) => cur = p,
+            Option.None => return cur,
+        }
+    }
+    cur
+}
+
+priv fn is_inclusive_ancestor(d: Document, anc: u64, node: u64) -> bool {
+    let cur: Option<u64> = Option.Some(node)
+    while true {
+        match cur {
+            Option.Some(id) => {
+                if id == anc {
+                    return true
+                }
+                cur = d.parent_of(id)
+            }
+            Option.None => return false,
+        }
+    }
+    false
+}
+
+// Child of `anc` that is an ancestor of (or equal to) `node`, where
+// `node` is a strict descendant of `anc`; returns its child index.
+priv fn child_index_leading_to(d: Document, anc: u64, node: u64) -> Option<u64> {
+    let cur = node
+    while true {
+        match d.parent_of(cur) {
+            Option.Some(p) => {
+                if p == anc {
+                    let kids = d.children_of(anc)
+                    let i = 0
+                    while i < kids.len() {
+                        if kids[i] == cur {
+                            return Option.Some(i)
+                        }
+                        i = i + 1
+                    }
+                    return Option.None
+                }
+                cur = p
+            }
+            Option.None => return Option.None,
+        }
+    }
+    Option.None
+}
+
+priv fn index_of_child(d: Document, parent: u64, child: u64) -> Option<u64> {
+    let kids = d.children_of(parent)
+    let i = 0
+    while i < kids.len() {
+        if kids[i] == child {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn utf16_len_of_bytes(data: [u8]) -> u64 {
+    let i = 0
+    let units: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        if b < 128 {
+            i = i + 1
+            units = units + 1
+        } else if b >= 240 {
+            i = i + 4
+            units = units + 2
+        } else if b >= 224 {
+            i = i + 3
+            units = units + 1
+        } else if b >= 192 {
+            i = i + 2
+            units = units + 1
+        } else {
+            i = i + 1
+        }
+    }
+    units
+}
+
+priv fn utf16_byte_offset(data: [u8], units: u64) -> u64 {
+    let i = 0
+    let u = 0
+    while i < data.len() && u < units {
+        let b = data[i]
+        if b < 128 {
+            i = i + 1
+            u = u + 1
+        } else if b >= 240 {
+            i = i + 4
+            u = u + 2
+        } else if b >= 224 {
+            i = i + 3
+            u = u + 1
+        } else if b >= 192 {
+            i = i + 2
+            u = u + 1
+        } else {
+            i = i + 1
+        }
+    }
+    if i > data.len() {
+        data.len()
+    } else {
+        i
+    }
+}
+
+priv fn slice_bytes_str(data: [u8], from: u64, to: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = from
+    while i < to && i < data.len() {
+        out.push_byte(data[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn slice_utf16(s: str, from_units: u64, to_units: u64) -> str {
+    let data = std.bytes.of_str(s)
+    let total = utf16_len_of_bytes(data)
+    let a = if from_units > total { total } else { from_units }
+    let b = if to_units > total { total } else { to_units }
+    if b <= a {
+        return ""
+    }
+    slice_bytes_str(data, utf16_byte_offset(data, a), utf16_byte_offset(data, b))
+}
+
+pub fn node_length(d: Document, id: u64) -> Option<u64> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.Document => Option.Some(d.nodes[id].children.len()),
+        NodeKind.DocumentFragment => Option.Some(d.nodes[id].children.len()),
+        NodeKind.Element { tag: _ } => Option.Some(d.nodes[id].children.len()),
+        NodeKind.Text { data } => Option.Some(utf16_len_of_bytes(std.bytes.of_str(data))),
+        NodeKind.Comment { data } => Option.Some(utf16_len_of_bytes(std.bytes.of_str(data))),
+        NodeKind.Doctype(_) => Option.Some(0),
+    }
+}
+
+priv fn validate_point(d: Document, node: u64, offset: u64) -> BoundaryPoint fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let len: u64 = node_length(d, node) ?? 0
+    if offset > len {
+        fail .IndexSizeError
+    }
+    BoundaryPoint { node: node, offset: offset }
+}
+
+priv fn bp_before(d: Document, a: BoundaryPoint, b: BoundaryPoint) -> bool {
+    if a.node == b.node {
+        return a.offset < b.offset
+    }
+    if is_inclusive_ancestor(d, a.node, b.node) {
+        match child_index_leading_to(d, a.node, b.node) {
+            Option.Some(idx) => return a.offset <= idx,
+            Option.None => return false,
+        }
+    }
+    if is_inclusive_ancestor(d, b.node, a.node) {
+        match child_index_leading_to(d, b.node, a.node) {
+            Option.Some(idx) => return idx < b.offset,
+            Option.None => return false,
+        }
+    }
+    let root = root_of(d, a.node)
+    let order = d.preorder(root)
+    let ia: u64 = 0
+    let ib: u64 = 0
+    let i = 0
+    while i < order.len() {
+        if order[i] == a.node {
+            ia = i
+        }
+        if order[i] == b.node {
+            ib = i
+        }
+        i = i + 1
+    }
+    ia < ib
+}
+
+priv fn bp_compare(d: Document, a: BoundaryPoint, b: BoundaryPoint) -> CompareResult {
+    if bp_before(d, a, b) {
+        CompareResult.Before
+    } else if bp_before(d, b, a) {
+        CompareResult.After
+    } else {
+        CompareResult.Equal
+    }
+}
+
+pub fn Range.start_container(r: Range) -> u64 {
+    r.start.node
+}
+
+pub fn Range.start_offset(r: Range) -> u64 {
+    r.start.offset
+}
+
+pub fn Range.end_container(r: Range) -> u64 {
+    r.end.node
+}
+
+pub fn Range.end_offset(r: Range) -> u64 {
+    r.end.offset
+}
+
+pub fn Range.collapsed(r: Range) -> bool {
+    r.start.node == r.end.node && r.start.offset == r.end.offset
+}
+
+pub fn Range.root_node(r: Range, d: Document) -> u64 {
+    root_of(d, r.start.node)
+}
+
+pub fn Range.common_ancestor_container(r: Range, d: Document) -> u64 {
+    let container = r.start.node
+    while !is_inclusive_ancestor(d, container, r.end.node) {
+        match d.parent_of(container) {
+            Option.Some(p) => container = p,
+            Option.None => return container,
+        }
+    }
+    container
+}
+
+// "Set the start" algorithm (§5.6).
+pub fn Range.set_start(mut r: Range, d: Document, node: u64, offset: u64) -> () fails { DomError } {
+    let p = validate_point(d, node, offset)?
+    r.start = p
+    if root_of(d, r.start.node) != root_of(d, r.end.node) || bp_before(d, r.end, r.start) {
+        r.end = r.start
+    }
+    ()
+}
+
+// "Set the end" algorithm (§5.6).
+pub fn Range.set_end(mut r: Range, d: Document, node: u64, offset: u64) -> () fails { DomError } {
+    let p = validate_point(d, node, offset)?
+    r.end = p
+    if root_of(d, r.start.node) != root_of(d, r.end.node) || bp_before(d, r.end, r.start) {
+        r.start = r.end
+    }
+    ()
+}
+
+pub fn Range.set_start_before(mut r: Range, d: Document, node: u64) -> () fails { DomError } {
+    // Inline copy of the before-offset logic so setStartBefore and
+    // setEndBefore stay independent.
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let parent: u64 = match d.parent_of(node) {
+        Option.Some(p) => p,
+        Option.None => fail .InvalidNodeTypeError,
+    }
+    let idx: u64 = index_of_child(d, parent, node) ?? fail .InvalidNodeTypeError
+    r.set_start(d, parent, idx)?
+    ()
+}
+
+pub fn Range.set_start_after(mut r: Range, d: Document, node: u64) -> () fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let parent: u64 = match d.parent_of(node) {
+        Option.Some(p) => p,
+        Option.None => fail .InvalidNodeTypeError,
+    }
+    let idx: u64 = index_of_child(d, parent, node) ?? fail .InvalidNodeTypeError
+    r.set_start(d, parent, idx + 1)?
+    ()
+}
+
+pub fn Range.set_end_before(mut r: Range, d: Document, node: u64) -> () fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let parent: u64 = match d.parent_of(node) {
+        Option.Some(p) => p,
+        Option.None => fail .InvalidNodeTypeError,
+    }
+    let idx: u64 = index_of_child(d, parent, node) ?? fail .InvalidNodeTypeError
+    r.set_end(d, parent, idx)?
+    ()
+}
+
+pub fn Range.set_end_after(mut r: Range, d: Document, node: u64) -> () fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let parent: u64 = match d.parent_of(node) {
+        Option.Some(p) => p,
+        Option.None => fail .InvalidNodeTypeError,
+    }
+    let idx: u64 = index_of_child(d, parent, node) ?? fail .InvalidNodeTypeError
+    r.set_end(d, parent, idx + 1)?
+    ()
+}
+
+pub fn Range.select_node(mut r: Range, d: Document, node: u64) -> () fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let parent: u64 = match d.parent_of(node) {
+        Option.Some(p) => p,
+        Option.None => fail .InvalidNodeTypeError,
+    }
+    let idx: u64 = index_of_child(d, parent, node) ?? fail .InvalidNodeTypeError
+    r.set_start(d, parent, idx)?
+    r.set_end(d, parent, idx + 1)?
+    ()
+}
+
+pub fn Range.select_node_contents(mut r: Range, d: Document, node: u64) -> () fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let len: u64 = node_length(d, node) ?? 0
+    r.set_start(d, node, 0)?
+    r.set_end(d, node, len)?
+    ()
+}
+
+pub fn Range.collapse(mut r: Range, to_start: bool) {
+    if to_start {
+        r.end = r.start
+    } else {
+        r.start = r.end
+    }
+}
+
+pub fn Range.clone_range(r: Range) -> Range {
+    Range { start: r.start, end: r.end }
+}
+
+pub fn Range.detach(r: Range) {
+    // Spec: kept for compatibility; does nothing.
+    let _ = r
+}
+
+pub fn Range.compare_point(r: Range, d: Document, node: u64, offset: u64) -> CompareResult fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if root_of(d, r.start.node) != root_of(d, node) {
+        fail .WrongDocument
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let len: u64 = node_length(d, node) ?? 0
+    if offset > len {
+        fail .IndexSizeError
+    }
+    let p = BoundaryPoint { node: node, offset: offset }
+    if bp_before(d, p, r.start) {
+        CompareResult.Before
+    } else if bp_before(d, r.end, p) {
+        CompareResult.After
+    } else {
+        CompareResult.Equal
+    }
+}
+
+pub fn Range.compare_boundary_points(r: Range, d: Document, how: CompareHow, source: Range) -> i64 fails { DomError } {
+    if root_of(d, r.start.node) != root_of(d, source.start.node) {
+        fail .WrongDocument
+    }
+    let this_point: BoundaryPoint = match how {
+        CompareHow.StartToStart => r.start,
+        CompareHow.StartToEnd => r.end,
+        CompareHow.EndToEnd => r.end,
+        CompareHow.EndToStart => r.start,
+    }
+    let source_point: BoundaryPoint = match how {
+        CompareHow.StartToStart => source.start,
+        CompareHow.StartToEnd => source.start,
+        CompareHow.EndToEnd => source.end,
+        CompareHow.EndToStart => source.end,
+    }
+    match bp_compare(d, this_point, source_point) {
+        CompareResult.Before => -1,
+        CompareResult.Equal => 0,
+        CompareResult.After => 1,
+    }
+}
+
+pub fn Range.is_point_in_range(r: Range, d: Document, node: u64, offset: u64) -> bool fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if root_of(d, r.start.node) != root_of(d, node) {
+        return false
+    }
+    if is_doctype_node(d, node) {
+        fail .InvalidNodeTypeError
+    }
+    let len: u64 = node_length(d, node) ?? 0
+    if offset > len {
+        fail .IndexSizeError
+    }
+    let p = BoundaryPoint { node: node, offset: offset }
+    !(bp_before(d, p, r.start) || bp_before(d, r.end, p))
+}
+
+pub fn Range.intersects_node(r: Range, d: Document, node: u64) -> bool {
+    if node >= d.nodes.len() {
+        return false
+    }
+    if is_doctype_node(d, node) {
+        return false
+    }
+    if root_of(d, r.start.node) != root_of(d, node) {
+        return false
+    }
+    let parent: u64 = match d.parent_of(node) {
+        Option.Some(p) => p,
+        Option.None => return true,
+    }
+    let idx: u64 = index_of_child(d, parent, node) ?? return false
+    let a = BoundaryPoint { node: parent, offset: idx }
+    let b = BoundaryPoint { node: parent, offset: idx + 1 }
+    bp_before(d, a, r.end) && bp_before(d, r.start, b)
+}
+
+// Range stringifier (§5.6 "stringification behavior"): concatenation of
+// Text node data in the range. Offsets are UTF-16 code units.
+pub fn Range.text(r: Range, d: Document) -> str {
+    let out = std.bytes.Bytes.new()
+    let root = root_of(d, r.start.node)
+    let order = d.preorder(root)
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        match d.nodes[id].kind.clone() {
+            NodeKind.Text { data } => {
+                let data_len = utf16_len_of_bytes(std.bytes.of_str(data))
+                let starts_here = id == r.start.node
+                let ends_here = id == r.end.node
+                let s_units: u64 = if starts_here {
+                    let o = r.start.offset
+                    if o > data_len { data_len } else { o }
+                } else {
+                    0
+                }
+                let e_units: u64 = if ends_here {
+                    let o = r.end.offset
+                    if o > data_len { data_len } else { o }
+                } else {
+                    data_len
+                }
+                let fully_inside = !bp_before(d, BoundaryPoint { node: id, offset: 0 }, r.start) && !bp_before(d, r.end, BoundaryPoint { node: id, offset: data_len })
+                if starts_here || ends_here || fully_inside {
+                    if s_units < e_units {
+                        out.push_str(slice_utf16(data, s_units, e_units))
+                    }
+                }
+                if ends_here {
+                    break
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+// ---- §5.6 mutation helpers and algorithms ----
+
+priv fn is_char_data_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Text { data: _ } => true,
+        NodeKind.Comment { data: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn char_data_of(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.Text { data } => Option.Some(data),
+        NodeKind.Comment { data } => Option.Some(data),
+        _ => Option.None,
+    }
+}
+
+// "Replace data" on a CharacterData node: splice `replacement` over
+// `count` UTF-16 code units at `offset` and queue a characterData
+// mutation record with the old value.
+priv fn replace_char_data(mut d: Document, node: u64, offset_units: u64, count_units: u64, replacement: str) -> () fails { DomError } {
+    let old: str = match char_data_of(d, node) {
+        Option.Some(s) => s,
+        Option.None => fail .WrongNodeKind { index: node },
+    }
+    let old_data = std.bytes.of_str(old)
+    let old_units = utf16_len_of_bytes(old_data)
+    let start_u = if offset_units > old_units { old_units } else { offset_units }
+    let end_u_raw = start_u + count_units
+    let end_u = if end_u_raw > old_units { old_units } else { end_u_raw }
+    let b0 = utf16_byte_offset(old_data, start_u)
+    let b1 = utf16_byte_offset(old_data, end_u)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < b0 && i < old_data.len() {
+        out.push_byte(old_data[i])
+        i = i + 1
+    }
+    out.push_str(replacement)
+    let j = b1
+    while j < old_data.len() {
+        out.push_byte(old_data[j])
+        j = j + 1
+    }
+    let new_data: str = match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+    queue_mutation_record(mut d, "characterData", node, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
+    let n = d.nodes[node].clone()
+    match n.kind.clone() {
+        NodeKind.Text { data: _ } => n.kind = NodeKind.Text { data: new_data },
+        NodeKind.Comment { data: _ } => n.kind = NodeKind.Comment { data: new_data },
+        _ => fail .WrongNodeKind { index: node },
+    }
+    d.nodes[node] = move n
+    ()
+}
+
+// Split a Text node at a UTF-16 offset: truncate the original, insert
+// the new tail Text node right after it, and return the new node.
+priv fn split_text(mut d: Document, node: u64, offset_units: u64) -> u64 fails { DomError } {
+    let data: str = match d.text_data(node) {
+        Option.Some(s) => s,
+        Option.None => fail .WrongNodeKind { index: node },
+    }
+    let units = utf16_len_of_bytes(std.bytes.of_str(data))
+    if offset_units > units {
+        fail .IndexSizeError
+    }
+    let tail = slice_utf16(data, offset_units, units)
+    let new_node = d.create_text_node(tail)
+    match d.parent_of(node) {
+        Option.Some(parent) => {
+            let siblings = d.children_of(parent)
+            let idx: u64 = index_of_child(d, parent, node) ?? 0
+            let next_sib: Option<u64> = if idx + 1 < siblings.len() { Option.Some(siblings[idx + 1]) } else { Option.None }
+            d.insert_before(parent, new_node, next_sib)?
+        }
+        Option.None => {}
+    }
+    replace_char_data(mut d, node, offset_units, units - offset_units, "")?
+    new_node
+}
+
+// Clone part of a CharacterData node (DOM §5.6).
+priv fn clone_part(mut d: Document, node: u64, offset_units: u64, count_units: u64) -> u64 fails { DomError } {
+    let data: str = match char_data_of(d, node) {
+        Option.Some(s) => s,
+        Option.None => fail .WrongNodeKind { index: node },
+    }
+    let total = utf16_len_of_bytes(std.bytes.of_str(data))
+    let start_u = if offset_units > total { total } else { offset_units }
+    let end_raw = start_u + count_units
+    let end_u = if end_raw > total { total } else { end_raw }
+    let piece = slice_utf16(data, start_u, end_u)
+    match d.nodes[node].kind.clone() {
+        NodeKind.Text { data: _ } => d.create_text_node(piece),
+        NodeKind.Comment { data: _ } => d.create_comment(piece),
+        _ => fail .WrongNodeKind { index: node },
+    }
+}
+
+// A node is contained in a range if it is in the same tree, (node, 0)
+// is after the range's start, and (node, length) is before its end.
+priv fn is_contained_node(d: Document, r: Range, node: u64) -> bool {
+    if node >= d.nodes.len() {
+        return false
+    }
+    if root_of(d, node) != root_of(d, r.start.node) {
+        return false
+    }
+    let len: u64 = node_length(d, node) ?? 0
+    bp_before(d, r.start, BoundaryPoint { node: node, offset: 0 }) && bp_before(d, BoundaryPoint { node: node, offset: len }, r.end)
+}
+
+// A node is partially contained if it is an inclusive ancestor of
+// exactly one of the range's boundary nodes.
+priv fn is_partially_contained_node(d: Document, r: Range, node: u64) -> bool {
+    if node >= d.nodes.len() {
+        return false
+    }
+    let covers_start = is_inclusive_ancestor(d, node, r.start.node)
+    let covers_end = is_inclusive_ancestor(d, node, r.end.node)
+    (covers_start && !covers_end) || (covers_end && !covers_start)
+}
+
+priv fn first_partial_child(d: Document, r: Range, common: u64) -> Option<u64> {
+    let kids = d.children_of(common)
+    let i = 0
+    while i < kids.len() {
+        if is_partially_contained_node(d, r, kids[i]) {
+            return Option.Some(kids[i])
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn last_partial_child(d: Document, r: Range, common: u64) -> Option<u64> {
+    let kids = d.children_of(common)
+    let n: u64 = kids.len()
+    while n > 0 {
+        n = n - 1
+        if is_partially_contained_node(d, r, kids[n]) {
+            return Option.Some(kids[n])
+        }
+    }
+    Option.None
+}
+
+priv fn contained_children_of(d: Document, r: Range, common: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let kids = d.children_of(common)
+    let i = 0
+    while i < kids.len() {
+        if is_contained_node(d, r, kids[i]) {
+            out.push(kids[i])
+        }
+        i = i + 1
+    }
+    out
+}
+
+// Computes (newNode, newOffset) for delete/extract: the collapsed
+// boundary where the range ends up after content removal.
+priv fn collapse_target(d: Document, r: Range, osn: u64, oso: u64, oen: u64) -> Option<(u64, u64)> {
+    if is_inclusive_ancestor(d, osn, oen) {
+        return Option.Some((osn, oso))
+    }
+    let reference = osn
+    while true {
+        match d.parent_of(reference) {
+            Option.Some(p) => {
+                if is_inclusive_ancestor(d, p, oen) {
+                    break
+                }
+                reference = p
+            }
+            Option.None => break,
+        }
+    }
+    match d.parent_of(reference) {
+        Option.Some(p) => {
+            let idx: u64 = index_of_child(d, p, reference) ?? 0
+            Option.Some((p, idx + 1))
+        }
+        Option.None => Option.None,
+    }
+}
+
+// deleteContents() — DOM §5.6.
+pub fn Range.delete_contents(mut r: Range, mut d: Document) -> () fails { DomError } {
+    if r.collapsed() {
+        return ()
+    }
+    let osn = r.start.node
+    let oso = r.start.offset
+    let oen = r.end.node
+    let oeo = r.end.offset
+    if osn == oen && is_char_data_node(d, osn) {
+        replace_char_data(mut d, osn, oso, oeo - oso, "")?
+        return ()
+    }
+    let root = root_of(d, osn)
+    let order = d.preorder(root)
+    let to_remove = Vec.new<u64>()
+    let i = 0
+    while i < order.len() {
+        let n = order[i]
+        if is_contained_node(d, r, n) {
+            let parent_contained = match d.parent_of(n) {
+                Option.Some(p) => is_contained_node(d, r, p),
+                Option.None => false,
+            }
+            if !parent_contained {
+                to_remove.push(n)
+            }
+        }
+        i = i + 1
+    }
+    match collapse_target(d, r, osn, oso, oen) {
+        Option.Some(pair) => {
+            r.start = BoundaryPoint { node: pair.0, offset: pair.1 }
+            r.end = r.start
+        }
+        Option.None => {}
+    }
+    if is_char_data_node(d, osn) {
+        let osn_len: u64 = node_length(d, osn) ?? 0
+        replace_char_data(mut d, osn, oso, osn_len - oso, "")?
+    }
+    let ri = 0
+    while ri < to_remove.len() {
+        let n = to_remove[ri]
+        match d.parent_of(n) {
+            Option.Some(p) => {
+                d.remove_child(p, n)?
+            }
+            Option.None => {}
+        }
+        ri = ri + 1
+    }
+    if is_char_data_node(d, oen) {
+        replace_char_data(mut d, oen, 0, oeo, "")?
+    }
+    ()
+}
+
+// extract/rclone of a range: returns a new DocumentFragment node id.
+// `extract` is true for extractContents (mutates the source).
+pub fn Range.extract_contents(mut r: Range, mut d: Document) -> u64 fails { DomError } {
+    let fragment = d.create_document_fragment()
+    if r.collapsed() {
+        return fragment
+    }
+    let osn = r.start.node
+    let oso = r.start.offset
+    let oen = r.end.node
+    let oeo = r.end.offset
+    if osn == oen && is_char_data_node(d, osn) {
+        let clone = clone_part(mut d, osn, oso, oeo - oso)?
+        d.append_child(fragment, clone)?
+        replace_char_data(mut d, osn, oso, oeo - oso, "")?
+        return fragment
+    }
+    let common = r.common_ancestor_container(d)
+    let first_partial: Option<u64> = if !is_inclusive_ancestor(d, osn, oen) {
+        first_partial_child(d, r, common)
+    } else {
+        Option.None
+    }
+    let last_partial: Option<u64> = if !is_inclusive_ancestor(d, oen, osn) {
+        last_partial_child(d, r, common)
+    } else {
+        Option.None
+    }
+    let contained_children = contained_children_of(d, r, common)
+    let ci = 0
+    while ci < contained_children.len() {
+        if is_doctype_node(d, contained_children[ci]) {
+            fail .HierarchyRequest
+        }
+        ci = ci + 1
+    }
+    match collapse_target(d, r, osn, oso, oen) {
+        Option.Some(pair) => {
+            r.start = BoundaryPoint { node: pair.0, offset: pair.1 }
+            r.end = r.start
+            r.end = r.start
+        }
+        Option.None => {}
+    }
+    match first_partial {
+        Option.Some(fpc) => {
+            if is_char_data_node(d, fpc) {
+                let fpc_len: u64 = node_length(d, fpc) ?? 0
+                let clone = clone_part(mut d, fpc, oso, fpc_len - oso)?
+                d.append_child(fragment, clone)?
+                replace_char_data(mut d, fpc, oso, fpc_len - oso, "")?
+            } else {
+                let clone = d.clone_node(fpc, false)?
+                d.append_child(fragment, clone)?
+                let fpc_len: u64 = node_length(d, fpc) ?? 0
+                let sub = Range { start: BoundaryPoint { node: osn, offset: oso }, end: BoundaryPoint { node: fpc, offset: fpc_len } }
+                let subfrag = sub.extract_contents(mut d)?
+                d.append_child(clone, subfrag)?
+            }
+        }
+        Option.None => {}
+    }
+    let mi = 0
+    while mi < contained_children.len() {
+        let n = contained_children[mi]
+        match d.parent_of(n) {
+            Option.Some(p) => {
+                d.remove_child(p, n)?
+            }
+            Option.None => {}
+        }
+        d.append_child(fragment, n)?
+        mi = mi + 1
+    }
+    match last_partial {
+        Option.Some(lpc) => {
+            if is_char_data_node(d, lpc) {
+                let clone = clone_part(mut d, lpc, 0, oeo)?
+                d.append_child(fragment, clone)?
+                replace_char_data(mut d, lpc, 0, oeo, "")?
+            } else {
+                let clone = d.clone_node(lpc, false)?
+                d.append_child(fragment, clone)?
+                let sub = Range { start: BoundaryPoint { node: lpc, offset: 0 }, end: BoundaryPoint { node: oen, offset: oeo } }
+                let subfrag = sub.extract_contents(mut d)?
+                d.append_child(clone, subfrag)?
+            }
+        }
+        Option.None => {}
+    }
+    fragment
+}
+
+// cloneContents() — DOM §5.6.
+pub fn Range.clone_contents(r: Range, mut d: Document) -> u64 fails { DomError } {
+    let fragment = d.create_document_fragment()
+    if r.collapsed() {
+        return fragment
+    }
+    let osn = r.start.node
+    let oso = r.start.offset
+    let oen = r.end.node
+    let oeo = r.end.offset
+    if osn == oen && is_char_data_node(d, osn) {
+        let clone = clone_part(mut d, osn, oso, oeo - oso)?
+        d.append_child(fragment, clone)?
+        return fragment
+    }
+    let common = r.common_ancestor_container(d)
+    let first_partial: Option<u64> = if !is_inclusive_ancestor(d, osn, oen) {
+        first_partial_child(d, r, common)
+    } else {
+        Option.None
+    }
+    let last_partial: Option<u64> = if !is_inclusive_ancestor(d, oen, osn) {
+        last_partial_child(d, r, common)
+    } else {
+        Option.None
+    }
+    let contained_children = contained_children_of(d, r, common)
+    let ci = 0
+    while ci < contained_children.len() {
+        if is_doctype_node(d, contained_children[ci]) {
+            fail .HierarchyRequest
+        }
+        ci = ci + 1
+    }
+    match first_partial {
+        Option.Some(fpc) => {
+            if is_char_data_node(d, fpc) {
+                let fpc_len: u64 = node_length(d, fpc) ?? 0
+                let clone = clone_part(mut d, fpc, oso, fpc_len - oso)?
+                d.append_child(fragment, clone)?
+            } else {
+                let clone = d.clone_node(fpc, false)?
+                d.append_child(fragment, clone)?
+                let fpc_len: u64 = node_length(d, fpc) ?? 0
+                let sub = Range { start: BoundaryPoint { node: osn, offset: oso }, end: BoundaryPoint { node: fpc, offset: fpc_len } }
+                let subfrag = sub.clone_contents(mut d)?
+                d.append_child(clone, subfrag)?
+            }
+        }
+        Option.None => {}
+    }
+    let mi = 0
+    while mi < contained_children.len() {
+        let clone = d.clone_node(contained_children[mi], true)?
+        d.append_child(fragment, clone)?
+        mi = mi + 1
+    }
+    match last_partial {
+        Option.Some(lpc) => {
+            if is_char_data_node(d, lpc) {
+                let clone = clone_part(mut d, lpc, 0, oeo)?
+                d.append_child(fragment, clone)?
+            } else {
+                let clone = d.clone_node(lpc, false)?
+                d.append_child(fragment, clone)?
+                let sub = Range { start: BoundaryPoint { node: lpc, offset: 0 }, end: BoundaryPoint { node: oen, offset: oeo } }
+                let subfrag = sub.clone_contents(mut d)?
+                d.append_child(clone, subfrag)?
+            }
+        }
+        Option.None => {}
+    }
+    fragment
+}
+
+// insertNode() — DOM §5.6.
+pub fn Range.insert_node(mut r: Range, mut d: Document, node: u64) -> () fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    let sn = r.start.node
+    if is_comment_node(d, sn) || is_doctype_node(d, sn) {
+        fail .HierarchyRequest
+    }
+    if d.is_text(sn) && d.parent_of(sn).is_none() {
+        fail .HierarchyRequest
+    }
+    if sn == node {
+        fail .HierarchyRequest
+    }
+    let was_collapsed = r.collapsed()
+    let is_text_start = d.is_text(sn)
+    let reference: Option<u64> = if is_text_start {
+        Option.Some(sn)
+    } else {
+        let kids = d.children_of(sn)
+        if r.start.offset < kids.len() { Option.Some(kids[r.start.offset]) } else { Option.None }
+    }
+    let parent: u64 = match reference {
+        Option.Some(rn) => match d.parent_of(rn) {
+            Option.Some(p) => p,
+            Option.None => fail .HierarchyRequest,
+        },
+        Option.None => sn,
+    }
+    validate_insert_tree(d, node, parent, reference)?
+    let ref_after: Option<u64> = if is_text_start {
+        let split_node = split_text(mut d, sn, r.start.offset)?
+        Option.Some(split_node)
+    } else {
+        reference
+    }
+    let mut_ref: Option<u64> = match ref_after {
+        Option.Some(ref_id) => {
+            if node == ref_id {
+                match d.parent_of(ref_id) {
+                    Option.Some(p) => {
+                        let siblings = d.children_of(p)
+                        let idx: u64 = index_of_child(d, p, ref_id) ?? 0
+                        if idx + 1 < siblings.len() { Option.Some(siblings[idx + 1]) } else { Option.None }
+                    }
+                    Option.None => Option.None,
+                }
+            } else {
+                Option.Some(ref_id)
+            }
+        }
+        Option.None => Option.None,
+    }
+    match d.parent_of(node) {
+        Option.Some(old_parent) => {
+            d.remove_child(old_parent, node)?
+        }
+        Option.None => {}
+    }
+    let base_offset: u64 = match mut_ref {
+        Option.Some(ref_id) => index_of_child(d, parent, ref_id) ?? 0,
+        Option.None => d.child_count(parent),
+    }
+    let added: u64 = if is_fragment_node(d, node) {
+        d.child_count(node)
+    } else {
+        1
+    }
+    let new_offset = base_offset + added
+    d.insert_before(parent, node, mut_ref)?
+    if was_collapsed {
+        r.end = BoundaryPoint { node: parent, offset: new_offset }
+    }
+    ()
+}
+
+// surroundContents() — DOM §5.6.
+pub fn Range.surround_contents(mut r: Range, mut d: Document, new_parent: u64) -> () fails { DomError } {
+    if new_parent >= d.nodes.len() {
+        fail .NoSuchNode { index: new_parent }
+    }
+    let root = root_of(d, r.start.node)
+    let order = d.preorder(root)
+    let i = 0
+    while i < order.len() {
+        let n = order[i]
+        if is_partially_contained_node(d, r, n) && !d.is_text(n) {
+            fail .InvalidState
+        }
+        i = i + 1
+    }
+    if is_document_node(d, new_parent) || is_doctype_node(d, new_parent) || is_fragment_node(d, new_parent) {
+        fail .InvalidNodeTypeError
+    }
+    let fragment = r.extract_contents(mut d)?
+    let existing = d.children_of(new_parent)
+    let ei = 0
+    while ei < existing.len() {
+        d.remove_child(new_parent, existing[ei])?
+        ei = ei + 1
+    }
+    r.insert_node(mut d, new_parent)?
+    let fkids = d.children_of(fragment)
+    let fi = 0
+    while fi < fkids.len() {
+        d.remove_child(fragment, fkids[fi])?
+        d.append_child(new_parent, fkids[fi])?
+        fi = fi + 1
+    }
+    r.select_node(d, new_parent)?
+    ()
+}
+
+priv fn range_doc() -> (Document, u64, u64, u64, u64, u64, u64, u64) fails { DomError } {
+    // <div><p>Hello <b>world</b></p><span>tail</span></div>
+    let d = Document.new()
+    let div = d.create_element("div")
+    let p = d.create_element("p")
+    let b = d.create_element("b")
+    let span = d.create_element("span")
+    let t1 = d.create_text_node("Hello ")
+    let t2 = d.create_text_node("world")
+    let t3 = d.create_text_node("tail")
+    d.append_child(d.root(), div)?
+    d.append_child(div, p)?
+    d.append_child(p, t1)?
+    d.append_child(p, b)?
+    d.append_child(b, t2)?
+    d.append_child(div, span)?
+    d.append_child(span, t3)?
+    (d, div, p, b, span, t1, t2, t3)
+}
+
+test "createRange starts collapsed at the document node" {
+    let d = Document.new()
+    let div = d.create_element("div")
+    d.append_child(d.root(), div)?
+    let r = d.create_range()
+    assert r.start_container() == d.root()
+    assert r.start_offset() == 0
+    assert r.end_container() == d.root()
+    assert r.end_offset() == 0
+    assert r.collapsed()
+    assert r.root_node(d) == d.root()
+    assert r.common_ancestor_container(d) == d.root()
+}
+
+test "setStart and setEnd validate node and offset" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let text_hello = t.5
+    let r = d.create_range()
+    let ok: Option<()> = try r.set_start(d, div, 2)
+    assert ok.is_some()
+    let bad_offset: Option<()> = try r.set_start(d, div, 3)
+    assert bad_offset.is_none()
+    let bad_node: Option<()> = try r.set_start(d, 9999, 0)
+    assert bad_node.is_none()
+    let bad_text_offset: Option<()> = try r.set_end(d, text_hello, 7)
+    assert bad_text_offset.is_none()
+    r.set_end(d, text_hello, 5)?
+    assert r.end_container() == text_hello
+    assert r.end_offset() == 5
+    // A doctype is not a valid range node.
+    let d2 = match try raiton.html.tokenize("<!DOCTYPE html>") {
+        Result.Ok(toks) => raiton.dom.build(move toks),
+        Result.Err(_) => Document.new(),
+    }
+    let doctype = match d2.preorder(d2.root())[1] {
+        id => id,
+    }
+    let bad_type: Option<()> = try r.set_start(d2, doctype, 0)
+    assert bad_type.is_none()
+    let bad_doctype: Option<()> = try r.select_node_contents(d2, doctype)
+    assert bad_doctype.is_none()
+}
+
+test "start after end collapses to the start boundary" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let p = t.2
+    let span = t.4
+    let r = d.create_range()
+    r.set_start(d, p, 0)?
+    r.set_end(d, div, 2)?
+    assert !r.collapsed()
+    assert r.start_container() == p
+    assert r.end_container() == div
+    // Move start past end: end snaps to start.
+    r.set_start(d, div, 2)?
+    assert r.collapsed()
+    assert r.start_container() == div
+    assert r.start_offset() == 2
+    // Move end before start: start snaps to end.
+    r.set_start(d, div, 0)?
+    r.set_end(d, div, 1)?
+    assert !r.collapsed()
+    r.set_end(d, span, 0)?
+    // span is the second child of div (index 1), so (span, 0) is after (div, 0).
+    assert r.end_container() == span
+    r.set_end(d, div, 0)?
+    assert r.collapsed()
+    assert r.start_container() == div
+    assert r.start_offset() == 0
+}
+
+test "selectNode and selectNodeContents" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let p = t.2
+    let b = t.3
+    let r = d.create_range()
+    r.select_node(d, b)?
+    assert r.start_container() == p
+    assert r.start_offset() == 1
+    assert r.end_container() == p
+    assert r.end_offset() == 2
+    assert r.common_ancestor_container(d) == p
+    assert !r.collapsed()
+    r.select_node_contents(d, p)?
+    assert r.start_container() == p
+    assert r.start_offset() == 0
+    assert r.end_container() == p
+    assert r.end_offset() == 2
+    let root_bad: Option<()> = try r.select_node(d, d.root())
+    assert root_bad.is_none()
+    r.set_start_before(d, p)?
+    assert r.start_container() == div
+    assert r.start_offset() == 0
+    r.set_end_after(d, p)?
+    assert r.end_container() == div
+    assert r.end_offset() == 1
+    r.set_start_after(d, p)?
+    assert r.start_container() == div
+    assert r.start_offset() == 1
+    r.set_end_before(d, p)?
+    assert r.end_container() == div
+    assert r.end_offset() == 0
+    assert r.collapsed()
+}
+
+test "collapse and cloneRange" {
+    let t = range_doc()?
+    let d = t.0
+    let p = t.2
+    let text_hello = t.5
+    let r = d.create_range()
+    r.set_start(d, p, 0)?
+    r.set_end(d, text_hello, 4)?
+    let c = r.clone_range()
+    assert c.start_container() == p && c.end_container() == text_hello
+    r.collapse(true)
+    assert r.collapsed()
+    assert r.start_container() == p
+    // The clone is independent of the original.
+    assert !c.collapsed()
+    c.collapse(false)
+    assert c.collapsed()
+    assert c.start_container() == text_hello
+    assert c.start_offset() == 4
+    r.detach()
+}
+
+test "comparePoint and isPointInRange" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let p = t.2
+    let text_hello = t.5
+    let r = d.create_range()
+    r.set_start(d, p, 1)?
+    r.set_end(d, div, 1)?
+    assert r.compare_point(d, div, 0)? == CompareResult.Before
+    assert r.compare_point(d, div, 1)? == CompareResult.Equal
+    assert r.compare_point(d, p, 1)? == CompareResult.Equal
+    assert r.compare_point(d, p, 0)? == CompareResult.Before
+    // The boundary (p,1) is after text_hello (child index 0), so points
+    // in text_hello are before the range.
+    assert r.compare_point(d, text_hello, 0)? == CompareResult.Before
+    assert r.is_point_in_range(d, p, 1)?
+    assert !r.is_point_in_range(d, text_hello, 2)?
+    assert r.is_point_in_range(d, div, 1)?
+    assert !r.is_point_in_range(d, div, 0)?
+    assert !r.is_point_in_range(d, p, 0)?
+    let unknown: Option<bool> = try r.is_point_in_range(d, 9999, 0)
+    assert unknown.is_none()
+    let too_big: Option<bool> = try r.is_point_in_range(d, div, 5)
+    assert too_big.is_none()
+    let text_big: Option<bool> = try r.is_point_in_range(d, text_hello, 7)
+    assert text_big.is_none()
+    let bad_point: Option<CompareResult> = try r.compare_point(d, div, 5)
+    assert bad_point.is_none()
+    // Wrong root: a detached node lives in a different tree of the
+    // same Document (arena ids are per-Document, so cross-Document ids
+    // cannot be distinguished and must not be mixed by callers).
+    let detached = d.create_element("x")
+    let wrong: Option<CompareResult> = try r.compare_point(d, detached, 0)
+    assert wrong.is_none()
+    assert !r.is_point_in_range(d, detached, 0)?
+}
+
+test "compareBoundaryPoints follows spec mapping of the four constants" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let p = t.2
+    let r = d.create_range()
+    r.set_start(d, div, 0)?
+    r.set_end(d, p, 2)?
+    let s = d.create_range()
+    s.set_start(d, div, 1)?
+    s.set_end(d, div, 2)?
+    // START_TO_START: this.start (div,0) vs source.start (div,1) -> before
+    assert r.compare_boundary_points(d, CompareHow.StartToStart, s)? == -1
+    // START_TO_END: this.end (p,2) vs source.start (div,1) -> before
+    // (end of p precedes the boundary after p's sibling index 0)
+    assert r.compare_boundary_points(d, CompareHow.StartToEnd, s)? == -1
+    // END_TO_END: this.end (p,2) vs source.end (div,2) -> before (p is child 0, div,2 is after it)
+    assert r.compare_boundary_points(d, CompareHow.EndToEnd, s)? == -1
+    // END_TO_START: this.start (div,0) vs source.end (div,2) -> before
+    assert r.compare_boundary_points(d, CompareHow.EndToStart, s)? == -1
+    let same = r.clone_range()
+    assert r.compare_boundary_points(d, CompareHow.StartToStart, same)? == 0
+    assert r.compare_boundary_points(d, CompareHow.EndToEnd, same)? == 0
+    let detached = d.create_element("x")
+    let other = d.create_range()
+    other.select_node_contents(d, detached)?
+    let wrong: Option<i64> = try r.compare_boundary_points(d, CompareHow.StartToStart, other)
+    assert wrong.is_none()
+}
+
+test "stringifier text across text nodes and partial offsets" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let p = t.2
+    let t1 = t.5
+    let t2 = t.6
+    let r = d.create_range()
+    r.select_node_contents(d, div)?
+    assert r.text(d) == "Hello worldtail"
+    r.set_start(d, t1, 2)?
+    r.set_end(d, t2, 3)?
+    assert r.text(d) == "llo wor"
+    r.set_start(d, p, 0)?
+    r.set_end(d, p, 2)?
+    assert r.text(d) == "Hello world"
+    r.collapse(true)
+    assert r.text(d) == ""
+}
+
+test "intersectsNode" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let p = t.2
+    let b = t.3
+    let span = t.4
+    let r = d.create_range()
+    r.select_node(d, p)?
+    assert r.intersects_node(d, p)
+    assert r.intersects_node(d, b)
+    assert r.intersects_node(d, div)
+    assert !r.intersects_node(d, span)
+    assert r.intersects_node(d, d.root())
+    // Collapsed range at div child offset 2 does not intersect p.
+    let c = d.create_range()
+    c.set_start(d, div, 2)?
+    c.collapse(true)
+    assert !c.intersects_node(d, p)
+    assert !c.intersects_node(d, span)
+}
+
+test "deleteContents removes partial text and element subtrees" {
+    let t = range_doc()?
+    let d = t.0
+    let t1 = t.5
+    // Single Text node partial deletion.
+    let r = d.create_range()
+    r.set_start(d, t1, 1)?
+    r.set_end(d, t1, 4)?
+    r.delete_contents(mut d)?
+    assert d.text_data(t1) == Option.Some("Ho ")
+    // Range that ended up collapsed after delete.
+    // Cross-element deletion: "Hello "[2..] .. "tail"[0..2].
+    let t2 = range_doc()?
+    let d2 = t2.0
+    let div2 = t2.1
+    let hello = t2.5
+    let tail = t2.7
+    let b = t2.3
+    let span = t2.4
+    let r2 = d2.create_range()
+    r2.set_start(d2, hello, 2)?
+    r2.set_end(d2, tail, 2)?
+    r2.delete_contents(mut d2)?
+    assert r2.collapsed()
+    assert d2.serialize(div2) == "<div><p>He</p><span>il</span></div>"
+    assert d2.parent_of(b).is_none()
+    assert d2.parent_of(span) == Option.Some(div2)
+    // Collapsed range is a no-op.
+    let r3 = d2.create_range()
+    let before = d2.serialize(div2)
+    r3.delete_contents(mut d2)?
+    assert d2.serialize(div2) == before
+}
+
+// Extract helper: serialize the fragment node given its id.
+priv fn fragment_xml(d: Document, frag: u64) -> str {
+    // A DocumentFragment is not an element, so serialize it through a
+    // temporary wrapper is wrong; serialize_into already handles it.
+    d.serialize(frag)
+}
+
+test "extractContents returns a fragment and mutates the source" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let hello = t.5
+    let tail = t.7
+    let r = d.create_range()
+    r.set_start(d, hello, 2)?
+    r.set_end(d, tail, 2)?
+    let frag = r.extract_contents(mut d)?
+    assert r.collapsed()
+    assert fragment_xml(d, frag) == "<p>llo <b>world</b></p><span>ta</span>"
+    assert d.serialize(div) == "<div><p>He</p><span>il</span></div>"
+    // Whole text node extract.
+    let t2 = range_doc()?
+    let d2 = t2.0
+    let world = t2.6
+    let r2 = d2.create_range()
+    r2.set_start(d2, world, 0)?
+    r2.set_end(d2, world, 5)?
+    let frag2 = r2.extract_contents(mut d2)?
+    assert fragment_xml(d2, frag2) == "world"
+    assert d2.text_data(world) == Option.Some("")
+    // Collapsed range produces an empty fragment.
+    let r3 = d2.create_range()
+    let frag3 = r3.extract_contents(mut d2)?
+    assert d2.child_count(frag3) == 0
+    assert fragment_xml(d2, frag3) == ""
+}
+
+test "cloneContents copies without mutating the source" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let hello = t.5
+    let tail = t.7
+    let before = d.serialize(div)
+    let r = d.create_range()
+    r.set_start(d, hello, 2)?
+    r.set_end(d, tail, 2)?
+    let frag = r.clone_contents(mut d)?
+    assert fragment_xml(d, frag) == "<p>llo <b>world</b></p><span>ta</span>"
+    assert d.serialize(div) == before
+    assert !r.collapsed()
+    // Single text node partial clone.
+    let r2 = d.create_range()
+    r2.set_start(d, hello, 1)?
+    r2.set_end(d, hello, 4)?
+    let frag2 = r2.clone_contents(mut d)?
+    assert fragment_xml(d, frag2) == "ell"
+    assert d.text_data(hello) == Option.Some("Hello ")
+}
+
+test "insertNode splits text and inserts elements and fragments" {
+    let d = Document.new()
+    let p = d.create_element("p")
+    let text = d.create_text_node("Hello")
+    d.append_child(d.root(), p)?
+    d.append_child(p, text)?
+    let r = d.create_range()
+    r.set_start(d, text, 2)?
+    r.collapse(true)
+    let b = d.create_element("b")
+    r.insert_node(mut d, b)?
+    assert d.serialize(p) == "<p>He<b></b>llo</p>"
+    assert r.end_container() == p
+    assert r.end_offset() == 2
+    // Inserting a DocumentFragment expands its children in order.
+    let frag = d.create_document_fragment()
+    let i1 = d.create_element("i")
+    let i2 = d.create_element("i")
+    d.append_child(frag, i1)?
+    d.append_child(frag, i2)?
+    let r2 = d.create_range()
+    r2.set_start(d, p, 3)?
+    r2.collapse(true)
+    r2.insert_node(mut d, frag)?
+    assert d.serialize(p) == "<p>He<b></b>llo<i></i><i></i></p>"
+    assert d.child_count(frag) == 0
+    // Start node being a Comment fails with HierarchyRequest.
+    let c = d.create_comment("x")
+    d.append_child(p, c)?
+    let r3 = d.create_range()
+    r3.set_start(d, c, 1)?
+    let u = d.create_element("u")
+    let bad: Option<()> = try r3.insert_node(mut d, u)
+    assert bad.is_none()
+    // Inserting an ancestor of the start node fails.
+    let r4 = d.create_range()
+    r4.set_start(d, p, 0)?
+    let bad2: Option<()> = try r4.insert_node(mut d, p)
+    assert bad2.is_none()
+}
+
+test "surroundContents wraps extracted content in a new parent" {
+    let d = Document.new()
+    let div = d.create_element("div")
+    let p = d.create_element("p")
+    let text = d.create_text_node("Hello")
+    d.append_child(d.root(), div)?
+    d.append_child(div, p)?
+    d.append_child(p, text)?
+    let r = d.create_range()
+    r.select_node_contents(d, p)?
+    let b = d.create_element("b")
+    r.surround_contents(mut d, b)?
+    assert d.serialize(div) == "<div><p><b>Hello</b></p></div>"
+    assert r.start_container() == p
+    assert r.start_offset() == 0
+    assert r.end_container() == p
+    assert r.end_offset() == 1
+    // Non-text partially contained node fails InvalidState.
+    let d2 = Document.new()
+    let root_el = d2.create_element("div")
+    let pa = d2.create_element("p")
+    let pb = d2.create_element("span")
+    let ta = d2.create_text_node("ab")
+    let tb = d2.create_text_node("cd")
+    d2.append_child(d2.root(), root_el)?
+    d2.append_child(root_el, pa)?
+    d2.append_child(root_el, pb)?
+    d2.append_child(pa, ta)?
+    d2.append_child(pb, tb)?
+    let r2 = d2.create_range()
+    r2.set_start(d2, ta, 1)?
+    r2.set_end(d2, tb, 1)?
+    let wrap_bad = d2.create_element("b")
+    let bad: Option<()> = try r2.surround_contents(mut d2, wrap_bad)
+    assert bad.is_none()
+    // Document as new parent fails InvalidNodeTypeError.
+    let r3 = d2.create_range()
+    r3.select_node_contents(d2, root_el)?
+    let bad2: Option<()> = try r3.surround_contents(mut d2, d2.root())
+    assert bad2.is_none()
+    // Existing children of newParent are replaced.
+    let d3 = Document.new()
+    let wrap = d3.create_element("section")
+    let old = d3.create_element("span")
+    let host = d3.create_element("p")
+    let txt = d3.create_text_node("hi")
+    d3.append_child(d3.root(), host)?
+    d3.append_child(host, txt)?
+    d3.append_child(wrap, old)?
+    let r4 = d3.create_range()
+    r4.select_node_contents(d3, host)?
+    r4.surround_contents(mut d3, wrap)?
+    // wrap was detached, so insertNode on the detached wrap works after
+    // selection; the range's host is the detached wrap now.
+    assert d3.serialize(wrap) == "<section>hi</section>"
+    // Old child was replaced.
+    assert d3.parent_of(old).is_none()
+}
+
+test "Document insert_before validates containers and cycles" {
+    let d = Document.new()
+    let div = d.create_element("div")
+    let p = d.create_element("p")
+    let span = d.create_element("span")
+    d.append_child(d.root(), div)?
+    d.insert_before(div, p, Option.None)?
+    d.insert_before(div, span, Option.Some(p))?
+    assert d.serialize(div) == "<div><span></span><p></p></div>"
+    // Inserting a node that already has a parent fails HasParent.
+    let dup: Option<()> = try d.insert_before(div, p, Option.Some(span))
+    assert dup.is_none()
+    // Inserting an ancestor into its descendant fails.
+    let child = d.create_element("x")
+    d.insert_before(span, child, Option.None)?
+    let cycle: Option<()> = try d.insert_before(child, div, Option.None)
+    assert cycle.is_none()
+    // Reference not a child of parent fails.
+    let stray = d.create_element("y")
+    let bad_ref: Option<()> = try d.insert_before(div, stray, Option.Some(child))
+    assert bad_ref.is_none()
+    // Document limits: a second element child or a Text child fails.
+    let second = d.create_element("body")
+    let doc_el: Option<()> = try d.insert_before(d.root(), second, Option.None)
+    assert second >= 0
+    assert doc_el.is_none()
+    let txt = d.create_text_node("t")
+    let doc_txt: Option<()> = try d.insert_before(d.root(), txt, Option.None)
+    assert doc_txt.is_none()
+}
+
+test "clone_node copies attributes and deep subtrees" {
+    let t = range_doc()?
+    let d = t.0
+    let div = t.1
+    let shallow = d.clone_node(div, false)?
+    assert d.serialize(shallow) == "<div></div>"
+    let deep = d.clone_node(div, true)?
+    assert d.serialize(deep) == d.serialize(div)
+    assert !d.is_element(deep) == false
+    assert d.parent_of(deep).is_none()
+    let p = d.create_element("p")
+    d.set_attribute(p, "id", "x")?
+    let pc = d.clone_node(p, true)?
+    assert d.get_attribute(pc, "id") == Option.Some("x")
+    let bad: Option<u64> = try d.clone_node(9999, true)
+    assert bad.is_none()
+}
+
+pub fn bench_range(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    let doc = match try raiton.html.tokenize("<div><p>Hello <b>world</b></p><span>tail</span></div>") {
+        Result.Ok(toks) => raiton.dom.build(move toks),
+        Result.Err(_) => Document.new(),
+    }
+    while b.step() {
+        let r = doc.create_range()
+        let selected: Option<()> = try r.select_node_contents(doc, doc.root())
+        match selected {
+            Option.Some(_) => acc = acc.wrapping_add(r.text(doc).len()),
+            Option.None => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}

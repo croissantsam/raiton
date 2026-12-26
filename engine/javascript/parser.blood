@@ -1,0 +1,2282 @@
+namespace raiton.javascript
+
+// ECMAScript parser + Automatic Semicolon Insertion (ECMA-262 17th ed /
+// ES2026, clauses 12.10, 13, 14, 15), M4a.
+//
+// Spec-first notes and the supported subset are in CONTRACT.md and
+// KNOWN_LIMITATIONS.md. The parser drives the lexer one token at a time
+// and tells it whether a `/` starts a RegExp (expression-start contexts)
+// or is division/divide-assign (after an operand). All failures are
+// JsError.SyntaxError with a byte offset, or ResourceLimit when source
+// bytes or nesting depth exceed the configured limits. No native traps.
+
+pub const DEFAULT_MAX_DEPTH: u64 = 256
+
+pub fn parse_script(source: str) -> Script fails { JsError } {
+    parse_script_with_limit(source, DEFAULT_SOURCE_LIMIT, DEFAULT_MAX_DEPTH)?
+}
+
+pub fn parse_script_with_limit(source: str, max_source_bytes: u64, max_depth: u64) -> Script fails { JsError } {
+    let p = Parser.new(source, max_source_bytes, max_depth)?
+    parse_program(mut p)?
+}
+
+priv struct Parser {
+    lex: Lexer,
+    cur: Token,
+    peeked: Vec<Token>,
+    max_depth: u64,
+    depth: u64,
+    source_bytes: u64,
+}
+
+priv fn Parser.new(source: str, max_source_bytes: u64, max_depth: u64) -> Parser fails { JsError } {
+    let source_bytes: u64 = std.bytes.of_str(source).len()
+    let lex = Lexer.new(source, max_source_bytes)?
+    let tok = lex.next_token(true)?
+    Parser {
+        lex: lex,
+        cur: tok,
+        peeked: Vec.new<Token>(),
+        max_depth: max_depth,
+        depth: 0,
+        source_bytes: source_bytes,
+    }
+}
+
+// ---------- token helpers ----------
+
+priv fn is_eof(t: Token) -> bool {
+    match t.kind() {
+        TokenKind.Eof => true,
+        _ => false,
+    }
+}
+
+priv fn punct(t: Token, s: str) -> bool {
+    match t.kind() {
+        TokenKind.Punctuator(p) => p == s,
+        _ => false,
+    }
+}
+
+priv fn word(t: Token, w: str) -> bool {
+    match t.kind() {
+        TokenKind.Identifier(n) => n == w,
+        _ => false,
+    }
+}
+
+priv fn punct_text(t: Token) -> str {
+    match t.kind() {
+        TokenKind.Punctuator(p) => p,
+        _ => "",
+    }
+}
+
+priv fn word_text(t: Token) -> str {
+    match t.kind() {
+        TokenKind.Identifier(n) => n,
+        _ => "",
+    }
+}
+
+priv fn syntax_at(t: Token) -> () fails { JsError } {
+    fail .SyntaxError { offset: Token.start(t) }
+}
+
+priv fn enter(mut p: Parser) -> () fails { JsError } {
+    let d = p.depth + 1
+    if d > p.max_depth {
+        fail .ResourceLimit { kind: "stack", limit: p.max_depth }
+    }
+    p.depth = d
+}
+
+priv fn leave(mut p: Parser) {
+    p.depth = p.depth - 1
+}
+
+priv fn advance(mut p: Parser, allow_regex: bool) -> () fails { JsError } {
+    match try p.peeked.pop() {
+        Result.Ok(t) => {
+            p.cur = t
+        }
+        Result.Err(_) => {
+            p.cur = p.lex.next_token(allow_regex)?
+        }
+    }
+}
+
+// Lookahead is only used after an identifier, `)` or `]` where `/` is
+// always division, so lexing the lookahead with allow_regex=false is
+// correct for every use (label `:`, `=>`, `let` binding).
+priv fn ensure_peek(mut p: Parser) -> () fails { JsError } {
+    if p.peeked.is_empty() {
+        let t = p.lex.next_token(false)?
+        p.peeked.push(t)
+    }
+}
+
+priv fn peek_is_punct(mut p: Parser, s: str) -> bool fails { JsError } {
+    ensure_peek(mut p)?
+    if p.peeked.is_empty() {
+        return false
+    }
+    punct(p.peeked[0], s)
+}
+
+priv fn peek_is_ident(mut p: Parser) -> bool fails { JsError } {
+    ensure_peek(mut p)?
+    if p.peeked.is_empty() {
+        return false
+    }
+    match p.peeked[0].kind() {
+        TokenKind.Identifier(_) => true,
+        _ => false,
+    }
+}
+
+priv fn peek_starts_binding(mut p: Parser) -> bool fails { JsError } {
+    ensure_peek(mut p)?
+    if p.peeked.is_empty() {
+        return false
+    }
+    match p.peeked[0].kind() {
+        TokenKind.Identifier(_) => true,
+        TokenKind.Punctuator(s) => s == "[" || s == "{",
+        _ => false,
+    }
+}
+
+priv fn peek_lt_before(mut p: Parser) -> bool fails { JsError } {
+    ensure_peek(mut p)?
+    if p.peeked.is_empty() {
+        return false
+    }
+    Token.line_terminator_before(p.peeked[0])
+}
+
+priv fn expect_punct(mut p: Parser, s: str, next_regex: bool) -> () fails { JsError } {
+    if !punct(p.cur, s) {
+        syntax_at(p.cur)?
+    }
+    advance(mut p, next_regex)?
+}
+
+priv fn required_binding_name(t: Token) -> str fails { JsError } {
+    match t.kind() {
+        TokenKind.Identifier(n) => {
+            // Strict-mode reserved words are not rejected here (parser is
+            // sloppy-mode subset; documented in KNOWN_LIMITATIONS.md).
+            if is_keyword(n) {
+                fail .SyntaxError { offset: Token.start(t) }
+            }
+            n
+        }
+        _ => fail .SyntaxError { offset: Token.start(t) },
+    }
+}
+
+priv fn required_property_name(t: Token) -> str fails { JsError } {
+    match t.kind() {
+        TokenKind.Identifier(n) => n,
+        _ => fail .SyntaxError { offset: Token.start(t) },
+    }
+}
+
+priv fn is_assignable(e: Expr) -> bool {
+    match e {
+        Expr.Identifier(_) => true,
+        Expr.Member { object: _, property: _, optional } => !optional,
+        _ => false,
+    }
+}
+
+priv fn is_assignment_target(e: Expr) -> bool {
+    if is_assignable(e) {
+        return true
+    }
+    match e {
+        Expr.Array { elements: _ } => true,
+        Expr.Object { properties: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn parse_binding_pattern(mut p: Parser, allow_in: bool, allow_default: bool) -> Pattern fails { JsError } {
+    if punct(p.cur, "[") {
+        advance(mut p, true)?
+        let elements = Vec.new<PatternElement>()
+        let rest: Option<Pattern> = Option.None
+        let running = true
+        while running {
+            if punct(p.cur, "]") {
+                advance(mut p, false)?
+                running = false
+            } else if is_eof(p.cur) {
+                syntax_at(p.cur)?
+            } else if punct(p.cur, ",") {
+                elements.push(PatternElement.Elision)
+                advance(mut p, true)?
+            } else if punct(p.cur, "...") {
+                advance(mut p, true)?
+                let pat = parse_binding_pattern(mut p, allow_in, true)?
+                rest = Option.Some(pat)
+                expect_punct(mut p, "]", false)?
+                running = false
+            } else {
+                let pat = parse_binding_pattern(mut p, allow_in, true)?
+                elements.push(PatternElement.Element(pat))
+                if punct(p.cur, ",") {
+                    advance(mut p, true)?
+                } else {
+                    expect_punct(mut p, "]", false)?
+                    running = false
+                }
+            }
+        }
+        return Pattern.Array { elements: elements, rest: rest }
+    }
+    if punct(p.cur, "{") {
+        advance(mut p, true)?
+        let props = Vec.new<ObjectPatternProp>()
+        let rest: Option<Pattern> = Option.None
+        let running = true
+        while running {
+            if punct(p.cur, "}") {
+                advance(mut p, false)?
+                running = false
+            } else if is_eof(p.cur) {
+                syntax_at(p.cur)?
+            } else if punct(p.cur, "...") {
+                advance(mut p, true)?
+                let pat = parse_binding_pattern(mut p, allow_in, false)?
+                rest = Option.Some(pat)
+                expect_punct(mut p, "}", false)?
+                running = false
+            } else {
+                let shorthand_name: Option<str> = Option.None
+                let key: PropertyKey = if punct(p.cur, "[") {
+                    advance(mut p, true)?
+                    let ke = parse_assignment(mut p, allow_in)?
+                    expect_punct(mut p, "]", false)?
+                    PropertyKey.Computed(ke)
+                } else {
+                    match p.cur.kind() {
+                        TokenKind.String(st) => {
+                            advance(mut p, false)?
+                            PropertyKey.String(st)
+                        }
+                        TokenKind.Number { value: _, raw } => {
+                            advance(mut p, false)?
+                            PropertyKey.Number(raw)
+                        }
+                        TokenKind.Identifier(n) => {
+                            advance(mut p, false)?
+                            shorthand_name = Option.Some(n.clone())
+                            PropertyKey.Identifier(n)
+                        }
+                        _ => {
+                            syntax_at(p.cur)?
+                            PropertyKey.String("")
+                        }
+                    }
+                }
+                if punct(p.cur, ":") {
+                    advance(mut p, true)?
+                    let pat = parse_binding_pattern(mut p, allow_in, true)?
+                    props.push(ObjectPatternProp { key: key, value: pat })
+                } else if shorthand_name is .Some(sname) {
+                    let mut_pat = Pattern.Identifier(sname)
+                    if allow_default && punct(p.cur, "=") {
+                        advance(mut p, true)?
+                        let dv = parse_assignment(mut p, allow_in)?
+                        mut_pat = Pattern.Default { target: mut_pat, value: dv }
+                    }
+                    props.push(ObjectPatternProp { key: key, value: mut_pat })
+                } else {
+                    syntax_at(p.cur)?
+                }
+                if punct(p.cur, ",") {
+                    advance(mut p, true)?
+                } else {
+                    expect_punct(mut p, "}", false)?
+                    running = false
+                }
+            }
+        }
+        return Pattern.Object { properties: props, rest: rest }
+    }
+    let name = required_binding_name(p.cur)?
+    advance(mut p, false)?
+    let base = Pattern.Identifier(name)
+    if allow_default && punct(p.cur, "=") {
+        advance(mut p, true)?
+        let dv = parse_assignment(mut p, allow_in)?
+        return Pattern.Default { target: base, value: dv }
+    }
+    base
+}
+
+pub fn expr_to_pattern(e: Expr) -> Option<Pattern> {
+    match e {
+        Expr.Identifier(name) => Option.Some(Pattern.Identifier(name.clone())),
+        Expr.Member { object, property, optional } => {
+            if optional {
+                Option.None
+            } else {
+                Option.Some(Pattern.Member(Expr.Member { object: object.clone(), property: property.clone(), optional: false }))
+            }
+        }
+        Expr.Assignment { op, left, right } => {
+            if op != "=" {
+                Option.None
+            } else {
+                match expr_to_pattern(left) {
+                    Option.Some(t) => Option.Some(Pattern.Default { target: t, value: right.clone() }),
+                    Option.None => Option.None,
+                }
+            }
+        }
+        Expr.Array { elements } => {
+            let out = Vec.new<PatternElement>()
+            let rest: Option<Pattern> = Option.None
+            let i: u64 = 0
+            while i < elements.len() {
+                let elem = elements[i].clone()
+                match elem {
+                    ArrayElement.Hole => out.push(PatternElement.Elision),
+                    ArrayElement.Expr(ex) => {
+                        match ex.clone() {
+                            Expr.Spread(inner) => {
+                                if i + 1 != elements.len() {
+                                    return Option.None
+                                }
+                                match expr_to_pattern(inner) {
+                                    Option.Some(rp) => rest = Option.Some(rp),
+                                    Option.None => return Option.None,
+                                }
+                            }
+                            _ => match expr_to_pattern(ex) {
+                                Option.Some(ep) => out.push(PatternElement.Element(ep)),
+                                Option.None => return Option.None,
+                            },
+                        }
+                    }
+                }
+                i = i + 1
+            }
+            Option.Some(Pattern.Array { elements: out, rest: rest })
+        }
+        Expr.Object { properties } => {
+            let out = Vec.new<ObjectPatternProp>()
+            let rest: Option<Pattern> = Option.None
+            let i: u64 = 0
+            while i < properties.len() {
+                let prop = properties[i].clone()
+                match prop.value.clone() {
+                    Expr.Spread(inner) => {
+                        if i + 1 != properties.len() {
+                            return Option.None
+                        }
+                        match expr_to_pattern(inner) {
+                            Option.Some(rp) => rest = Option.Some(rp),
+                            Option.None => return Option.None,
+                        }
+                    }
+                    _ => match expr_to_pattern(prop.value) {
+                        Option.Some(vp) => out.push(ObjectPatternProp { key: prop.key.clone(), value: vp }),
+                        Option.None => return Option.None,
+                    },
+                }
+                i = i + 1
+            }
+            Option.Some(Pattern.Object { properties: out, rest: rest })
+        }
+        _ => Option.None,
+    }
+}
+
+// ---------- program and blocks ----------
+
+priv fn parse_program(mut p: Parser) -> Script fails { JsError } {
+    let body = Vec.new<Stmt>()
+    while !is_eof(p.cur) {
+        let s = parse_statement(mut p)?
+        body.push(s)
+    }
+    Script { body: body, source_bytes: p.source_bytes }
+}
+
+priv fn parse_block_body(mut p: Parser, next_regex: bool) -> Vec<Stmt> fails { JsError } {
+    if !punct(p.cur, "{") {
+        syntax_at(p.cur)?
+    }
+    let open = Token.start(p.cur)
+    advance(mut p, true)?
+    let body = Vec.new<Stmt>()
+    while !punct(p.cur, "}") {
+        if is_eof(p.cur) {
+            fail .SyntaxError { offset: open }
+        }
+        let s = parse_statement(mut p)?
+        body.push(s)
+    }
+    advance(mut p, next_regex)?
+    body
+}
+
+priv fn parse_statement(mut p: Parser) -> Stmt fails { JsError } {
+    enter(mut p)?
+    let s = parse_statement_inner(mut p)?
+    leave(mut p)
+    s
+}
+
+priv fn parse_statement_inner(mut p: Parser) -> Stmt fails { JsError } {
+    if punct(p.cur, "{") {
+        let body = parse_block_body(mut p, true)?
+        return Stmt.Block { body: body }
+    }
+    if punct(p.cur, ";") {
+        advance(mut p, true)?
+        return Stmt.Empty
+    }
+    let k = p.cur.kind()
+    match k {
+        TokenKind.Identifier(name) => {
+            if name == "var" || name == "const" {
+                return parse_variable_statement(mut p, name)?
+            }
+            if name == "let" {
+                if peek_starts_binding(mut p)? {
+                    return parse_variable_statement(mut p, "let")?
+                }
+            }
+            if name == "function" {
+                return parse_function_declaration(mut p)?
+            }
+            if name == "if" {
+                return parse_if_statement(mut p)?
+            }
+            if name == "while" {
+                return parse_while_statement(mut p)?
+            }
+            if name == "do" {
+                return parse_do_while_statement(mut p)?
+            }
+            if name == "for" {
+                return parse_for_statement(mut p)?
+            }
+            if name == "return" {
+                return parse_return_statement(mut p)?
+            }
+            if name == "break" {
+                return parse_break_continue_statement(mut p, true)?
+            }
+            if name == "continue" {
+                return parse_break_continue_statement(mut p, false)?
+            }
+            if name == "throw" {
+                return parse_throw_statement(mut p)?
+            }
+            if name == "try" {
+                return parse_try_statement(mut p)?
+            }
+            if name == "switch" {
+                return parse_switch_statement(mut p)?
+            }
+            if name == "debugger" {
+                advance(mut p, true)?
+                expect_semicolon(mut p)?
+                return Stmt.Debugger
+            }
+            if is_keyword(name) {
+                // Keywords that start an expression statement (new, this,
+                // literals, typeof/void/delete) remain valid statement starts.
+                let expr_kw = name == "new" || name == "this" || name == "true" || name == "false" || name == "null" || name == "typeof" || name == "void" || name == "delete"
+                if !expr_kw {
+                    syntax_at(p.cur)?
+                }
+                let expr = parse_expression(mut p)?
+                expect_semicolon(mut p)?
+                return Stmt.Expression { expr: expr }
+            }
+            // Labeled statement: `Identifier :` uses one-token lookahead.
+            if peek_is_punct(mut p, ":")? {
+                advance(mut p, true)?
+                expect_punct(mut p, ":", true)?
+                let body = parse_statement(mut p)?
+                return Stmt.Labeled { label: name, body: body }
+            }
+            let expr = parse_expression(mut p)?
+            expect_semicolon(mut p)?
+            Stmt.Expression { expr: expr }
+        }
+        _ => {
+            let expr = parse_expression(mut p)?
+            expect_semicolon(mut p)?
+            Stmt.Expression { expr: expr }
+        }
+    }
+}
+
+priv fn expect_semicolon(mut p: Parser) -> () fails { JsError } {
+    if punct(p.cur, ";") {
+        advance(mut p, true)?
+        return
+    }
+    if punct(p.cur, "}") || is_eof(p.cur) || Token.line_terminator_before(p.cur) {
+        return
+    }
+    syntax_at(p.cur)?
+}
+
+priv fn parse_variable_statement(mut p: Parser, kind: str) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    let decls = parse_variable_declarations(mut p, kind, true, true)?
+    expect_semicolon(mut p)?
+    Stmt.Variable { kind: kind.clone(), declarations: decls }
+}
+
+priv fn parse_variable_declarations(mut p: Parser, kind: str, allow_in: bool, require_const_init: bool) -> Vec<VarDeclarator> fails { JsError } {
+    let decls = Vec.new<VarDeclarator>()
+    let running = true
+    while running {
+        let pattern = parse_binding_pattern(mut p, allow_in, false)?
+        let name = match pattern {
+            Pattern.Identifier(n) => n.clone(),
+            _ => "",
+        }
+        if kind == "let" && name == "let" {
+            syntax_at(p.cur)?
+        }
+        let init: Option<Expr> = if punct(p.cur, "=") {
+            advance(mut p, true)?
+            Option.Some(parse_assignment(mut p, allow_in)?)
+        } else {
+            if kind == "const" && require_const_init {
+                syntax_at(p.cur)?
+            }
+            if name == "" && require_const_init {
+                syntax_at(p.cur)?
+            }
+            Option.None
+        }
+        decls.push(VarDeclarator { name: name, pattern: pattern, init: init })
+        if punct(p.cur, ",") {
+            advance(mut p, true)?
+        } else {
+            running = false
+        }
+    }
+    decls
+}
+
+priv fn parse_if_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    expect_punct(mut p, "(", true)?
+    let cond = parse_expression(mut p)?
+    expect_punct(mut p, ")", true)?
+    let cons = parse_statement(mut p)?
+    let alt: Option<Stmt> = if word(p.cur, "else") {
+        advance(mut p, true)?
+        Option.Some(parse_statement(mut p)?)
+    } else {
+        Option.None
+    }
+    Stmt.If { condition: cond, consequent: cons, alternate: alt }
+}
+
+priv fn parse_while_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    expect_punct(mut p, "(", true)?
+    let cond = parse_expression(mut p)?
+    expect_punct(mut p, ")", true)?
+    let body = parse_statement(mut p)?
+    Stmt.While { condition: cond, body: body }
+}
+
+priv fn parse_do_while_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    let body = parse_statement(mut p)?
+    if !word(p.cur, "while") {
+        syntax_at(p.cur)?
+    }
+    advance(mut p, true)?
+    expect_punct(mut p, "(", true)?
+    let cond = parse_expression(mut p)?
+    // Rule 12.10.1(1c): a semicolon is inserted after `do ... while (..)`
+    // even without a line terminator; the next token starts a statement.
+    expect_punct(mut p, ")", true)?
+    if punct(p.cur, ";") {
+        advance(mut p, true)?
+    }
+    Stmt.DoWhile { body: body, condition: cond }
+}
+
+priv fn parse_for_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    expect_punct(mut p, "(", true)?
+    if punct(p.cur, ";") {
+        advance(mut p, true)?
+        return finish_for_statement(mut p, Option.None)?
+    }
+    let is_decl = word(p.cur, "var") || word(p.cur, "const") || (word(p.cur, "let") && peek_starts_binding(mut p)?)
+    if is_decl {
+        let kind = word_text(p.cur)
+        advance(mut p, true)?
+        let decls = parse_variable_declarations(mut p, kind, false, false)?
+        if word(p.cur, "in") || word(p.cur, "of") {
+            let is_of = word(p.cur, "of")
+            if decls.len() != 1 {
+                syntax_at(p.cur)?
+            }
+            if decls[0].init.is_some() {
+                syntax_at(p.cur)?
+            }
+            let decl_name = decls[0].name.clone()
+            let decl_pat = decls[0].pattern.clone()
+            advance(mut p, true)?
+            let right = parse_expression(mut p)?
+            expect_punct(mut p, ")", true)?
+            let body = parse_statement(mut p)?
+            let head = if decl_name != "" {
+                ForHead.Variable { kind: kind.clone(), name: decl_name }
+            } else {
+                ForHead.VariablePattern { kind: kind.clone(), pattern: decl_pat }
+            }
+            if is_of {
+                return Stmt.ForOf { left: head, right: right, body: body }
+            }
+            return Stmt.ForIn { left: head, right: right, body: body }
+        }
+        if !punct(p.cur, ";") {
+            syntax_at(p.cur)?
+        }
+        advance(mut p, true)?
+        let init = ForInit.Variable { kind: kind, declarations: decls }
+        return finish_for_statement(mut p, Option.Some(init))?
+    }
+    let expr = parse_sequence(mut p, false)?
+    if word(p.cur, "in") || word(p.cur, "of") {
+        let is_of = word(p.cur, "of")
+        if !is_assignable(expr) {
+            syntax_at(p.cur)?
+        }
+        advance(mut p, true)?
+        let right = parse_expression(mut p)?
+        expect_punct(mut p, ")", true)?
+        let body = parse_statement(mut p)?
+        let head = ForHead.Target(expr)
+        if is_of {
+            return Stmt.ForOf { left: head, right: right, body: body }
+        }
+        return Stmt.ForIn { left: head, right: right, body: body }
+    }
+    if !punct(p.cur, ";") {
+        syntax_at(p.cur)?
+    }
+    advance(mut p, true)?
+    let init = ForInit.Expression(expr)
+    finish_for_statement(mut p, Option.Some(init))?
+}
+
+priv fn finish_for_statement(mut p: Parser, init: Option<ForInit>) -> Stmt fails { JsError } {
+    let condition: Option<Expr> = if punct(p.cur, ";") {
+        Option.None
+    } else {
+        Option.Some(parse_expression(mut p)?)
+    }
+    expect_punct(mut p, ";", true)?
+    let update: Option<Expr> = if punct(p.cur, ")") {
+        Option.None
+    } else {
+        Option.Some(parse_expression(mut p)?)
+    }
+    expect_punct(mut p, ")", true)?
+    let body = parse_statement(mut p)?
+    Stmt.For { init: init.clone(), condition: condition, update: update, body: body }
+}
+
+priv fn parse_return_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    if punct(p.cur, ";") {
+        advance(mut p, true)?
+        return Stmt.Return { argument: Option.None }
+    }
+    if punct(p.cur, "}") || is_eof(p.cur) || Token.line_terminator_before(p.cur) {
+        return Stmt.Return { argument: Option.None }
+    }
+    let e = parse_expression(mut p)?
+    expect_semicolon(mut p)?
+    Stmt.Return { argument: Option.Some(e) }
+}
+
+priv fn parse_throw_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    if Token.line_terminator_before(p.cur) || punct(p.cur, ";") || punct(p.cur, "}") || is_eof(p.cur) {
+        syntax_at(p.cur)?
+    }
+    let e = parse_expression(mut p)?
+    expect_semicolon(mut p)?
+    Stmt.Throw { argument: e }
+}
+
+priv fn parse_break_continue_statement(mut p: Parser, is_break: bool) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    let label: Option<str> = if !punct(p.cur, ";") && !punct(p.cur, "}") && !is_eof(p.cur) && !Token.line_terminator_before(p.cur) {
+        let name = required_binding_name(p.cur)?
+        advance(mut p, false)?
+        Option.Some(name)
+    } else {
+        Option.None
+    }
+    expect_semicolon(mut p)?
+    if is_break {
+        Stmt.Break { label: label }
+    } else {
+        Stmt.Continue { label: label }
+    }
+}
+
+priv fn parse_try_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    if !punct(p.cur, "{") {
+        syntax_at(p.cur)?
+    }
+    let body = parse_block_body(mut p, true)?
+    let handler: Option<CatchClause> = Option.None
+    let finalizer: Option<Vec<Stmt>> = Option.None
+    if word(p.cur, "catch") {
+        advance(mut p, true)?
+        let param: Option<str> = Option.None
+        let cpattern: Option<Pattern> = Option.None
+        if punct(p.cur, "(") {
+            advance(mut p, true)?
+            let pat = parse_binding_pattern(mut p, true, false)?
+            match pat {
+                Pattern.Identifier(n) => param = Option.Some(n.clone()),
+                _ => (),
+            }
+            cpattern = Option.Some(pat)
+            expect_punct(mut p, ")", true)?
+        }
+        if !punct(p.cur, "{") {
+            syntax_at(p.cur)?
+        }
+        let cbody = parse_block_body(mut p, true)?
+        handler = Option.Some(CatchClause { param: param, pattern: cpattern, body: cbody })
+    }
+    if word(p.cur, "finally") {
+        advance(mut p, true)?
+        if !punct(p.cur, "{") {
+            syntax_at(p.cur)?
+        }
+        let fbody = parse_block_body(mut p, true)?
+        finalizer = Option.Some(fbody)
+    }
+    if handler.is_none() && finalizer.is_none() {
+        syntax_at(p.cur)?
+    }
+    Stmt.Try { body: body, handler: handler, finalizer: finalizer }
+}
+
+priv fn parse_switch_statement(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, true)?
+    expect_punct(mut p, "(", true)?
+    let discr = parse_expression(mut p)?
+    expect_punct(mut p, ")", false)?
+    expect_punct(mut p, "{", true)?
+    let cases = Vec.new<SwitchCase>()
+    let seen_default = false
+    let running = true
+    while running {
+        if punct(p.cur, "}") {
+            advance(mut p, true)?
+            running = false
+        } else if is_eof(p.cur) {
+            fail .SyntaxError { offset: Token.start(p.cur) }
+        } else if word(p.cur, "case") {
+            advance(mut p, true)?
+            let c = parse_expression(mut p)?
+            expect_punct(mut p, ":", true)?
+            let consequent = Vec.new<Stmt>()
+            while !(punct(p.cur, "}") || word(p.cur, "case") || word(p.cur, "default") || is_eof(p.cur)) {
+                let s = parse_statement(mut p)?
+                consequent.push(s)
+            }
+            cases.push(SwitchCase { condition: Option.Some(c), consequent: consequent })
+        } else if word(p.cur, "default") {
+            if seen_default {
+                syntax_at(p.cur)?
+            }
+            seen_default = true
+            advance(mut p, true)?
+            expect_punct(mut p, ":", true)?
+            let consequent = Vec.new<Stmt>()
+            while !(punct(p.cur, "}") || word(p.cur, "case") || word(p.cur, "default") || is_eof(p.cur)) {
+                let s = parse_statement(mut p)?
+                consequent.push(s)
+            }
+            cases.push(SwitchCase { condition: Option.None, consequent: consequent })
+        } else {
+            syntax_at(p.cur)?
+        }
+    }
+    Stmt.Switch { discriminant: discr, cases: cases }
+}
+
+priv fn parse_function_declaration(mut p: Parser) -> Stmt fails { JsError } {
+    advance(mut p, false)?
+    let name = required_binding_name(p.cur)?
+    advance(mut p, false)?
+    let plist = parse_param_list(mut p)?
+    let body = parse_block_body(mut p, true)?
+    match params_to_simple(plist) {
+        Option.Some(simple) => Stmt.FunctionDeclaration { name: name, params: simple, body: body },
+        Option.None => Stmt.FunctionDeclarationPattern { name: name, params: plist, body: body },
+    }
+}
+
+priv fn parse_function_expression(mut p: Parser) -> Expr fails { JsError } {
+    advance(mut p, false)?
+    let name: Option<str> = match p.cur.kind() {
+        TokenKind.Identifier(n) => {
+            if is_keyword(n) {
+                Option.None
+            } else {
+                advance(mut p, false)?
+                Option.Some(n)
+            }
+        }
+        _ => Option.None,
+    }
+    let plist = parse_param_list(mut p)?
+    let body = parse_block_body(mut p, false)?
+    match params_to_simple(plist) {
+        Option.Some(simple) => Expr.Function { name: name, params: simple, body: body },
+        Option.None => Expr.FunctionPattern { name: name, params: plist, body: body },
+    }
+}
+
+priv fn parse_param_list(mut p: Parser) -> Vec<Param> fails { JsError } {
+    expect_punct(mut p, "(", false)?
+    let params = Vec.new<Param>()
+    if punct(p.cur, ")") {
+        advance(mut p, false)?
+        return params
+    }
+    let running = true
+    while running {
+        if punct(p.cur, "...") {
+            advance(mut p, true)?
+            let pat = parse_binding_pattern(mut p, true, false)?
+            params.push(Param { pattern: pat, rest: true })
+            expect_punct(mut p, ")", false)?
+            return params
+        }
+        let pat = parse_binding_pattern(mut p, true, true)?
+        match pat {
+            Pattern.Identifier(n) => {
+                if n == "let" {
+                    syntax_at(p.cur)?
+                }
+            }
+            _ => (),
+        }
+        params.push(Param { pattern: pat, rest: false })
+        if punct(p.cur, ",") {
+            advance(mut p, false)?
+            if punct(p.cur, ")") {
+                running = false
+            }
+        } else {
+            running = false
+        }
+    }
+    expect_punct(mut p, ")", false)?
+    params
+}
+
+priv fn params_to_simple(params: Vec<Param>) -> Option<Vec<str>> {
+    let out = Vec.new<str>()
+    let i: u64 = 0
+    while i < params.len() {
+        if params[i].rest {
+            return Option.None
+        }
+        match params[i].pattern.clone() {
+            Pattern.Identifier(n) => out.push(n),
+            _ => return Option.None,
+        }
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
+// ---------- expressions ----------
+
+priv fn parse_expression(mut p: Parser) -> Expr fails { JsError } {
+    parse_sequence(mut p, true)?
+}
+
+priv fn parse_sequence(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    let first = parse_assignment(mut p, allow_in)?
+    if !punct(p.cur, ",") {
+        return first
+    }
+    let exprs = Vec.new<Expr>()
+    exprs.push(first)
+    while punct(p.cur, ",") {
+        advance(mut p, true)?
+        let e = parse_assignment(mut p, allow_in)?
+        exprs.push(e)
+    }
+    Expr.Sequence { expressions: exprs }
+}
+
+priv fn parse_assignment(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    enter(mut p)?
+    let e = parse_assignment_inner(mut p, allow_in)?
+    leave(mut p)
+    e
+}
+
+priv fn parse_assignment_inner(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    // Single-parameter arrow: `Identifier => Body`.
+    let maybe_name: Option<str> = match p.cur.kind() {
+        TokenKind.Identifier(n) => {
+            if is_keyword(n) || n == "let" {
+                Option.None
+            } else {
+                Option.Some(n)
+            }
+        }
+        _ => Option.None,
+    }
+    if maybe_name is .Some(name) {
+        if peek_is_punct(mut p, "=>")? && !peek_lt_before(mut p)? {
+            advance(mut p, false)?
+            advance(mut p, true)?
+            let params = Vec.new<Param>()
+            params.push(Param { pattern: Pattern.Identifier(name), rest: false })
+            return parse_arrow_body(mut p, params, allow_in)?
+        }
+    }
+    let left = parse_conditional(mut p, allow_in)?
+    let op = assign_op_text(p.cur)
+    if op != "" {
+        if !is_assignment_target(left) {
+            syntax_at(p.cur)?
+        }
+        advance(mut p, true)?
+        let right = parse_assignment(mut p, allow_in)?
+        return Expr.Assignment { op: op, left: left, right: right }
+    }
+    left
+}
+
+priv fn assign_op_text(t: Token) -> str {
+    match t.kind() {
+        TokenKind.Punctuator(op) => {
+            if op == "=" || op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=" || op == "**=" || op == "<<=" || op == ">>=" || op == ">>>=" || op == "&=" || op == "|=" || op == "^=" || op == "&&=" || op == "||=" || op == "??=" {
+                op
+            } else {
+                ""
+            }
+        }
+        _ => "",
+    }
+}
+
+priv fn parse_conditional(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    let cond = parse_binary(mut p, 1, allow_in)?
+    if punct(p.cur, "?") {
+        advance(mut p, true)?
+        let cons = parse_assignment(mut p, true)?
+        expect_punct(mut p, ":", true)?
+        let alt = parse_assignment(mut p, allow_in)?
+        return Expr.Conditional { condition: cond, consequent: cons, alternate: alt }
+    }
+    cond
+}
+
+priv fn binary_prec(t: Token, allow_in: bool) -> u64 {
+    match t.kind() {
+        TokenKind.Punctuator(op) => {
+            if op == "??" {
+                1
+            } else if op == "||" {
+                2
+            } else if op == "&&" {
+                3
+            } else if op == "|" {
+                4
+            } else if op == "^" {
+                5
+            } else if op == "&" {
+                6
+            } else if op == "==" || op == "!=" || op == "===" || op == "!==" {
+                7
+            } else if op == "<" || op == ">" || op == "<=" || op == ">=" {
+                8
+            } else if op == "<<" || op == ">>" || op == ">>>" {
+                9
+            } else if op == "+" || op == "-" {
+                10
+            } else if op == "*" || op == "/" || op == "%" {
+                11
+            } else if op == "**" {
+                12
+            } else {
+                0
+            }
+        }
+        TokenKind.Identifier(w) => {
+            if w == "instanceof" || (w == "in" && allow_in) {
+                8
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
+}
+
+priv fn binary_op_text(t: Token) -> str {
+    match t.kind() {
+        TokenKind.Punctuator(op) => op,
+        TokenKind.Identifier(w) => w,
+        _ => "",
+    }
+}
+
+priv fn parse_binary(mut p: Parser, min_prec: u64, allow_in: bool) -> Expr fails { JsError } {
+    enter(mut p)?
+    let left = parse_unary(mut p)?
+    let e = left
+    let running = true
+    while running {
+        let prec = binary_prec(p.cur, allow_in)
+        if prec == 0 || prec < min_prec {
+            running = false
+        } else {
+            let op = binary_op_text(p.cur)
+            advance(mut p, true)?
+            let right_min = if op == "**" { prec } else { prec + 1 }
+            let right = parse_binary(mut p, right_min, allow_in)?
+            e = Expr.Binary { op: op, left: e, right: right }
+        }
+    }
+    leave(mut p)
+    e
+}
+
+priv fn parse_unary(mut p: Parser) -> Expr fails { JsError } {
+    enter(mut p)?
+    let e = parse_unary_inner(mut p)?
+    leave(mut p)
+    e
+}
+
+priv fn parse_unary_inner(mut p: Parser) -> Expr fails { JsError } {
+    if word(p.cur, "delete") || word(p.cur, "void") || word(p.cur, "typeof") {
+        let op = word_text(p.cur)
+        advance(mut p, true)?
+        let arg = parse_unary(mut p)?
+        return Expr.Unary { op: op, argument: arg }
+    }
+    if punct(p.cur, "+") || punct(p.cur, "-") || punct(p.cur, "~") || punct(p.cur, "!") {
+        let op = punct_text(p.cur)
+        advance(mut p, true)?
+        let arg = parse_unary(mut p)?
+        return Expr.Unary { op: op, argument: arg }
+    }
+    if punct(p.cur, "++") || punct(p.cur, "--") {
+        let op = punct_text(p.cur)
+        advance(mut p, true)?
+        let arg = parse_unary(mut p)?
+        if !is_assignable(arg) {
+            syntax_at(p.cur)?
+        }
+        return Expr.Update { op: op, prefix: true, argument: arg }
+    }
+    let expr = parse_lhs_expression(mut p)?
+    if (punct(p.cur, "++") || punct(p.cur, "--")) && !Token.line_terminator_before(p.cur) {
+        let op = punct_text(p.cur)
+        if !is_assignable(expr) {
+            syntax_at(p.cur)?
+        }
+        advance(mut p, false)?
+        return Expr.Update { op: op, prefix: false, argument: expr }
+    }
+    expr
+}
+
+priv fn parse_lhs_expression(mut p: Parser) -> Expr fails { JsError } {
+    let base = parse_member_or_new(mut p)?
+    suffix_loop(mut p, base, true)?
+}
+
+priv fn parse_member_or_new(mut p: Parser) -> Expr fails { JsError } {
+    enter(mut p)?
+    let e: Expr = if word(p.cur, "new") {
+        advance(mut p, true)?
+        if punct(p.cur, ".") {
+            // `new.target` is not in the M4a subset.
+            syntax_at(p.cur)?
+        }
+        let callee = parse_member_or_new(mut p)?
+        let args = if punct(p.cur, "(") {
+            parse_arguments(mut p)?
+        } else {
+            Vec.new<Expr>()
+        }
+        let n = Expr.New { callee: callee, arguments: args }
+        suffix_loop(mut p, n, false)?
+    } else {
+        let prim = parse_primary(mut p, true)?
+        suffix_loop(mut p, prim, false)?
+    }
+    leave(mut p)
+    e
+}
+
+priv fn suffix_loop(mut p: Parser, expr: Expr, allow_calls: bool) -> Expr fails { JsError } {
+    let steps = Vec.new<ChainStep>()
+    let has_optional = false
+    let running = true
+    while running {
+        if punct(p.cur, ".") {
+            advance(mut p, false)?
+            let name = required_property_name(p.cur)?
+            advance(mut p, false)?
+            steps.push(ChainStep.Member { property: PropertyKey.Identifier(name), optional: false })
+        } else if punct(p.cur, "[") {
+            advance(mut p, true)?
+            let idx = parse_expression(mut p)?
+            expect_punct(mut p, "]", false)?
+            steps.push(ChainStep.Member { property: PropertyKey.Computed(idx), optional: false })
+        } else if allow_calls && punct(p.cur, "(") {
+            let args = parse_arguments(mut p)?
+            steps.push(ChainStep.Call { arguments: args, optional: false })
+        } else if allow_calls && punct(p.cur, "?.") {
+            has_optional = true
+            advance(mut p, false)?
+            if punct(p.cur, "(") {
+                let args = parse_arguments(mut p)?
+                steps.push(ChainStep.Call { arguments: args, optional: true })
+            } else if punct(p.cur, "[") {
+                advance(mut p, true)?
+                let idx = parse_expression(mut p)?
+                expect_punct(mut p, "]", false)?
+                steps.push(ChainStep.Member { property: PropertyKey.Computed(idx), optional: true })
+            } else {
+                let name = required_property_name(p.cur)?
+                advance(mut p, false)?
+                steps.push(ChainStep.Member { property: PropertyKey.Identifier(name), optional: true })
+            }
+        } else {
+            running = false
+        }
+    }
+    if has_optional {
+        return Expr.Chain { base: expr.clone(), steps: steps }
+    }
+    let mut_e = expr.clone()
+    for step in steps {
+        match step.clone() {
+            ChainStep.Member { property, optional: _ } => {
+                mut_e = Expr.Member { object: mut_e.clone(), property: property.clone(), optional: false }
+            }
+            ChainStep.Call { arguments, optional: _ } => {
+                mut_e = Expr.Call { callee: mut_e.clone(), arguments: arguments.clone(), optional: false }
+            }
+        }
+    }
+    mut_e
+}
+
+priv fn parse_arguments(mut p: Parser) -> Vec<Expr> fails { JsError } {
+    expect_punct(mut p, "(", true)?
+    let args = Vec.new<Expr>()
+    if punct(p.cur, ")") {
+        advance(mut p, false)?
+        return args
+    }
+    let running = true
+    while running {
+        let a = if punct(p.cur, "...") {
+            advance(mut p, true)?
+            Expr.Spread(parse_assignment(mut p, true)?)
+        } else {
+            parse_assignment(mut p, true)?
+        }
+        args.push(a)
+        if punct(p.cur, ",") {
+            advance(mut p, true)?
+            if punct(p.cur, ")") {
+                running = false
+            }
+        } else {
+            running = false
+        }
+    }
+    expect_punct(mut p, ")", false)?
+    args
+}
+
+priv fn validate_regex_flags(flags: str, at: u64) -> () fails { JsError } {
+    let data = std.bytes.of_str(flags)
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        let ok = b == 100 || b == 103 || b == 105 || b == 109 || b == 115 || b == 117 || b == 118 || b == 121
+        if !ok {
+            fail .SyntaxError { offset: at }
+        }
+        let j: u64 = 0
+        while j < i {
+            if data[j] == b {
+                fail .SyntaxError { offset: at }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    if flags.contains("u") && flags.contains("v") {
+        fail .SyntaxError { offset: at }
+    }
+}
+
+priv fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    let k = p.cur.kind()
+    match k {
+        TokenKind.Number { value, raw: _ } => {
+            advance(mut p, false)?
+            Expr.Number(value)
+        }
+        TokenKind.String(s) => {
+            advance(mut p, false)?
+            Expr.String(s)
+        }
+        TokenKind.RegExp { pattern, flags } => {
+            validate_regex_flags(flags, Token.start(p.cur))?
+            advance(mut p, false)?
+            Expr.RegExp { pattern: pattern, flags: flags }
+        }
+        TokenKind.TemplateNoSubstitution { raw, cooked } => {
+            if cooked.is_none() {
+                fail .SyntaxError { offset: Token.start(p.cur) }
+            }
+            let quasis = Vec.new<TemplateElement>()
+            quasis.push(TemplateElement { raw: raw, cooked: cooked })
+            advance(mut p, false)?
+            Expr.Template { quasis: quasis, expressions: Vec.new<Expr>() }
+        }
+        TokenKind.TemplateHead { raw, cooked } => {
+            if cooked.is_none() {
+                fail .SyntaxError { offset: Token.start(p.cur) }
+            }
+            parse_template(mut p, raw, cooked)?
+        }
+        TokenKind.Identifier(name) => parse_identifier_primary(mut p, name)?
+        TokenKind.Punctuator(s) => {
+            if s == "(" {
+                parse_paren_or_arrow(mut p, allow_in)?
+            } else if s == "[" {
+                parse_array_literal(mut p)?
+            } else if s == "{" {
+                parse_object_literal(mut p)?
+            } else {
+                syntax_at(p.cur)?
+                Expr.Null
+            }
+        }
+        _ => {
+            syntax_at(p.cur)?
+            Expr.Null
+        }
+    }
+}
+
+priv fn parse_identifier_primary(mut p: Parser, name: str) -> Expr fails { JsError } {
+    if name == "true" {
+        advance(mut p, false)?
+        return Expr.Boolean(true)
+    }
+    if name == "false" {
+        advance(mut p, false)?
+        return Expr.Boolean(false)
+    }
+    if name == "null" {
+        advance(mut p, false)?
+        return Expr.Null
+    }
+    if name == "this" {
+        advance(mut p, false)?
+        return Expr.This
+    }
+    if name == "function" {
+        return parse_function_expression(mut p)?
+    }
+    if is_keyword(name) {
+        syntax_at(p.cur)?
+    }
+    advance(mut p, false)?
+    Expr.Identifier(name.clone())
+}
+
+priv fn parse_template(mut p: Parser, head_raw: str, head_cooked: Option<str>) -> Expr fails { JsError } {
+    let quasis = Vec.new<TemplateElement>()
+    let exprs = Vec.new<Expr>()
+    quasis.push(TemplateElement { raw: head_raw.clone(), cooked: head_cooked.clone() })
+    advance(mut p, true)?
+    let running = true
+    while running {
+        let e = parse_expression(mut p)?
+        exprs.push(e)
+        let k = p.cur.kind()
+        match k {
+            TokenKind.TemplateMiddle { raw, cooked } => {
+                if cooked.is_none() {
+                    fail .SyntaxError { offset: Token.start(p.cur) }
+                }
+                quasis.push(TemplateElement { raw: raw, cooked: cooked })
+                advance(mut p, true)?
+            }
+            TokenKind.TemplateTail { raw, cooked } => {
+                if cooked.is_none() {
+                    fail .SyntaxError { offset: Token.start(p.cur) }
+                }
+                quasis.push(TemplateElement { raw: raw, cooked: cooked })
+                advance(mut p, false)?
+                running = false
+            }
+            _ => {
+                syntax_at(p.cur)?
+                running = false
+            }
+        }
+    }
+    Expr.Template { quasis: quasis, expressions: exprs }
+}
+
+priv fn parse_array_literal(mut p: Parser) -> Expr fails { JsError } {
+    advance(mut p, true)?
+    let elements = Vec.new<ArrayElement>()
+    while !punct(p.cur, "]") {
+        if is_eof(p.cur) {
+            syntax_at(p.cur)?
+        }
+        if punct(p.cur, ",") {
+            elements.push(ArrayElement.Hole)
+            advance(mut p, true)?
+        } else {
+            let e = if punct(p.cur, "...") {
+                advance(mut p, true)?
+                Expr.Spread(parse_assignment(mut p, true)?)
+            } else {
+                parse_assignment(mut p, true)?
+            }
+            elements.push(ArrayElement.Expr(e))
+            if punct(p.cur, ",") {
+                advance(mut p, true)?
+            } else {
+                break
+            }
+        }
+    }
+    expect_punct(mut p, "]", false)?
+    Expr.Array { elements: elements }
+}
+
+priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
+    advance(mut p, true)?
+    let props = Vec.new<ObjectProperty>()
+    while !punct(p.cur, "}") {
+        if is_eof(p.cur) {
+            syntax_at(p.cur)?
+        }
+        if punct(p.cur, "...") {
+            advance(mut p, true)?
+            let sp = parse_assignment(mut p, true)?
+            props.push(ObjectProperty { key: PropertyKey.Identifier(""), value: Expr.Spread(sp), shorthand: false })
+            if punct(p.cur, ",") {
+                advance(mut p, true)?
+            } else {
+                break
+            }
+            continue
+        }
+        let shorthand_name: Option<str> = Option.None
+        let key: PropertyKey = if punct(p.cur, "[") {
+            advance(mut p, true)?
+            let ke = parse_assignment(mut p, true)?
+            expect_punct(mut p, "]", false)?
+            PropertyKey.Computed(ke)
+        } else {
+            let k = p.cur.kind()
+            match k {
+                TokenKind.String(s) => {
+                    advance(mut p, false)?
+                    PropertyKey.String(s)
+                }
+                TokenKind.Number { value: _, raw } => {
+                    advance(mut p, false)?
+                    PropertyKey.Number(raw)
+                }
+                TokenKind.Identifier(n) => {
+                    advance(mut p, false)?
+                    shorthand_name = Option.Some(n.clone())
+                    PropertyKey.Identifier(n)
+                }
+                _ => {
+                    syntax_at(p.cur)?
+                    PropertyKey.String("")
+                }
+            }
+        }
+        if punct(p.cur, "(") {
+            let plist = parse_param_list(mut p)?
+            let body = parse_block_body(mut p, false)?
+            let method_val = match params_to_simple(plist) {
+                Option.Some(simple) => Expr.Function { name: Option.None, params: simple, body: body },
+                Option.None => Expr.FunctionPattern { name: Option.None, params: plist, body: body },
+            }
+            props.push(ObjectProperty {
+                key: key,
+                value: method_val,
+                shorthand: false,
+            })
+        } else if punct(p.cur, ":") {
+            advance(mut p, true)?
+            let v = parse_assignment(mut p, true)?
+            props.push(ObjectProperty { key: key, value: v, shorthand: false })
+        } else if shorthand_name is .Some(sname) {
+            if punct(p.cur, "=") {
+                advance(mut p, true)?
+                let dv = parse_assignment(mut p, true)?
+                let av = Expr.Assignment { op: "=", left: Expr.Identifier(sname.clone()), right: dv }
+                props.push(ObjectProperty { key: key, value: av, shorthand: true })
+            } else {
+                if !(punct(p.cur, ",") || punct(p.cur, "}")) {
+                    syntax_at(p.cur)?
+                }
+                props.push(ObjectProperty { key: key, value: Expr.Identifier(sname), shorthand: true })
+            }
+        } else {
+            syntax_at(p.cur)?
+        }
+        if punct(p.cur, ",") {
+            advance(mut p, true)?
+        } else {
+            break
+        }
+    }
+    expect_punct(mut p, "}", false)?
+    Expr.Object { properties: props }
+}
+
+priv fn exprs_to_params(exprs: Vec<Expr>) -> Option<Vec<Param>> {
+    let out = Vec.new<Param>()
+    let i: u64 = 0
+    while i < exprs.len() {
+        match expr_to_pattern(exprs[i].clone()) {
+            Option.Some(pat) => out.push(Param { pattern: pat, rest: false }),
+            Option.None => return Option.None,
+        }
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
+priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    let start = Token.start(p.cur)
+    advance(mut p, true)?
+    if punct(p.cur, ")") {
+        advance(mut p, false)?
+        if !(punct(p.cur, "=>") && !Token.line_terminator_before(p.cur)) {
+            fail .SyntaxError { offset: start }
+        }
+        advance(mut p, true)?
+        let params = Vec.new<Param>()
+        return parse_arrow_body(mut p, params, allow_in)?
+    }
+    let exprs = Vec.new<Expr>()
+    let trailing_comma = false
+    let rest_param: Option<Param> = Option.None
+    let running = true
+    while running {
+        if punct(p.cur, "...") {
+            advance(mut p, true)?
+            let pat = parse_binding_pattern(mut p, true, false)?
+            rest_param = Option.Some(Param { pattern: pat, rest: true })
+            running = false
+            break
+        }
+        let e = parse_assignment(mut p, true)?
+        exprs.push(e)
+        if punct(p.cur, ",") {
+            advance(mut p, true)?
+            if punct(p.cur, ")") {
+                trailing_comma = true
+                running = false
+            }
+        } else {
+            running = false
+        }
+    }
+    expect_punct(mut p, ")", false)?
+    if punct(p.cur, "=>") && !Token.line_terminator_before(p.cur) {
+        let params = Vec.new<Param>()
+        let converted = exprs_to_params(exprs)
+        let base_params = match converted {
+            Option.Some(ps) => ps,
+            Option.None => fail .SyntaxError { offset: start },
+        }
+        for pp in base_params {
+            params.push(pp.clone())
+        }
+        match rest_param {
+            Option.Some(rp) => params.push(rp),
+            Option.None => (),
+        }
+        advance(mut p, true)?
+        return parse_arrow_body(mut p, params, allow_in)?
+    }
+    if trailing_comma || rest_param.is_some() {
+        fail .SyntaxError { offset: start }
+    }
+    if exprs.len() == 1 {
+        match try exprs.pop() {
+            Result.Ok(e) => return e,
+            Result.Err(_) => fail .SyntaxError { offset: start },
+        }
+    }
+    Expr.Sequence { expressions: exprs }
+}
+
+priv fn parse_arrow_body(mut p: Parser, params: Vec<Param>, allow_in: bool) -> Expr fails { JsError } {
+    let body: ArrowBody = if punct(p.cur, "{") {
+        let stmts = parse_block_body(mut p, false)?
+        ArrowBody.Block(stmts)
+    } else {
+        let e = parse_assignment(mut p, allow_in)?
+        ArrowBody.Expression(e)
+    }
+    match params_to_simple(params) {
+        Option.Some(simple) => Expr.Arrow { params: simple, body: body },
+        Option.None => Expr.ArrowPattern { params: params.clone(), body: body },
+    }
+}
+
+// ---------- benchmark ----------
+
+pub fn bench_parse_js(mut b: std.perf.Bencher) -> u64 {
+    let src = r#"function fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); } const s = `hi ${fib(10)}`; let total = 0; for (let i = 0; i < 10; i++) { total += fib(i); } const re = /ab+c/gi;"#
+    let acc: u64 = 0
+    while b.step() {
+        let parsed: Option<Script> = try parse_script(src)
+        match parsed {
+            Option.Some(s) => acc = acc.wrapping_add(s.len()),
+            Option.None => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}
+
+// ---------- tests ----------
+
+priv fn is_syntax_error(src: str) -> bool {
+    let r: Option<Script> = try parse_script(src)
+    r.is_none()
+}
+
+test "parser empty program, semicolons, hashbang, source bytes" {
+    let s = parse_script("")?
+    assert s.len() == 0
+    assert s.source_bytes() == 0
+    let s2 = parse_script(";;;")?
+    assert s2.len() == 3
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Empty => assert true,
+        _ => assert false,
+    }
+    let s3 = parse_script("#!/usr/bin/env js\nlet x = 1")?
+    assert s3.len() == 1
+    assert s3.source_bytes() == 27
+}
+
+test "parser variable declarations var let const" {
+    let s = parse_script("var a = 1, b; let c = a + b; const d = 'x';")?
+    assert s.len() == 3
+    let body = s.body()
+    match body[0] {
+        Stmt.Variable { kind, declarations } => {
+            assert kind == "var"
+            assert declarations.len() == 2
+            assert declarations[0].name == "a"
+            assert declarations[0].init.is_some()
+            assert declarations[1].name == "b"
+            assert declarations[1].init.is_none()
+        }
+        _ => assert false,
+    }
+    match body[1] {
+        Stmt.Variable { kind, declarations } => {
+            assert kind == "let"
+            assert declarations.len() == 1
+            assert declarations[0].name == "c"
+        }
+        _ => assert false,
+    }
+    match body[2] {
+        Stmt.Variable { kind, declarations } => {
+            assert kind == "const"
+            assert declarations[0].name == "d"
+        }
+        _ => assert false,
+    }
+    assert is_syntax_error("const x;")
+    assert is_syntax_error("let let = 1;")
+    assert is_syntax_error("var = 1")
+    // legacy `let` used as a sloppy identifier expression
+    let legacy = parse_script("let = 2")?
+    assert legacy.len() == 1
+}
+
+test "parser precedence and associativity" {
+    let s = parse_script("1 + 2 * 3;")?
+    let body = s.body()
+    match body[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Binary { op, left, right } => {
+                assert op == "+"
+                match left {
+                    Expr.Number(v) => assert v == 1.0,
+                    _ => assert false,
+                }
+                match right {
+                    Expr.Binary { op, left: _, right: _ } => assert op == "*",
+                    _ => assert false,
+                }
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // Assignment is right-associative.
+    let s2 = parse_script("a = b = 1;")?
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Assignment { op, left: _, right } => {
+                assert op == "="
+                match right {
+                    Expr.Assignment { op: _, left: _, right: _ } => assert true,
+                    _ => assert false,
+                }
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // Relational binds tighter than equality.
+    let s3 = parse_script("1 < 2 == true;")?
+    let b3 = s3.body()
+    match b3[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Binary { op, left, right } => {
+                assert op == "=="
+                match left {
+                    Expr.Binary { op, left: _, right: _ } => assert op == "<",
+                    _ => assert false,
+                }
+                match right {
+                    Expr.Boolean(v) => assert v,
+                    _ => assert false,
+                }
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // Conditional chains to the right; sequence collects comma operands.
+    let s4 = parse_script("a ? b : c ? d : e;")?
+    let b4 = s4.body()
+    match b4[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Conditional { condition: _, consequent: _, alternate } => match alternate {
+                Expr.Conditional { condition: _, consequent: _, alternate: _ } => assert true,
+                _ => assert false,
+            },
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    let s5 = parse_script("a, b, c;")?
+    let b5 = s5.body()
+    match b5[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Sequence { expressions } => assert expressions.len() == 3,
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // ** is right-associative and cannot take an unparenthesised unary LHS.
+    let s6 = parse_script("x ** y ** z;")?
+    let b6 = s6.body()
+    match b6[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Binary { op, left: _, right } => {
+                assert op == "**"
+                match right {
+                    Expr.Binary { op, left: _, right: _ } => assert op == "**",
+                    _ => assert false,
+                }
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    let ok = parse_script("(-x) ** 2;")?
+    assert ok.len() == 1
+}
+
+test "parser automatic semicolon insertion" {
+    let s = parse_script("a\nb\nc")?
+    assert s.len() == 3
+    // No ASI when the next token can continue the expression.
+    let s2 = parse_script("x\n- 1")?
+    assert s2.len() == 1
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Binary { op, left: _, right: _ } => assert op == "-",
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // return is a restricted production.
+    let s3 = parse_script("function f() {\n return\n 1\n}\nx")?
+    assert s3.len() == 2
+    let b3 = s3.body()
+    match b3[0] {
+        Stmt.FunctionDeclaration { name, params: _, body } => {
+            assert name == "f"
+            assert body.len() == 2
+            match body[0] {
+                Stmt.Return { argument } => assert argument.is_none(),
+                _ => assert false,
+            }
+            match body[1] {
+                Stmt.Expression { expr } => match expr {
+                    Expr.Number(v) => assert v == 1.0,
+                    _ => assert false,
+                },
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    // throw cannot cross a line terminator.
+    assert is_syntax_error("throw\n1")
+    // Postfix ++ cannot cross a line terminator; prefix ++ starts a statement.
+    let s4 = parse_script("a = 1\n++b")?
+    assert s4.len() == 2
+    let b4 = s4.body()
+    match b4[1] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Update { op, prefix, argument: _ } => {
+                assert op == "++"
+                assert prefix
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // do-while gets an inserted semicolon even without a newline.
+    let s5 = parse_script("do x(); while (y) z()")?
+    assert s5.len() == 2
+    let b5 = s5.body()
+    match b5[0] {
+        Stmt.DoWhile { body: _, condition: _ } => assert true,
+        _ => assert false,
+    }
+    match b5[1] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Call { callee: _, arguments: _, optional: _ } => assert true,
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    // if/else with a newline before else.
+    let s6 = parse_script("if (a)\n b\nelse c")?
+    assert s6.len() == 1
+    let b6 = s6.body()
+    match b6[0] {
+        Stmt.If { condition: _, consequent: _, alternate } => assert alternate.is_some(),
+        _ => assert false,
+    }
+    // ASI before `}`.
+    let s7 = parse_script("function g() { return }")?
+    assert s7.len() == 1
+}
+
+test "parser functions, arrows, parameters" {
+    let s = parse_script("function add(a, b,) { return a + b; }")?
+    let body = s.body()
+    match body[0] {
+        Stmt.FunctionDeclaration { name, params, body: fbody } => {
+            assert name == "add"
+            assert params.len() == 2
+            assert params[0] == "a"
+            assert params[1] == "b"
+            assert fbody.len() == 1
+        }
+        _ => assert false,
+    }
+    let s2 = parse_script("const f = function named(x) { return x; };")?
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Variable { kind: _, declarations } => {
+            let init = declarations[0].init
+            match init {
+                Option.Some(expr) => match expr {
+                    Expr.Function { name, params, body: _ } => {
+                        assert name == Option.Some("named")
+                        assert params.len() == 1
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let s3 = parse_script("let g = x => x * 2; let h = (a, b) => { return a - b; }; let k = () => /re/.test('x');")?
+    let b3 = s3.body()
+    match b3[0] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.Arrow { params, body } => {
+                        assert params.len() == 1
+                        match body {
+                            ArrowBody.Expression(_) => assert true,
+                            _ => assert false,
+                        }
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    match b3[1] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.Arrow { params, body } => {
+                        assert params.len() == 2
+                        match body {
+                            ArrowBody.Block(stmts) => assert stmts.len() == 1,
+                            _ => assert false,
+                        }
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    match b3[2] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.Arrow { params, body } => {
+                        assert params.is_empty()
+                        match body {
+                            ArrowBody.Expression(inner) => match inner {
+                                Expr.Call { callee: _, arguments: _, optional: _ } => assert true,
+                                _ => assert false,
+                            },
+                            _ => assert false,
+                        }
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    assert is_syntax_error("(a, 1) => a")
+    assert is_syntax_error("(a)\n=> a")
+    assert is_syntax_error("(a,)")
+    assert is_syntax_error("function (x) {}")
+}
+
+test "parser control flow and labels" {
+    let src = "if (a) b(); else c(); while (x) x--; do { y(); } while (z); for (let i = 0; i < 3; i++) f(i); for (const k in obj) g(k); for (x of list) h(x);"
+    let s = parse_script(src)?
+    assert s.len() == 6
+    let body = s.body()
+    match body[3] {
+        Stmt.For { init, condition, update, body: _ } => {
+            assert init.is_some()
+            assert condition.is_some()
+            assert update.is_some()
+            match init {
+                Option.Some(ForInit.Variable { kind, declarations }) => {
+                    assert kind == "let"
+                    assert declarations.len() == 1
+                }
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    match body[4] {
+        Stmt.ForIn { left, right: _, body: _ } => match left {
+            ForHead.Variable { kind, name } => {
+                assert kind == "const"
+                assert name == "k"
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    match body[5] {
+        Stmt.ForOf { left, right: _, body: _ } => match left {
+            ForHead.Target(expr) => match expr {
+                Expr.Identifier(name) => assert name == "x",
+                _ => assert false,
+            },
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    let s2 = parse_script("outer: for (;;) { break outer; continue outer; }")?
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Labeled { label, body: inner } => {
+            assert label == "outer"
+            match inner {
+                Stmt.For { init, condition, update, body: loop_body } => {
+                    assert init.is_none()
+                    assert condition.is_none()
+                    assert update.is_none()
+                    match loop_body {
+                        Stmt.Block { body: fbody } => {
+                            assert fbody.len() == 2
+                            match fbody[0] {
+                                Stmt.Break { label } => assert label == Option.Some("outer"),
+                                _ => assert false,
+                            }
+                            match fbody[1] {
+                                Stmt.Continue { label } => assert label == Option.Some("outer"),
+                                _ => assert false,
+                            }
+                        }
+                        _ => assert false,
+                    }
+                }
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    assert is_syntax_error("for (var a, b in obj) {}")
+    assert is_syntax_error("for (const x = 1 in obj) {}")
+}
+
+test "parser try catch switch debugger" {
+    let s = parse_script("try { a(); } catch (e) { b(e); } finally { c(); }")?
+    let body = s.body()
+    match body[0] {
+        Stmt.Try { body: tbody, handler, finalizer } => {
+            assert tbody.len() == 1
+            match handler {
+                Option.Some(h) => {
+                    assert h.param == Option.Some("e")
+                    assert h.body.len() == 1
+                }
+                Option.None => assert false,
+            }
+            match finalizer {
+                Option.Some(f) => assert f.len() == 1,
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let s2 = parse_script("try { } catch { }")?
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Try { body: _, handler, finalizer } => {
+            match handler {
+                Option.Some(h) => assert h.param.is_none(),
+                Option.None => assert false,
+            }
+            assert finalizer.is_none()
+        }
+        _ => assert false,
+    }
+    assert is_syntax_error("try { }")
+    let s3 = parse_script("switch (x) { case 1: a(); break; case 2: default: b(); }")?
+    let b3 = s3.body()
+    match b3[0] {
+        Stmt.Switch { discriminant: _, cases } => {
+            assert cases.len() == 3
+            assert cases[0].condition.is_some()
+            assert cases[1].condition.is_some()
+            match cases[1] {
+                SwitchCase { condition: _, consequent } => assert consequent.is_empty(),
+            }
+            assert cases[2].condition.is_none()
+        }
+        _ => assert false,
+    }
+    let s4 = parse_script("debugger;")?
+    assert s4.len() == 1
+    let b4 = s4.body()
+    match b4[0] {
+        Stmt.Debugger => assert true,
+        _ => assert false,
+    }
+    assert is_syntax_error("switch (x) { default: ; default: ; }")
+}
+
+test "parser objects arrays members new optional chain" {
+    let s = parse_script("let o = { a: 1, b, 'c': 2, [k]: 3, m(x) { return x; } };")?
+    let body = s.body()
+    match body[0] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.Object { properties } => {
+                        assert properties.len() == 5
+                        assert properties[0].shorthand == false
+                        assert properties[1].shorthand == true
+                        match properties[1].value {
+                            Expr.Identifier(n) => assert n == "b",
+                            _ => assert false,
+                        }
+                        match properties[3].key {
+                            PropertyKey.Computed(_) => assert true,
+                            _ => assert false,
+                        }
+                        match properties[4].value {
+                            Expr.Function { name: _, params, body: _ } => assert params.len() == 1,
+                            _ => assert false,
+                        }
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let s2 = parse_script("let arr = [1, , 3,];")?
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.Array { elements } => {
+                        assert elements.len() == 3
+                        match elements[1] {
+                            ArrayElement.Hole => assert true,
+                            _ => assert false,
+                        }
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let s3 = parse_script("new Foo(1).bar();")?
+    let b3 = s3.body()
+    match b3[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Call { callee, arguments, optional } => {
+                assert arguments.is_empty()
+                assert !optional
+                match callee {
+                    Expr.Member { object, property, optional } => {
+                        assert !optional
+                        match object {
+                            Expr.New { callee: _, arguments } => assert arguments.len() == 1,
+                            _ => assert false,
+                        }
+                        match property {
+                            PropertyKey.Identifier(n) => assert n == "bar",
+                            _ => assert false,
+                        }
+                    }
+                    _ => assert false,
+                }
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    let s4 = parse_script("a?.b.c(1,);")?
+    let b4 = s4.body()
+    match b4[0] {
+        Stmt.Expression { expr } => match expr {
+            Expr.Chain { base: _, steps } => {
+                assert steps.len() == 3
+                match steps[0] {
+                    ChainStep.Member { property: _, optional } => assert optional,
+                    _ => assert false,
+                }
+                match steps[1] {
+                    ChainStep.Member { property: _, optional } => assert !optional,
+                    _ => assert false,
+                }
+                match steps[2] {
+                    ChainStep.Call { arguments, optional } => {
+                        assert arguments.len() == 1
+                        assert !optional
+                    }
+                    _ => assert false,
+                }
+            }
+            _ => assert false,
+        },
+        _ => assert false,
+    }
+    assert is_syntax_error("a?.b = 1")
+    assert is_syntax_error("new.target")
+    assert is_syntax_error("let o = { a: };")
+    assert is_syntax_error("let a = [1 2];")
+}
+
+test "parser templates and regex versus division" {
+    let s = parse_script(r#"let t = `a${x + `b${y}c`}d`;"#)?
+    let body = s.body()
+    match body[0] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.Template { quasis, expressions } => {
+                        assert quasis.len() == 2
+                        assert expressions.len() == 1
+                        match expressions[0] {
+                            Expr.Binary { op, left: _, right } => {
+                                assert op == "+"
+                                match right {
+                                    Expr.Template { quasis: iq, expressions: ie } => {
+                                        assert iq.len() == 2
+                                        assert ie.len() == 1
+                                    }
+                                    _ => assert false,
+                                }
+                            }
+                            _ => assert false,
+                        }
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let s2 = parse_script("const re = /ab+c/gi; let d = a / b / c;")?
+    let b2 = s2.body()
+    match b2[0] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.RegExp { pattern, flags } => {
+                        assert pattern == "ab+c"
+                        assert flags == "gi"
+                    }
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    match b2[1] {
+        Stmt.Variable { kind: _, declarations } => {
+            match declarations[0].init {
+                Option.Some(expr) => match expr {
+                    Expr.Binary { op, left: _, right: _ } => assert op == "/",
+                    _ => assert false,
+                },
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let s3 = parse_script("function f() { return /x/g; }")?
+    assert s3.len() == 1
+    let s4 = parse_script("a / b")?
+    assert s4.len() == 1
+    assert is_syntax_error("let re = /x/gg;")
+    assert is_syntax_error("let re = /x/uv;")
+    assert is_syntax_error("let re = /x/q;")
+    assert is_syntax_error("`abc")
+    assert is_syntax_error(r#"`\xZZ`"#)
+    assert is_syntax_error(r#"`a${x}\xZZ`"#)
+}
+
+test "parser errors carry offsets, limits and depth" {
+    let bad_offset: u64 = 0
+    match try parse_script("var x = ;") {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            JsError.SyntaxError { offset } => bad_offset = offset,
+            _ => assert false,
+        },
+    }
+    assert bad_offset == 8
+    let src_limit: u64 = 0
+    match try parse_script_with_limit("let x = 1;", 4, 10) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            JsError.ResourceLimit { kind, limit } => {
+                if kind == "source" {
+                    src_limit = limit
+                }
+            }
+            _ => assert false,
+        },
+    }
+    assert src_limit == 4
+    let stack_limit: u64 = 0
+    let nested = "((((((((((((((((((((1))))))))))))))))))))"
+    match try parse_script_with_limit(nested, 1000, 12) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            JsError.ResourceLimit { kind, limit } => {
+                if kind == "stack" {
+                    stack_limit = limit
+                }
+            }
+            _ => assert false,
+        },
+    }
+    assert stack_limit == 12
+    assert is_syntax_error("function f( { }")
+    assert is_syntax_error("if (a) {")
+    assert is_syntax_error("else x;")
+    assert is_syntax_error("let x = {;")
+    assert is_syntax_error("1 +")
+    assert is_syntax_error("debugger let")
+    assert is_syntax_error("'unterminated")
+}

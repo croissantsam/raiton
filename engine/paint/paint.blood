@@ -1,0 +1,578 @@
+namespace raiton.paint
+
+// Paint: display-list generation from the layout box tree (CSS 2.1
+// §9.4 painting order subset), instruction §9. Emits a flat list of
+// filled rects (backgrounds/border edges) and text runs in paint
+// order. Rasterization is an SVG serialization stub behind the same
+// display-list interface; a real raster/GPU backend arrives with the
+// compositor (M6).
+//
+// Scope (CONTRACT.md): backgrounds (border-box), border edges
+// (square corners — horizontal edges span full width), text runs with
+// computed color/font-size. No images, gradients, opacity, clipping
+// stacks, or stacking contexts (normal flow only). Damage tracking
+// is geometry-only: it diffs box rects between two trees.
+
+pub enum PaintItem {
+    Fill { rect: raiton.layout.Rect, color: str },
+    Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64 },
+}
+
+pub struct DisplayList {
+    items: Vec<PaintItem>,
+}
+
+pub fn DisplayList.len(list: DisplayList) -> u64 {
+    list.items.len()
+}
+
+priv fn style_text(styles: raiton.style.ComputedStyles, el: u64, prop: str) -> str {
+    match styles.get_text(el, prop) {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+}
+
+priv fn lower_text(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn trim_text(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn parse_px_int(text: str) -> i64 {
+    let b = std.bytes.of_str(lower_text(trim_text(text)))
+    let i: u64 = 0
+    let sign: i64 = 1
+    if i < b.len() && (b[i] == 43 || b[i] == 45) {
+        if b[i] == 45 {
+            sign = -1
+        }
+        i = i + 1
+    }
+    let v: i64 = 0
+    while i < b.len() && b[i] >= 48 && b[i] <= 57 {
+        v = v * 10 + (b[i] - 48).to_i64()
+        i = i + 1
+    }
+    sign * v
+}
+
+// Minimal font-size resolution for paint records (mirrors the layout
+// stub table; style computed values are specified values here).
+priv fn font_px(styles: raiton.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_text(style_text(styles, el, "font-size")))
+    if raw == "xx-small" {
+        return 9
+    }
+    if raw == "x-small" {
+        return 10
+    }
+    if raw == "small" {
+        return 13
+    }
+    if raw == "large" {
+        return 18
+    }
+    if raw == "x-large" {
+        return 24
+    }
+    if raw == "xx-large" {
+        return 32
+    }
+    if raw.ends_with("px") {
+        return parse_px_int(raw)
+    }
+    if raw.ends_with("em") {
+        return parse_px_int(raw) * 16 / 1
+    }
+    let v = parse_px_int(raw)
+    if v == 0 {
+        16
+    } else {
+        v
+    }
+}
+
+priv fn border_used_width(styles: raiton.style.ComputedStyles, el: u64, side: str) -> i64 {
+    let style_prop = match side {
+        "top" => "border-top-style",
+        "right" => "border-right-style",
+        "bottom" => "border-bottom-style",
+        _ => "border-left-style",
+    }
+    let bstyle = lower_text(trim_text(style_text(styles, el, style_prop)))
+    if bstyle == "none" || bstyle == "hidden" || bstyle.is_empty() {
+        return 0
+    }
+    let width_prop = match side {
+        "top" => "border-top-width",
+        "right" => "border-right-width",
+        "bottom" => "border-bottom-width",
+        _ => "border-left-width",
+    }
+    let text = lower_text(trim_text(style_text(styles, el, width_prop)))
+    if text == "thin" {
+        return 1
+    }
+    if text == "thick" {
+        return 5
+    }
+    if text == "medium" || text.is_empty() {
+        return 3
+    }
+    parse_px_int(text)
+}
+
+priv fn border_color(styles: raiton.style.ComputedStyles, el: u64, side: str) -> str {
+    let color_prop = match side {
+        "top" => "border-top-color",
+        "right" => "border-right-color",
+        "bottom" => "border-bottom-color",
+        _ => "border-left-color",
+    }
+    let text = style_text(styles, el, color_prop)
+    if lower_text(trim_text(text)) == "currentcolor" {
+        style_text(styles, el, "color")
+    } else {
+        text
+    }
+}
+
+priv fn paint_box(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, id: u64, context_el: Option<u64>, mut items: Vec<PaintItem>) {
+    let b = tree.boxes[id].clone()
+    let el: Option<u64> = match b.element {
+        Option.Some(e) => Option.Some(e),
+        Option.None => context_el,
+    }
+    match b.kind {
+        raiton.layout.BoxKind.Text => {
+            if trim_text(b.text) != "" {
+                let owner = match el {
+                    Option.Some(e) => e,
+                    Option.None => doc.root(),
+                }
+                let color = style_text(styles, owner, "color")
+                let fsize = font_px(styles, owner)
+                items.push(PaintItem.Text { rect: b.rect, text: b.text.clone(), color: color, font_size: fsize })
+            }
+        }
+        _ => {
+            match b.element {
+                Option.Some(e) => {
+                    let bg = style_text(styles, e, "background-color")
+                    if bg != "" && lower_text(trim_text(bg)) != "transparent" {
+                        items.push(PaintItem.Fill { rect: b.rect, color: bg })
+                    }
+                    let bt = border_used_width(styles, e, "top")
+                    let br = border_used_width(styles, e, "right")
+                    let bb = border_used_width(styles, e, "bottom")
+                    let bl = border_used_width(styles, e, "left")
+                    let r = b.rect
+                    if bt > 0 {
+                        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y, width: r.width, height: bt }, color: border_color(styles, e, "top") })
+                    }
+                    if bb > 0 {
+                        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + r.height - bb, width: r.width, height: bb }, color: border_color(styles, e, "bottom") })
+                    }
+                    if bl > 0 {
+                        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + bt, width: bl, height: r.height - bt - bb }, color: border_color(styles, e, "left") })
+                    }
+                    if br > 0 {
+                        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x + r.width - br, y: r.y + bt, width: br, height: r.height - bt - bb }, color: border_color(styles, e, "right") })
+                    }
+                }
+                Option.None => {}
+            }
+            let ci = 0
+            while ci < b.children.len() {
+                paint_box(tree, doc, styles, b.children[ci], el, mut items)
+                ci = ci + 1
+            }
+        }
+    }
+}
+
+pub fn build_display_list(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles) -> DisplayList {
+    let items = Vec.new<PaintItem>()
+    if !tree.boxes.is_empty() {
+        paint_box(tree, doc, styles, tree.root(), Option.None, mut items)
+    }
+    DisplayList { items: items }
+}
+
+pub fn serialize_debug(list: DisplayList) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { rect, color } => {
+                out.push_str("fill (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") ")
+                out.push_str(color)
+                out.push_byte(10)
+            }
+            PaintItem.Text { rect, text, color, font_size } => {
+                out.push_str("text (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") font=")
+                out.push_i64(font_size)
+                out.push_byte(32)
+                out.push_str(color)
+                out.push_byte(34)
+                out.push_str(text)
+                out.push_byte(34)
+                out.push_byte(10)
+            }
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+// ---------- damage tracking (geometry-only diff between two trees) ----------
+
+pub fn rect_union(a: raiton.layout.Rect, b: raiton.layout.Rect) -> raiton.layout.Rect {
+    let x = if a.x < b.x { a.x } else { b.x }
+    let y = if a.y < b.y { a.y } else { b.y }
+    let right = a.x + a.width
+    let right_b = b.x + b.width
+    let bottom = a.y + a.height
+    let bottom_b = b.y + b.height
+    let r = if right > right_b { right } else { right_b }
+    let bot = if bottom > bottom_b { bottom } else { bottom_b }
+    raiton.layout.Rect { x: x, y: y, width: r - x, height: bot - y }
+}
+
+pub fn rect_intersects(a: raiton.layout.Rect, b: raiton.layout.Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+pub fn clip_rect(r: raiton.layout.Rect, clip: raiton.layout.Rect) -> Option<raiton.layout.Rect> {
+    if !rect_intersects(r, clip) {
+        return Option.None
+    }
+    let x = if r.x > clip.x { r.x } else { clip.x }
+    let y = if r.y > clip.y { r.y } else { clip.y }
+    let right = r.x + r.width
+    let clip_right = clip.x + clip.width
+    let bottom = r.y + r.height
+    let clip_bottom = clip.y + clip.height
+    let rr = if right < clip_right { right } else { clip_right }
+    let bb = if bottom < clip_bottom { bottom } else { clip_bottom }
+    Option.Some(raiton.layout.Rect { x: x, y: y, width: rr - x, height: bb - y })
+}
+
+priv fn rect_eq(a: raiton.layout.Rect, b: raiton.layout.Rect) -> bool {
+    a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+}
+
+pub fn damage_rect(old_tree: raiton.layout.LayoutTree, new_tree: raiton.layout.LayoutTree) -> Option<raiton.layout.Rect> {
+    let damage: Option<raiton.layout.Rect> = Option.None
+    let n = if old_tree.boxes.len() > new_tree.boxes.len() {
+        old_tree.boxes.len()
+    } else {
+        new_tree.boxes.len()
+    }
+    let i = 0
+    while i < n {
+        let changed: bool = if i >= old_tree.boxes.len() || i >= new_tree.boxes.len() {
+            true
+        } else {
+            let ob = old_tree.boxes[i].clone()
+            let nb = new_tree.boxes[i].clone()
+            !rect_eq(ob.rect, nb.rect) || ob.kind != nb.kind || ob.text != nb.text || ob.tag != nb.tag
+        }
+        if changed {
+            let r_old: Option<raiton.layout.Rect> = if i < old_tree.boxes.len() {
+                Option.Some(old_tree.boxes[i].rect)
+            } else {
+                Option.None
+            }
+            let r_new: Option<raiton.layout.Rect> = if i < new_tree.boxes.len() {
+                Option.Some(new_tree.boxes[i].rect)
+            } else {
+                Option.None
+            }
+            match (r_old, r_new) {
+                (Option.Some(a), Option.Some(b)) => {
+                    let u = rect_union(a, b)
+                    damage = match damage {
+                        Option.Some(cur) => Option.Some(rect_union(cur, u)),
+                        Option.None => Option.Some(u),
+                    }
+                }
+                (Option.Some(a), Option.None) => {
+                    damage = match damage {
+                        Option.Some(cur) => Option.Some(rect_union(cur, a)),
+                        Option.None => Option.Some(a),
+                    }
+                }
+                (Option.None, Option.Some(b)) => {
+                    damage = match damage {
+                        Option.Some(cur) => Option.Some(rect_union(cur, b)),
+                        Option.None => Option.Some(b),
+                    }
+                }
+                (Option.None, Option.None) => {}
+            }
+        }
+        i = i + 1
+    }
+    damage
+}
+
+pub fn clip_to_damage(list: DisplayList, damage: raiton.layout.Rect) -> DisplayList {
+    let out = Vec.new<PaintItem>()
+    let i = 0
+    while i < list.items.len() {
+        let item = list.items[i].clone()
+        let r: raiton.layout.Rect = match item.clone() {
+            PaintItem.Fill { rect, .. } => rect,
+            PaintItem.Text { rect, .. } => rect,
+        }
+        if rect_intersects(r, damage) {
+            out.push(item)
+        }
+        i = i + 1
+    }
+    DisplayList { items: out }
+}
+
+// ---------- SVG raster stub ----------
+
+priv fn svg_color(color: str) -> str {
+    let low = lower_text(trim_text(color))
+    if low == "canvastext" {
+        return "black"
+    }
+    if low == "linktext" {
+        return "blue"
+    }
+    if low == "canvas" {
+        return "white"
+    }
+    if low == "transparent" {
+        return "none"
+    }
+    trim_text(color)
+}
+
+priv fn xml_escape_into(mut out: std.bytes.Bytes, text: str) {
+    let data = std.bytes.of_str(text)
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b == 38 {
+            out.push_str("&amp;")
+        } else if b == 60 {
+            out.push_str("&lt;")
+        } else if b == 62 {
+            out.push_str("&gt;")
+        } else if b == 34 {
+            out.push_str("&quot;")
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+}
+
+pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"")
+    out.push_i64(width)
+    out.push_str("\" height=\"")
+    out.push_i64(height)
+    out.push_str("\">")
+    let i = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { rect, color } => {
+                out.push_str("<rect x=\"")
+                out.push_i64(rect.x)
+                out.push_str("\" y=\"")
+                out.push_i64(rect.y)
+                out.push_str("\" width=\"")
+                out.push_i64(rect.width)
+                out.push_str("\" height=\"")
+                out.push_i64(rect.height)
+                out.push_str("\" fill=\"")
+                out.push_str(svg_color(color))
+                out.push_str("\"/>")
+            }
+            PaintItem.Text { rect, text, color, font_size } => {
+                out.push_str("<text x=\"")
+                out.push_i64(rect.x)
+                out.push_str("\" y=\"")
+                out.push_i64(rect.y + font_size)
+                out.push_str("\" font-size=\"")
+                out.push_i64(font_size)
+                out.push_str("\" fill=\"")
+                out.push_str(svg_color(color))
+                out.push_str("\">")
+                xml_escape_into(mut out, text)
+                out.push_str("</text>")
+            }
+        }
+        i = i + 1
+    }
+    out.push_str("</svg>")
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn bench_paint_display_list(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document("<html><body><div id=a><p>hello world again</p><p>second</p></div></body></html>")
+    let sheet_opt: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet("div{margin-top:10px;background-color:red} p{color:blue}")
+    match (doc_opt, sheet_opt) {
+        (Option.Some(doc), Option.Some(sheet)) => {
+            let sheets = Vec.new<raiton.css.Stylesheet>()
+            sheets.push(sheet)
+            let styles = raiton.style.compute_styles(doc, sheets, "screen")
+            let tree = raiton.layout.layout_document(doc, styles, 800)
+            while b.step() {
+                let list = build_display_list(tree, doc, styles)
+                acc = acc.wrapping_add(list.len())
+            }
+        }
+        _ => {
+            while b.step() {
+                acc = acc.wrapping_add(1)
+            }
+        }
+    }
+    acc.black_box()
+}
+
+priv fn paint_pair(html: str, css: str, vw: i64) -> (raiton.dom.Document, raiton.layout.LayoutTree, raiton.style.ComputedStyles) {
+    let doc: raiton.dom.Document = match try raiton.dom.parse_document(html) {
+        Result.Ok(d) => d,
+        Result.Err(_) => raiton.dom.Document.new(),
+    }
+    let sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet(css) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+    }
+    let sheets = Vec.new<raiton.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = raiton.style.compute_styles(doc, sheets, "screen")
+    let tree = raiton.layout.layout_document(doc, styles, vw)
+    (doc, tree, styles)
+}
+
+test "display list order background border text" {
+    let pair = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{background-color:red;border-top-width:2px;border-top-style:solid;border-top-color:blue} p{color:green}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert list.len() >= 3
+    match list.items[0].clone() {
+        PaintItem.Fill { rect, color } => {
+            assert color == "red"
+            assert rect.x == 0 && rect.y == 0 && rect.width == 200 && rect.height == 22
+        }
+        _ => assert false,
+    }
+    match list.items[1].clone() {
+        PaintItem.Fill { rect, color } => {
+            assert color == "blue"
+            assert rect.y == 0 && rect.height == 2 && rect.width == 200
+        }
+        _ => assert false,
+    }
+    let debug = serialize_debug(list)
+    assert debug.contains("hi")
+    assert debug.contains("green")
+}
+
+test "transparent background emits no fill" {
+    let pair = paint_pair("<html><body><p id=b>hi</p></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let i = 0
+    while i < list.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { color, .. } => assert color != "transparent",
+            _ => {}
+        }
+        i = i + 1
+    }
+    assert list.len() >= 1
+}
+
+test "svg serialization contains rects and text" {
+    let pair = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{background-color:red}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let svg = to_svg(list, 200, 100)
+    assert svg.contains("<svg")
+    assert svg.contains("fill=\"red\"")
+    assert svg.contains(">hi</text>")
+}
+
+test "damage rect geometry diff" {
+    let p1 = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{margin-top:0px}", 200)
+    let p2 = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{margin-top:10px}", 200)
+    assert damage_rect(p1.1, p1.1).is_none()
+    match damage_rect(p1.1, p2.1) {
+        Option.Some(r) => {
+            assert r.y == 0
+            assert r.height >= 30
+        }
+        Option.None => assert false,
+    }
+    let small = raiton.layout.Rect { x: 0, y: 0, width: 10, height: 10 }
+    let clipped = clip_rect(raiton.layout.Rect { x: 5, y: 5, width: 20, height: 20 }, small) ?? raiton.layout.Rect { x: -1, y: -1, width: -1, height: -1 }
+    assert clipped.x == 5 && clipped.width == 5 && clipped.height == 5
+}
+
+test "currentcolor border resolves to element color" {
+    let pair = paint_pair("<html><body><div id=a>x</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{color:purple;border-top-width:1px;border-top-style:solid}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let debug = serialize_debug(list)
+    assert debug.contains("purple")
+}

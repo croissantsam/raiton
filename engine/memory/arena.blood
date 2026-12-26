@@ -1,0 +1,193 @@
+namespace raiton.memory
+
+// Region (arena) allocator, instruction §5.2/§5.3.
+//
+// Ownership & lifetime contract:
+// - The Arena owns one contiguous Vec<u8> region, allocated whole at
+//   construction. Individual allocations are bump offsets into it; a
+//   Range is a (start, len, generation) triple, never a pointer, so a
+//   stale Range is always detectable instead of a use-after-free.
+// - Ranges stay valid until reset(), which bumps the generation and
+//   makes every outstanding Range fail validation with StaleRange.
+// - Copy-out (bytes/text) clones; borrow-in (alloc_bytes/alloc_str)
+//   copies in. Nothing stored here aliases caller memory.
+// - Not thread-safe: one Arena belongs to one document/task lifetime
+//   and is dropped whole when that lifetime ends (§5.3).
+
+@derive(Copy, Eq, Show)
+pub struct Range {
+    start: u64,
+    len: u64,
+    generation: u64,
+}
+
+@derive(Copy)
+pub enum ArenaError {
+    Full { requested: u64, remaining: u64 },
+    StaleRange,
+    OutOfBounds { start: u64, len: u64 },
+}
+
+pub struct Arena {
+    buf: Vec<u8>,
+    used: u64,
+    generation: u64,
+}
+
+pub fn Arena.new(capacity: u64) -> Arena {
+    Arena { buf: Vec.filled<u8>(capacity, 0u8), used: 0, generation: 0 }
+}
+
+pub fn Arena.capacity(a: Arena) -> u64 {
+    a.buf.len()
+}
+
+pub fn Arena.used(a: Arena) -> u64 {
+    a.used
+}
+
+pub fn Arena.remaining(a: Arena) -> u64 {
+    a.buf.len() - a.used
+}
+
+pub fn Arena.generation(a: Arena) -> u64 {
+    a.generation
+}
+
+// Drops all allocations at once and invalidates outstanding Ranges.
+pub fn Arena.reset(mut a: Arena) {
+    a.used = 0
+    a.generation = a.generation.wrapping_add(1)
+}
+
+// Bump-allocates `n` bytes. `align` must be a power of two for the
+// alignment result to be meaningful; 0 is treated as 1.
+pub fn Arena.alloc(mut a: Arena, n: u64, align: u64) -> Range fails { ArenaError } {
+    let al = if align == 0 { 1 } else { align }
+    let pad = (al - (a.used % al)) % al
+    let need = pad + n
+    if need > a.remaining() {
+        fail .Full { requested: need, remaining: a.remaining() }
+    }
+    let start = a.used + pad
+    a.used = start + n
+    Range { start: start, len: n, generation: a.generation }
+}
+
+// Copies `data` into the arena and returns its Range.
+pub fn Arena.alloc_bytes(mut a: Arena, data: [u8]) -> Range fails { ArenaError } {
+    let r = a.alloc(data.len(), 1)?
+    let i: u64 = 0
+    while i < data.len() {
+        a.buf[r.start + i] = data[i]
+        i = i + 1
+    }
+    r
+}
+
+// Copies `s` (its UTF-8 bytes) into the arena and returns its Range.
+pub fn Arena.alloc_str(mut a: Arena, s: str) -> Range fails { ArenaError } {
+    let data = std.bytes.of_str(s)
+    a.alloc_bytes(data)?
+}
+
+// Validates that `r` was minted by this Arena in its current generation
+// and lies inside the region.
+pub fn Arena.validate(a: Arena, r: Range) -> () fails { ArenaError } {
+    if r.generation != a.generation {
+        fail .StaleRange
+    }
+    if r.start + r.len > a.buf.len() {
+        fail .OutOfBounds { start: r.start, len: r.len }
+    }
+    ()
+}
+
+// Copies the bytes of `r` out of the arena.
+pub fn Arena.bytes(a: Arena, r: Range) -> Vec<u8> fails { ArenaError } {
+    a.validate(r)?
+    a.buf.slice(r.start, r.start + r.len)
+}
+
+// Copies the bytes of `r` out as a string.
+pub fn Arena.text(a: Arena, r: Range) -> str fails { ArenaError, std.Malformed } {
+    let b = a.bytes(r)?
+    std.text.from_utf8(b)?
+}
+
+test "arena alloc is sequential, ranges copy out" {
+    let a = Arena.new(64)
+    let r1 = a.alloc_str("hello")?
+    let r2 = a.alloc_bytes(std.bytes.of_str("!!"))?
+    assert r1.start == 0
+    assert r1.len == 5
+    assert r2.start == 5
+    assert a.text(r1)? == "hello"
+    assert a.text(r2)? == "!!"
+    assert a.used() == 7
+    assert a.text(r1)? == "hello"
+}
+
+test "arena alignment pads the bump offset" {
+    let a = Arena.new(64)
+    let r1 = a.alloc(1, 1)?
+    let r2 = a.alloc(4, 8)?
+    assert r1.start == 0
+    assert r2.start == 8
+}
+
+test "arena full fails with requested and remaining" {
+    let a = Arena.new(8)
+    let ok = a.alloc(8, 1)?
+    assert ok.len == 8
+    let r = try a.alloc(1, 1)
+    match r {
+        Result.Ok(_) => assert false,
+        Result.Err(ArenaError.Full { requested, remaining }) => {
+            assert requested == 1
+            assert remaining == 0
+        }
+        Result.Err(_) => assert false,
+    }
+}
+
+test "arena reset invalidates old ranges via generation" {
+    let a = Arena.new(16)
+    let r = a.alloc_str("abc")?
+    assert a.text(r)? == "abc"
+    a.reset()
+    assert a.used() == 0
+    assert a.generation() == 1
+    let res: Option<str> = try a.text(r)
+    assert res.is_none()
+    let r2 = a.alloc_str("xy")?
+    assert a.text(r2)? == "xy"
+}
+
+test "arena validate rejects out-of-bounds forged range" {
+    let a = Arena.new(16)
+    let forged = Range { start: 10, len: 99, generation: 0 }
+    let r = try a.bytes(forged)
+    match r {
+        Result.Ok(_) => assert false,
+        Result.Err(ArenaError.OutOfBounds { start, len }) => {
+            assert start == 10
+            assert len == 99
+        }
+        Result.Err(_) => assert false,
+    }
+}
+
+pub fn bench_arena_alloc(mut b: std.perf.Bencher) -> u64 {
+    let a = Arena.new(4096)
+    let acc: u64 = 0
+    while b.step() {
+        a.reset()
+        let r = try a.alloc_bytes(std.bytes.of_str("raiton-document-arena"))
+        match r {
+            Result.Ok(rg) => acc = acc.wrapping_add(rg.start + rg.len),
+            Result.Err(_) => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}

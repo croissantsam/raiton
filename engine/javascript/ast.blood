@@ -1,0 +1,161 @@
+namespace raiton.javascript
+
+// AST for the M4a parser subset (ECMA-262 17th edition / ES2026,
+// clauses 13-15). Operator, variable-kind and directive tags are stored
+// as their source spelling ("+", "===", "var", "let", "const"); this
+// keeps M4b bytecode compilation direct. Destructuring, classes,
+// generators, async/await, yield, spread/rest, and modules are not in
+// this subset (see KNOWN_LIMITATIONS.md). Pattern nodes cover
+// destructuring/rest; chain nodes cover optional chaining.
+
+pub struct Script {
+    body: Vec<Stmt>,
+    source_bytes: u64,
+}
+
+pub fn Script.body(s: Script) -> Vec<Stmt> {
+    s.body.clone()
+}
+
+pub fn Script.source_bytes(s: Script) -> u64 {
+    s.source_bytes
+}
+
+pub fn Script.len(s: Script) -> u64 {
+    s.body.len()
+}
+
+pub enum Pattern {
+    Identifier(str),
+    Member(Expr),
+    Array { elements: Vec<PatternElement>, rest: Option<Pattern> },
+    Object { properties: Vec<ObjectPatternProp>, rest: Option<Pattern> },
+    Default { target: Pattern, value: Expr },
+}
+
+pub enum PatternElement {
+    Element(Pattern),
+    Elision,
+}
+
+pub struct ObjectPatternProp {
+    pub key: PropertyKey,
+    pub value: Pattern,
+}
+
+pub struct Param {
+    pub pattern: Pattern,
+    pub rest: bool,
+}
+
+pub struct VarDeclarator {
+    pub name: str,
+    pub pattern: Pattern,
+    pub init: Option<Expr>,
+}
+
+pub enum ForInit {
+    Variable { kind: str, declarations: Vec<VarDeclarator> },
+    Expression(Expr),
+}
+
+pub enum ForHead {
+    Variable { kind: str, name: str },
+    VariablePattern { kind: str, pattern: Pattern },
+    Target(Expr),
+}
+
+pub struct CatchClause {
+    pub param: Option<str>,
+    pub pattern: Option<Pattern>,
+    pub body: Vec<Stmt>,
+}
+
+pub struct SwitchCase {
+    pub condition: Option<Expr>,
+    pub consequent: Vec<Stmt>,
+}
+
+pub enum Stmt {
+    Empty,
+    Block { body: Vec<Stmt> },
+    Expression { expr: Expr },
+    Variable { kind: str, declarations: Vec<VarDeclarator> },
+    If { condition: Expr, consequent: Stmt, alternate: Option<Stmt> },
+    While { condition: Expr, body: Stmt },
+    DoWhile { body: Stmt, condition: Expr },
+    For { init: Option<ForInit>, condition: Option<Expr>, update: Option<Expr>, body: Stmt },
+    ForIn { left: ForHead, right: Expr, body: Stmt },
+    ForOf { left: ForHead, right: Expr, body: Stmt },
+    FunctionDeclaration { name: str, params: Vec<str>, body: Vec<Stmt> },
+    FunctionDeclarationPattern { name: str, params: Vec<Param>, body: Vec<Stmt> },
+    Return { argument: Option<Expr> },
+    Break { label: Option<str> },
+    Continue { label: Option<str> },
+    Throw { argument: Expr },
+    Try { body: Vec<Stmt>, handler: Option<CatchClause>, finalizer: Option<Vec<Stmt>> },
+    Switch { discriminant: Expr, cases: Vec<SwitchCase> },
+    Labeled { label: str, body: Stmt },
+    Debugger,
+}
+
+pub enum PropertyKey {
+    Identifier(str),
+    String(str),
+    Number(str),
+    Computed(Expr),
+}
+
+pub enum ArrayElement {
+    Hole,
+    Expr(Expr),
+}
+
+pub struct ObjectProperty {
+    pub key: PropertyKey,
+    pub value: Expr,
+    pub shorthand: bool,
+}
+
+pub struct TemplateElement {
+    pub raw: str,
+    pub cooked: Option<str>,
+}
+
+pub enum ArrowBody {
+    Expression(Expr),
+    Block(Vec<Stmt>),
+}
+
+pub enum ChainStep {
+    Member { property: PropertyKey, optional: bool },
+    Call { arguments: Vec<Expr>, optional: bool },
+}
+
+pub enum Expr {
+    Number(f64),
+    String(str),
+    Boolean(bool),
+    Null,
+    RegExp { pattern: str, flags: str },
+    Identifier(str),
+    This,
+    Array { elements: Vec<ArrayElement> },
+    Object { properties: Vec<ObjectProperty> },
+    Function { name: Option<str>, params: Vec<str>, body: Vec<Stmt> },
+    FunctionPattern { name: Option<str>, params: Vec<Param>, body: Vec<Stmt> },
+    Arrow { params: Vec<str>, body: ArrowBody },
+    ArrowPattern { params: Vec<Param>, body: ArrowBody },
+    Spread(Expr),
+    Chain { base: Expr, steps: Vec<ChainStep> },
+    Template { quasis: Vec<TemplateElement>, expressions: Vec<Expr> },
+    Member { object: Expr, property: PropertyKey, optional: bool },
+    Call { callee: Expr, arguments: Vec<Expr>, optional: bool },
+    New { callee: Expr, arguments: Vec<Expr> },
+    Unary { op: str, argument: Expr },
+    Update { op: str, prefix: bool, argument: Expr },
+    Binary { op: str, left: Expr, right: Expr },
+    Conditional { condition: Expr, consequent: Expr, alternate: Expr },
+    Assignment { op: str, left: Expr, right: Expr },
+    Sequence { expressions: Vec<Expr> },
+}

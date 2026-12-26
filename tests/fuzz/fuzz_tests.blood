@@ -1,0 +1,1347 @@
+namespace raiton.tests.fuzz
+
+// Deterministic fuzz regressions (instruction §8: fuzzing targets the
+// URL parser, HTML tokenizer and DOM mutations with malformed,
+// adversarial and oversized inputs). Every prefix of two complex
+// documents must be handled without a trap: URLs parse-or-fail
+// cleanly (and round-trip when they parse); HTML always tokenizes
+// to Eof, builds and serializes. Oversized input must fail with the
+// documented limit, never with unbounded allocation.
+
+priv fn text_of(data: [u8]) -> str {
+    match try std.text.from_utf8_slice(data) {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+test "every prefix of a complex url parses or fails cleanly" {
+    let doc = "https://user:pass@[2001:db8::1]:8443/a/b/../c/%2e%2e?q=1&x=%20#frag"
+    let bytes = std.bytes.of_str(doc)
+    let parsed_ok: u64 = 0
+    let i = 0
+    while i <= bytes.len() {
+        let text = text_of(bytes.slice(0, i).view_of())
+        let parsed: Option<raiton.url.Url> = try raiton.url.parse(text)
+        match parsed {
+            Option.Some(u) => {
+                parsed_ok = parsed_ok + 1
+                let s1 = u.serialize()
+                let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
+                match again {
+                    Option.Some(u2) => assert u2.serialize() == s1,
+                    Option.None => assert false,
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    assert parsed_ok > 0
+}
+
+test "every prefix of a complex html document tokenizes to eof" {
+    let doc = "<!DOCTYPE html><html><head><title>T &amp; U</title></head><body><p id=\"a\" class='x y'>one<br>two<script>a<b</script><a href=/foo/bar?x=1&y=2>link</a><!--end--></p></body></html>"
+    let bytes = std.bytes.of_str(doc)
+    let built_ok: u64 = 0
+    let i = 0
+    while i <= bytes.len() {
+        let text = text_of(bytes.slice(0, i).view_of())
+        let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
+        match tokenized {
+            Option.Some(tokens) => {
+                built_ok = built_ok + 1
+                match tokens[tokens.len() - 1].clone() {
+                    raiton.html.Token.Eof => assert true,
+                    _ => assert false,
+                }
+                let built = raiton.dom.build(move tokens)
+                let rendered = built.serialize(built.root)
+                assert rendered.len() >= 0
+            }
+            Option.None => assert false,
+        }
+        i = i + 1
+    }
+    assert built_ok == bytes.len() + 1
+}
+
+test "oversized html input fails with the documented limit" {
+    let big = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < 200000 {
+        big.push_byte(120)
+        i = i + 1
+    }
+    let text = text_of(big.view_of())
+    let limited: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize_limited(text, 1024)
+    assert limited.is_none()
+    let ok: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize_limited(text, 1048576)
+    assert ok.is_some()
+}
+
+test "adversarial nesting is bounded by input size" {
+    let deep = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < 2000 {
+        deep.push_str("<div>")
+        i = i + 1
+    }
+    let text = text_of(deep.view_of())
+    let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
+    match tokenized {
+        Option.Some(tokens) => {
+            let built = raiton.dom.build(move tokens)
+            assert built.node_count() == 2001
+        }
+        Option.None => assert false,
+    }
+}
+
+test "every prefix of a complex stylesheet tokenizes and parses" {
+    let doc = "@media screen and (min-width: 100px){a:hover{color:#f00;margin:0 auto;background:url(\"x)y.png\" /*c*/;--x:{a:b}}}p::before{content:\"}\"}"
+    let bytes = std.bytes.of_str(doc)
+    let parsed_ok: u64 = 0
+    let i = 0
+    while i <= bytes.len() {
+        let text = text_of(bytes.slice(0, i).view_of())
+        let tokenized: Option<Vec<raiton.css.Token>> = try raiton.css.tokenize(text)
+        match tokenized {
+            Option.Some(tokens) => {
+                match tokens[tokens.len() - 1].clone() {
+                    raiton.css.Token.Eof => assert true,
+                    _ => assert false,
+                }
+            }
+            Option.None => assert false,
+        }
+        match try raiton.css.parse_stylesheet(text) {
+            Result.Ok(sheet1) => {
+                parsed_ok = parsed_ok + 1
+                let s1 = raiton.css.serialize_stylesheet(sheet1)
+                match try raiton.css.parse_stylesheet(s1) {
+                    Result.Ok(sheet2) => {
+                        let s2 = raiton.css.serialize_stylesheet(sheet2)
+                        match try raiton.css.parse_stylesheet(s2) {
+                            Result.Ok(sheet3) => assert raiton.css.serialize_stylesheet(sheet3) == s2,
+                            Result.Err(_) => assert false,
+                        }
+                    }
+                    Result.Err(_) => assert false,
+                }
+            }
+            Result.Err(_) => assert false,
+        }
+        i = i + 1
+    }
+    assert parsed_ok == bytes.len() + 1
+}
+
+test "url adversarial corpus fails cleanly or roundtrips" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push("http://")
+    corpus.push("http://[::1")
+    corpus.push("http://[::1]:99999999999999999999/")
+    corpus.push("http://user:pass@host:80@other/")
+    corpus.push("http://example.com/%2e%2e/%2E%2E/a")
+    corpus.push("http://example.com\\a\\b")
+    corpus.push("http:")
+    corpus.push("file:///C|/a/../b")
+    corpus.push("file:C:/x")
+    corpus.push("http://0x7f.0.0.1/")
+    corpus.push("http://0177.0.0.1/")
+    corpus.push("http://256.256.256.256/")
+    corpus.push("https://b\u{00fc}cher.example/stra\u{00df}e")
+    corpus.push("https://xn--bcher-kva.example/")
+    corpus.push("http://example.com:65536/")
+    corpus.push("foo://///")
+    corpus.push("mailto:a@b.c?x=1#y")
+    corpus.push("data:text/plain,hello")
+    corpus.push("javascript:alert(1)")
+    corpus.push("http://exa mple.com/")
+    corpus.push("http://example.com/foo bar")
+    corpus.push("//example.com/path")
+    corpus.push("/relative")
+    corpus.push("?q=1")
+    corpus.push("#frag")
+    corpus.push("http://\u{4f8b}\u{3048}.\u{30c6}\u{30b9}\u{30c8}/")
+    let parsed_ok: u64 = 0
+    let i = 0
+    while i < corpus.len() {
+        let text = corpus[i]
+        let parsed: Option<raiton.url.Url> = try raiton.url.parse(text)
+        match parsed {
+            Option.Some(u) => {
+                parsed_ok = parsed_ok + 1
+                let s1 = u.serialize()
+                let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
+                match again {
+                    Option.Some(u2) => assert u2.serialize() == s1,
+                    Option.None => assert false,
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    assert parsed_ok > 0
+    // Adversarial references resolved against a fixed base must
+    // either fail cleanly or serialize idempotently.
+    let refs = Vec.new<str>()
+    refs.push("")
+    refs.push("../")
+    refs.push("../../../x")
+    refs.push("/a/%2e%2e/b")
+    refs.push("//other.example/p")
+    refs.push("http:foo")
+    refs.push("file:/c:/x")
+    refs.push("\\a\\b")
+    refs.push("?q=1#y")
+    refs.push("#")
+    refs.push("%zz")
+    let base: Option<raiton.url.Url> = try raiton.url.parse("https://user@host.example:81/a/b?x=1#f")
+    match base {
+        Option.Some(b) => {
+            let ri = 0
+            while ri < refs.len() {
+                let resolved: Option<raiton.url.Url> = try raiton.url.resolve(b, refs[ri])
+                match resolved {
+                    Option.Some(u) => {
+                        let s1 = u.serialize()
+                        let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
+                        match again {
+                            Option.Some(u2) => assert u2.serialize() == s1,
+                            Option.None => assert false,
+                        }
+                    }
+                    Option.None => {}
+                }
+                ri = ri + 1
+            }
+        }
+        Option.None => assert false,
+    }
+}
+
+test "html malformed corpus tokenizes builds and serializes" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push("</")
+    corpus.push("</>")
+    corpus.push("<a b='1' c=\"2\" d=3 e>")
+    corpus.push("<a b='unterminated")
+    corpus.push("<a b=\"unterminated")
+    corpus.push("<!--")
+    corpus.push("<!-->")
+    corpus.push("<!--->")
+    corpus.push("<!-- --!>")
+    corpus.push("<!DOCTYPE")
+    corpus.push("<!DOCTYPE html PUBLIC")
+    corpus.push("<?bogus?>")
+    corpus.push("<style>a{content:'</style>'}</style>")
+    corpus.push("<script><!--<script>--></script>")
+    corpus.push("<textarea>&amp;&lt;&#x41;&#0;&bogus;</textarea>")
+    corpus.push("<p title='&amp;&quot;&#128;&#x0;'>x</p>")
+    corpus.push("<div a=1 a=2 a=3>")
+    corpus.push("<table><tr><td>x")
+    corpus.push("<b><i>x</b></i>")
+    corpus.push("<p>&#x110000;&#xFFFFFF;&#999999999;</p>")
+    corpus.push("<div/>text<br/></div>")
+    let built_ok: u64 = 0
+    let i = 0
+    while i < corpus.len() {
+        let text = corpus[i]
+        let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
+        match tokenized {
+            Option.Some(tokens) => {
+                built_ok = built_ok + 1
+                match tokens[tokens.len() - 1].clone() {
+                    raiton.html.Token.Eof => assert true,
+                    _ => assert false,
+                }
+                let built = raiton.dom.build(move tokens)
+                let rendered = built.serialize(built.root)
+                if !rendered.contains("<!--") {
+                    match try raiton.dom.parse_document(rendered) {
+                        Result.Ok(doc2) => assert doc2.serialize(doc2.root) == rendered,
+                        Result.Err(_) => assert false,
+                    }
+                }
+            }
+            Option.None => assert false,
+        }
+        i = i + 1
+    }
+    assert built_ok == corpus.len()
+    // NUL and other C0 control bytes must tokenize totally.
+    let raw = std.bytes.Bytes.new()
+    raw.push_str("<p>a")
+    raw.push_byte(0)
+    raw.push_str("b</p>")
+    raw.push_byte(1)
+    raw.push_byte(127)
+    let text = text_of(raw.view_of())
+    let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
+    match tokenized {
+        Option.Some(tokens) => {
+            match tokens[tokens.len() - 1].clone() {
+                raiton.html.Token.Eof => assert true,
+                _ => assert false,
+            }
+            let built = raiton.dom.build(move tokens)
+            assert built.serialize(built.root).len() > 0
+        }
+        Option.None => assert false,
+    }
+}
+
+test "css adversarial corpus tokenizes and reaches serialization fixed point" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push("a{color:red")
+    corpus.push("a{color:\"unterminated")
+    corpus.push("a{background:url(unterminated")
+    corpus.push("a{background:url(bad\\)url)}")
+    corpus.push("@media screen and (")
+    corpus.push("a{b:c;;d:!important}")
+    corpus.push("--x:{a:b};")
+    corpus.push("\\31 a{b:c}")
+    corpus.push("/* unterminated")
+    corpus.push("}}}}")
+    corpus.push("a{b:c!important;!important}")
+    corpus.push("url(\"x\" y)")
+    corpus.push("a{color:rgb(1,2,3)}")
+    corpus.push("a{&:hover{b:c}}")
+    let checked: u64 = 0
+    let i = 0
+    while i < corpus.len() {
+        let text = corpus[i]
+        checked = checked + 1
+        let tokenized: Option<Vec<raiton.css.Token>> = try raiton.css.tokenize(text)
+        match tokenized {
+            Option.Some(tokens) => {
+                match tokens[tokens.len() - 1].clone() {
+                    raiton.css.Token.Eof => assert true,
+                    _ => assert false,
+                }
+            }
+            Option.None => assert false,
+        }
+        match try raiton.css.parse_stylesheet(text) {
+            Result.Ok(sheet1) => {
+                let s1 = raiton.css.serialize_stylesheet(sheet1)
+                match try raiton.css.parse_stylesheet(s1) {
+                    Result.Ok(sheet2) => {
+                        let s2 = raiton.css.serialize_stylesheet(sheet2)
+                        match try raiton.css.parse_stylesheet(s2) {
+                            Result.Ok(sheet3) => assert raiton.css.serialize_stylesheet(sheet3) == s2,
+                            Result.Err(_) => assert false,
+                        }
+                    }
+                    Result.Err(_) => assert false,
+                }
+            }
+            Result.Err(_) => assert false,
+        }
+        i = i + 1
+    }
+    assert checked == corpus.len()
+}
+
+@overflow(wrap)
+priv fn fz_next(mut state: u64) -> u64 {
+    state = state * 6364136223846793005 + 1442695040888963407
+    state % 2147483648
+}
+
+priv fn check_dom_invariants(d: raiton.dom.Document) {
+    let count = d.node_count()
+    assert d.parent_of(d.root()) == Option.None
+    let i = 0
+    while i < count {
+        let kids = d.children_of(i)
+        let a = 0
+        while a < kids.len() {
+            assert kids[a] < count
+            assert d.parent_of(kids[a]) == Option.Some(i)
+            let b = a + 1
+            while b < kids.len() {
+                assert kids[b] != kids[a]
+                b = b + 1
+            }
+            a = a + 1
+        }
+        match d.parent_of(i) {
+            Option.Some(p) => {
+                assert p < count
+                assert d.children_of(p).contains(i)
+            }
+            Option.None => {}
+        }
+        // No cycles: walking up must reach a root within count steps.
+        let cur = i
+        let steps: u64 = 0
+        let terminated = false
+        while steps <= count {
+            match d.parent_of(cur) {
+                Option.Some(p) => {
+                    cur = p
+                    steps = steps + 1
+                }
+                Option.None => {
+                    terminated = true
+                    steps = count + 2
+                }
+            }
+        }
+        assert terminated
+        i = i + 1
+    }
+}
+
+priv fn pick_container(d: raiton.dom.Document, ids: Vec<u64>, r: u64) -> u64 {
+    let n = ids.len()
+    if n == 0 {
+        return d.root()
+    }
+    let start = r % n
+    let i: u64 = 0
+    while i < n {
+        let id = ids[(start + i) % n]
+        if id == d.root() || d.is_element(id) {
+            return id
+        }
+        i = i + 1
+    }
+    d.root()
+}
+
+test "js lexer adversarial corpus and prefixes fail cleanly or reach eof" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push(r#"`a${x + `b${y}`}c`"#)
+    corpus.push("/* unterminated")
+    corpus.push("'unterminated")
+    corpus.push(r#"`unterminated ${"#)
+    corpus.push("/re[/]g")
+    corpus.push(r#"\u{1F600}=1"#)
+    corpus.push("0x1F + 0b10 + 0o7 + 1_000.5e-3")
+    corpus.push(r#"`\xZZ`"#)
+    corpus.push("a?.b ?.3")
+    corpus.push(">>>= ... === =>")
+    corpus.push(r#"\u0061\u{62}c"#)
+    corpus.push(r#"$x / 2 /= 1"#)
+    let checked: u64 = 0
+    let i = 0
+    while i < corpus.len() {
+        let src = corpus[i]
+        let regex_mode = i % 2 == 0
+        let _out = match try raiton.javascript.lex_all(src, regex_mode) {
+            Result.Ok(toks) => {
+                let last = toks[toks.len() - 1].kind()
+                match last {
+                    raiton.javascript.TokenKind.Eof => assert true,
+                    _ => assert false,
+                }
+                "ok"
+            }
+            Result.Err(e) => {
+                match e {
+                    raiton.javascript.JsError.SyntaxError { offset } => assert offset <= src.len(),
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                }
+                "err"
+            }
+        }
+        checked = checked + 1
+        i = i + 1
+    }
+    assert checked == corpus.len()
+    // Every prefix of a complex script must lex totally (error or Eof).
+    let doc = r#"function f(a, b) { const s = `x${a + 1}y`; let r = /a[b/]+c/gi; return a?.b ?? 0x1f; } // c"#
+    let bytes = std.bytes.of_str(doc)
+    let prefixes_ok: u64 = 0
+    let p = 0
+    while p <= bytes.len() {
+        let src = text_of(bytes.slice(0, p).view_of())
+        let _out = match try raiton.javascript.lex_all(src, true) {
+            Result.Ok(toks) => {
+                let last = toks[toks.len() - 1].kind()
+                match last {
+                    raiton.javascript.TokenKind.Eof => assert true,
+                    _ => assert false,
+                }
+                "ok"
+            }
+            Result.Err(e) => {
+                match e {
+                    raiton.javascript.JsError.SyntaxError { offset } => assert offset <= src.len(),
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                }
+                "err"
+            }
+        }
+        prefixes_ok = prefixes_ok + 1
+        p = p + 1
+    }
+    assert prefixes_ok == bytes.len() + 1
+}
+
+test "js parser adversarial corpus and prefixes fail cleanly or produce a script" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push("function f(a, b) { return a + b; }")
+    corpus.push(r#"let s = `a${x + 1}b`; const r = /ab+c/gi; a?.b.c(1,);"#)
+    corpus.push("for (let i = 0; i < 10; i++) { total += i; }")
+    corpus.push("try { a(); } catch (e) { b(e); } finally { c(); }")
+    corpus.push("switch (x) { case 1: break; default: ; }")
+    corpus.push("outer: while (x) { if (y) break outer; else continue outer; }")
+    corpus.push("do x(); while (y) z()")
+    corpus.push("/* unterminated")
+    corpus.push(r#"'unterminated"#)
+    corpus.push(r#"`unterminated ${"#)
+    corpus.push("function f( { }")
+    corpus.push("if (a) {")
+    corpus.push("let o = { a: 1, b, 'c': [1, , 3,], m(x) { return x; } };")
+    corpus.push("a ? b : c ? d : e;")
+    corpus.push("a = b = c ** d ** e;")
+    corpus.push("\\u{1F600} = 1")
+    corpus.push("var = 1")
+    let checked: u64 = 0
+    let i = 0
+    while i < corpus.len() {
+        let src = corpus[i]
+        let _out = match try raiton.javascript.parse_script(src) {
+            Result.Ok(script) => {
+                assert script.source_bytes() <= src.len()
+                "ok"
+            }
+            Result.Err(e) => {
+                match e {
+                    raiton.javascript.JsError.SyntaxError { offset } => assert offset <= src.len(),
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                }
+                "err"
+            }
+        }
+        checked = checked + 1
+        i = i + 1
+    }
+    assert checked == corpus.len()
+    let doc = r#"function f(a, b) { const s = `x${a + 1}y`; let r = /a[b/]+c/gi; if (a?.b ?? 0x1f) { return a ** b; } else { for (let i = 0; i < 3; i++) { try { f(a - 1, b); } catch (e) { break; } } } } // c"#
+    let bytes = std.bytes.of_str(doc)
+    let prefixes_ok: u64 = 0
+    let p = 0
+    while p <= bytes.len() {
+        let src = text_of(bytes.slice(0, p).view_of())
+        let _out = match try raiton.javascript.parse_script(src) {
+            Result.Ok(script) => {
+                assert script.source_bytes() <= src.len()
+                "ok"
+            }
+            Result.Err(e) => {
+                match e {
+                    raiton.javascript.JsError.SyntaxError { offset } => assert offset <= src.len(),
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                }
+                "err"
+            }
+        }
+        prefixes_ok = prefixes_ok + 1
+        p = p + 1
+    }
+    assert prefixes_ok == bytes.len() + 1
+}
+
+test "js compiler adversarial corpus and prefixes produce valid bytecode or fail cleanly" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push("1 + 2 * 3;")
+    corpus.push("function f(a, b) { if (a) return b; return a + b; } f(1, 2);")
+    corpus.push(r#"const s = `a${x + 1}b`; let o = { a: 1, b, ['c']: [1, , 3], m(x) { return x; } };"#)
+    corpus.push("for (let i = 0; i < 10; i++) { if (i % 2) continue; total += i; }")
+    corpus.push("while (x) { do { y--; } while (z); break; }")
+    corpus.push("let g = (x, y) => x ** y; g?.(1, 2);")
+    corpus.push("try { a(); } catch (e) { b(e); } finally { c(); }")
+    corpus.push("throw 1;")
+    corpus.push("switch (x) { case 1: break; default: ; }")
+    corpus.push("for (const k in obj) {}")
+    corpus.push("for (const v of list) {}")
+    corpus.push("outer: while (x) { break outer; }")
+    corpus.push("obj.x &&= 1; x ||= y; a ??= b;")
+    corpus.push("if (a) {")
+    corpus.push("/* unterminated")
+    corpus.push(r#"`unterminated ${"#)
+    corpus.push(r#"`\xZZ`"#)
+    corpus.push("var = 1")
+    corpus.push("a ? b : c; (1, 2, 3); new Foo(1, 2); obj.m();")
+    let checked: u64 = 0
+    let i: u64 = 0
+    while i < corpus.len() {
+        let src = corpus[i]
+        match try raiton.javascript.parse_script(src) {
+            Result.Ok(script) => {
+                match try raiton.javascript.compile_script(script) {
+                    Result.Ok(bc) => {
+                        assert bc.bytecode_bytes() <= 4194304
+                        assert bc.source_bytes() <= src.len()
+                        assert bc.chunk_count() >= 1
+                        assert bc.jumps_valid()
+                        match try raiton.javascript.compile_script_with_limits(script, bc.bytecode_bytes(), src.len()) {
+                            Result.Ok(_) => assert true,
+                            Result.Err(_) => assert false,
+                        }
+                    }
+                    Result.Err(e) => match e {
+                        raiton.javascript.JsError.Unsupported { feature: _ } => assert true,
+                        raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                        _ => assert false,
+                    },
+                }
+            }
+            Result.Err(e) => match e {
+                raiton.javascript.JsError.SyntaxError { offset: _ } => assert true,
+                raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                _ => assert false,
+            },
+        }
+        checked = checked + 1
+        i = i + 1
+    }
+    assert checked == corpus.len()
+    let doc = r#"function fib(n) { if (n < 2) return n; const s = `v${n}`; let a = [n, , 1]; let o = { x: a[0] + (n || 2), m(k) { return k && k.x; } }; for (let i = 0; i < n; i++) { a[0] += i; if (a[0] > 10) break; } return fib(n - 1) + (a[0] ?? 0); } // c"#
+    let bytes = std.bytes.of_str(doc)
+    let prefixes_ok: u64 = 0
+    let p: u64 = 0
+    while p <= bytes.len() {
+        let src = text_of(bytes.slice(0, p).view_of())
+        match try raiton.javascript.parse_script(src) {
+            Result.Ok(script) => {
+                match try raiton.javascript.compile_script(script) {
+                    Result.Ok(bc) => {
+                        assert bc.bytecode_bytes() <= 4194304
+                        assert bc.source_bytes() <= src.len()
+                        assert bc.jumps_valid()
+                    }
+                    Result.Err(e) => match e {
+                        raiton.javascript.JsError.Unsupported { feature: _ } => assert true,
+                        raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                        _ => assert false,
+                    },
+                }
+            }
+            Result.Err(e) => match e {
+                raiton.javascript.JsError.SyntaxError { offset } => assert offset <= src.len(),
+                raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                _ => assert false,
+            },
+        }
+        prefixes_ok = prefixes_ok + 1
+        p = p + 1
+    }
+    assert prefixes_ok == bytes.len() + 1
+    // Tight bytecode limit never panics and reports the bytecode resource kind.
+    let script = raiton.javascript.parse_script("let x = 1 + 2;")?
+    match try raiton.javascript.compile_script_with_limits(script, 4, 1024) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            raiton.javascript.JsError.ResourceLimit { kind, limit } => {
+                assert kind == "bytecode"
+                assert limit == 4
+            }
+            _ => assert false,
+        },
+    }
+}
+
+priv fn vm_fuzz_error_ok(e: raiton.javascript.JsError) -> bool {
+    match e {
+        raiton.javascript.JsError.SyntaxError { offset: _ } => true,
+        raiton.javascript.JsError.TypeError => true,
+        raiton.javascript.JsError.ReferenceError => true,
+        raiton.javascript.JsError.RangeError => true,
+        raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => true,
+        raiton.javascript.JsError.InvalidHandle => true,
+        raiton.javascript.JsError.Unsupported { feature: _ } => true,
+        _ => false,
+    }
+}
+
+test "js vm adversarial corpus and prefixes evaluate or fail cleanly" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push("return 1 + 2 * 3;")
+    corpus.push("let s = 0; for (let i = 0; i < 10; i++) { if (i % 2) continue; s += i; } return s;")
+    corpus.push("function f(a, b) { return a * b + (b ?? 1); } return f(3, 4);")
+    corpus.push("function make() { let c = 0; return function() { c += 1; return c; }; } let inc = make(); return inc() + inc();")
+    corpus.push("let a = [1, 2, 3]; a[1] += 4; return a[1] + a.length;")
+    corpus.push("function C(x) { this.x = x; } let c = new C(5); return c.x;")
+    corpus.push(r#"let x = 2; let o = { x, m() { return this.x; } }; return `v=${o.m()}`;"#)
+    corpus.push("return missing;")
+    corpus.push("let x = 1; x();")
+    corpus.push("let x = null; return x.a;")
+    corpus.push("return /a/;")
+    corpus.push("let a = []; a.length = 1;")
+    corpus.push("delete obj.x;")
+    corpus.push("try { a(); } catch (e) { b(); }")
+    corpus.push("function f() { return f(); } return f();")
+    corpus.push("let x = 1; x +;")
+    corpus.push("let a = 0; while (a < 5) { a++; } return a;")
+    corpus.push("let a = [3,1,2]; a.sort(); return a.join(',') + '|' + [10,2].sort(function(x,y){return x-y;}).join(',');")
+    corpus.push("let m = new Map([['a', 1]]); let s = 0; for (let [k, v] of m) { s += v; } return s + Array.from(m.values()).length;")
+    corpus.push("let [a, , b = 4, ...rest] = [1, 2, undefined, 3, 5]; return a + b + rest.length;")
+    corpus.push("let o = { x: 1 }; let { x, ...rest } = o; return x + Object.keys(rest).length;")
+    corpus.push("let s = 0; for (let k in { a: 1, b: 2 }) { s += 1; } return s;")
+    corpus.push("let a = [1, 2, 3]; delete a[1]; return (1 in a ? 0 : 1) + a.length;")
+    corpus.push("let d = new Date(0); return d.getUTCFullYear();")
+    corpus.push("let closed = 0; let it = { next: function() { return {value: undefined, done: false}; }, return: function() { closed += 1; return {}; } }; let itbl = {}; itbl[Symbol.iterator] = function() { return it; }; try { let [a = (function() { throw 'x'; })()] = itbl; } catch (e) {} return closed;")
+    corpus.push("let out = 0; Promise.resolve(1).then(function(x) { return x + 1; }).then(function(x) { out = x; }); queueMicrotask(function() { out += 1; }); return out;")
+    corpus.push("Promise.reject('e').then(function(x) { return x; }).catch(function(e) { return e; }); Promise.all([1, Promise.resolve(2), { then: function(res) { res(3); } }]); return 0;")
+    corpus.push("let id = setTimeout(function(a) { return a; }, 10, 2); clearTimeout(id); let p = new Promise(function(resolve, reject) { throw 'boom'; }); p.catch(function() {}); return 0;")
+    let cfg = raiton.javascript.RuntimeConfig.new(65536, 12, 4096, 4096, 256)
+    let checked: u64 = 0
+    let i: u64 = 0
+    while i < corpus.len() {
+        let src = corpus[i]
+        match try raiton.javascript.parse_script(src) {
+            Result.Ok(script) => {
+                match try raiton.javascript.compile_script_with_limits(script, cfg.max_bytecode_bytes, cfg.max_source_bytes) {
+                    Result.Ok(bc) => {
+                        match try raiton.javascript.Vm.with_config(bc, cfg) {
+                            Result.Ok(vm) => {
+                                match try vm.run() {
+                                    Result.Ok(v) => {
+                                        assert raiton.javascript.Vm.validate(vm, v)
+                                        assert vm.heap_bytes() > 0
+                                        assert vm.root_count() == 1
+                                    }
+                                    Result.Err(e) => assert vm_fuzz_error_ok(e),
+                                }
+                            }
+                            Result.Err(e) => assert vm_fuzz_error_ok(e),
+                        }
+                    }
+                    Result.Err(e) => assert vm_fuzz_error_ok(e),
+                }
+            }
+            Result.Err(e) => assert vm_fuzz_error_ok(e),
+        }
+        checked = checked + 1
+        i = i + 1
+    }
+    assert checked == corpus.len()
+    let doc = r#"function fib(n) { if (n < 2) return n; return fib(n - 1) + fib(n - 2); } let s = `a${fib(5)}b`; let o = { x: s, m() { return this.x; } }; return o.m();"#
+    let bytes = std.bytes.of_str(doc)
+    let prefixes_ok: u64 = 0
+    let p: u64 = 0
+    while p <= bytes.len() {
+        let src = text_of(bytes.slice(0, p).view_of())
+        match try raiton.javascript.parse_script(src) {
+            Result.Ok(script) => {
+                match try raiton.javascript.compile_script_with_limits(script, cfg.max_bytecode_bytes, cfg.max_source_bytes) {
+                    Result.Ok(bc) => {
+                        match try raiton.javascript.Vm.with_config(bc, cfg) {
+                            Result.Ok(vm) => {
+                                match try vm.run() {
+                                    Result.Ok(v) => assert raiton.javascript.Vm.validate(vm, v),
+                                    Result.Err(e) => assert vm_fuzz_error_ok(e),
+                                }
+                            }
+                            Result.Err(e) => assert vm_fuzz_error_ok(e),
+                        }
+                    }
+                    Result.Err(e) => assert vm_fuzz_error_ok(e),
+                }
+            }
+            Result.Err(e) => match e {
+                raiton.javascript.JsError.SyntaxError { offset } => assert offset <= src.len(),
+                raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                _ => assert false,
+            },
+        }
+        prefixes_ok = prefixes_ok + 1
+        p = p + 1
+    }
+    assert prefixes_ok == bytes.len() + 1
+    // Tight stack limit returns the stack resource kind.
+    match try raiton.javascript.evaluate_with_config("function f() { return f(); } return f();", raiton.javascript.RuntimeConfig.new(65536, 4, 4096, 4096, 256)) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            raiton.javascript.JsError.ResourceLimit { kind, limit } => {
+                assert kind == "stack"
+                assert limit == 4
+            }
+            _ => assert false,
+        },
+    }
+}
+
+priv fn same_value_handle(a: raiton.javascript.Value, b: raiton.javascript.Value) -> bool {
+    match (a, b) {
+        (raiton.javascript.Value.String(x), raiton.javascript.Value.String(y)) => x == y,
+        (raiton.javascript.Value.Object(x), raiton.javascript.Value.Object(y)) => x == y,
+        (raiton.javascript.Value.Function(x), raiton.javascript.Value.Function(y)) => x == y,
+        _ => false,
+    }
+}
+
+test "js value store operation sequence keeps handle and table invariants" {
+    let store = raiton.javascript.ValueStore.with_limits(8, 12)
+    let strings = Vec.new<str>()
+    strings.push("a")
+    strings.push("bb")
+    strings.push("ccc")
+    strings.push("dddd")
+    let active = Vec.new<raiton.javascript.Value>()
+    let state: u64 = 12345
+    let step: u64 = 0
+    while step < 300 {
+        state = (state * 1103515245 + 12345) % 2147483648
+        let op = state % 7
+        if op == 0 {
+            let text = strings[state % 4]
+            match try store.alloc_string(text) {
+                Result.Ok(v) => active.push(v),
+                Result.Err(e) => match e {
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                },
+            }
+        } else if op == 1 {
+            match try store.alloc_object() {
+                Result.Ok(v) => active.push(v),
+                Result.Err(e) => match e {
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                },
+            }
+        } else if op == 2 {
+            match try store.alloc_function() {
+                Result.Ok(v) => active.push(v),
+                Result.Err(e) => match e {
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                },
+            }
+        } else if op == 3 || op == 4 || op == 5 {
+            let n = active.len()
+            if n > 0 {
+                let idx = state % n
+                let chosen: raiton.javascript.Value = match try active.pop() {
+                    Result.Ok(last) => {
+                        if idx < active.len() {
+                            let picked = active[idx]
+                            active[idx] = last
+                            picked
+                        } else {
+                            last
+                        }
+                    }
+                    Result.Err(_) => raiton.javascript.Value.Undefined,
+                }
+                let rel: Option<()> = try store.release(chosen)
+                assert rel.is_some()
+                let still_held = false
+                let j: u64 = 0
+                while j < active.len() {
+                    if same_value_handle(active[j], chosen) {
+                        still_held = true
+                    }
+                    j = j + 1
+                }
+                if still_held {
+                    assert store.validate(chosen)
+                } else {
+                    assert !store.validate(chosen)
+                }
+            }
+        } else {
+            // Releasing primitives never changes the tables.
+            store.release(raiton.javascript.Value.Undefined)?
+            store.release(raiton.javascript.Value.Null)?
+            store.release(raiton.javascript.Value.Boolean(true))?
+            store.release(raiton.javascript.Value.Number(1.5))?
+        }
+        // Table counts match the active value list.
+        let unique_strings: u64 = 0
+        let obj_count: u64 = 0
+        let fun_count: u64 = 0
+        let i: u64 = 0
+        while i < active.len() {
+            let v = active[i]
+            assert store.validate(v)
+            match v {
+                raiton.javascript.Value.Object(_) => obj_count = obj_count + 1,
+                raiton.javascript.Value.Function(_) => fun_count = fun_count + 1,
+                raiton.javascript.Value.String(_) => {
+                    let seen = false
+                    let j: u64 = 0
+                    while j < i {
+                        if same_value_handle(active[j], v) {
+                            seen = true
+                        }
+                        j = j + 1
+                    }
+                    if !seen {
+                        unique_strings = unique_strings + 1
+                    }
+                }
+                _ => (),
+            }
+            i = i + 1
+        }
+        assert store.live_strings() == unique_strings
+        assert store.live_objects() == obj_count
+        assert store.live_functions() == fun_count
+        step = step + 1
+    }
+    assert step == 300
+}
+
+test "js runtime gc and property operation sequence keeps heap invariants" {
+    let cfg = raiton.javascript.RuntimeConfig.new(4096, 64, 1024, 1024, 16)
+    let rt = raiton.javascript.Runtime.new(cfg)
+    let pool = Vec.new<raiton.javascript.Value>()
+    let garbage = Vec.new<raiton.javascript.Value>()
+    let root_strings = Vec.new<str>()
+    root_strings.push("r0")
+    root_strings.push("r1")
+    root_strings.push("r2")
+    let keys = Vec.new<str>()
+    keys.push("a")
+    keys.push("b")
+    keys.push("c")
+    let state: u64 = 987654321
+    let step: u64 = 0
+    while step < 400 {
+        state = (state * 1103515245 + 12345) % 2147483648
+        let op = state % 11
+        if op == 0 {
+            let text = root_strings[state % 3]
+            match try rt.alloc_string(text) {
+                Result.Ok(v) => {
+                    pool.push(v)
+                    rt.push_root(v)
+                }
+                Result.Err(e) => match e {
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                },
+            }
+        } else if op == 1 {
+            match try rt.alloc_object() {
+                Result.Ok(v) => {
+                    pool.push(v)
+                    rt.push_root(v)
+                }
+                Result.Err(e) => match e {
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                },
+            }
+        } else if op == 2 {
+            match try rt.alloc_array() {
+                Result.Ok(v) => {
+                    pool.push(v)
+                    rt.push_root(v)
+                }
+                Result.Err(e) => match e {
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                },
+            }
+        } else if op == 3 {
+            match try rt.alloc_function() {
+                Result.Ok(v) => {
+                    pool.push(v)
+                    rt.push_root(v)
+                }
+                Result.Err(e) => match e {
+                    raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                    _ => assert false,
+                },
+            }
+        } else if op == 4 {
+            if pool.len() > 0 {
+                let holder = pool[state % pool.len()]
+                let key = keys[state % 3]
+                let val = pool[(state / 7) % pool.len()]
+                let ok_target = match holder {
+                    raiton.javascript.Value.Object(_) => true,
+                    raiton.javascript.Value.Function(_) => true,
+                    _ => false,
+                }
+                if ok_target {
+                    match try rt.set_property(holder, key, val) {
+                        Result.Ok(_) => (),
+                        Result.Err(e) => match e {
+                            raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                            _ => assert false,
+                        },
+                    }
+                }
+            }
+        } else if op == 5 {
+            if pool.len() > 0 {
+                let arr = pool[state % pool.len()]
+                if rt.is_array(arr) {
+                    let idx = state % 4
+                    let val = pool[(state / 5) % pool.len()]
+                    match try rt.array_set(arr, idx, val) {
+                        Result.Ok(_) => (),
+                        Result.Err(e) => match e {
+                            raiton.javascript.JsError.ResourceLimit { kind: _, limit: _ } => assert true,
+                            _ => assert false,
+                        },
+                    }
+                }
+            }
+        } else if op == 6 {
+            if pool.len() > 1 {
+                let target = pool[state % pool.len()]
+                let proto = pool[(state / 3) % pool.len()]
+                let ok_target = match target {
+                    raiton.javascript.Value.Object(_) => true,
+                    raiton.javascript.Value.Function(_) => true,
+                    _ => false,
+                }
+                let ok_proto = match proto {
+                    raiton.javascript.Value.Object(_) => true,
+                    raiton.javascript.Value.Function(_) => true,
+                    _ => false,
+                }
+                if ok_target && ok_proto {
+                    match try rt.set_prototype(target, proto) {
+                        Result.Ok(_) => (),
+                        Result.Err(e) => match e {
+                            raiton.javascript.JsError.TypeError => (),
+                            _ => assert false,
+                        },
+                    }
+                }
+            }
+        } else if op == 7 {
+            let which = state % 4
+            let made: Option<raiton.javascript.Value> = if which == 0 {
+                try rt.alloc_string("garbage")
+            } else if which == 1 {
+                try rt.alloc_object()
+            } else if which == 2 {
+                try rt.alloc_array()
+            } else {
+                try rt.alloc_function()
+            }
+            match made {
+                Option.Some(v) => garbage.push(v),
+                Option.None => (),
+            }
+        } else if op == 8 {
+            if pool.len() > 0 {
+                let holder = pool[state % pool.len()]
+                let key = keys[state % 3]
+                let ok_target = match holder {
+                    raiton.javascript.Value.Object(_) => true,
+                    raiton.javascript.Value.Function(_) => true,
+                    _ => false,
+                }
+                if ok_target {
+                    match try rt.delete_property(holder, key) {
+                        Result.Ok(_) => (),
+                        Result.Err(_) => assert false,
+                    }
+                }
+            }
+        } else if op == 9 {
+            if pool.len() > 0 {
+                let popped = rt.pop_root()
+                assert popped.is_some()
+                match try pool.pop() {
+                    Result.Ok(_) => (),
+                    Result.Err(_) => assert false,
+                }
+            }
+        } else {
+            // Collect: rooted pool survives, unreachable garbage is swept.
+            let before = rt.collect()
+            let _ = before
+            let stats2 = rt.collect()
+            assert stats2.freed_strings == 0
+            assert stats2.freed_objects == 0
+            assert stats2.freed_functions == 0
+            let i: u64 = 0
+            while i < pool.len() {
+                let v = pool[i]
+                assert rt.validate(v)
+                i = i + 1
+            }
+            let g: u64 = 0
+            while g < garbage.len() {
+                assert !rt.validate(garbage[g])
+                g = g + 1
+            }
+            garbage.clear()
+        }
+        assert rt.heap_bytes() <= cfg.heap_limit_bytes
+        assert rt.root_count() == pool.len()
+        let k: u64 = 0
+        while k < pool.len() {
+            assert rt.validate(pool[k])
+            k = k + 1
+        }
+        step = step + 1
+    }
+    assert step == 400
+}
+
+test "dom mutation and range fuzz keeps tree invariants" (seed: u64, mut t: std.Tape) {
+    let state: u64 = 515001 + seed * 97
+    let d = raiton.dom.Document.new()
+    let ids = Vec.new<u64>()
+    ids.push(d.root())
+    let html = d.create_element("html")
+    let body = d.create_element("body")
+    let div = d.create_element("div")
+    let p = d.create_element("p")
+    let span = d.create_element("span")
+    let t1 = d.create_text_node("hello ")
+    let t2 = d.create_text_node("world")
+    d.append_child(d.root(), html)?
+    d.append_child(html, body)?
+    d.append_child(body, div)?
+    d.append_child(div, p)?
+    d.append_child(p, t1)?
+    d.append_child(p, span)?
+    d.append_child(span, t2)?
+    ids.push(html)
+    ids.push(body)
+    ids.push(div)
+    ids.push(p)
+    ids.push(span)
+    ids.push(t1)
+    ids.push(t2)
+    let tags = Vec.new<str>()
+    tags.push("b")
+    tags.push("i")
+    tags.push("em")
+    tags.push("u")
+    tags.push("q")
+    let oid = d.create_mutation_observer()
+    let opts = raiton.dom.ObserveOptions { child_list: true, attributes: true, character_data: true, subtree: true, attribute_old_value: true, character_data_old_value: true, attribute_filter: Vec.new<str>() }
+    d.observe(d.root(), oid, move opts)?
+    let delivered: u64 = 0
+    let step: u64 = 0
+    while step < 60 {
+        let op = t.pick(10)
+        if op == 0 {
+            let tag = tags[fz_next(mut state) % tags.len()]
+            let el = d.create_element(tag)
+            ids.push(el)
+            // The parent may be the new element itself; append_child
+            // rejects cycles with HierarchyRequest (wrapped in try).
+            let parent = pick_container(d, ids, fz_next(mut state))
+            let _res: Option<()> = try d.append_child(parent, el)
+        } else if op == 1 {
+            let tn = d.create_text_node("txt")
+            ids.push(tn)
+            let parent = pick_container(d, ids, fz_next(mut state))
+            let _res: Option<()> = try d.append_child(parent, tn)
+        } else if op == 2 {
+            let cn = d.create_comment("c")
+            ids.push(cn)
+            let parent = pick_container(d, ids, fz_next(mut state))
+            let _res: Option<()> = try d.append_child(parent, cn)
+        } else if op == 3 {
+            let child = ids[fz_next(mut state) % ids.len()]
+            match d.parent_of(child) {
+                Option.Some(pnode) => {
+                    let _res: Option<()> = try d.remove_child(pnode, child)
+                }
+                Option.None => {}
+            }
+        } else if op == 4 {
+            let parent = pick_container(d, ids, fz_next(mut state))
+            let node = ids[fz_next(mut state) % ids.len()]
+            let kids = d.children_of(parent)
+            let reference: Option<u64> = if !kids.is_empty() && fz_next(mut state) % 2 == 0 {
+                Option.Some(kids[fz_next(mut state) % kids.len()])
+            } else {
+                Option.None
+            }
+            let _res: Option<()> = try d.insert_before(parent, node, reference)
+        } else if op == 5 {
+            let el = ids[fz_next(mut state) % ids.len()]
+            if d.is_element(el) {
+                if fz_next(mut state) % 2 == 0 {
+                    let _res: Option<()> = try d.set_attribute(el, "class", "c")
+                } else {
+                    let _res: Option<()> = try d.remove_attribute(el, "class")
+                }
+            }
+        } else if op == 6 {
+            let tn = ids[fz_next(mut state) % ids.len()]
+            let _res: Option<()> = try d.set_text_data(tn, "mutated")
+        } else {
+            let n1 = ids[fz_next(mut state) % ids.len()]
+            let n2 = ids[fz_next(mut state) % ids.len()]
+            let l1: u64 = raiton.dom.node_length(d, n1) ?? 0
+            let l2: u64 = raiton.dom.node_length(d, n2) ?? 0
+            let o1 = fz_next(mut state) % (l1 + 1)
+            let o2 = fz_next(mut state) % (l2 + 1)
+            let r = d.create_range()
+            let s_ok: Option<()> = try r.set_start(d, n1, o1)
+            let e_ok: Option<()> = try r.set_end(d, n2, o2)
+            if s_ok.is_some() && e_ok.is_some() {
+                let rop = fz_next(mut state) % 6
+                if rop == 0 {
+                    let _res: Option<()> = try r.delete_contents(mut d)
+                } else if rop == 1 {
+                    let res: Option<u64> = try r.extract_contents(mut d)
+                    match res {
+                        Option.Some(frag) => ids.push(frag),
+                        Option.None => {}
+                    }
+                } else if rop == 2 && d.node_count() < 240 {
+                    let res: Option<u64> = try r.clone_contents(mut d)
+                    match res {
+                        Option.Some(frag) => ids.push(frag),
+                        Option.None => {}
+                    }
+                } else if rop == 3 {
+                    let node = d.create_element("b")
+                    ids.push(node)
+                    let _res: Option<()> = try r.insert_node(mut d, node)
+                } else if rop == 4 {
+                    let wrap = d.create_element("mark")
+                    ids.push(wrap)
+                    let _res: Option<()> = try r.surround_contents(mut d, wrap)
+                } else {
+                    let _res: Option<raiton.dom.CompareResult> = try r.compare_point(d, n1, o1)
+                    let _res2: Option<bool> = try r.is_point_in_range(d, n2, o2)
+                }
+            }
+        }
+        let target_ids = Vec.new<u64>()
+        let record_kinds = Vec.new<str>()
+        d.deliver_mutations({ (_o, records) -> () => {
+            let ri = 0
+            while ri < records.len() {
+                target_ids.push(records[ri].target)
+                record_kinds.push(records[ri].kind.clone())
+                ri = ri + 1
+            }
+        } })
+        let ti = 0
+        while ti < target_ids.len() {
+            assert target_ids[ti] < d.node_count()
+            let k = record_kinds[ti]
+            assert k == "childList" || k == "attributes" || k == "characterData"
+            delivered = delivered + 1
+            ti = ti + 1
+        }
+        if step % 4 == 0 {
+            check_dom_invariants(d)
+        }
+        step = step + 1
+    }
+    d.disconnect_observer(oid)
+    assert delivered >= 0
+    let root_text = d.serialize(d.root())
+    assert root_text.len() >= 0
+    // Final tree must still be a valid document tree.
+    check_dom_invariants(d)
+}
+
+test "every prefix of a complex webidl document parses or fails cleanly" {
+    let src = r#"[Exposed=Window, LegacyFactoryFunction=InterfaceName]
+interface Node : EventTarget {
+  const unsigned short ELEMENT_NODE = 1;
+  readonly attribute DOMString? nodeName;
+  attribute Node? parentNode;
+  readonly attribute sequence<DOMString>? names;
+  static readonly attribute long count;
+  constructor(optional DOMString tag = "", long... rest);
+  Node appendChild(Node child);
+  getter Node? item(unsigned long index);
+  iterable<Node>(optional long depth = 0);
+  readonly maplike<DOMString, Node>;
+  setlike<Node>;
+};
+interface EventTarget {};
+partial interface Node { readonly attribute DOMString? nodeValue; };
+interface mixin CharacterData { attribute DOMString data; };
+Node includes CharacterData;
+dictionary EventInit { boolean bubbles = false; sequence<long> flags = [1, 2]; };
+enum Direction { "ltr", "rtl" };
+typedef DOMString EventName;
+callback MutationCallback = undefined (sequence<Node> mutations, MutationObserver observer);
+namespace DOM { readonly attribute DOMString version; undefined ping(optional long n = 1); };
+"#
+    let bytes = std.bytes.of_str(src)
+    let parsed_ok: u64 = 0
+    let built_ok: u64 = 0
+    let i: u64 = 0
+    while i <= bytes.len() {
+        let text = text_of(bytes.slice(0, i).view_of())
+        let parsed: Option<Vec<raiton.webidl.Definition>> = try raiton.webidl.parse(text)
+        match parsed {
+            Option.Some(defs) => {
+                parsed_ok = parsed_ok + 1
+                let built: Option<raiton.webidl.BindingTable> = try raiton.webidl.build_bindings(move defs)
+                match built {
+                    Option.Some(t) => {
+                        built_ok = built_ok + 1
+                        let p = t.interface_count()
+                        assert p >= 0
+                    }
+                    Option.None => {}
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    assert parsed_ok > 0
+    assert built_ok > 0
+    let table = raiton.webidl.generate(src)?
+    assert table.interface_count() == 2
+}
+
+test "webidl parser handles adversarial corpus without traps" {
+    let corpus = Vec.new<str>()
+    corpus.push("")
+    corpus.push("interface")
+    corpus.push("[")
+    corpus.push("[Exposed=Window")
+    corpus.push("[Exposed=(Window,Worker)]")
+    corpus.push("interface A {")
+    corpus.push("interface A { attribute; };")
+    corpus.push("interface A { void f(long... a, long b); };")
+    corpus.push("dictionary D { sequence<long> a = [[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]; };")
+    corpus.push("enum E { \"unterminated")
+    corpus.push("interface mixin M : P {};")
+    corpus.push("A includes B;")
+    corpus.push("namespace N { constructor(); };")
+    corpus.push("interface A { /*")
+    corpus.push("/* nested /* comment */ interface A {};")
+    corpus.push("interface \u{00c4} {};")
+    corpus.push("interface A { stringifier; iterable<DOMString, Node>; };")
+    corpus.push("callback C = undefined (optional DOMString a = \"x\\\"y\");")
+    let i = 0
+    while i < corpus.len() {
+        let parsed: Option<Vec<raiton.webidl.Definition>> = try raiton.webidl.parse(corpus[i])
+        match parsed {
+            Option.Some(defs) => {
+                let built: Option<raiton.webidl.BindingTable> = try raiton.webidl.build_bindings(move defs)
+                assert built.is_some() || built.is_none()
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    assert corpus.len() == 18
+}

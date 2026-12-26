@@ -1,0 +1,906 @@
+namespace raiton.css
+
+// CSS parser (CSS Syntax Module Level 3, §5), instruction §2.3/§3.2.
+// Implements the spec's unified consume-block-contents model:
+// a block contains rules and declaration lists intermixed; qualified
+// rules materialize their first declaration list as `declarations`
+// and later ones as nested-declaration rules (CSS nesting).
+//
+// Deviations (documented in CONTRACT.md / KNOWN_LIMITATIONS.md):
+// - §5.5.5 as written returns without flushing the pending
+//   declaration list at `}`/EOF; browsers flush it. We flush.
+// - "Valid in the current context" checks are CSSOM-level and are
+//   not performed here; syntax-level validity only.
+// - Custom-property original text is not retained (values are
+//   already-decoded component lists).
+
+pub enum ComponentValue {
+    Token(Token),
+    SimpleBlock { opening: Token, contents: Vec<ComponentValue> },
+    Function { name: str, contents: Vec<ComponentValue> },
+}
+
+pub struct Declaration {
+    name: str,
+    value: Vec<ComponentValue>,
+    important: bool,
+}
+
+pub enum BlockItem {
+    Rule(Rule),
+    Declarations(Vec<Declaration>),
+}
+
+pub enum Rule {
+    Qualified { prelude: Vec<ComponentValue>, declarations: Vec<Declaration>, children: Vec<Rule> },
+    At { name: str, prelude: Vec<ComponentValue>, block: Option<Vec<BlockItem>> },
+    NestedDeclarations(Vec<Declaration>),
+}
+
+pub struct Stylesheet {
+    rules: Vec<Rule>,
+}
+
+@derive(Copy, Eq)
+priv enum StopKind {
+    Any,
+    SemicolonOnly,
+    CommaOnly,
+}
+
+priv enum QualifiedOutcome {
+    Rule(Rule),
+    Invalid,
+    Nothing,
+}
+
+priv struct Parser {
+    tokens: Vec<Token>,
+    pos: u64,
+}
+
+priv fn kind_of(t: Token) -> u64 {
+    match t {
+        Token.Whitespace => 0,
+        Token.Ident(_) => 1,
+        Token.Function(_) => 2,
+        Token.AtKeyword(_) => 3,
+        Token.Hash { .. } => 4,
+        Token.String(_) => 5,
+        Token.BadString => 6,
+        Token.Url(_) => 7,
+        Token.BadUrl => 8,
+        Token.Number { .. } => 9,
+        Token.Percentage { .. } => 10,
+        Token.Dimension { .. } => 11,
+        Token.UnicodeRange { .. } => 12,
+        Token.Colon => 13,
+        Token.Semicolon => 14,
+        Token.Comma => 15,
+        Token.LeftParen => 16,
+        Token.RightParen => 17,
+        Token.LeftSquare => 18,
+        Token.RightSquare => 19,
+        Token.LeftCurly => 20,
+        Token.RightCurly => 21,
+        Token.Cdo => 22,
+        Token.Cdc => 23,
+        Token.Delim(_) => 24,
+        Token.Eof => 25,
+    }
+}
+
+priv fn tok_is(t: Token, other: Token) -> bool {
+    kind_of(t) == kind_of(other)
+}
+
+priv fn Parser.peek(p: Parser) -> Token {
+    if p.pos < p.tokens.len() {
+        p.tokens[p.pos].clone()
+    } else {
+        Token.Eof
+    }
+}
+
+priv fn Parser.advance_token(mut p: Parser) -> Token {
+    let t = p.peek()
+    if p.pos < p.tokens.len() {
+        p.pos = p.pos + 1
+    }
+    t
+}
+
+priv fn Parser.discard_whitespace(mut p: Parser) {
+    while tok_is(p.peek(), Token.Whitespace) {
+        p.advance_token()
+    }
+}
+
+priv fn Parser.consume_component_value(mut p: Parser) -> ComponentValue {
+    match p.peek() {
+        Token.LeftParen => p.consume_simple_block(Token.LeftParen),
+        Token.LeftSquare => p.consume_simple_block(Token.LeftSquare),
+        Token.LeftCurly => p.consume_simple_block(Token.LeftCurly),
+        Token.Function(name) => p.consume_function(move name),
+        _ => ComponentValue.Token(p.advance_token()),
+    }
+}
+
+priv fn Parser.consume_simple_block(mut p: Parser, move opening: Token) -> ComponentValue {
+    let ending = match opening {
+        Token.LeftParen => Token.RightParen,
+        Token.LeftSquare => Token.RightSquare,
+        _ => Token.RightCurly,
+    }
+    p.advance_token()
+    let contents = Vec.new<ComponentValue>()
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Eof) {
+            p.advance_token()
+            break
+        }
+        if tok_is(t, ending) {
+            p.advance_token()
+            break
+        }
+        contents.push(p.consume_component_value())
+    }
+    ComponentValue.SimpleBlock { opening: opening, contents: contents }
+}
+
+priv fn Parser.consume_function(mut p: Parser, move name: str) -> ComponentValue {
+    p.advance_token()
+    let contents = Vec.new<ComponentValue>()
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Eof) || tok_is(t, Token.RightParen) {
+            p.advance_token()
+            break
+        }
+        contents.push(p.consume_component_value())
+    }
+    ComponentValue.Function { name: name, contents: contents }
+}
+
+priv fn Parser.consume_list_of_component_values(mut p: Parser, stop: StopKind, nested: bool) -> Vec<ComponentValue> {
+    let values = Vec.new<ComponentValue>()
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Eof) {
+            break
+        }
+        if stop == StopKind.SemicolonOnly && tok_is(t, Token.Semicolon) {
+            break
+        }
+        if stop == StopKind.CommaOnly && tok_is(t, Token.Comma) {
+            break
+        }
+        if tok_is(t, Token.RightCurly) {
+            if nested {
+                break
+            }
+            p.advance_token()
+            values.push(ComponentValue.Token(Token.RightCurly))
+            continue
+        }
+        values.push(p.consume_component_value())
+    }
+    values
+}
+
+priv fn Parser.consume_remnants_bad_declaration(mut p: Parser, nested: bool) {
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Eof) || tok_is(t, Token.Semicolon) {
+            p.advance_token()
+            return
+        }
+        if tok_is(t, Token.RightCurly) {
+            if nested {
+                return
+            }
+            p.advance_token()
+            continue
+        }
+        let _ = p.consume_component_value()
+    }
+}
+
+priv fn comp_is_ws(c: ComponentValue) -> bool {
+    match c {
+        ComponentValue.Token(Token.Whitespace) => true,
+        _ => false,
+    }
+}
+
+priv fn Parser.consume_declaration(mut p: Parser, nested: bool) -> Option<Declaration> {
+    let name: str = match p.peek() {
+        Token.Ident(v) => {
+            p.advance_token()
+            v
+        }
+        _ => {
+            p.consume_remnants_bad_declaration(nested)
+            return Option.None
+        }
+    }
+    p.discard_whitespace()
+    match p.peek() {
+        Token.Colon => {
+            p.advance_token()
+        }
+        _ => {
+            p.consume_remnants_bad_declaration(nested)
+            return Option.None
+        }
+    }
+    p.discard_whitespace()
+    let value = p.consume_list_of_component_values(StopKind.SemicolonOnly, nested)
+    let important = false
+    // Strip trailing "!important" (last two non-whitespace components).
+    let last_non_ws: i64 = -1
+    let i0: u64 = 0
+    while i0 < value.len() {
+        if !comp_is_ws(value[i0].clone()) {
+            last_non_ws = i0.to_i64()
+        }
+        i0 = i0 + 1
+    }
+    if last_non_ws >= 0 {
+        let last = value[last_non_ws.to_u64()].clone()
+        let is_important_word = match last {
+            ComponentValue.Token(Token.Ident(w)) => eq_ci(w, "important"),
+            _ => false,
+        }
+        if is_important_word {
+            let prev_non_ws: i64 = -1
+            let j: u64 = 0
+            while j < last_non_ws.to_u64() {
+                if !comp_is_ws(value[j].clone()) {
+                    prev_non_ws = j.to_i64()
+                }
+                j = j + 1
+            }
+            if prev_non_ws >= 0 {
+                let prev = value[prev_non_ws.to_u64()].clone()
+                let is_bang = match prev {
+                    ComponentValue.Token(Token.Delim(cp)) => cp == 33,
+                    _ => false,
+                }
+                if is_bang {
+                    important = true
+                    while value.len() > prev_non_ws.to_u64() {
+                        let popped: Option<ComponentValue> = try value.pop()
+                        let _ = popped
+                    }
+                }
+            }
+        }
+    }
+    while !value.is_empty() {
+        let last_idx = value.len() - 1
+        if comp_is_ws(value[last_idx].clone()) {
+            let popped2: Option<ComponentValue> = try value.pop()
+            let _ = popped2
+        } else {
+            break
+        }
+    }
+    let is_custom = name.starts_with("--")
+    if !is_custom {
+        let has_curly = false
+        let has_other = false
+        let k: u64 = 0
+        while k < value.len() {
+            match value[k].clone() {
+                ComponentValue.SimpleBlock { opening: Token.LeftCurly, .. } => has_curly = true,
+                c => {
+                    if !comp_is_ws(c) {
+                        has_other = true
+                    }
+                }
+            }
+            k = k + 1
+        }
+        if has_curly && has_other {
+            return Option.None
+        }
+        if eq_ci(name, "unicode-range") {
+            let text = serialize_components(value)
+            match try tokenize_unicode_ranges(text) {
+                Result.Ok(toks) => {
+                    let sub = Parser { tokens: toks, pos: 0 }
+                    value = sub.consume_list_of_component_values(StopKind.Any, nested)
+                }
+                Result.Err(_) => {}
+            }
+        }
+    }
+    Option.Some(Declaration { name: name, value: value, important: important })
+}
+
+priv fn Parser.consume_block_contents(mut p: Parser) -> Vec<BlockItem> {
+    let rules = Vec.new<BlockItem>()
+    let decls = Vec.new<Declaration>()
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Whitespace) || tok_is(t, Token.Semicolon) {
+            p.advance_token()
+            continue
+        }
+        if tok_is(t, Token.Eof) || tok_is(t, Token.RightCurly) {
+            if !decls.is_empty() {
+                rules.push(BlockItem.Declarations(move decls))
+            }
+            return rules
+        }
+        if tok_is(t, Token.AtKeyword("x")) {
+            if !decls.is_empty() {
+                rules.push(BlockItem.Declarations(move decls))
+                decls = Vec.new<Declaration>()
+            }
+            match p.consume_at_rule_body(true) {
+                Option.Some(r) => rules.push(BlockItem.Rule(r)),
+                Option.None => {}
+            }
+            continue
+        }
+        let saved = p.pos
+        match p.consume_declaration(true) {
+            Option.Some(d) => {
+                decls.push(d)
+            }
+            Option.None => {
+                p.pos = saved
+                match p.consume_qualified_rule_inner(true, true) {
+                    QualifiedOutcome.Rule(r) => {
+                        if !decls.is_empty() {
+                            rules.push(BlockItem.Declarations(move decls))
+                            decls = Vec.new<Declaration>()
+                        }
+                        rules.push(BlockItem.Rule(r))
+                    }
+                    QualifiedOutcome.Invalid => {
+                        if !decls.is_empty() {
+                            rules.push(BlockItem.Declarations(move decls))
+                            decls = Vec.new<Declaration>()
+                        }
+                    }
+                    QualifiedOutcome.Nothing => {}
+                }
+            }
+        }
+    }
+}
+
+priv fn Parser.consume_block(mut p: Parser) -> Vec<BlockItem> {
+    p.advance_token()
+    let contents = p.consume_block_contents()
+    p.advance_token()
+    contents
+}
+
+priv fn Parser.consume_at_rule_body(mut p: Parser, nested: bool) -> Option<Rule> {
+    let name: str = match p.peek() {
+        Token.AtKeyword(v) => {
+            p.advance_token()
+            v
+        }
+        _ => return Option.None,
+    }
+    let prelude = Vec.new<ComponentValue>()
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Semicolon) || tok_is(t, Token.Eof) {
+            p.advance_token()
+            return Option.Some(Rule.At { name: name, prelude: prelude, block: Option.None })
+        }
+        if tok_is(t, Token.RightCurly) {
+            if nested {
+                return Option.Some(Rule.At { name: name, prelude: prelude, block: Option.None })
+            }
+            p.advance_token()
+            prelude.push(ComponentValue.Token(Token.RightCurly))
+            continue
+        }
+        if tok_is(t, Token.LeftCurly) {
+            let contents = p.consume_block()
+            return Option.Some(Rule.At { name: name, prelude: prelude, block: Option.Some(contents) })
+        }
+        prelude.push(p.consume_component_value())
+    }
+}
+
+priv fn looks_like_custom_property(prelude: Vec<ComponentValue>) -> bool {
+    let stage: u64 = 0
+    let i: u64 = 0
+    while i < prelude.len() {
+        match prelude[i].clone() {
+            ComponentValue.Token(Token.Whitespace) => {}
+            ComponentValue.Token(Token.Ident(v)) => {
+                if stage != 0 {
+                    return false
+                }
+                if !v.starts_with("--") {
+                    return false
+                }
+                stage = 1
+            }
+            ComponentValue.Token(Token.Colon) => {
+                if stage != 1 {
+                    return false
+                }
+                stage = 2
+            }
+            _ => return false,
+        }
+        i = i + 1
+    }
+    stage == 2
+}
+
+priv fn Parser.consume_qualified_rule_inner(mut p: Parser, stop_semicolon: bool, nested: bool) -> QualifiedOutcome {
+    let prelude = Vec.new<ComponentValue>()
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Eof) {
+            return QualifiedOutcome.Nothing
+        }
+        if stop_semicolon && tok_is(t, Token.Semicolon) {
+            return QualifiedOutcome.Invalid
+        }
+        if tok_is(t, Token.RightCurly) {
+            if nested {
+                return QualifiedOutcome.Nothing
+            }
+            p.advance_token()
+            prelude.push(ComponentValue.Token(Token.RightCurly))
+            continue
+        }
+        if tok_is(t, Token.LeftCurly) {
+            if looks_like_custom_property(prelude) {
+                if nested {
+                    p.consume_remnants_bad_declaration(true)
+                    return QualifiedOutcome.Nothing
+                }
+                let _ = p.consume_block()
+                return QualifiedOutcome.Nothing
+            }
+            let contents = p.consume_block()
+            let decls = Vec.new<Declaration>()
+            let children = Vec.new<Rule>()
+            let idx: u64 = 0
+            while idx < contents.len() {
+                match contents[idx].clone() {
+                    BlockItem.Declarations(d) => {
+                        if idx == 0 {
+                            decls = d
+                        } else {
+                            children.push(Rule.NestedDeclarations(d))
+                        }
+                    }
+                    BlockItem.Rule(r) => children.push(r),
+                }
+                idx = idx + 1
+            }
+            return QualifiedOutcome.Rule(Rule.Qualified { prelude: prelude, declarations: decls, children: children })
+        }
+        prelude.push(p.consume_component_value())
+    }
+}
+
+priv fn Parser.consume_stylesheet_contents(mut p: Parser) -> Vec<Rule> {
+    let rules = Vec.new<Rule>()
+    loop {
+        let t = p.peek()
+        if tok_is(t, Token.Eof) {
+            break
+        }
+        if tok_is(t, Token.Whitespace) || tok_is(t, Token.Cdo) || tok_is(t, Token.Cdc) {
+            p.advance_token()
+            continue
+        }
+        if tok_is(t, Token.AtKeyword("x")) {
+            match p.consume_at_rule_body(false) {
+                Option.Some(r) => rules.push(r),
+                Option.None => {}
+            }
+            continue
+        }
+        match p.consume_qualified_rule_inner(false, false) {
+            QualifiedOutcome.Rule(r) => rules.push(r),
+            _ => {}
+        }
+    }
+    rules
+}
+
+pub fn parse_stylesheet(input: str) -> Stylesheet fails { TokenizeError } {
+    parse_stylesheet_limited(input, DEFAULT_LIMIT)?
+}
+
+pub fn parse_stylesheet_limited(input: str, limit: u64) -> Stylesheet fails { TokenizeError } {
+    let toks = tokenize_limited(input, limit)?
+    let p = Parser { tokens: toks, pos: 0 }
+    Stylesheet { rules: p.consume_stylesheet_contents() }
+}
+
+pub fn parse_declaration_list(input: str) -> Vec<Declaration> fails { TokenizeError } {
+    let toks = tokenize(input)?
+    let p = Parser { tokens: toks, pos: 0 }
+    let decls = Vec.new<Declaration>()
+    while !tok_is(p.peek(), Token.Eof) {
+        p.discard_whitespace()
+        let t = p.peek()
+        if tok_is(t, Token.Eof) {
+            break
+        }
+        if tok_is(t, Token.Semicolon) {
+            p.advance_token()
+            continue
+        }
+        if tok_is(t, Token.AtKeyword("x")) {
+            let _ = p.consume_at_rule_body(false)
+            continue
+        }
+        match p.consume_declaration(false) {
+            Option.Some(d) => decls.push(d),
+            Option.None => {}
+        }
+    }
+    decls
+}
+
+pub fn parse_component_values(input: str) -> Vec<ComponentValue> fails { TokenizeError } {
+    let toks = tokenize(input)?
+    let p = Parser { tokens: toks, pos: 0 }
+    p.consume_list_of_component_values(StopKind.Any, false)
+}
+
+// ---------- serialization (§9 subset; see CONTRACT.md) ----------
+
+pub fn serialize_component(c: ComponentValue) -> str {
+    let out = std.bytes.Bytes.new()
+    match c {
+        ComponentValue.Token(t) => out.push_str(serialize_token(t)),
+        ComponentValue.SimpleBlock { opening, contents } => {
+            out.push_str(serialize_token(opening))
+            out.push_str(serialize_components(contents))
+            let closing = match opening {
+                Token.LeftParen => ")",
+                Token.LeftSquare => "]",
+                _ => "}",
+            }
+            out.push_str(closing)
+        }
+        ComponentValue.Function { name, contents } => {
+            out.push_str(serialize_ident(name))
+            out.push_byte(40)
+            out.push_str(serialize_components(contents))
+            out.push_byte(41)
+        }
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn wordy_byte(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 95 || b == 37 || b == 92 || b >= 128
+}
+
+priv fn needs_separator(prev: str, next: str) -> bool {
+    // A separator is required only where concatenation would merge the
+    // two serialized components into a different token on reparse.
+    // (Whitespace components serialize to a space themselves.)
+    let pb = std.bytes.of_str(prev)
+    let nb = std.bytes.of_str(next)
+    if pb.is_empty() || nb.is_empty() {
+        return false
+    }
+    let last = pb[pb.len() - 1]
+    let first = nb[0]
+    wordy_byte(last) && wordy_byte(first)
+}
+
+pub fn serialize_components(values: Vec<ComponentValue>) -> str {
+    let out = std.bytes.Bytes.new()
+    let prev_text = ""
+    let prev_was_ws = true
+    let i = 0
+    while i < values.len() {
+        let text = serialize_component(values[i].clone())
+        let is_ws = comp_is_ws(values[i].clone())
+        if i > 0 && !prev_was_ws && !is_ws && needs_separator(prev_text, text) {
+            out.push_byte(32)
+        }
+        out.push_str(text)
+        prev_text = text
+        prev_was_ws = is_ws
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn serialize_declaration(d: Declaration) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(d.name)
+    out.push_byte(58)
+    if !d.value.is_empty() {
+        out.push_byte(32)
+        out.push_str(serialize_components(d.value))
+    }
+    if d.important {
+        out.push_str(" !important")
+    }
+    out.push_byte(59)
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn serialize_block_item(item: BlockItem) -> str {
+    match item {
+        BlockItem.Rule(r) => serialize_rule(r),
+        BlockItem.Declarations(decls) => {
+            let out = std.bytes.Bytes.new()
+            let i = 0
+            while i < decls.len() {
+                out.push_str(serialize_declaration(decls[i].clone()))
+                i = i + 1
+            }
+            match try out.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+        }
+    }
+}
+
+pub fn serialize_rule(r: Rule) -> str {
+    let out = std.bytes.Bytes.new()
+    match r {
+        Rule.Qualified { prelude, declarations, children } => {
+            out.push_str(serialize_components(prelude))
+            out.push_byte(123)
+            let i = 0
+            while i < declarations.len() {
+                out.push_str(serialize_declaration(declarations[i].clone()))
+                i = i + 1
+            }
+            let j = 0
+            while j < children.len() {
+                out.push_str(serialize_rule(children[j].clone()))
+                j = j + 1
+            }
+            out.push_byte(125)
+        }
+        Rule.At { name, prelude, block } => {
+            out.push_byte(64)
+            out.push_str(serialize_ident(name))
+            if !prelude.is_empty() {
+                out.push_byte(32)
+                out.push_str(serialize_components(prelude))
+            }
+            match block {
+                Option.Some(items) => {
+                    out.push_byte(123)
+                    let i = 0
+                    while i < items.len() {
+                        out.push_str(serialize_block_item(items[i].clone()))
+                        i = i + 1
+                    }
+                    out.push_byte(125)
+                }
+                Option.None => out.push_byte(59),
+            }
+        }
+        Rule.NestedDeclarations(decls) => {
+            let i = 0
+            while i < decls.len() {
+                out.push_str(serialize_declaration(decls[i].clone()))
+                i = i + 1
+            }
+        }
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn serialize_stylesheet(sheet: Stylesheet) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < sheet.rules.len() {
+        out.push_str(serialize_rule(sheet.rules[i].clone()))
+        out.push_byte(10)
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+
+test "stylesheet at-rule and qualified rule" {
+    let sheet = parse_stylesheet("@media screen { a:hover { color: #f00; margin: 0 auto } } p { display: none }")?
+    assert sheet.rules.len() == 2
+    match sheet.rules[0].clone() {
+        Rule.At { name, block, .. } => {
+            assert name == "media"
+            match block {
+                Option.Some(items) => {
+                    assert items.len() == 1
+                    match items[0].clone() {
+                        BlockItem.Rule(Rule.Qualified { declarations, .. }) => {
+                            assert declarations.len() == 2
+                            assert declarations[0].name == "color"
+                            assert declarations[1].name == "margin"
+                        }
+                        _ => assert false,
+                    }
+                }
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let rendered = serialize_stylesheet(sheet)
+    assert rendered.contains("color: #f00;")
+    assert rendered.contains("margin: 0 auto;")
+    assert rendered.contains("display: none;")
+}
+
+test "bad declarations are dropped" {
+    // Per §5.5.3 materialization the first declaration list becomes
+    // `declarations`; the list after the invalid rule becomes a
+    // nested-declarations child rule.
+    let sheet = parse_stylesheet("a{color; width:1px; :bad; height:2px}")?
+    match sheet.rules[0].clone() {
+        Rule.Qualified { declarations, children, .. } => {
+            assert declarations.len() == 1
+            assert declarations[0].name == "width"
+            assert children.len() == 1
+            match children[0].clone() {
+                Rule.NestedDeclarations(decls) => {
+                    assert decls.len() == 1
+                    assert decls[0].name == "height"
+                }
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+}
+
+test "important flag parsing" {
+    let sheet = parse_stylesheet("a{color:red ! important; x:y!important; z:w}")?
+    match sheet.rules[0].clone() {
+        Rule.Qualified { declarations, .. } => {
+            assert declarations.len() == 3
+            assert declarations[0].important == true
+            assert declarations[0].value.len() == 1
+            assert declarations[1].important == true
+            assert declarations[2].important == false
+        }
+        _ => assert false,
+    }
+}
+
+test "custom property keeps block value others do not" {
+    let sheet = parse_stylesheet("a{--x:{a:b} solid; foo:{bar}; baz:qux {x:y}; color:red}")?
+    match sheet.rules[0].clone() {
+        Rule.Qualified { declarations, children, .. } => {
+            assert declarations.len() == 2
+            assert declarations[0].name == "--x"
+            assert declarations[1].name == "foo"
+            assert children.len() == 2
+            match children[1].clone() {
+                Rule.NestedDeclarations(decls) => {
+                    assert decls.len() == 1
+                    assert decls[0].name == "color"
+                }
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+}
+
+test "eof auto-closes and CDO CDC are ignored" {
+    let sheet = parse_stylesheet("<!-- a{color:red")?
+    assert sheet.rules.len() == 1
+    match sheet.rules[0].clone() {
+        Rule.Qualified { declarations, .. } => {
+            assert declarations.len() == 1
+            assert declarations[0].name == "color"
+        }
+        _ => assert false,
+    }
+}
+
+test "strings may contain braces" {
+    let sheet = parse_stylesheet("a::before{content:\"}\";x:y}")?
+    match sheet.rules[0].clone() {
+        Rule.Qualified { declarations, .. } => {
+            assert declarations.len() == 2
+            match declarations[0].value[0].clone() {
+                ComponentValue.Token(Token.String(v)) => assert v == "}",
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+}
+
+test "nested rules and trailing declarations materialize per spec" {
+    let sheet = parse_stylesheet("a{color:red;&:hover{color:blue}background:white}")?
+    match sheet.rules[0].clone() {
+        Rule.Qualified { declarations, children, .. } => {
+            assert declarations.len() == 1
+            assert declarations[0].name == "color"
+            assert children.len() == 2
+            match children[0].clone() {
+                Rule.Qualified { declarations: inner, .. } => assert inner.len() == 1,
+                _ => assert false,
+            }
+            match children[1].clone() {
+                Rule.NestedDeclarations(decls) => {
+                    assert decls.len() == 1
+                    assert decls[0].name == "background"
+                }
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+}
+
+test "at rule without block and import prelude" {
+    let sheet = parse_stylesheet("@import url(x.css); a{color:red}")?
+    assert sheet.rules.len() == 2
+    match sheet.rules[0].clone() {
+        Rule.At { name, block, .. } => {
+            assert name == "import"
+            assert block.is_none()
+        }
+        _ => assert false,
+    }
+}
+
+test "declaration list and component values entry points" {
+    let decls = parse_declaration_list("color: red; bad; --x: 1px;")?
+    assert decls.len() == 2
+    assert decls[0].name == "color"
+    assert decls[1].name == "--x"
+    let comps = parse_component_values("1px solid #000")?
+    assert comps.len() == 5
+}
+
+test "stylesheet serialization reparses stably" {
+    let sheet = parse_stylesheet("@media screen{a:hover{color:#f00;margin:0 auto}}p{display:none}")?
+    let s1 = serialize_stylesheet(sheet)
+    let sheet2 = parse_stylesheet(s1)?
+    let s2 = serialize_stylesheet(sheet2)
+    assert s1 == s2
+}
+
+pub fn bench_parse_stylesheet(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    while b.step() {
+        let sheet: Option<Stylesheet> = try parse_stylesheet("@media screen { a:hover { color: #f00; margin: 0 auto } } p { display: none }")
+        match sheet {
+            Option.Some(s) => acc = acc.wrapping_add(s.rules.len()),
+            Option.None => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}

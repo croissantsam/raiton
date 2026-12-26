@@ -1,0 +1,43 @@
+namespace raiton.tests.model
+
+// Model-based test (instruction §8): the arena is mirrored against a
+// naive Vec model over a scripted operation sequence, including
+// resets after which every outstanding Range must be stale.
+
+priv fn piece(i: u64) -> str {
+    let b = std.bytes.Bytes.new()
+    b.push_str("value-")
+    b.push_u64(i)
+    match try b.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+test "arena mirrors naive model across resets" {
+    let a = raiton.memory.Arena.new(4096)
+    let ranges = Vec.new<raiton.memory.Range>()
+    let expected = Vec.new<str>()
+    let i: u64 = 0
+    while i < 60 {
+        let p = piece(i)
+        let r = a.alloc_str(p)?
+        ranges.push(r)
+        expected.push(p)
+        let j = 0
+        while j < ranges.len() {
+            assert a.text(ranges[j])? == expected[j]
+            j = j + 1
+        }
+        if i == 20 || i == 41 {
+            let stale = ranges[0]
+            a.reset()
+            ranges.clear()
+            expected.clear()
+            let gone: Option<str> = try a.text(stale)
+            assert gone.is_none()
+        }
+        i = i + 1
+    }
+    assert a.used() > 0
+}

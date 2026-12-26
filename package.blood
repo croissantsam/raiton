@@ -1,0 +1,6 @@
+Package {
+    name: "raiton"
+    version: "0.1.0"
+    entry: "raiton.main"
+    toolchain: "0.0.23"
+}

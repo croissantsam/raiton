@@ -1,0 +1,16 @@
+# css — raiton.css
+
+CSS tokenizer and parser (CSS Syntax Module Level 3), producing the
+token stream and rule/declaration AST for the style engine (§3.2).
+
+Status: Implemented (tokenizer + parser subset). Tokenizer covers all
+spec token types including unicode-range (behind the descriptor-only
+flag). Parser implements the unified consume-block-contents model
+(§5.5.5) with declarations, nested rules, and at-rules. Serialization
+is a documented subset (see CONTRACT.md).
+
+Contract: [CONTRACT.md](CONTRACT.md). Tests: inline `test` blocks in
+`tokenizer.blood` / `parser.blood` (spec-derived cases), plus
+`tests/property/` (seeded soup + fixed-point serialization) and
+`tests/fuzz/` (every-prefix). WPT `css/css-syntax/` browser tests are
+NOTRUN (no browser harness yet) — see `tests/wpt/css/README.md`.

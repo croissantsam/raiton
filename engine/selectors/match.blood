@@ -1,0 +1,960 @@
+namespace raiton.selectors
+
+// Selector matching (Selectors Level 4 §17) and specificity (§15)
+// against raiton.dom trees. Right-to-left compound matching.
+//
+// Scope decisions (CONTRACT.md): the document has a single (null)
+// namespace, so `ns|div` with a named prefix never matches and
+// `*|div` / `|div` do. Dynamic/form-state pseudo-classes without a
+// browsing/interaction context match false (parsed as valid).
+// :scope is the element itself for matches(), the document element
+// for query_selector_all, and the :has() anchor inside :has().
+
+priv fn tag_is(d: raiton.dom.Document, el: u64, name: str) -> bool {
+    match d.tag_name(el) {
+        Option.Some(v) => v == name,
+        Option.None => false,
+    }
+}
+
+priv fn element_children(d: raiton.dom.Document, el: u64) -> Vec<u64> {
+    let kids = d.children_of(el)
+    let out = Vec.new<u64>()
+    let i = 0
+    while i < kids.len() {
+        if d.is_element(kids[i]) {
+            out.push(kids[i])
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> {
+    match d.parent_of(el) {
+        Option.Some(p) => element_children(d, p),
+        Option.None => Vec.new<u64>(),
+    }
+}
+
+priv fn index_in(list: Vec<u64>, el: u64) -> Option<u64> {
+    let i = 0
+    while i < list.len() {
+        if list[i] == el {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn prev_element_sibling(d: raiton.dom.Document, el: u64) -> Option<u64> {
+    let sibs = element_siblings(d, el)
+    match index_in(sibs, el) {
+        Option.Some(0) => Option.None,
+        Option.Some(i) => Option.Some(sibs[i - 1]),
+        Option.None => Option.None,
+    }
+}
+
+priv fn next_element_sibling(d: raiton.dom.Document, el: u64) -> Option<u64> {
+    let sibs = element_siblings(d, el)
+    match index_in(sibs, el) {
+        Option.Some(i) => {
+            if i + 1 < sibs.len() {
+                Option.Some(sibs[i + 1])
+            } else {
+                Option.None
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn preceding_element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> {
+    let sibs = element_siblings(d, el)
+    let out = Vec.new<u64>()
+    match index_in(sibs, el) {
+        Option.Some(i) => {
+            let j = 0
+            while j < i {
+                out.push(sibs[j])
+                j = j + 1
+            }
+        }
+        Option.None => {}
+    }
+    out
+}
+
+priv fn following_element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> {
+    let sibs = element_siblings(d, el)
+    let out = Vec.new<u64>()
+    match index_in(sibs, el) {
+        Option.Some(i) => {
+            let j = i + 1
+            while j < sibs.len() {
+                out.push(sibs[j])
+                j = j + 1
+            }
+        }
+        Option.None => {}
+    }
+    out
+}
+
+priv fn descendant_elements(d: raiton.dom.Document, el: u64) -> Vec<u64> {
+    let order = d.preorder(el)
+    let out = Vec.new<u64>()
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        if id != el && d.is_element(id) {
+            out.push(id)
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn related_forward(d: raiton.dom.Document, el: u64, comb: Combinator) -> Vec<u64> {
+    match comb {
+        Combinator.Child => element_children(d, el),
+        Combinator.Descendant => descendant_elements(d, el),
+        Combinator.AdjacentSibling => {
+            match next_element_sibling(d, el) {
+                Option.Some(s) => Vec.filled<u64>(1, s),
+                Option.None => Vec.new<u64>(),
+            }
+        }
+        Combinator.GeneralSibling => following_element_siblings(d, el),
+    }
+}
+
+priv fn find_attr_up(d: raiton.dom.Document, el: u64, name: str) -> Option<str> {
+    let cur: Option<u64> = Option.Some(el)
+    while true {
+        match cur {
+            Option.Some(id) => {
+                match d.get_attribute(id, name) {
+                    Option.Some(v) => return Option.Some(v),
+                    Option.None => {
+                        cur = d.parent_of(id)
+                    }
+                }
+            }
+            Option.None => return Option.None,
+        }
+    }
+    Option.None
+}
+
+priv fn class_contains(actual: str, wanted: str) -> bool {
+    let data = std.bytes.of_str(actual)
+    let cur = std.bytes.Bytes.new()
+    let i = 0
+    let found = false
+    while i <= data.len() {
+        let done = i == data.len() || data[i] == 32 || data[i] == 9 || data[i] == 10
+        if done {
+            if cur.len() > 0 {
+                let token = match try cur.to_str() {
+                    Result.Ok(t) => t,
+                    Result.Err(_) => "",
+                }
+                if token == wanted {
+                    found = true
+                }
+                cur = std.bytes.Bytes.new()
+            }
+        } else {
+            cur.push_byte(data[i])
+        }
+        i = i + 1
+    }
+    found
+}
+
+priv fn cmp_value(actual: str, wanted: str, ci: bool) -> (str, str) {
+    if ci {
+        (sel_lower(actual), sel_lower(wanted))
+    } else {
+        (actual.clone(), wanted.clone())
+    }
+}
+
+priv fn match_attr(d: raiton.dom.Document, el: u64, a: AttrSelector) -> bool {
+    let actual: str = match d.get_attribute(el, a.name) {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    match a.op {
+        AttrOp.Exists => true,
+        _ => {
+            let wanted: str = match a.value.clone() {
+                Option.Some(v) => v,
+                Option.None => return false,
+            }
+            let pair = cmp_value(actual, wanted, a.case_insensitive)
+            let act = pair.0
+            let want = pair.1
+            match a.op {
+                AttrOp.Equals => act == want,
+                AttrOp.Includes => {
+                    // token list membership under case rules
+                    let data = std.bytes.of_str(actual)
+                    let cur = std.bytes.Bytes.new()
+                    let found = false
+                    let i = 0
+                    while i <= data.len() {
+                        let done = i == data.len() || data[i] == 32 || data[i] == 9 || data[i] == 10
+                        if done {
+                            if cur.len() > 0 {
+                                let token = match try cur.to_str() {
+                                    Result.Ok(t) => t,
+                                    Result.Err(_) => "",
+                                }
+                                let pair2 = cmp_value(token, wanted, a.case_insensitive)
+                                if pair2.0 == want {
+                                    found = true
+                                }
+                                cur = std.bytes.Bytes.new()
+                            }
+                        } else {
+                            cur.push_byte(data[i])
+                        }
+                        i = i + 1
+                    }
+                    found
+                }
+                AttrOp.Dash => {
+                    if act == want {
+                        return true
+                    }
+                    let prefix = std.bytes.Bytes.new()
+                    prefix.push_str(want)
+                    prefix.push_byte(45)
+                    let ptxt = match try prefix.to_str() {
+                        Result.Ok(t) => t,
+                        Result.Err(_) => "",
+                    }
+                    act.starts_with(ptxt)
+                }
+                AttrOp.Prefix => want != "" && act.starts_with(want),
+                AttrOp.Suffix => want != "" && act.ends_with(want),
+                AttrOp.Substring => want != "" && act.contains(want),
+                AttrOp.Exists => true,
+            }
+        }
+    }
+}
+
+priv fn matches_an_plus_b(a: i64, b: i64, index1: u64) -> bool {
+    let idx = index1.to_i64()
+    if a == 0 {
+        return b == idx
+    }
+    let diff = idx - b
+    diff % a == 0 && diff / a >= 0
+}
+
+priv fn sibling_position(d: raiton.dom.Document, el: u64, same_type: bool, from_end: bool, of_list: Option<Vec<ComplexSelector>>, scope: Option<u64>) -> Option<u64> {
+    let pool = element_siblings(d, el)
+    if same_type {
+        let my_tag = d.tag_name(el) ?? ""
+        let filtered = Vec.new<u64>()
+        let i = 0
+        while i < pool.len() {
+            if d.tag_name(pool[i]) == Option.Some(my_tag.clone()) {
+                filtered.push(pool[i])
+            }
+            i = i + 1
+        }
+        pool = filtered
+    }
+    match of_list {
+        Option.Some(list) => {
+            let filtered = Vec.new<u64>()
+            let i = 0
+            while i < pool.len() {
+                let cand = pool[i]
+                let hit = false
+                let j = 0
+                while j < list.len() {
+                    if matches_complex_scoped(d, cand, list[j].clone(), scope) {
+                        hit = true
+                    }
+                    j = j + 1
+                }
+                if hit {
+                    filtered.push(cand)
+                }
+                i = i + 1
+            }
+            pool = filtered
+        }
+        Option.None => {}
+    }
+    match index_in(pool, el) {
+        Option.Some(zero_based) => {
+            if from_end {
+                Option.Some(pool.len() - zero_based)
+            } else {
+                Option.Some(zero_based + 1)
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn is_form_tag(d: raiton.dom.Document, el: u64) -> bool {
+    tag_is(d, el, "button") || tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") || tag_is(d, el, "option") || tag_is(d, el, "optgroup") || tag_is(d, el, "fieldset")
+}
+
+priv fn lang_matches(actual: str, wanted: str) -> bool {
+    let a = sel_lower(actual)
+    let w = sel_lower(wanted)
+    if a == w {
+        return true
+    }
+    let prefix = std.bytes.Bytes.new()
+    prefix.push_str(w)
+    prefix.push_byte(45)
+    let ptxt = match try prefix.to_str() {
+        Result.Ok(t) => t,
+        Result.Err(_) => "",
+    }
+    a.starts_with(ptxt)
+}
+
+priv fn dir_value(d: raiton.dom.Document, el: u64) -> str {
+    let cur: Option<u64> = Option.Some(el)
+    while true {
+        match cur {
+            Option.Some(id) => {
+                match d.get_attribute(id, "dir") {
+                    Option.Some(v) => {
+                        let low = sel_lower(v)
+                        if low == "ltr" || low == "rtl" {
+                            return low
+                        }
+                        if low == "auto" {
+                            return ""
+                        }
+                        cur = d.parent_of(id)
+                    }
+                    Option.None => {
+                        cur = d.parent_of(id)
+                    }
+                }
+            }
+            Option.None => return "ltr",
+        }
+    }
+    "ltr"
+}
+
+priv fn ns_matches(ns: Option<Namespace>) -> bool {
+    match ns {
+        Option.Some(Namespace.Named(_)) => false,
+        _ => true,
+    }
+}
+
+priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<PseudoArg>, scope: Option<u64>) -> bool {
+    if name == "root" {
+        match d.parent_of(el) {
+            Option.Some(p) => return p == d.root(),
+            Option.None => return false,
+        }
+    }
+    if name == "scope" {
+        match scope {
+            Option.Some(s) => return el == s,
+            Option.None => return false,
+        }
+    }
+    if name == "empty" {
+        let kids = d.children_of(el)
+        let i = 0
+        while i < kids.len() {
+            if d.is_element(kids[i]) || d.is_text(kids[i]) {
+                return false
+            }
+            i = i + 1
+        }
+        return true
+    }
+    if name == "first-child" {
+        return sibling_position(d, el, false, false, Option.None, scope) == Option.Some(1)
+    }
+    if name == "last-child" {
+        return sibling_position(d, el, false, true, Option.None, scope) == Option.Some(1)
+    }
+    if name == "only-child" {
+        return sibling_position(d, el, false, false, Option.None, scope) == Option.Some(1) && sibling_position(d, el, false, true, Option.None, scope) == Option.Some(1)
+    }
+    if name == "first-of-type" {
+        return sibling_position(d, el, true, false, Option.None, scope) == Option.Some(1)
+    }
+    if name == "last-of-type" {
+        return sibling_position(d, el, true, true, Option.None, scope) == Option.Some(1)
+    }
+    if name == "only-of-type" {
+        return sibling_position(d, el, true, false, Option.None, scope) == Option.Some(1) && sibling_position(d, el, true, true, Option.None, scope) == Option.Some(1)
+    }
+    if name == "nth-child" || name == "nth-last-child" || name == "nth-of-type" || name == "nth-last-of-type" {
+        let ab: AnPlusB = match arg {
+            Option.Some(PseudoArg.AnPlusB(x)) => x,
+            _ => return false,
+        }
+        let same_type = name == "nth-of-type" || name == "nth-last-of-type"
+        let from_end = name == "nth-last-child" || name == "nth-last-of-type"
+        match sibling_position(d, el, same_type, from_end, ab.of, scope) {
+            Option.Some(pos) => return matches_an_plus_b(ab.a, ab.b, pos),
+            Option.None => return false,
+        }
+    }
+    if name == "not" {
+        match arg {
+            Option.Some(PseudoArg.SelectorList(list)) => {
+                let i = 0
+                while i < list.len() {
+                    if matches_complex_scoped(d, el, list[i].clone(), scope) {
+                        return false
+                    }
+                    i = i + 1
+                }
+                return true
+            }
+            _ => return false,
+        }
+    }
+    if name == "is" || name == "where" {
+        match arg {
+            Option.Some(PseudoArg.SelectorList(list)) => {
+                let i = 0
+                while i < list.len() {
+                    if matches_complex_scoped(d, el, list[i].clone(), scope) {
+                        return true
+                    }
+                    i = i + 1
+                }
+                return false
+            }
+            _ => return false,
+        }
+    }
+    if name == "has" {
+        match arg {
+            Option.Some(PseudoArg.RelativeList(rels)) => {
+                let i = 0
+                while i < rels.len() {
+                    if has_match(d, el, rels[i].clone(), scope) {
+                        return true
+                    }
+                    i = i + 1
+                }
+                return false
+            }
+            _ => return false,
+        }
+    }
+    if name == "lang" {
+        match arg {
+            Option.Some(PseudoArg.LangValue(wanted)) => {
+                match find_attr_up(d, el, "lang") {
+                    Option.Some(actual) => return lang_matches(actual, wanted),
+                    Option.None => return false,
+                }
+            }
+            _ => return false,
+        }
+    }
+    if name == "dir" {
+        match arg {
+            Option.Some(PseudoArg.DirValue(wanted)) => return dir_value(d, el) == wanted,
+            _ => return false,
+        }
+    }
+    if name == "link" || name == "any-link" || name == "local-link" {
+        let istag = tag_is(d, el, "a") || tag_is(d, el, "area") || tag_is(d, el, "link")
+        if !istag {
+            return false
+        }
+        match d.get_attribute(el, "href") {
+            Option.Some(href) => {
+                if name == "local-link" {
+                    return href.starts_with("#")
+                }
+                return true
+            }
+            Option.None => return false,
+        }
+    }
+    if name == "enabled" {
+        return is_form_tag(d, el) && d.get_attribute(el, "disabled").is_none()
+    }
+    if name == "disabled" {
+        return is_form_tag(d, el) && d.get_attribute(el, "disabled").is_some()
+    }
+    if name == "checked" {
+        return (tag_is(d, el, "input") && d.get_attribute(el, "checked").is_some()) || (tag_is(d, el, "option") && d.get_attribute(el, "selected").is_some())
+    }
+    if name == "required" {
+        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute(el, "required").is_some()
+    }
+    if name == "optional" {
+        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute(el, "required").is_none()
+    }
+    if name == "read-only" {
+        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute(el, "readonly").is_some()
+    }
+    if name == "read-write" {
+        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute(el, "readonly").is_none()
+    }
+    if name == "open" {
+        return d.get_attribute(el, "open").is_some()
+    }
+    if name == "defined" {
+        return true
+    }
+    false
+}
+
+priv fn match_simple(d: raiton.dom.Document, el: u64, s: SimpleSelector, scope: Option<u64>) -> bool {
+    match s {
+        SimpleSelector.Type { ns, name } => {
+            if !ns_matches(ns) {
+                return false
+            }
+            tag_is(d, el, name)
+        }
+        SimpleSelector.Universal { ns } => ns_matches(ns),
+        SimpleSelector.Class(name) => {
+            match d.get_attribute(el, "class") {
+                Option.Some(v) => class_contains(v, name),
+                Option.None => false,
+            }
+        }
+        SimpleSelector.Id(name) => {
+            match d.get_attribute(el, "id") {
+                Option.Some(v) => v == name,
+                Option.None => false,
+            }
+        }
+        SimpleSelector.Attr(a) => match_attr(d, el, a),
+        SimpleSelector.PseudoClass { name, arg } => match_pseudo(d, el, name, arg, scope),
+        SimpleSelector.PseudoElement { .. } => false,
+    }
+}
+
+priv fn match_compound(d: raiton.dom.Document, el: u64, c: CompoundSelector, scope: Option<u64>) -> bool {
+    if !d.is_element(el) {
+        return false
+    }
+    let i = 0
+    while i < c.simples.len() {
+        if !match_simple(d, el, c.simples[i].clone(), scope) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn match_from(d: raiton.dom.Document, el: u64, compounds: Vec<CompoundSelector>, combinators: Vec<Combinator>, idx: u64, scope: Option<u64>) -> bool {
+    if !match_compound(d, el, compounds[idx].clone(), scope) {
+        return false
+    }
+    if idx == 0 {
+        return true
+    }
+    let comb = combinators[idx - 1]
+    match comb {
+        Combinator.Child => {
+            match d.parent_of(el) {
+                Option.Some(p) => {
+                    if d.is_element(p) {
+                        match_from(d, p, compounds, combinators, idx - 1, scope)
+                    } else {
+                        false
+                    }
+                }
+                Option.None => false,
+            }
+        }
+        Combinator.Descendant => {
+            let cur = d.parent_of(el)
+            while true {
+                match cur {
+                    Option.Some(p) => {
+                        if d.is_element(p) && match_from(d, p, compounds, combinators, idx - 1, scope) {
+                            return true
+                        }
+                        cur = d.parent_of(p)
+                    }
+                    Option.None => return false,
+                }
+            }
+            false
+        }
+        Combinator.AdjacentSibling => {
+            match prev_element_sibling(d, el) {
+                Option.Some(s) => match_from(d, s, compounds, combinators, idx - 1, scope),
+                Option.None => false,
+            }
+        }
+        Combinator.GeneralSibling => {
+            let sibs = preceding_element_siblings(d, el)
+            let i = 0
+            while i < sibs.len() {
+                if match_from(d, sibs[i], compounds, combinators, idx - 1, scope) {
+                    return true
+                }
+                i = i + 1
+            }
+            false
+        }
+    }
+}
+
+priv fn matches_complex_scoped(d: raiton.dom.Document, el: u64, sel: ComplexSelector, scope: Option<u64>) -> bool {
+    if sel.compounds.is_empty() {
+        return false
+    }
+    match_from(d, el, sel.compounds, sel.combinators, sel.compounds.len() - 1, scope)
+}
+
+priv fn chain_exists(d: raiton.dom.Document, current: u64, sel: ComplexSelector, idx: u64, scope: Option<u64>) -> bool {
+    if idx + 1 >= sel.compounds.len() {
+        return true
+    }
+    let comb = sel.combinators[idx]
+    let cands = related_forward(d, current, comb)
+    let i = 0
+    while i < cands.len() {
+        let cand = cands[i]
+        if match_compound(d, cand, sel.compounds[idx + 1], scope) && chain_exists(d, cand, sel, idx + 1, scope) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn has_match(d: raiton.dom.Document, scope_el: u64, rel: RelativeSelector, outer_scope: Option<u64>) -> bool {
+    let _ = outer_scope
+    let leading = match rel.leading {
+        Option.Some(c) => c,
+        Option.None => Combinator.Descendant,
+    }
+    let cands = related_forward(d, scope_el, leading)
+    let i = 0
+    while i < cands.len() {
+        let cand = cands[i]
+        if match_compound(d, cand, rel.complex.compounds[0], Option.Some(scope_el)) && chain_exists(d, cand, rel.complex, 0, Option.Some(scope_el)) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn matches_complex(d: raiton.dom.Document, element: u64, sel: ComplexSelector) -> bool {
+    matches_complex_scoped(d, element, sel, Option.Some(element))
+}
+
+pub fn matches_selector(d: raiton.dom.Document, element: u64, selector: SelectorList) -> bool {
+    let i = 0
+    while i < selector.selectors.len() {
+        if matches_complex_scoped(d, element, selector.selectors[i].clone(), Option.Some(element)) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn query_selector_all(d: raiton.dom.Document, selector: SelectorList) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let scope: Option<u64> = d.document_element()
+    let order = d.preorder(d.root())
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        if d.is_element(id) {
+            let j = 0
+            let hit = false
+            while j < selector.selectors.len() {
+                if matches_complex_scoped(d, id, selector.selectors[j].clone(), scope) {
+                    hit = true
+                }
+                j = j + 1
+            }
+            if hit {
+                out.push(id)
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn query_selector(d: raiton.dom.Document, selector: SelectorList) -> Option<u64> {
+    let all = query_selector_all(d, selector)
+    if all.is_empty() {
+        Option.None
+    } else {
+        Option.Some(all[0])
+    }
+}
+
+// ---------- specificity (§15) ----------
+
+priv fn spec_cmp(a: (u64, u64, u64), b: (u64, u64, u64)) -> i64 {
+    if a.0 != b.0 {
+        if a.0 > b.0 {
+            return 1
+        }
+        return -1
+    }
+    if a.1 != b.1 {
+        if a.1 > b.1 {
+            return 1
+        }
+        return -1
+    }
+    if a.2 != b.2 {
+        if a.2 > b.2 {
+            return 1
+        }
+        return -1
+    }
+    0
+}
+
+pub fn compare_specificity(a: (u64, u64, u64), b: (u64, u64, u64)) -> i64 {
+    spec_cmp(a, b)
+}
+
+priv fn spec_add(x: (u64, u64, u64), y: (u64, u64, u64)) -> (u64, u64, u64) {
+    (x.0 + y.0, x.1 + y.1, x.2 + y.2)
+}
+
+priv fn spec_max_list(list: Vec<ComplexSelector>) -> (u64, u64, u64) {
+    let best: (u64, u64, u64) = (0, 0, 0)
+    let i = 0
+    while i < list.len() {
+        let s = specificity(list[i].clone())
+        if spec_cmp(s, best) > 0 {
+            best = s
+        }
+        i = i + 1
+    }
+    best
+}
+
+priv fn simple_specificity(s: SimpleSelector) -> (u64, u64, u64) {
+    match s {
+        SimpleSelector.Id(_) => (1, 0, 0),
+        SimpleSelector.Class(_) => (0, 1, 0),
+        SimpleSelector.Attr(_) => (0, 1, 0),
+        SimpleSelector.Type { .. } => (0, 0, 1),
+        SimpleSelector.Universal { .. } => (0, 0, 0),
+        SimpleSelector.PseudoElement { .. } => (0, 0, 1),
+        SimpleSelector.PseudoClass { name, arg } => {
+            if name == "where" {
+                return (0, 0, 0)
+            }
+            if name == "is" || name == "not" {
+                match arg {
+                    Option.Some(PseudoArg.SelectorList(list)) => return spec_max_list(list),
+                    _ => return (0, 1, 0),
+                }
+            }
+            if name == "has" {
+                match arg {
+                    Option.Some(PseudoArg.RelativeList(rels)) => {
+                        let complexes = Vec.new<ComplexSelector>()
+                        let i = 0
+                        while i < rels.len() {
+                            complexes.push(rels[i].complex.clone())
+                            i = i + 1
+                        }
+                        return spec_max_list(complexes)
+                    }
+                    _ => return (0, 1, 0),
+                }
+            }
+            if is_nth_pseudo(name) {
+                match arg {
+                    Option.Some(PseudoArg.AnPlusB(ab)) => {
+                        match ab.of {
+                            Option.Some(list) => return spec_add((0, 1, 0), spec_max_list(list)),
+                            Option.None => return (0, 1, 0),
+                        }
+                    }
+                    _ => return (0, 1, 0),
+                }
+            }
+            (0, 1, 0)
+        }
+    }
+}
+
+pub fn specificity(sel: ComplexSelector) -> (u64, u64, u64) {
+    let total: (u64, u64, u64) = (0, 0, 0)
+    let i = 0
+    while i < sel.compounds.len() {
+        let comp = sel.compounds[i].clone()
+        let j = 0
+        while j < comp.simples.len() {
+            total = spec_add(total, simple_specificity(comp.simples[j].clone()))
+            j = j + 1
+        }
+        i = i + 1
+    }
+    total
+}
+
+pub fn match_specificity(d: raiton.dom.Document, element: u64, selector: SelectorList) -> Option<(u64, u64, u64)> {
+    let best: Option<(u64, u64, u64)> = Option.None
+    let i = 0
+    while i < selector.selectors.len() {
+        let complex = selector.selectors[i].clone()
+        if matches_complex_scoped(d, element, complex, Option.Some(element)) {
+            let s = specificity(complex)
+            match best {
+                Option.Some(cur) => {
+                    if spec_cmp(s, cur) > 0 {
+                        best = Option.Some(s)
+                    }
+                }
+                Option.None => {
+                    best = Option.Some(s)
+                }
+            }
+        }
+        i = i + 1
+    }
+    best
+}
+
+pub fn bench_match_selector(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document("<html><body><div id=main class=wrap><p class=item>one</p><p class=item>two</p><a href=https://example.com>x</a></div></body></html>")
+    let sel_opt: Option<SelectorList> = parse_selector_list_str("div > p.item, a[href^=https]")
+    match (doc_opt, sel_opt) {
+        (Option.Some(doc), Option.Some(sel)) => {
+            let order = doc.preorder(doc.root())
+            while b.step() {
+                let count: u64 = 0
+                let i = 0
+                while i < order.len() {
+                    if doc.is_element(order[i]) && matches_selector(doc, order[i], sel) {
+                        count = count + 1
+                    }
+                    i = i + 1
+                }
+                acc = acc.wrapping_add(count)
+            }
+        }
+        _ => {
+            while b.step() {
+                acc = acc.wrapping_add(1)
+            }
+        }
+    }
+    acc.black_box()
+}
+
+priv fn count_sel(d: raiton.dom.Document, text: str) -> u64 {
+    match parse_selector_list_str(text) {
+        Option.Some(list) => query_selector_all(d, list).len(),
+        Option.None => 0,
+    }
+}
+
+priv fn spec_of(text: str) -> (u64, u64, u64) {
+    match parse_selector_list_str(text) {
+        Option.Some(list) => specificity(list.selectors[0].clone()),
+        Option.None => (999, 999, 999),
+    }
+}
+
+test "query counts for types classes ids attributes combinators" {
+    let d = raiton.dom.parse_document("<html lang=\"en-US\"><body><div id=\"main\" class=\"wrap lead\"><p class=\"item\">one</p><p class=\"item hot\" data-x=\"AbC\">two</p><span>three</span><br><a href=\"https://ex.com/\">L</a><ul><li>1</li><li>2</li><li>3</li><li>4</li></ul></div><p id=\"only\">tail</p></body></html>")?
+    assert count_sel(d, "*") == 14
+    assert count_sel(d, "p") == 3
+    assert count_sel(d, ".item") == 2
+    assert count_sel(d, ".item.hot") == 1
+    assert count_sel(d, "#main") == 1
+    assert count_sel(d, "div p") == 2
+    assert count_sel(d, "div > p") == 2
+    assert count_sel(d, "body > p") == 1
+    assert count_sel(d, "p + p") == 1
+    assert count_sel(d, "p ~ a") == 1
+    assert count_sel(d, "[data-x]") == 1
+    assert count_sel(d, "[data-x='AbC']") == 1
+    assert count_sel(d, "[data-x='abc']") == 0
+    assert count_sel(d, "[data-x='abc' i]") == 1
+    assert count_sel(d, "[data-x^='Ab']") == 1
+    assert count_sel(d, "[data-x$='bC']") == 1
+    assert count_sel(d, "[data-x*='b']") == 1
+    assert count_sel(d, "[class~='lead']") == 1
+    assert count_sel(d, "[id|='main']") == 1
+    assert count_sel(d, ":root") == 1
+    assert count_sel(d, "br:empty") == 1
+    assert count_sel(d, "p:empty") == 0
+}
+
+test "structural pseudo classes" {
+    let d = raiton.dom.parse_document("<html><body><div id=\"main\"><p class=\"item\">one</p><p class=\"item hot\">two</p><span>three</span><ul><li>1</li><li>2</li><li>3</li><li>4</li></ul></div><p id=\"only\">tail</p></body></html>")?
+    assert count_sel(d, "li:first-child") == 1
+    assert count_sel(d, "li:last-child") == 1
+    assert count_sel(d, "li:nth-child(2)") == 1
+    assert count_sel(d, "li:nth-child(odd)") == 2
+    assert count_sel(d, "li:nth-child(-n+2)") == 2
+    assert count_sel(d, "li:nth-last-child(1)") == 1
+    assert count_sel(d, "li:first-of-type") == 1
+    assert count_sel(d, "p:first-of-type") == 2
+    assert count_sel(d, "li:nth-child(2n of .item)") == 0
+    assert count_sel(d, "p:nth-of-type(2) .x") == 0
+}
+
+test "logical and has pseudo classes" {
+    let d = raiton.dom.parse_document("<html lang=\"en-US\"><body><div id=\"main\"><p class=\"item\">one</p><p class=\"item hot\">two</p><span>three</span><br><a href=\"https://ex.com/\">L</a><ul><li>1</li><li>2</li><li>3</li><li>4</li></ul></div><p id=\"only\">tail</p></body></html>")?
+    assert count_sel(d, "div :not(p)") == 8
+    assert count_sel(d, ":is(p, span)") == 4
+    assert count_sel(d, "div:has(> ul)") == 1
+    assert count_sel(d, "div:has(a[href])") == 1
+    assert count_sel(d, "body:has(> p)") == 1
+    assert count_sel(d, "div:has(> table)") == 0
+    assert count_sel(d, "a:link") == 1
+    assert count_sel(d, "a:visited") == 0
+    assert count_sel(d, "p:lang(en)") == 3
+    assert count_sel(d, ":lang(en)") == 14
+}
+
+test "specificity examples from the spec" {
+    assert spec_of("*") == (0, 0, 0)
+    assert spec_of("LI") == (0, 0, 1)
+    assert spec_of("UL OL LI.red") == (0, 1, 3)
+    assert spec_of("#x34y") == (1, 0, 0)
+    assert spec_of("#s12:not(FOO)") == (1, 0, 1)
+    assert spec_of(":is(em, #foo)") == (1, 0, 0)
+    assert spec_of(".qux:where(em, #foo#bar#baz)") == (0, 1, 0)
+    assert spec_of(":nth-child(even of li, .item)") == (0, 2, 0)
+    assert spec_of(":not(em, strong#foo)") == (1, 0, 1)
+    assert compare_specificity((1, 0, 0), (0, 9, 9)) == 1
+    assert compare_specificity((0, 1, 0), (0, 1, 0)) == 0
+}
+
+test "match specificity picks most specific matching selector" {
+    let d = raiton.dom.parse_document("<html><body><div id=\"main\">x</div></body></html>")?
+    let el = d.get_element_by_id("main") ?? 9999
+    assert el != 9999
+    let list = parse_selector_list_str("div, #main") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    assert match_specificity(d, el, list) == Option.Some((1, 0, 0))
+}

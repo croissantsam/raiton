@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check-test-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood (pinned by package.blood)
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          blood toolchain install 0.0.23
+      - name: Check, test, lint
+        run: |
+          blood check
+          blood test
+          blood lint
+      - name: Benchmark smoke (regression timing recorded, not gated here)
+        run: blood bench --samples 3
+
+  wpt-url:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood (pinned by package.blood)
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          blood toolchain install 0.0.23
+      - name: WPT URL conformance vs baseline floor
+        run: sh tools/wpt/run_url_wpt.sh
+
+  wpt-ref:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood (pinned by package.blood)
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          blood toolchain install 0.0.23
+      - name: Sparse-checkout WPT suite + shared references
+        uses: actions/checkout@v4
+        with:
+          repository: web-platform-tests/wpt
+          path: wpt
+          sparse-checkout: |
+            css/css-backgrounds
+            css/support
+            css/reference
+            css/filter-effects
+      - name: WPT reftests (SVG-diff) vs baseline floor
+        run: python3 tools/wpt/run_refs.py --wpt-dir wpt --suite css/css-backgrounds/ --baseline tools/wpt/ref-baseline.json
