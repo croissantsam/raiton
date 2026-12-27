@@ -43,12 +43,27 @@ priv fn dom_const_number(s: str) -> f64 {
         i = 1
     }
     let n: u64 = 0
-    while i < bytes.len() {
-        let b = bytes[i]
-        if b >= 48 && b <= 57 {
-            n = n * 10 + (b - 48).to_u64()
+    if i + 1 < bytes.len() && bytes[i] == 48 && (bytes[i + 1] == 120 || bytes[i + 1] == 88) {
+        i = i + 2
+        while i < bytes.len() {
+            let b = bytes[i]
+            if b >= 48 && b <= 57 {
+                n = n * 16 + (b - 48).to_u64()
+            } else if b >= 97 && b <= 102 {
+                n = n * 16 + (b - 87).to_u64()
+            } else if b >= 65 && b <= 70 {
+                n = n * 16 + (b - 55).to_u64()
+            }
+            i = i + 1
         }
-        i = i + 1
+    } else {
+        while i < bytes.len() {
+            let b = bytes[i]
+            if b >= 48 && b <= 57 {
+                n = n * 10 + (b - 48).to_u64()
+            }
+            i = i + 1
+        }
     }
     let f = n.to_f64()
     if neg {

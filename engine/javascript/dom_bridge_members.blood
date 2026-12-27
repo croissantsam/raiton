@@ -334,6 +334,43 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
             Option.None => return Value.Null,
         }
     }
+    if name == "nextElementSibling" || name == "previousElementSibling" {
+        if kind != "element" && kind != "text" && kind != "comment" && kind != "cdatasection" && kind != "processinginstruction" {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        match dom_parent_of(mut vm, id) {
+            Option.Some(pid) => {
+                let kids = dom_children_of(mut vm, pid)
+                let i = 0
+                while i < kids.len() {
+                    if kids[i] == id {
+                        if name == "nextElementSibling" {
+                            let j = i + 1
+                            while j < kids.len() {
+                                if dom_node_kind_of(mut vm, kids[j]) == "element" {
+                                    return dom_wrap_node(mut vm, kids[j])?
+                                }
+                                j = j + 1
+                            }
+                            return Value.Null
+                        }
+                        let j = i
+                        while j > 0 {
+                            j = j - 1
+                            if dom_node_kind_of(mut vm, kids[j]) == "element" {
+                                return dom_wrap_node(mut vm, kids[j])?
+                            }
+                        }
+                        return Value.Null
+                    }
+                    i = i + 1
+                }
+                return Value.Null
+            }
+            Option.None => return Value.Null,
+        }
+    }
     if name == "ownerDocument" {
         if kind == "document" {
             return Value.Null

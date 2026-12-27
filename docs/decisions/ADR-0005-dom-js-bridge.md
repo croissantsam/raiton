@@ -509,7 +509,11 @@ circularly.
     `dom_bridge_inner_html.blood` holds the `innerHTML`/`outerHTML` parsers
     with a new `outerHTML` setter; `HTMLInputElement.type` reflects the
     content attribute. Upstream `dom/nodes` baseline is 2645 PASS, 385
-    FAIL, 715 TIMEOUT (floor 2645); six files switch to PASS. Limits:
+    FAIL, 715 TIMEOUT (floor 2645); six files switch to PASS. Slice 31
+    adds Node constants, element sibling getters, `matches`,
+    `insertAdjacentElement`/`insertAdjacentText`, `DocumentFragment.getElementById`,
+    UTF-16 `String.length` and sloppy primitive assignment no-op; baseline
+    is 2736 PASS, 294 FAIL, 715 TIMEOUT (floor 2736). Limits:
     `Element.classList`/`DOMTokenList` and parser-time script execution
     remain open.
 

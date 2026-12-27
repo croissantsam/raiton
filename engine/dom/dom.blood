@@ -797,6 +797,9 @@ pub fn Document.get_element_by_id(d: Document, wanted: str) -> Option<u64> {
 }
 
 pub fn Document.get_element_by_id_from(d: Document, root: u64, wanted: str) -> Option<u64> {
+    if wanted == "" {
+        return Option.None
+    }
     let order = d.preorder(root)
     let i = 0
     while i < order.len() {

@@ -461,7 +461,11 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if name == "getElementById" {
         dom_require_argc(mut vm, args, 1)?
         let id = dom_require_this_node(mut vm, this_val)?
-        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let kind = dom_node_kind_of(mut vm, id)
+        if kind != "document" && kind != "documentfragment" {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
         let wanted = dom_arg_str(mut vm, args, 0)?
         return dom_null_or_wrap(mut vm, dom_get_element_by_id_from(mut vm, id, wanted))?
     }

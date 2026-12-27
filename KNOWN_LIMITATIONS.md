@@ -388,8 +388,8 @@ Missing, documented simplifications:
   `ParentNode-querySelectorAll-removed-elements.html`,
   `ParentNode-querySelectors-exclusive.html`, and
   `ParentNode-querySelectors-namespaces.html` now pass.
-  Upstream `dom/nodes` baseline: 451 files, 2592 PASS,
-  405 FAIL, 717 TIMEOUT, floor 2592
+  Upstream `dom/nodes` baseline: 451 files, 2736 PASS,
+  294 FAIL, 715 TIMEOUT, floor 2736
   (`tools/wpt/testharness-nodes-baseline.json`, CI job
   `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
   are not implemented beyond basic reflected properties/anchor URLs.
@@ -402,8 +402,9 @@ Missing, documented simplifications:
   `processing-instruction-toggleAttribute.html`, and
   `processing-instruction-attributes-clone-and-range.html` pass fully.
     `Document-createProcessingInstruction.html` passes 48/49 (one invalid
-  target U+FFFD case still differs). JS string methods and `String.length`
-  still count UTF-8 bytes, and lone surrogate storage is unsupported.
+  target U+FFFD case still differs). JS `String.length` counts UTF-16
+  code units, but JS string indexing and methods still count UTF-8 bytes,
+  and lone surrogate storage is unsupported.
   `Text-splitText.html` and `Text-wholeText.html` pass fully. DOM bridge
   native functions now have `length`, but core JavaScript built-ins still
   lack function `length` and `name`. `createHTMLDocument`
@@ -412,6 +413,17 @@ Missing, documented simplifications:
   JS Range live adjustment covers PI pseudo-attribute data replacement;
   general DOM tree mutations still do not adjust Range boundaries. Other
   upstream DOM suites remain NOTRUN.
+  M4d slice 31 adds Node constants (`ENTITY_REFERENCE_NODE`,
+  `ENTITY_NODE`, `NOTATION_NODE`, `DOCUMENT_POSITION_*`),
+  `nextElementSibling`/`previousElementSibling` on Element and
+  CharacterData, `Element.matches`/`webkitMatchesSelector`,
+  `Element.insertAdjacentElement`/`insertAdjacentText`,
+  `DocumentFragment.getElementById` (empty id returns null), UTF-16
+  `String.length`, and sloppy-mode property assignment on primitives is a
+  no-op. Limits: `Element.insertAdjacentHTML` is not implemented;
+  `<template>.content` (HTMLTemplateElement), shadow roots (`attachShadow`),
+  and `Element.style` as a CSSStyleDeclaration object are not implemented
+  (tests using them still fail).
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

@@ -653,8 +653,7 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
                     Value.String(_) => {
                         let bs = vm_to_key(vm, obj)?
                         if key == "length" {
-                            let n = std.bytes.of_str(bs).len()
-                            return Value.Number(n.to_f64())
+                            return Value.Number(vm_utf16_len(bs).to_f64())
                         }
                         match vm_array_index(key) {
                             Option.Some(i) => {
@@ -675,7 +674,7 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
         Value.String(_) => {
             let s = vm.rt.string_value(obj)?
             if key == "length" {
-                return Value.Number(s.len().to_f64())
+                return Value.Number(vm_utf16_len(s).to_f64())
             }
             match vm_array_index(key) {
                 Option.Some(i) => {
@@ -742,7 +741,9 @@ priv fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> (
             vm_write_chain(mut vm, obj, key, val)?
         }
         Value.Function(_) => vm_write_chain(mut vm, obj, key, val)?,
-        _ => fail .TypeError,
+        Value.String(_) => (),
+        Value.Number(_) => (),
+        Value.Boolean(_) => (),
     }
 }
 
@@ -9852,7 +9853,7 @@ test "vm Math and JSON" {
     assert vm_eval_bool("return Math.PI > 3.14 && Math.PI < 3.15 && Math.SQRT2 > 1.4 && Math.E > 2.7 && Math.hypot(3, 4) === 5;")?
     assert vm_eval_bool("let a = Math.random(); let b = Math.random(); return a >= 0 && a < 1 && b >= 0 && b < 1 && a !== b;")?
     assert vm_eval_bool("let o = JSON.parse('{\"a\":1,\"b\":[true,null,\"x\"]}'); return o.a === 1 && o.b[0] === true && o.b[1] === null && o.b[2] === 'x';")?
-    assert vm_eval_bool(r#"return JSON.parse('"x\\n\\u0041"') === 'x' + String.fromCharCode(10) + 'A' && JSON.parse('"\\ud83d\\ude00"').length === 4;"#)?
+    assert vm_eval_bool(r#"return JSON.parse('"x\\n\\u0041"') === 'x' + String.fromCharCode(10) + 'A' && JSON.parse('"\\ud83d\\ude00"').length === 2;"#)?
     assert vm_eval_bool("return JSON.parse('-2.5e1') === -25 && JSON.parse(' 123 ') === 123 && JSON.parse('true') === true && JSON.parse('null') === null;")?
     assert vm_eval_str("return JSON.stringify({a:1,b:[true,null,'x']});")? == "{\"a\":1,\"b\":[true,null,\"x\"]}"
     assert vm_eval_str("return JSON.stringify({a:1,b:undefined,c:function(){}}, null, 2);")? == "{\n  \"a\": 1\n}"

@@ -1455,6 +1455,22 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   Upstream `dom/nodes` baseline 2645 PASS, 385 FAIL, 715 TIMEOUT, floor
   2645; total tests 325. Limits: `classList`/`DOMTokenList` are missing
   and parser-time script execution is not modeled.
+
+- Node constants and Element/DocumentFragment APIs (slice 31,
+  `webidl/dom_idl.blood`, `dom_bridge_util.blood`,
+  `dom_bridge_members.blood`, `dom_bridge_nodes.blood`,
+  `dom_bridge_methods.blood`, `engine/dom/dom.blood`, `vm.blood`):
+  `Node` constants include entity/notation/DOCUMENT_POSITION values
+  (hex literals parsed by the bridge); `Element`/`CharacterData` expose
+  `nextElementSibling`/`previousElementSibling`; `Element` exposes
+  `matches`/`webkitMatchesSelector`, `insertAdjacentElement` and
+  `insertAdjacentText`; `DocumentFragment` exposes `getElementById`
+  (empty id returns null); JS `String.length` counts UTF-16 code units;
+  sloppy primitive property assignment is a no-op. Upstream `dom/nodes`
+  baseline 2736 PASS, 294 FAIL, 715 TIMEOUT, floor 2736; total tests 327.
+  Limits: `insertAdjacentHTML`, `<template>.content`, shadow roots and an
+  `Element.style` style object are missing; string indexing/methods
+  remain byte-based.
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer
