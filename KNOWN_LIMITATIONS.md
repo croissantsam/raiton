@@ -558,6 +558,25 @@ Missing, documented simplifications:
   FormData has no file/Blob support or iterator methods; checkValidity
   covers only required controls; `namespaced-attribute-mutations.html`
   still fails to parse with a JavaScript syntax error.
+
+  M4d slice 40 adds a minimal Shadow DOM core: `Element.attachShadow({mode})`
+  for the allowed HTML host names plus custom elements, open `shadowRoot`,
+  `ShadowRoot` host/mode/delegatesFocus/slotAssignment/activeElement and
+  innerHTML, shadow-including root/preorder helpers,
+  `Node.getRootNode({composed})`, shadow-aware `isConnected`,
+  `moveBefore` and adoption (shadow roots throw HierarchyRequestError on
+  `adoptNode` and follow host adoption), `:host` matching in shadow-root
+  queries, reflected `Element.slot`/`assignedSlot`, and minimal
+  `HTMLSlotElement.name`/`assignedNodes`/`assignedElements` named-slot
+  assignment with flatten fallback. Interfaces 109; upstream `dom/nodes`
+  baseline 2921 PASS, 109 FAIL, 715 TIMEOUT, floor 2921; total tests 351.
+  Limits: declarative shadow roots (`<template shadowrootmode>`) and
+  `HTMLTemplateElement.content` (template contents owner documents) are
+  still not implemented; scripts inserted into a shadow tree do not run
+  post-connection steps; `slotchange` events are not dispatched; there is
+  no event retargeting/composedPath shadow path, focus/activeElement
+  tracking, CSS slot styling or layout; slot assignment is computed from
+  the current light children and does not keep manual-slot state.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

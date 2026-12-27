@@ -904,7 +904,7 @@ priv fn dom_extra_method_call(mut vm: Vm, iface: str, name: str, this_val: Value
             return Option.Some(dom_move_before_method(mut vm, this_val, args)?)
         }
     }
-    if iface == "Document" || iface == "DocumentFragment" {
+    if iface == "Document" || iface == "DocumentFragment" || iface == "ShadowRoot" {
         if name == "append" || name == "prepend" || name == "replaceChildren" {
             return Option.Some(dom_parent_node_method(mut vm, name, this_val, args)?)
         }

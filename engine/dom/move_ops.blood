@@ -6,16 +6,7 @@ namespace raiton.dom
 // steps hooks) and shadow trees are not implemented (KNOWN_LIMITATIONS).
 
 priv fn move_root_of(d: Document, id: u64) -> u64 {
-    let cur = id
-    let guard: u64 = 0
-    while guard < 1000000 {
-        match d.parent_of(cur) {
-            Option.Some(p) => cur = p,
-            Option.None => return cur,
-        }
-        guard = guard + 1
-    }
-    cur
+    d.shadow_including_root(id)
 }
 
 // Move `node` into `parent` before `child` (null = append) using the

@@ -8,7 +8,7 @@ namespace raiton.dom
 // Template contents owner documents and shadow roots are not implemented.
 
 pub fn Document.adopt_into_subtree(mut d: Document, id: u64, doc_id: u64) -> () {
-    let order = d.preorder(id)
+    let order = d.shadow_including_preorder(id)
     let i: u64 = 0
     while i < order.len() {
         let x = order[i]
@@ -43,6 +43,9 @@ pub fn Document.adopt_node(mut d: Document, doc_id: u64, id: u64) -> () fails { 
     }
     if d.node_kind(id) == "document" {
         fail .WrongNodeKind { index: id }
+    }
+    if d.is_shadow_root(id) {
+        fail .HierarchyRequest
     }
     d.adopt_external(id, doc_id)?
 }

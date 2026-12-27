@@ -1,0 +1,290 @@
+namespace raiton.javascript
+
+// DOM bridge: shadow roots, slots and shadow-aware node helpers
+// (M4d slice 40). Split from dom_bridge_nodes.blood to keep file sizes down.
+
+priv fn dom_shadow_including_root_id(mut vm: Vm, id: u64) -> u64 {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.shadow_including_root(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => id,
+    }
+}
+
+priv fn dom_is_shadow_root_id(mut vm: Vm, id: u64) -> bool {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.is_shadow_root(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_shadow_host_of_id(mut vm: Vm, root: u64) -> Option<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.shadow_host_of(root)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_shadow_root_of_host_id(mut vm: Vm, host: u64) -> Option<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.shadow_root_of(host)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_shadow_mode_of_id(mut vm: Vm, root: u64) -> str {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.shadow_mode(root)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => "",
+    }
+}
+
+priv fn dom_shadow_create_root(mut vm: Vm, host: u64, mode: str) -> u64 fails { JsError } {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let root = d.attach_shadow_root(host, mode)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            root
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn dom_attached_slot_id(mut vm: Vm, node: u64) -> Option<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.assigned_slot_of(node)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_slot_assigned_nodes(mut vm: Vm, slot: u64) -> Vec<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.assigned_nodes_for_slot(slot)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => Vec.new<u64>(),
+    }
+}
+
+priv fn dom_shadow_host_name_ok(tag: str) -> bool {
+    if tag == "article" || tag == "aside" || tag == "blockquote" || tag == "body" { return true }
+    if tag == "div" || tag == "footer" || tag == "h1" || tag == "h2" || tag == "h3" { return true }
+    if tag == "h4" || tag == "h5" || tag == "h6" || tag == "header" || tag == "main" { return true }
+    if tag == "nav" || tag == "p" || tag == "section" || tag == "span" { return true }
+    let bytes = std.bytes.of_str(tag)
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] == 45 {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn dom_attach_shadow_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let host = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, host, "element", "Illegal invocation.")?
+    let init = dom_arg(args, 0)
+    if !vm_is_object_like(init) {
+        let ex = dom_type_error(mut vm, "ShadowRootInit is not an object.")?
+        fail .Thrown { value: ex }
+    }
+    let raw_mode = match vm.rt.get_property(init, "mode")? {
+        Value.Undefined => {
+            let ex = dom_type_error(mut vm, "mode is required.")?
+            fail .Thrown { value: ex }
+        }
+        v => v,
+    }
+    let mode = vm_to_key(vm, raw_mode)?
+    if mode != "open" && mode != "closed" {
+        let ex = dom_type_error(mut vm, "mode must be 'open' or 'closed'.")?
+        fail .Thrown { value: ex }
+    }
+    let ns = match dom_namespace_uri_of(mut vm, host) {
+        Option.Some(n) => n,
+        Option.None => "",
+    }
+    let tag = match dom_tag_name_of(mut vm, host) {
+        Option.Some(t) => dom_ascii_lower_str(t),
+        Option.None => "",
+    }
+    if ns != "http://www.w3.org/1999/xhtml" || !dom_shadow_host_name_ok(tag) {
+        let ex = dom_make_exception(mut vm, "NotSupportedError", "This element does not support shadow roots.")?
+        fail .Thrown { value: ex }
+    }
+    match dom_shadow_root_of_host_id(mut vm, host) {
+        Option.Some(_) => {
+            let ex = dom_make_exception(mut vm, "NotSupportedError", "Shadow root already exists.")?
+            fail .Thrown { value: ex }
+        }
+        Option.None => {}
+    }
+    let root = dom_shadow_create_root(mut vm, host, mode)?
+    dom_wrap_node(mut vm, root)?
+}
+
+priv fn dom_slot_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let slot = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, slot, "element", "Illegal invocation.")?
+    let mut_nodes = dom_slot_assigned_nodes(mut vm, slot)
+    let opts = dom_arg(args, 0)
+    let flatten = if vm_is_object_like(opts) {
+        dom_bool_prop(mut vm, opts, "flatten", false)?
+    } else {
+        false
+    }
+    if flatten && mut_nodes.is_empty() {
+        let kids = dom_children_of(mut vm, slot)
+        let i: u64 = 0
+        while i < kids.len() {
+            if name == "assignedNodes" || dom_node_kind_of(mut vm, kids[i]) == "element" {
+                mut_nodes.push(kids[i])
+            }
+            i = i + 1
+        }
+    } else if name == "assignedElements" {
+        let kept = Vec.new<u64>()
+        let i: u64 = 0
+        while i < mut_nodes.len() {
+            if dom_node_kind_of(mut vm, mut_nodes[i]) == "element" {
+                kept.push(mut_nodes[i])
+            }
+            i = i + 1
+        }
+        mut_nodes = kept
+    }
+    dom_wrap_array(mut vm, mut_nodes)?
+}
+
+priv fn dom_shadow_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    if iface == "Element" && name == "attachShadow" {
+        return Option.Some(dom_attach_shadow_method(mut vm, this_val, args)?)
+    }
+    if iface == "HTMLSlotElement" && (name == "assignedNodes" || name == "assignedElements") {
+        return Option.Some(dom_slot_method(mut vm, name, this_val, args)?)
+    }
+    Option.None
+}
+
+priv fn dom_shadow_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Option<Value> fails { JsError } {
+    if iface == "Element" {
+        if name == "shadowRoot" || name == "slot" || name == "assignedSlot" {
+            let id = dom_require_this_node(mut vm, this_val)?
+            dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+            if name == "shadowRoot" {
+                match dom_shadow_root_of_host_id(mut vm, id) {
+                    Option.Some(root) => {
+                        if dom_shadow_mode_of_id(mut vm, root) != "open" {
+                            return Option.Some(Value.Null)
+                        }
+                        return Option.Some(dom_wrap_node(mut vm, root)?)
+                    }
+                    Option.None => return Option.Some(Value.Null),
+                }
+            }
+            if name == "slot" {
+                let s = match dom_get_attribute_of(mut vm, id, "slot") {
+                    Option.Some(v) => v,
+                    Option.None => "",
+                }
+                return Option.Some(vm.rt.alloc_string(s)?)
+            }
+            return Option.Some(dom_null_or_wrap(mut vm, dom_attached_slot_id(mut vm, id))?)
+        }
+        return Option.None
+    }
+    if iface == "ShadowRoot" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        if dom_node_kind_of(mut vm, id) != "documentfragment" || !dom_is_shadow_root_id(mut vm, id) {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        if name == "host" {
+            return Option.Some(dom_null_or_wrap(mut vm, dom_shadow_host_of_id(mut vm, id))?)
+        }
+        if name == "mode" {
+            return Option.Some(vm.rt.alloc_string(dom_shadow_mode_of_id(mut vm, id))?)
+        }
+        if name == "delegatesFocus" {
+            return Option.Some(Value.Boolean(false))
+        }
+        if name == "slotAssignment" {
+            return Option.Some(vm.rt.alloc_string("named")?)
+        }
+        if name == "activeElement" {
+            return Option.Some(Value.Null)
+        }
+        if name == "innerHTML" {
+            let kids = dom_children_of(mut vm, id)
+            let out = std.bytes.Bytes.new()
+            let i: u64 = 0
+            while i < kids.len() {
+                out.push_str(dom_serialize_of(mut vm, kids[i]))
+                i = i + 1
+            }
+            let s: str = match try out.to_str() {
+                Result.Ok(v) => v,
+                Result.Err(_) => "",
+            }
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+    }
+    Option.None
+}
+
+priv fn dom_shadow_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> bool fails { JsError } {
+    if iface == "Element" && name == "slot" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let s = dom_arg_str(mut vm, args, 0)?
+        dom_op_set_attribute(mut vm, id, "slot", s)?
+        return true
+    }
+    if iface == "ShadowRoot" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        if dom_node_kind_of(mut vm, id) != "documentfragment" || !dom_is_shadow_root_id(mut vm, id) {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        if name == "innerHTML" {
+            let html = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+            dom_set_inner_html(mut vm, id, html)?
+            dom_refresh_collections(mut vm)?
+            return true
+        }
+        if name == "delegatesFocus" {
+            return true
+        }
+    }
+    return false
+}

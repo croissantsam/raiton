@@ -245,6 +245,13 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
+    if iface == "HTMLSlotElement" {
+        if name == "name" {
+            let s = dom_html_attr_string(mut vm, id, "name")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        return Option.None
+    }
     if iface == "HTMLElement" {
         if name == "title" || name == "lang" || name == "dir" {
             let s = dom_html_attr_string(mut vm, id, name)
@@ -554,6 +561,14 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
     if iface == "HTMLBodyElement" {
         if dom_body_proxied_handler(name) {
+            return true
+        }
+        return false
+    }
+    if iface == "HTMLSlotElement" {
+        if name == "name" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "name", s)?
             return true
         }
         return false

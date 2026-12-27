@@ -54,6 +54,7 @@ priv fn dom_html_proto_for_name(name: str) -> str {
     if name == "q" { return "HTMLQuoteElement" }
     if name == "script" { return "HTMLScriptElement" }
     if name == "select" { return "HTMLSelectElement" }
+    if name == "slot" { return "HTMLSlotElement" }
     if name == "source" { return "HTMLSourceElement" }
     if name == "span" { return "HTMLSpanElement" }
     if name == "style" { return "HTMLStyleElement" }

@@ -1,5 +1,4 @@
 namespace raiton.selectors
-
 // Selector matching (Selectors Level 4 §17) and specificity (§15)
 // against raiton.dom trees. Right-to-left compound matching.
 //
@@ -9,14 +8,12 @@ namespace raiton.selectors
 // browsing/interaction context match false (parsed as valid).
 // :scope is the element itself for matches(), the document element
 // for query_selector_all, and the :has() anchor inside :has().
-
 priv fn node_doc_is_xml(d: raiton.dom.Document, el: u64) -> bool {
     match d.owner_of(el) {
         Option.Some(doc) => d.is_xml_document(doc),
         Option.None => false,
     }
 }
-
 priv fn tag_is(d: raiton.dom.Document, el: u64, name: str) -> bool {
     if node_doc_is_xml(d, el) {
         match d.local_name(el) {
@@ -30,7 +27,6 @@ priv fn tag_is(d: raiton.dom.Document, el: u64, name: str) -> bool {
         }
     }
 }
-
 priv fn element_children(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     let kids = d.children_of(el)
     let out = Vec.new<u64>()
@@ -43,14 +39,12 @@ priv fn element_children(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     }
     out
 }
-
 priv fn element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     match d.parent_of(el) {
         Option.Some(p) => element_children(d, p),
         Option.None => Vec.new<u64>(),
     }
 }
-
 priv fn index_in(list: Vec<u64>, el: u64) -> Option<u64> {
     let i = 0
     while i < list.len() {
@@ -61,7 +55,6 @@ priv fn index_in(list: Vec<u64>, el: u64) -> Option<u64> {
     }
     Option.None
 }
-
 priv fn prev_element_sibling(d: raiton.dom.Document, el: u64) -> Option<u64> {
     let sibs = element_siblings(d, el)
     match index_in(sibs, el) {
@@ -70,7 +63,6 @@ priv fn prev_element_sibling(d: raiton.dom.Document, el: u64) -> Option<u64> {
         Option.None => Option.None,
     }
 }
-
 priv fn next_element_sibling(d: raiton.dom.Document, el: u64) -> Option<u64> {
     let sibs = element_siblings(d, el)
     match index_in(sibs, el) {
@@ -84,7 +76,6 @@ priv fn next_element_sibling(d: raiton.dom.Document, el: u64) -> Option<u64> {
         Option.None => Option.None,
     }
 }
-
 priv fn preceding_element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     let sibs = element_siblings(d, el)
     let out = Vec.new<u64>()
@@ -100,7 +91,6 @@ priv fn preceding_element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> 
     }
     out
 }
-
 priv fn following_element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     let sibs = element_siblings(d, el)
     let out = Vec.new<u64>()
@@ -116,7 +106,6 @@ priv fn following_element_siblings(d: raiton.dom.Document, el: u64) -> Vec<u64> 
     }
     out
 }
-
 priv fn descendant_elements(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     let order = d.preorder(el)
     let out = Vec.new<u64>()
@@ -130,7 +119,6 @@ priv fn descendant_elements(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     }
     out
 }
-
 priv fn related_forward(d: raiton.dom.Document, el: u64, comb: Combinator) -> Vec<u64> {
     match comb {
         Combinator.Child => element_children(d, el),
@@ -144,7 +132,6 @@ priv fn related_forward(d: raiton.dom.Document, el: u64, comb: Combinator) -> Ve
         Combinator.GeneralSibling => following_element_siblings(d, el),
     }
 }
-
 priv fn find_attr_up(d: raiton.dom.Document, el: u64, name: str) -> Option<str> {
     let cur: Option<u64> = Option.Some(el)
     while true {
@@ -162,7 +149,6 @@ priv fn find_attr_up(d: raiton.dom.Document, el: u64, name: str) -> Option<str> 
     }
     Option.None
 }
-
 priv fn class_contains(actual: str, wanted: str) -> bool {
     let data = std.bytes.of_str(actual)
     let cur = std.bytes.Bytes.new()
@@ -188,7 +174,6 @@ priv fn class_contains(actual: str, wanted: str) -> bool {
     }
     found
 }
-
 priv fn cmp_value(actual: str, wanted: str, ci: bool) -> (str, str) {
     if ci {
         (sel_lower(actual), sel_lower(wanted))
@@ -196,7 +181,6 @@ priv fn cmp_value(actual: str, wanted: str, ci: bool) -> (str, str) {
         (actual.clone(), wanted.clone())
     }
 }
-
 priv fn match_attr_value(d: raiton.dom.Document, el: u64, a: AttrSelector) -> Option<str> {
     let is_xml = node_doc_is_xml(d, el)
     match a.ns {
@@ -223,7 +207,6 @@ priv fn match_attr_value(d: raiton.dom.Document, el: u64, a: AttrSelector) -> Op
         }
     }
 }
-
 priv fn match_attr(d: raiton.dom.Document, el: u64, a: AttrSelector) -> bool {
     let actual: str = match match_attr_value(d, el, a) {
         Option.Some(v) => v,
@@ -289,7 +272,6 @@ priv fn match_attr(d: raiton.dom.Document, el: u64, a: AttrSelector) -> bool {
         }
     }
 }
-
 priv fn matches_an_plus_b(a: i64, b: i64, index1: u64) -> bool {
     let idx = index1.to_i64()
     if a == 0 {
@@ -298,7 +280,6 @@ priv fn matches_an_plus_b(a: i64, b: i64, index1: u64) -> bool {
     let diff = idx - b
     diff % a == 0 && diff / a >= 0
 }
-
 priv fn sibling_position(d: raiton.dom.Document, el: u64, same_type: bool, from_end: bool, of_list: Option<Vec<ComplexSelector>>, scope: Option<u64>) -> Option<u64> {
     let pool = element_siblings(d, el)
     if same_type {
@@ -347,7 +328,6 @@ priv fn sibling_position(d: raiton.dom.Document, el: u64, same_type: bool, from_
         Option.None => Option.None,
     }
 }
-
 priv fn is_form_tag(d: raiton.dom.Document, el: u64) -> bool {
     tag_is(d, el, "button") || tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") || tag_is(d, el, "option") || tag_is(d, el, "optgroup") || tag_is(d, el, "fieldset")
 }
@@ -414,6 +394,9 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
             Option.Some(s) => return el == s,
             Option.None => return false,
         }
+    }
+    if name == "host" {
+        return d.shadow_root_of(el).is_some()
     }
     if name == "empty" {
         let kids = d.children_of(el)
@@ -637,7 +620,10 @@ priv fn match_from(d: raiton.dom.Document, el: u64, compounds: Vec<CompoundSelec
                     if d.is_element(p) {
                         match_from(d, p, compounds, combinators, idx - 1, scope)
                     } else {
-                        false
+                        match d.shadow_host_of(p) {
+                            Option.Some(h) => match_from(d, h, compounds, combinators, idx - 1, scope),
+                            Option.None => false,
+                        }
                     }
                 }
                 Option.None => false,
@@ -650,6 +636,16 @@ priv fn match_from(d: raiton.dom.Document, el: u64, compounds: Vec<CompoundSelec
                     Option.Some(p) => {
                         if d.is_element(p) && match_from(d, p, compounds, combinators, idx - 1, scope) {
                             return true
+                        }
+                        if !d.is_element(p) {
+                            match d.shadow_host_of(p) {
+                                Option.Some(h) => {
+                                    if match_from(d, h, compounds, combinators, idx - 1, scope) {
+                                        return true
+                                    }
+                                }
+                                Option.None => {}
+                            }
                         }
                         cur = d.parent_of(p)
                     }

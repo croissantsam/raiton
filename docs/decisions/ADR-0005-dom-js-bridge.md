@@ -592,6 +592,19 @@ circularly.
     global interface; FormData has no files/Blob/iterators;
     checkValidity is required-only; `namespaced-attribute-mutations.html`
     keeps a JS syntax error.
+    Slice 40 adds a minimal Shadow DOM core (`engine/dom/shadow.blood`,
+    `engine/javascript/dom_bridge_shadow.blood`): `attachShadow`/
+    `shadowRoot`, `ShadowRoot` host/mode/delegatesFocus/slotAssignment/
+    activeElement/innerHTML, shadow-including root/preorder helpers,
+    `getRootNode({composed})`, shadow-aware `isConnected`, `:host`
+    matching, shadow-aware `moveBefore`/adoption and minimal named-slot
+    assignment (`slot`, `assignedSlot`, `HTMLSlotElement.name`,
+    `assignedNodes`, `assignedElements`). Interfaces 109; baseline 2921
+    PASS, 109 FAIL, 715 TIMEOUT (floor 2921), total tests 351. Limits:
+    no declarative shadow roots/template.content, no post-connection
+    script execution in shadow trees, no slotchange events, no focus/
+    activeElement tracking, no event retargeting/composedPath shadow path,
+    no CSS layout or manual slot state.
 
 ## Consequences
 

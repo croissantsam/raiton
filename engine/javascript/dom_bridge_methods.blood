@@ -128,6 +128,10 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "MutationObserver" {
         return dom_mo_method_call(mut vm, name, this_val, args)?
     }
+    match dom_shadow_method_call(mut vm, iface, name, this_val, args)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
     if iface == "TreeWalker" {
         return dom_tw_method_call(mut vm, name, this_val, args)?
     }
@@ -324,6 +328,16 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     }
     if name == "getRootNode" {
         let id = dom_require_this_node(mut vm, this_val)?
+        let opts = dom_arg(args, 0)
+        let composed = if vm_is_object_like(opts) {
+            dom_bool_prop(mut vm, opts, "composed", false)?
+        } else {
+            false
+        }
+        if composed {
+            let root = dom_shadow_including_root_id(mut vm, id)
+            return dom_wrap_node(mut vm, root)?
+        }
         let cur = id
         let guard: u64 = 0
         while guard < 1000000 {

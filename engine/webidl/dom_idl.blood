@@ -424,6 +424,15 @@ interface DocumentFragment : Node {
   Element? getElementById(DOMString elementId);
 };
 
+interface ShadowRoot : DocumentFragment {
+  readonly attribute Element host;
+  readonly attribute DOMString mode;
+  readonly attribute boolean delegatesFocus;
+  readonly attribute DOMString slotAssignment;
+  readonly attribute Element? activeElement;
+  attribute DOMString innerHTML;
+};
+
 interface Range {
   constructor();
   readonly attribute Node startContainer;
@@ -470,6 +479,9 @@ interface Element : Node {
   readonly attribute unsigned long childElementCount;
   readonly attribute Element? nextElementSibling;
   readonly attribute Element? previousElementSibling;
+  readonly attribute ShadowRoot? shadowRoot;
+  readonly attribute HTMLSlotElement? assignedSlot;
+  attribute DOMString slot;
   readonly attribute NamedNodeMap attributes;
   readonly attribute DOMStringMap dataset;
   attribute DOMString innerHTML;
@@ -529,6 +541,7 @@ interface Element : Node {
   Element? insertAdjacentElement(DOMString position, Element element);
   undefined insertAdjacentText(DOMString position, DOMString data);
   undefined moveBefore(Node node, Node? child);
+  ShadowRoot attachShadow(any init);
 };
 
 interface HTMLElement : Element {
@@ -650,6 +663,11 @@ interface HTMLQuoteElement : HTMLElement {};
 interface HTMLScriptElement : HTMLElement {};
 interface HTMLSelectElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
+};
+interface HTMLSlotElement : HTMLElement {
+  attribute DOMString name;
+  NodeList assignedNodes(optional any options);
+  NodeList assignedElements(optional any options);
 };
 interface HTMLSourceElement : HTMLElement {};
 interface HTMLSpanElement : HTMLElement {};
@@ -818,12 +836,12 @@ interface DOMParser {
 
 test "dom idl subset generates binding table" {
     let t = generate(DOM_IDL)?
-    assert t.interface_count() == 107
+    assert t.interface_count() == 109
     assert t.callback_count() == 2
     assert t.dictionary_count() == 16
     let names = t.interface_names()
     assert names[0] == "Event"
-    assert names.len() == 107
+    assert names.len() == 109
     assert names.contains("MouseEvent")
     assert names.contains("CustomEvent")
     assert names.contains("DOMParser")

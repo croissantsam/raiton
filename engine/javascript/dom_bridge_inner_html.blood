@@ -105,11 +105,15 @@ priv fn dom_fragment_parse_failure(mut vm: Vm) -> () fails { JsError } {
 }
 
 priv fn dom_set_inner_html(mut vm: Vm, target: u64, html: str) -> () fails { JsError } {
-    let ctx_ns = match dom_namespace_uri_of(mut vm, target) {
+    let ctx_node = match dom_shadow_host_of_id(mut vm, target) {
+        Option.Some(h) => h,
+        Option.None => target,
+    }
+    let ctx_ns = match dom_namespace_uri_of(mut vm, ctx_node) {
         Option.Some(n) => n,
         Option.None => raiton.dom.HTML_NAMESPACE,
     }
-    let ctx_tag = match dom_tag_name_of(mut vm, target) {
+    let ctx_tag = match dom_tag_name_of(mut vm, ctx_node) {
         Option.Some(t) => t,
         Option.None => "",
     }

@@ -118,6 +118,10 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     if iface == "TreeWalker" {
         return dom_tw_attr_get(mut vm, name, this_val)?
     }
+    match dom_shadow_attr_get(mut vm, iface, name, this_val)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
     if iface == "NodeList" || iface == "HTMLCollection" {
         if name == "length" {
             return dom_collection_length_value(mut vm, iface, this_val)?
@@ -160,7 +164,7 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         }
         return Value.Undefined
     }
-    if iface == "HTMLElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || iface == "HTMLFormElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || iface == "HTMLFormElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
         match dom_html_attr_get(mut vm, iface, name, this_val)? {
             Option.Some(v) => return v,
             Option.None => {}
@@ -412,23 +416,8 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         return dom_wrap_node(mut vm, owner)?
     }
     if name == "isConnected" {
-        let cur: Option<u64> = Option.Some(id)
-        let connected = false
-        let guard: u64 = 0
-        while guard < 1000000 {
-            match cur {
-                Option.Some(c) => {
-                    if dom_node_kind_of(mut vm, c) == "document" {
-                        connected = true
-                        break
-                    }
-                    cur = dom_parent_of(mut vm, c)
-                }
-                Option.None => break,
-            }
-            guard = guard + 1
-        }
-        return Value.Boolean(connected)
+        let root = dom_shadow_including_root_id(mut vm, id)
+        return Value.Boolean(dom_node_kind_of(mut vm, root) == "document")
     }
 
     // Element attributes.
@@ -675,6 +664,9 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         dom_tw_attr_set(mut vm, name, this_val, args)?
         return ()
     }
+    if dom_shadow_attr_set(mut vm, iface, name, this_val, args)? {
+        return ()
+    }
     if dom_event_iface(iface) || iface == "DOMException" || iface == "DocumentType" || iface == "NodeList" || iface == "HTMLCollection" || iface == "DOMStringMap" || iface == "NamedNodeMap" || iface == "Range" || iface == "FormData" || iface == "TreeWalker" {
         return ()
     }
@@ -686,7 +678,7 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         }
         return ()
     }
-    if iface == "HTMLElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || dom_form_iface(iface) {
         if dom_html_attr_set(mut vm, iface, name, this_val, args)? {
             return ()
         }

@@ -569,6 +569,8 @@ priv fn dom_wrap_node(mut vm: Vm, id: u64) -> Value fails { JsError } {
         dom_document_proto_name(mut vm, id)
     } else if kind == "element" {
         dom_element_interface_name(mut vm, id)
+    } else if kind == "documentfragment" && dom_is_shadow_root_id(mut vm, id) {
+        "ShadowRoot"
     } else {
         dom_proto_name_for_kind(kind)
     }

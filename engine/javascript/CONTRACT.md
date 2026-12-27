@@ -1659,6 +1659,32 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   interface; FormData has no file/Blob/iterator support; checkValidity
   is required-only; `namespaced-attribute-mutations.html` keeps a JS
   syntax error.
+- Shadow DOM core (slice 40, `engine/dom/shadow.blood`,
+  `engine/javascript/dom_bridge_shadow.blood`,
+  `dom_bridge_s40_tests.blood`, `dom_bridge.blood`,
+  `dom_bridge_html.blood`, `dom_bridge_inner_html.blood`,
+  `dom_bridge_interfaces.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_methods.blood`, `dom_bridge_nodes.blood`,
+  `engine/dom/dom.blood`, `engine/dom/adopt.blood`,
+  `engine/dom/tree_ops.blood`, `engine/dom/move_ops.blood`,
+  `engine/selectors/match.blood`, `engine/webidl/dom_idl.blood`):
+  `Element.attachShadow({mode})` accepts allowed HTML host names and
+  custom elements and returns a `ShadowRoot`; open `shadowRoot` returns
+  the root, closed returns null; `ShadowRoot` exposes host/mode/
+  delegatesFocus/slotAssignment/activeElement and innerHTML; nodes get
+  shadow-including roots and preorder; `getRootNode({composed})` and
+  `isConnected` follow shadow hosts; `:host` matches in shadow-root
+  queries; `moveBefore` and adoption use shadow-including roots and
+  ancestors (adopting a shadow root throws HierarchyRequestError);
+  `Element.slot` reflects the slot attribute and `assignedSlot` finds
+  the matching named slot; `HTMLSlotElement.name` reflects and
+  `assignedNodes`/`assignedElements` return matching light children or
+  flatten fallback children. Interfaces 109; upstream `dom/nodes`
+  baseline 2921 PASS, 109 FAIL, 715 TIMEOUT, floor 2921; total tests 351.
+  Limits: no declarative shadow roots/template.content, no
+  post-connection script execution in shadow trees, no slotchange events,
+  no focus/activeElement tracking, no event retargeting/composedPath
+  shadow path, no CSS layout or manual slot state.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
