@@ -526,7 +526,13 @@ circularly.
     document clones, `Node.baseURI` and `Node.isEqualNode`
     (`engine/dom/equal.blood`); baseline is 2782 PASS, 248 FAIL, 715
     TIMEOUT (floor 2782). Limits: no JS `URL`/`Blob` globals and no
-    iframe navigation/blob loading.
+    iframe navigation/blob loading. Slice 34 adds live `Element.classList`/
+    `DOMTokenList` (`dom_bridge_classlist.blood`),
+    `Symbol.unscopables` markers (`vm_symbol.blood`,
+    `dom_bridge_unscopables.blood`) and CSS tokenizer non-ASCII ident /
+    CR/FF whitespace fixes; baseline is 2802 PASS, 228 FAIL, 715 TIMEOUT
+    (floor 2802). Limits: no `DOMTokenList.supports`, no element scope in
+    inline handlers, lone-surrogate selector cases remain U+FFFD-limited.
 
 ## Consequences
 

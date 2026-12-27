@@ -6,14 +6,15 @@ Status: **IMPLEMENTED (M4d slices 1–5, bridge slices 6–14)** — tokenizer/p
 model, binding table (partials, mixins, includes, dictionaries, enums,
 callbacks, namespaces, validation), host-kind type mapping, snapshot
 accessors and the DOM IDL subset source (`dom_idl.blood`, including
-MutationObserver/MutationRecord/MutationObserverInit/MutationCallback, ParentNode querySelector/querySelectorAll operations returning NodeList, NodeList/HTMLCollection interfaces, `DOMStringMap`/`Attr`/`NamedNodeMap` interfaces, `getElementsByTagName`/`getElementsByClassName`/`getElementsByTagNameNS`, `createElementNS`/`namespaceURI` and `attributes`/`dataset` on Element/Document, and the inline `on*` event handler attributes on Element/Document)
+MutationObserver/MutationRecord/MutationObserverInit/MutationCallback, ParentNode querySelector/querySelectorAll operations returning NodeList, NodeList/HTMLCollection interfaces, `DOMStringMap`/`Attr`/`NamedNodeMap`/`DOMTokenList` interfaces, `getElementsByTagName`/`getElementsByClassName`/`getElementsByTagNameNS`, `createElementNS`/`namespaceURI` and `attributes`/`dataset`/`classList` on Element/Document, and the inline `on*` event handler attributes on Element/Document)
 consumed by the JavaScript host bridge (`engine/javascript/dom_bridge*.blood`),
 tests, fuzz corpus, and `bench_webidl_parse`. M4d slice 6 adds a local
 testharness/idlharness subset runner (13 local fixture tests pass across
 DOM/IDL; 7 idlharness interface checks), slice 7 adds the inline
 `on*` event handler attributes to the DOM IDL subset, slice 10 adds
 `getElementsByClassName` on Element/Document, and slice 12 adds
-`createElementNS`/`getElementsByTagNameNS`/`namespaceURI`; upstream WPT
+`createElementNS`/`getElementsByTagNameNS`/`namespaceURI`, and slice 34 adds
+`DOMTokenList` with Element `classList`; upstream WPT
 `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,

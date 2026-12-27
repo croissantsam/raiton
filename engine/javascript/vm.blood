@@ -2631,8 +2631,7 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, vm.global, "clearInterval", NID_CLEAR_INTERVAL)?
     let symbol_obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(symbol_obj, object_proto)?
-    let sym_iter = vm.rt.alloc_string("@@iterator")?
-    vm.rt.set_property(symbol_obj, "iterator", sym_iter)?
+    vm_init_symbol_namespace(mut vm, symbol_obj)?
     vm.rt.set_property(vm.global, "Symbol", symbol_obj)?
     let math_obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(math_obj, object_proto)?

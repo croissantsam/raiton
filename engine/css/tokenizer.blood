@@ -154,8 +154,8 @@ priv fn is_letter_cp(cp: u32) -> bool {
 }
 
 priv fn is_nonascii_ident(cp: u32) -> bool {
-    // CSS Syntax "non-ASCII ident code point" ranges.
-    cp == 183 || (cp >= 192 && cp <= 214) || (cp >= 216 && cp <= 246) || (cp >= 248 && cp <= 893) || (cp >= 895 && cp <= 8191) || cp == 8204 || cp == 8205 || cp == 8223 || cp == 8224 || (cp >= 8240 && cp <= 8591) || (cp >= 11264 && cp <= 12271) || (cp >= 12289 && cp <= 55295) || (cp >= 63744 && cp <= 64975) || (cp >= 64976 && cp <= 65533) || cp >= 65536
+    // CSS Syntax "non-ASCII code point": U+0080 and greater.
+    cp >= 128
 }
 
 priv fn is_ident_start_cp(cp: u32) -> bool {
@@ -167,7 +167,7 @@ priv fn is_ident_cp(cp: u32) -> bool {
 }
 
 priv fn is_ws_cp(cp: u32) -> bool {
-    cp == 32 || cp == 9 || cp == 10
+    cp == 32 || cp == 9 || cp == 10 || cp == 12 || cp == 13
 }
 
 priv fn is_non_printable(cp: u32) -> bool {
@@ -674,7 +674,7 @@ priv fn Scanner.next_token(mut s: Scanner) -> Token {
     }
     let b = s.data[s.pos]
     let data_view = s.data.view_of()
-    if b == 32 || b == 9 || b == 10 {
+    if b == 32 || b == 9 || b == 10 || b == 12 || b == 13 {
         s.skip_ws()
         return Token.Whitespace
     }

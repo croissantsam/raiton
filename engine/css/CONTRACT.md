@@ -34,6 +34,8 @@ Spec: CSS Syntax Module Level 3 (§3 preprocessing, §4 tokenization,
   (4) Serialization is a subset: hash values serialize raw, url
   tokens serialize in quoted form, ident/string escaping follows
   the CSSOM rules implemented in `serialize_ident`/`serialize_string`.
+  (5) Ident code points accept every code point >= U+0080 and CSS
+  whitespace includes U+000C/U+000D (slice 34).
 - Required tests: spec-example token/parser cases in module test
   blocks; seeded property (total tokenization + fixed-point
   serialization); every-prefix fuzz. WPT browser harness NOTRUN.

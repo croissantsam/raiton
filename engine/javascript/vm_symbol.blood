@@ -1,0 +1,15 @@
+namespace raiton.javascript
+
+// Symbol namespace markers (M4b slice 9/34). Split from vm.blood so the
+// oversized VM file does not grow. Symbol values are marker strings:
+// "iterator" and "unscopables" are well-known symbol keys. Primitive
+// symbols, Symbol.for and other well-known symbols remain unimplemented
+// (KNOWN_LIMITATIONS.md).
+
+priv fn vm_init_symbol_namespace(mut vm: Vm, symbol_obj: Value) -> () fails { JsError } {
+    let sym_iter = vm.rt.alloc_string("@@iterator")?
+    vm.rt.set_property(symbol_obj, "iterator", sym_iter)?
+    let sym_unscopables = vm.rt.alloc_string("@@unscopables")?
+    vm.rt.set_property(symbol_obj, "unscopables", sym_unscopables)?
+    ()
+}

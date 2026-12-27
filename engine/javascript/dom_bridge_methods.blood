@@ -134,6 +134,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "NamedNodeMap" {
         return dom_namedmap_method_call(mut vm, name, this_val, args)?
     }
+    if iface == "DOMTokenList" {
+        return dom_classlist_method_call(mut vm, name, this_val, args)?
+    }
     match dom_attr_extra_method_call(mut vm, iface, name, this_val, args)? {
         Option.Some(v) => return v,
         Option.None => {}

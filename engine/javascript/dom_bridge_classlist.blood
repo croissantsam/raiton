@@ -1,0 +1,303 @@
+namespace raiton.javascript
+
+// DOM bridge: DOMTokenList / Element.classList (M4d slice 34).
+// A cached wrapper per element reflects the `class` content attribute.
+// Tokens are ASCII-whitespace separated, duplicate-free, in first-seen
+// order. Mutating methods validate all arguments first, then always run
+// the update steps (set the class attribute) except toggle with an
+// explicit force that matches the current state. Indexed own properties
+// are materialized through the shared virtual-key list and refreshed by
+// dom_refresh_attributes. Split from dom_bridge_attributes.blood.
+
+priv const CL_ELEM: str = "__raiton_classlist_elem"
+priv const CL_CACHE: str = "__raiton_classlist_obj"
+
+priv fn dom_classlist_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
+    if !vm_is_object_like(v) || vm.rt.is_array(v) {
+        return false
+    }
+    vm.rt.has_own_property(v, CL_ELEM)?
+}
+
+priv fn dom_classlist_is_ws(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 12 || b == 13
+}
+
+priv fn dom_classlist_parse(raw: Option<str>) -> Vec<str> {
+    let out = Vec.new<str>()
+    match raw {
+        Option.Some(s) => {
+            let bytes = std.bytes.of_str(s)
+            let cur = std.bytes.Bytes.new()
+            let i: u64 = 0
+            while i < bytes.len() {
+                let b = bytes[i]
+                if dom_classlist_is_ws(b) {
+                    if cur.len() > 0 {
+                        match try cur.to_str() {
+                            Result.Ok(t) => {
+                                if !out.contains(t) {
+                                    out.push(t)
+                                }
+                            }
+                            Result.Err(_) => {}
+                        }
+                        cur = std.bytes.Bytes.new()
+                    }
+                } else {
+                    cur.push_byte(b)
+                }
+                i = i + 1
+            }
+            if cur.len() > 0 {
+                match try cur.to_str() {
+                    Result.Ok(t) => {
+                        if !out.contains(t) {
+                            out.push(t)
+                        }
+                    }
+                    Result.Err(_) => {}
+                }
+            }
+        }
+        Option.None => {}
+    }
+    out
+}
+
+priv fn dom_classlist_serialize(tokens: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < tokens.len() {
+        if i > 0 {
+            out.push_byte(32)
+        }
+        out.push_str(tokens[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_classlist_tokens_of_elem(mut vm: Vm, elem: u64) -> Vec<str> {
+    let raw = dom_get_attribute_of(mut vm, elem, "class")
+    dom_classlist_parse(raw)
+}
+
+priv fn dom_classlist_validate_token(mut vm: Vm, token: str) -> () fails { JsError } {
+    if token.len() == 0 {
+        let ex = dom_make_exception(mut vm, "SyntaxError", "The token provided must not be empty.")?
+        fail .Thrown { value: ex }
+    }
+    let bytes = std.bytes.of_str(token)
+    let i: u64 = 0
+    while i < bytes.len() {
+        if dom_classlist_is_ws(bytes[i]) {
+            let ex = dom_make_exception(mut vm, "InvalidCharacterError", "The token provided contains ASCII whitespace.")?
+            fail .Thrown { value: ex }
+        }
+        i = i + 1
+    }
+}
+
+priv fn dom_classlist_apply(mut vm: Vm, elem: u64, tokens: Vec<str>) -> () fails { JsError } {
+    let serialized = dom_classlist_serialize(tokens)
+    match dom_get_attribute_of(mut vm, elem, "class") {
+        Option.None => {
+            if serialized.len() == 0 {
+                return ()
+            }
+        }
+        Option.Some(_) => {}
+    }
+    dom_op_set_attribute(mut vm, elem, "class", serialized)?
+}
+
+priv fn dom_classlist_elem_of(mut vm: Vm, obj: Value) -> u64 fails { JsError } {
+    match vm.rt.get_property(obj, CL_ELEM)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_classlist_sync_props(mut vm: Vm, obj: Value) -> () fails { JsError } {
+    let elem = dom_classlist_elem_of(mut vm, obj)?
+    dom_clear_virtual_props(mut vm, obj)?
+    let vkeys = vm_new_array(mut vm)?
+    let toks = dom_classlist_tokens_of_elem(mut vm, elem)
+    let i: u64 = 0
+    while i < toks.len() {
+        let key = vm_num_str(i.to_f64())
+        if !vm.rt.has_own_property(obj, key)? {
+            let sv = vm.rt.alloc_string(toks[i].clone())?
+            let rec = PropertyRecord {
+                value: sv,
+                getter: Value.Undefined,
+                setter: Value.Undefined,
+                accessor: false,
+                writable: false,
+                enumerable: true,
+                configurable: true,
+            }
+            vm.rt.define_property(obj, key, rec)?
+            let ks = vm.rt.alloc_string(key)?
+            let vn = vm.rt.array_length(vkeys)?
+            vm.rt.array_set(vkeys, vn, ks)?
+        }
+        i = i + 1
+    }
+    dom_set_vkeys(mut vm, obj, vkeys)?
+}
+
+priv fn dom_element_classlist(mut vm: Vm, wrapper: Value, elem: u64) -> Value fails { JsError } {
+    if vm_is_object_like(wrapper) && vm.rt.has_own_property(wrapper, CL_CACHE)? {
+        return vm.rt.get_property(wrapper, CL_CACHE)?
+    }
+    let obj = vm.rt.alloc_object()?
+    let proto = match dom_proto_lookup(vm, "DOMTokenList") {
+        Option.Some(p) => p,
+        Option.None => vm.object_proto,
+    }
+    vm.rt.set_prototype(obj, proto)?
+    vm_define_hidden_prop(mut vm, obj, CL_ELEM, Value.Number(elem.to_f64()))?
+    dom_classlist_sync_props(mut vm, obj)?
+    dom_attr_register_live(mut vm, obj)?
+    if vm_is_object_like(wrapper) {
+        vm_define_hidden_prop(mut vm, wrapper, CL_CACHE, obj)?
+    }
+    obj
+}
+
+priv fn dom_require_classlist(mut vm: Vm, this_val: Value) -> u64 fails { JsError } {
+    if !dom_classlist_is(mut vm, this_val)? {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    dom_classlist_elem_of(mut vm, this_val)?
+}
+
+priv fn dom_classlist_length_value(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
+    let elem = dom_require_classlist(mut vm, this_val)?
+    let toks = dom_classlist_tokens_of_elem(mut vm, elem)
+    Value.Number(toks.len().to_f64())
+}
+
+priv fn dom_classlist_value_value(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
+    let elem = dom_require_classlist(mut vm, this_val)?
+    match dom_get_attribute_of(mut vm, elem, "class") {
+        Option.Some(s) => vm.rt.alloc_string(s)?,
+        Option.None => vm.rt.alloc_string("")?,
+    }
+}
+
+priv fn dom_classlist_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let elem = dom_require_classlist(mut vm, this_val)?
+    if name == "item" {
+        let idx = dom_collection_index(mut vm, args)?
+        let toks = dom_classlist_tokens_of_elem(mut vm, elem)
+        if idx < toks.len() {
+            return vm.rt.alloc_string(toks[idx].clone())?
+        }
+        return Value.Null
+    }
+    if name == "contains" {
+        dom_require_argc(mut vm, args, 1)?
+        let token = dom_arg_str(mut vm, args, 0)?
+        let toks = dom_classlist_tokens_of_elem(mut vm, elem)
+        return Value.Boolean(toks.contains(token))
+    }
+    if name == "toString" {
+        return dom_classlist_value_value(mut vm, this_val)?
+    }
+    if name == "add" || name == "remove" {
+        let vals = Vec.new<str>()
+        let i: u64 = 0
+        while i < args.len() {
+            let t = dom_arg_str(mut vm, args, i)?
+            dom_classlist_validate_token(mut vm, t)?
+            vals.push(t)
+            i = i + 1
+        }
+        let toks = dom_classlist_tokens_of_elem(mut vm, elem)
+        if name == "add" {
+            let j: u64 = 0
+            while j < vals.len() {
+                if !toks.contains(vals[j]) {
+                    toks.push(vals[j].clone())
+                }
+                j = j + 1
+            }
+            dom_classlist_apply(mut vm, elem, toks)?
+        } else {
+            let kept = Vec.new<str>()
+            let j: u64 = 0
+            while j < toks.len() {
+                if !vals.contains(toks[j]) {
+                    kept.push(toks[j].clone())
+                }
+                j = j + 1
+            }
+            dom_classlist_apply(mut vm, elem, kept)?
+        }
+        return Value.Undefined
+    }
+    if name == "toggle" {
+        dom_require_argc(mut vm, args, 1)?
+        let token = dom_arg_str(mut vm, args, 0)?
+        dom_classlist_validate_token(mut vm, token)?
+        let has_force = args.len() >= 2 && !matches_undefined(args[1])
+        let force = if has_force { vm_truthy(vm, args[1])? } else { false }
+        let toks = dom_classlist_tokens_of_elem(mut vm, elem)
+        let present = toks.contains(token)
+        if has_force {
+            if (present && force) || (!present && !force) {
+                return Value.Boolean(present)
+            }
+        }
+        if present {
+            let kept = Vec.new<str>()
+            let i: u64 = 0
+            while i < toks.len() {
+                if toks[i] != token {
+                    kept.push(toks[i].clone())
+                }
+                i = i + 1
+            }
+            dom_classlist_apply(mut vm, elem, kept)?
+            return Value.Boolean(false)
+        }
+        let added = dom_classlist_tokens_of_elem(mut vm, elem)
+        added.push(token)
+        dom_classlist_apply(mut vm, elem, added)?
+        return Value.Boolean(true)
+    }
+    if name == "replace" {
+        dom_require_argc(mut vm, args, 2)?
+        let token = dom_arg_str(mut vm, args, 0)?
+        let new_token = dom_arg_str(mut vm, args, 1)?
+        if token.len() == 0 || new_token.len() == 0 {
+            let ex = dom_make_exception(mut vm, "SyntaxError", "The token provided must not be empty.")?
+            fail .Thrown { value: ex }
+        }
+        dom_classlist_validate_token(mut vm, token)?
+        dom_classlist_validate_token(mut vm, new_token)?
+        let toks = dom_classlist_tokens_of_elem(mut vm, elem)
+        if !toks.contains(token) {
+            return Value.Boolean(false)
+        }
+        let out = Vec.new<str>()
+        let i: u64 = 0
+        while i < toks.len() {
+            let t = if toks[i] == token { new_token.clone() } else { toks[i].clone() }
+            if !out.contains(t) {
+                out.push(t)
+            }
+            i = i + 1
+        }
+        dom_classlist_apply(mut vm, elem, out)?
+        return Value.Boolean(true)
+    }
+    fail .Unsupported { feature: "domtokenlist method" }
+}

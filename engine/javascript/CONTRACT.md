@@ -1512,6 +1512,29 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   2782; total tests 335. Limits: no JS `URL`/`Blob` globals, no iframe
   navigation or blob loading, DOMParser documents use `about:blank`.
   Node attribute count is 14, operation count 14.
+- DOMTokenList/classList and Symbol.unscopables (slice 34,
+  `engine/javascript/dom_bridge_classlist.blood`,
+  `dom_bridge_unscopables.blood`, `vm_symbol.blood`,
+  `dom_bridge_attributes.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_methods.blood`, `webidl/dom_idl.blood`): the DOM IDL gains
+  `DOMTokenList` (105 interfaces) and Element `classList`; `classList`
+  returns one cached live wrapper per element whose tokens are parsed from
+  the `class` attribute (ASCII tab/LF/FF/CR/space separated, duplicate-free
+  first-seen order), with indexed own properties refreshed by
+  `dom_refresh_attributes`, `length`/`value`/`item`/`contains`/`add`/
+  `remove`/`toggle`/`replace`/`toString`, empty-token SyntaxError and
+  whitespace InvalidCharacterError validation (replace checks both empty
+  arguments before whitespace), update steps that always set the class
+  attribute (queueing mutation records) except forced toggle no-ops, and
+  PutForwards-style writable `classList` assignment. `Symbol.unscopables`
+  is a `"@@unscopables"` marker string and Element/Document/
+  DocumentFragment/CharacterData/Text/Comment/ProcessingInstruction/
+  DocumentType prototypes expose the spec `[Unscopables]` objects. The CSS
+  tokenizer treats every code point >= U+0080 as an ident code point and
+  CR/FF as whitespace. Upstream `dom/nodes` baseline 2802 PASS, 228 FAIL,
+  715 TIMEOUT, floor 2802; total tests 336. Limits: no
+  `DOMTokenList.supports`; inline handlers do not introduce element scopes;
+  lone-surrogate selector escape cases still map to U+FFFD.
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer

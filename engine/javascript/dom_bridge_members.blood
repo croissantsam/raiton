@@ -127,6 +127,15 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     if iface == "DOMStringMap" {
         return Value.Undefined
     }
+    if iface == "DOMTokenList" {
+        if name == "length" {
+            return dom_classlist_length_value(mut vm, this_val)?
+        }
+        if name == "value" {
+            return dom_classlist_value_value(mut vm, this_val)?
+        }
+        return Value.Undefined
+    }
     if iface == "Range" {
         return dom_range_attr_get(mut vm, name, this_val)?
     }
@@ -493,6 +502,10 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
             Option.None => return vm.rt.alloc_string("")?,
         }
     }
+    if name == "classList" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        return dom_element_classlist(mut vm, this_val, id)?
+    }
     if name == "children" {
         if kind != "element" && kind != "document" && kind != "documentfragment" {
             let ex = dom_type_error(mut vm, "Illegal invocation.")?
@@ -648,6 +661,14 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
     if dom_event_iface(iface) || iface == "DOMException" || iface == "DocumentType" || iface == "NodeList" || iface == "HTMLCollection" || iface == "DOMStringMap" || iface == "NamedNodeMap" || iface == "Range" {
         return ()
     }
+    if iface == "DOMTokenList" {
+        if name == "value" {
+            let elem = dom_require_classlist(mut vm, this_val)?
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_op_set_attribute(mut vm, elem, "class", s)?
+        }
+        return ()
+    }
     if iface == "HTMLElement" || iface == "HTMLAnchorElement" || iface == "HTMLInputElement" {
         if dom_html_attr_set(mut vm, iface, name, this_val, args)? {
             return ()
@@ -701,6 +722,12 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         let attr = if name == "id" { "id" } else { "class" }
         let s = dom_arg_str(mut vm, args, 0)?
         dom_op_set_attribute(mut vm, id, attr, s)?
+        return ()
+    }
+    if name == "classList" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let s = dom_arg_str(mut vm, args, 0)?
+        dom_op_set_attribute(mut vm, id, "class", s)?
         return ()
     }
     if name == "innerHTML" {

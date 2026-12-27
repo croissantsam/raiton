@@ -249,9 +249,9 @@ Missing, documented simplifications:
   `addEventListener` is approximated; unsupported `on*` attributes are
   ordinary attributes only. Known gaps: selector matching inherits the
   `raiton.selectors` subset (dynamic pseudo-classes match false, named
-  namespace prefixes never match, no shadow scoping), `Element.classList`/
-  `DOMTokenList` is not implemented, no shadow DOM/retargeting or passive
-  listeners, node
+  namespace prefixes never match, no shadow scoping), `DOMTokenList` has no
+  `supports()`, inline event handlers do not introduce element scopes, no
+  shadow DOM/retargeting or passive listeners, node
   adoption/reparenting is not implemented (`dom` `HasParent` errors map to
   `HierarchyRequestError`), argument/return conversions are limited to
   string/number/boolean/node coercions (no full WebIDL union/dictionary/
@@ -388,8 +388,8 @@ Missing, documented simplifications:
   `ParentNode-querySelectorAll-removed-elements.html`,
   `ParentNode-querySelectors-exclusive.html`, and
   `ParentNode-querySelectors-namespaces.html` now pass.
-  Upstream `dom/nodes` baseline: 451 files, 2782 PASS,
-  248 FAIL, 715 TIMEOUT, floor 2782
+  Upstream `dom/nodes` baseline: 451 files, 2802 PASS,
+  228 FAIL, 715 TIMEOUT, floor 2802
   (`tools/wpt/testharness-nodes-baseline.json`, CI job
   `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
   are not implemented beyond basic reflected properties/anchor URLs.
@@ -446,6 +446,17 @@ Missing, documented simplifications:
   JavaScript `URL` or `Blob` global, no iframe navigation/blob URL
   loading (`Document-cloneNode-base-url.window.js` relative-base and blob
   cases still fail), and DOMParser documents use URL `about:blank`.
+  M4d slice 34 adds live `Element.classList`/`DOMTokenList` (validation,
+  forced-toggle no-ops, indexed own properties and class attribute
+  mutation records; `MutationObserver-attributes.html` and
+  `remove-unscopable.html` pass, `Element-classlist.html` passes all 1420
+  tests with a 60s timeout), `Symbol.unscopables` objects on DOM
+  prototypes, and CSS tokenizer non-ASCII ident / CR/FF whitespace fixes
+  (`ParentNode-querySelector-escapes.html` keeps two failures because lone
+  surrogates map to U+FFFD). Limits: no `DOMTokenList.supports()`, no
+  element scope in inline handlers, and full `dom/nodes` runs at a 10s
+  per-file timeout still classify `Element-classlist.html` as TIMEOUT
+  (it needs about 16s).
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

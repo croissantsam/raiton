@@ -207,6 +207,8 @@ priv fn dom_refresh_attributes(mut vm: Vm) -> () fails { JsError } {
             dom_ds_sync_props(mut vm, obj)?
         } else if dom_namedmap_is(mut vm, obj)? {
             dom_nnm_sync_props(mut vm, obj)?
+        } else if dom_classlist_is(mut vm, obj)? {
+            dom_classlist_sync_props(mut vm, obj)?
         }
         i = i + 1
     }
