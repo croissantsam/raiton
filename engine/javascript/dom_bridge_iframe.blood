@@ -1,0 +1,44 @@
+namespace raiton.javascript
+
+// DOM bridge: HTMLIFrameElement.contentDocument (M4d slice 32).
+// Minimal nested document: each connected iframe lazily gets its own
+// about:blank HTML document node with html/head/body. Navigation,
+// contentWindow, and browsing-context loading are not implemented
+// (KNOWN_LIMITATIONS.md). Split into a topic file to keep files small.
+
+priv fn dom_iframe_connected(mut vm: Vm, id: u64) -> bool {
+    let cur: Option<u64> = Option.Some(id)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(c) => {
+                if dom_node_kind_of(mut vm, c) == "document" {
+                    return true
+                }
+                cur = dom_parent_of(mut vm, c)
+            }
+            Option.None => return false,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_iframe_content_document(mut vm: Vm, this_val: Value, id: u64) -> Value fails { JsError } {
+    if !dom_iframe_connected(mut vm, id) {
+        return Value.Null
+    }
+    if vm.rt.has_own_property(this_val, "__raiton_iframe_doc")? {
+        return vm.rt.get_property(this_val, "__raiton_iframe_doc")?
+    }
+    let doc_id = dom_op_create_html_doc(mut vm)?
+    let html = dom_op_create_element_for(mut vm, doc_id, "html")?
+    let head = dom_op_create_element_for(mut vm, doc_id, "head")?
+    let body = dom_op_create_element_for(mut vm, doc_id, "body")?
+    dom_op_append_raw(mut vm, doc_id, html)?
+    dom_op_append_raw(mut vm, html, head)?
+    dom_op_append_raw(mut vm, html, body)?
+    let wrapper = dom_wrap_node(mut vm, doc_id)?
+    vm_define_hidden_prop(mut vm, this_val, "__raiton_iframe_doc", wrapper)?
+    wrapper
+}

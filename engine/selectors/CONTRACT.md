@@ -34,6 +34,13 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   false; structural ones (:root/:empty/:nth-*/first-child…)
   compute from the tree. :dir's `auto` case matches false and a
   missing dir defaults to ltr (documented simplifications).
+- Form-state pseudo-classes (slice 32, `pseudo_form.blood`):
+  `:disabled`/`:enabled` cover button, input, select, textarea, option,
+  optgroup and fieldset. An element is disabled with its own `disabled`
+  attribute, as an option under a disabled optgroup, or as a descendant
+  of a disabled fieldset that is not inside that fieldset's first
+  `legend` child. Other form-state pseudo-classes still match only from
+  the element's own attributes.
 - Invariants: right-to-left matching per §17.3; specificity per
   §15 including :is/:not/:has replacement and :where zeroing;
   pseudo-elements only in the last compound (followed only by

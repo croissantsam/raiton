@@ -1,0 +1,46 @@
+namespace raiton.javascript
+
+// DOM bridge: ParentNode.moveBefore (M4d slice 32).
+// Split from dom_bridge_nodes.blood to keep files under the size limit.
+
+priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64>) -> () fails { JsError } {
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.move_before(node, parent, child)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    match outcome {
+        Result.Ok(_) => dom_refresh_and_schedule(mut vm)?,
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn dom_move_before_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let parent = dom_require_this_node(mut vm, this_val)?
+    dom_require_argc(mut vm, args, 2)?
+    let node = dom_require_arg_node(mut vm, args, 0)?
+    let childv = dom_arg(args, 1)
+    let child: Option<u64> = match childv {
+        Value.Null => Option.None,
+        Value.Undefined => Option.None,
+        _ => match dom_node_id(mut vm, childv)? {
+            Option.Some(id) => Option.Some(id),
+            Option.None => {
+                let ex = dom_type_error(mut vm, "Argument 2 is not a Node.")?
+                fail .Thrown { value: ex }
+            }
+        },
+    }
+    dom_op_move_before(mut vm, node, parent, child)?
+    Value.Undefined
+}

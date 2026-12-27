@@ -534,10 +534,10 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
         }
     }
     if name == "enabled" {
-        return is_form_tag(d, el) && d.get_attribute(el, "disabled").is_none()
+        return is_form_tag(d, el) && !sel_form_control_disabled(d, el)
     }
     if name == "disabled" {
-        return is_form_tag(d, el) && d.get_attribute(el, "disabled").is_some()
+        return is_form_tag(d, el) && sel_form_control_disabled(d, el)
     }
     if name == "checked" {
         return (tag_is(d, el, "input") && d.get_attribute(el, "checked").is_some()) || (tag_is(d, el, "option") && d.get_attribute(el, "selected").is_some())

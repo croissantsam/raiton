@@ -1,0 +1,193 @@
+namespace raiton.dom
+
+// ParentNode.moveBefore / DOM "move" primitive (WHATWG DOM §4.2.6).
+// M4d slice 32. Split from tree_ops.blood to keep files small.
+// State-preserving hooks (custom elements, slot assignment, moving
+// steps hooks) and shadow trees are not implemented (KNOWN_LIMITATIONS).
+
+priv fn move_root_of(d: Document, id: u64) -> u64 {
+    let cur = id
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match d.parent_of(cur) {
+            Option.Some(p) => cur = p,
+            Option.None => return cur,
+        }
+        guard = guard + 1
+    }
+    cur
+}
+
+// Move `node` into `parent` before `child` (null = append) using the
+// DOM "move" algorithm: validity checks first, then an atomic tree move
+// that queues a removal record on the old parent and an insertion record
+// on the new parent.
+pub fn Document.move_before(mut d: Document, node: u64, parent: u64, child: Option<u64>) -> () fails { DomError } {
+    if node >= d.nodes.len() {
+        fail .NoSuchNode { index: node }
+    }
+    if parent >= d.nodes.len() {
+        fail .NoSuchNode { index: parent }
+    }
+    match child {
+        Option.Some(c) => {
+            if c >= d.nodes.len() {
+                fail .NoSuchNode { index: c }
+            }
+        }
+        Option.None => {}
+    }
+    if !is_container_node(d, parent) {
+        fail .HierarchyRequest
+    }
+    // 1. Same shadow-including root (no shadow trees: same tree root).
+    if move_root_of(d, parent) != move_root_of(d, node) {
+        fail .HierarchyRequest
+    }
+    // 2. node must not be an inclusive ancestor of parent.
+    if tree_is_inclusive_ancestor(d, node, parent) {
+        fail .HierarchyRequest
+    }
+    // 3. child must be a child of parent.
+    match child {
+        Option.Some(c) => {
+            let ok = match d.parent_of(c) {
+                Option.Some(p) => p == parent,
+                Option.None => false,
+            }
+            if !ok {
+                fail .NoSuchNode { index: c }
+            }
+        }
+        Option.None => {}
+    }
+    // 4. node must be an Element or CharacterData node.
+    let nk = d.node_kind(node)
+    let is_char = nk == "text" || nk == "comment" || nk == "cdatasection" || nk == "processinginstruction"
+    if nk != "element" && !is_char {
+        fail .HierarchyRequest
+    }
+    let parent_kind = d.node_kind(parent)
+    // 5. A Text node cannot move into a document.
+    if nk == "text" && parent_kind == "document" {
+        fail .HierarchyRequest
+    }
+    // 6. Document element and doctype rules.
+    if parent_kind == "document" && nk == "element" {
+        let kids = d.children_of(parent)
+        let has_element = false
+        let ref_idx: Option<u64> = Option.None
+        let j: u64 = 0
+        while j < kids.len() {
+            if d.node_kind(kids[j]) == "element" {
+                has_element = true
+            }
+            match child {
+                Option.Some(c) => {
+                    if kids[j] == c {
+                        ref_idx = Option.Some(j)
+                    }
+                }
+                Option.None => {}
+            }
+            j = j + 1
+        }
+        if has_element {
+            fail .HierarchyRequest
+        }
+        match child {
+            Option.Some(c) => {
+                if d.node_kind(c) == "doctype" {
+                    fail .HierarchyRequest
+                }
+                match ref_idx {
+                    Option.Some(idx) => {
+                        let k: u64 = idx + 1
+                        while k < kids.len() {
+                            if d.node_kind(kids[k]) == "doctype" {
+                                fail .HierarchyRequest
+                            }
+                            k = k + 1
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+            Option.None => {}
+        }
+    }
+    // A valid move always has an old parent (same root + ancestor check).
+    match d.parent_of(node) {
+        Option.Some(_) => {}
+        Option.None => fail .HierarchyRequest,
+    }
+    let reference = child
+    match reference {
+        Option.Some(r) => {
+            if r == node {
+                reference = d.next_sibling_of(node)
+            }
+        }
+        Option.None => {}
+    }
+    tree_insert_validated(mut d, node, parent, reference)?
+}
+
+test "move_before validates roots, node kinds and document rules" {
+    let d = Document.new()
+    let body = d.create_element("body")
+    d.append_child(d.root(), body)?
+    let div = d.create_element("div")
+    d.append_child(body, div)?
+    let other = d.create_element("div")
+    // disconnected parent has a different root
+    let bad_root: Option<()> = try d.move_before(div, other, Option.None)
+    assert bad_root.is_none()
+    // ancestor cycle
+    let bad_cycle: Option<()> = try d.move_before(body, div, Option.None)
+    assert bad_cycle.is_none()
+    // doctype is not Element/CharacterData
+    let dt = d.create_doctype_in(d.root(), "html")
+    let bad_kind: Option<()> = try d.move_before(dt, body, Option.None)
+    assert bad_kind.is_none()
+    // text into document is rejected
+    let txt = d.create_text_node("t")
+    d.append_child(body, txt)?
+    let bad_text: Option<()> = try d.move_before(txt, d.root(), Option.None)
+    assert bad_text.is_none()
+    // child must be a child of the destination parent
+    let stray = d.create_element("span")
+    let bad_child: Option<()> = try d.move_before(div, body, Option.Some(stray))
+    assert bad_child.is_none()
+}
+
+test "move_before reorders within a parent and across parents" {
+    let d = Document.new()
+    let host = d.create_element("div")
+    d.append_child(d.root(), host)?
+    let a = d.create_element("a")
+    let b = d.create_element("b")
+    let c = d.create_element("c")
+    d.append_child(host, a)?
+    d.append_child(host, b)?
+    d.append_child(host, c)?
+    d.move_before(c, host, Option.Some(a))?
+    assert d.serialize(host) == "<div><c></c><a></a><b></b></div>"
+    // moving before itself keeps position
+    d.move_before(c, host, Option.Some(c))?
+    assert d.serialize(host) == "<div><c></c><a></a><b></b></div>"
+    // moving before the next sibling keeps position
+    d.move_before(c, host, Option.Some(a))?
+    assert d.serialize(host) == "<div><c></c><a></a><b></b></div>"
+    // moving to the other parent
+    let dest = d.create_element("section")
+    d.append_child(host, dest)?
+    d.move_before(a, dest, Option.None)?
+    assert d.parent_of(a) == Option.Some(dest)
+    assert d.serialize(host) == "<div><c></c><b></b><section><a></a></section></div>"
+    // comment into document is allowed
+    let comment = d.create_comment("x")
+    d.append_child(host, comment)?
+    d.move_before(comment, d.root(), Option.None)?
+    assert d.parent_of(comment) == Option.Some(d.root())
+}

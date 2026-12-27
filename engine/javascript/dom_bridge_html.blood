@@ -246,6 +246,12 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
+    if iface == "HTMLIFrameElement" {
+        if name == "contentDocument" {
+            return Option.Some(dom_iframe_content_document(mut vm, this_val, id)?)
+        }
+        return Option.None
+    }
     if iface == "HTMLAnchorElement" {
         if name == "target" || name == "download" || name == "ping" || name == "rel" || name == "hreflang" || name == "type" {
             let s = dom_html_attr_string(mut vm, id, name)

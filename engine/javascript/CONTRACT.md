@@ -1471,6 +1471,27 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   Limits: `insertAdjacentHTML`, `<template>.content`, shadow roots and an
   `Element.style` style object are missing; string indexing/methods
   remain byte-based.
+
+- ParentNode.moveBefore and iframe contentDocument (slice 32,
+  `engine/dom/move_ops.blood`, `dom_bridge_move.blood`,
+  `dom_bridge_iframe.blood`, `dom_bridge_nodes.blood`,
+  `dom_bridge_html.blood`, `dom_bridge_members.blood`,
+  `webidl/dom_idl.blood`, `engine/selectors/pseudo_form.blood`):
+  `Element`, `Document` and `DocumentFragment` expose
+  `moveBefore(node, child)` with WebIDL argument checks (TypeError for a
+  non-Node first argument, missing or non-Node child), DOM §4.2.6 move
+  validity (same root, no ancestor cycle, child must be a child of the
+  destination -> NotFoundError, Element/CharacterData only, no Text into
+  a document, document element/doctype rules) and an atomic reordering
+  move that queues removal and insertion records; `HTMLIFrameElement`
+  exposes `contentDocument` as one lazily created about:blank HTML
+  document per connected iframe wrapper (null when disconnected);
+  `:disabled`/`:enabled` selectors cover disabled fieldsets (first legend
+  subtree excepted) and disabled optgroups. Upstream `dom/nodes`
+  baseline 2753 PASS, 277 FAIL, 715 TIMEOUT, floor 2753; total tests 331.
+  Limits: no state-preserving moving hooks or shadow trees, no iframe
+  `contentWindow`/navigation/loading, and JS `class`/`async` syntax is
+  still missing.
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer

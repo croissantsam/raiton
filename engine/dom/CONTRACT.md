@@ -60,6 +60,14 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   `IndexSizeError`/`InvalidNodeTypeError`/`WrongDocument` /
   `HierarchyRequest`/`InvalidState` (DOM Standard exception names);
   query APIs are total (unknown ids yield empty/None).
+- `move_before(node, parent, child)` (slice 32, `move_ops.blood`) implements
+  the DOM §4.2.6 "move" algorithm: same-root check, ancestor check,
+  child-parent check (`NoSuchNode`), node must be Element or CharacterData,
+  Text into Document rejected, and the Document element/doctype rules;
+  then the node is reordered (removal record on the old parent, insertion
+  record on the new parent). Old parent is always non-null for a valid
+  move. Deviations: no shadow trees, no slot/custom-element/moving-step
+  hooks (no state reset to preserve).
 - `insert_before(parent, child, reference)` and `append_child` implement
   the §4.2.3 pre-insert algorithm in `tree_ops.blood` (M4d slice 15):
   container parents only, host-including inclusive ancestor check,

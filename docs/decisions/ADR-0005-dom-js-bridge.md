@@ -515,7 +515,13 @@ circularly.
     UTF-16 `String.length` and sloppy primitive assignment no-op; baseline
     is 2736 PASS, 294 FAIL, 715 TIMEOUT (floor 2736). Limits:
     `Element.classList`/`DOMTokenList` and parser-time script execution
-    remain open.
+    remain open. Slice 32 adds `ParentNode.moveBefore`
+    (`engine/dom/move_ops.blood`, `dom_bridge_move.blood`) with DOM §4.2.6
+    move validity and atomic reordering, minimal
+    `HTMLIFrameElement.contentDocument` (`dom_bridge_iframe.blood`), and
+    disabled-fieldset/optgroup inheritance for `:disabled`/`:enabled`
+    (`engine/selectors/pseudo_form.blood`); baseline is 2753 PASS, 277
+    FAIL, 715 TIMEOUT (floor 2753).
 
 ## Consequences
 

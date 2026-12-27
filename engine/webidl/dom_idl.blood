@@ -404,6 +404,7 @@ interface DocumentFragment : Node {
   undefined append(DOMString node);
   undefined prepend(DOMString node);
   undefined replaceChildren(DOMString node);
+  undefined moveBefore(Node node, Node? child);
   Element? querySelector(DOMString selectors);
   NodeList querySelectorAll(DOMString selectors);
   Element? getElementById(DOMString elementId);
@@ -512,6 +513,7 @@ interface Element : Node {
   boolean webkitMatchesSelector(DOMString selectors);
   Element? insertAdjacentElement(DOMString position, Element element);
   undefined insertAdjacentText(DOMString position, DOMString data);
+  undefined moveBefore(Node node, Node? child);
 };
 
 interface HTMLElement : Element {
@@ -568,7 +570,9 @@ interface HTMLHeadingElement : HTMLElement {};
 interface HTMLHeadElement : HTMLElement {};
 interface HTMLHRElement : HTMLElement {};
 interface HTMLHtmlElement : HTMLElement {};
-interface HTMLIFrameElement : HTMLElement {};
+interface HTMLIFrameElement : HTMLElement {
+  readonly attribute Document? contentDocument;
+};
 interface HTMLImageElement : HTMLElement {};
 interface HTMLInputElement : HTMLElement {
   attribute DOMString type;
@@ -634,6 +638,7 @@ interface Document : Node {
   undefined append(DOMString node);
   undefined prepend(DOMString node);
   undefined replaceChildren(DOMString node);
+  undefined moveBefore(Node node, Node? child);
   attribute any onblur;
   attribute any onchange;
   attribute any onclick;

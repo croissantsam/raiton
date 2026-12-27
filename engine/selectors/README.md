@@ -19,8 +19,12 @@ case-insensitive in HTML documents, supports `*|` namespace attribute
 matching, and `has_specified_namespace` lets the bridge reject named
 namespace prefixes in `querySelector` with SyntaxError.
 
+M4d slice 32 adds `:disabled`/`:enabled` inheritance from ancestor disabled
+fieldsets (first `<legend>` subtree excluded), disabled `<optgroup>`
+parents for options, and moves the form-state helpers to `pseudo_form.blood`.
+
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
 `selectors.blood` (parsing, An+B microsyntax, namespaces) and
 `match.blood` (query counts, structural/logical pseudos,
-specificity spec examples), `query.blood` (scoped queries and `:scope`),
-plus seeded property test.
+specificity spec examples), `pseudo_form.blood` (`:disabled` fieldset
+rules), `query.blood` (scoped queries and `:scope`), plus seeded property test.

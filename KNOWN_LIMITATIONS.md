@@ -388,8 +388,8 @@ Missing, documented simplifications:
   `ParentNode-querySelectorAll-removed-elements.html`,
   `ParentNode-querySelectors-exclusive.html`, and
   `ParentNode-querySelectors-namespaces.html` now pass.
-  Upstream `dom/nodes` baseline: 451 files, 2736 PASS,
-  294 FAIL, 715 TIMEOUT, floor 2736
+  Upstream `dom/nodes` baseline: 451 files, 2753 PASS,
+  277 FAIL, 715 TIMEOUT, floor 2753
   (`tools/wpt/testharness-nodes-baseline.json`, CI job
   `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
   are not implemented beyond basic reflected properties/anchor URLs.
@@ -424,6 +424,17 @@ Missing, documented simplifications:
   `<template>.content` (HTMLTemplateElement), shadow roots (`attachShadow`),
   and `Element.style` as a CSSStyleDeclaration object are not implemented
   (tests using them still fail).
+  M4d slice 32 adds `ParentNode.moveBefore` (DOM §4.2.6 move validity:
+  same root, ancestor, child-parent, Element/CharacterData, Text-into-
+  document and document element/doctype rules, then an atomic reordering
+  move), a minimal `HTMLIFrameElement.contentDocument` (lazily created
+  about:blank HTML document with html/head/body; null when the iframe is
+  not connected; no contentWindow, navigation or loading), and
+  `:disabled`/`:enabled` inheritance from disabled fieldsets (first
+  `<legend>` subtree excluded) and disabled optgroups. Limits: moveBefore
+  has no state-preserving moving hooks or shadow trees; `moveBefore`
+  factory/form-owner/name-map reset tests and WPT files using shadow
+  roots, `class`/`async` syntax or parser-time forms still fail.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

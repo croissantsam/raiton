@@ -971,10 +971,16 @@ priv fn dom_extra_method_call(mut vm: Vm, iface: str, name: str, this_val: Value
         if name == "insertAdjacentElement" || name == "insertAdjacentText" {
             return Option.Some(dom_insert_adjacent_method(mut vm, name, this_val, args)?)
         }
+        if name == "moveBefore" {
+            return Option.Some(dom_move_before_method(mut vm, this_val, args)?)
+        }
     }
     if iface == "Document" || iface == "DocumentFragment" {
         if name == "append" || name == "prepend" || name == "replaceChildren" {
             return Option.Some(dom_parent_node_method(mut vm, name, this_val, args)?)
+        }
+        if name == "moveBefore" {
+            return Option.Some(dom_move_before_method(mut vm, this_val, args)?)
         }
         if iface == "Document" && name == "importNode" {
             let doc_id = dom_require_this_node(mut vm, this_val)?
