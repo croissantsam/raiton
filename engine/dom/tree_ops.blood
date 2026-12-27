@@ -334,6 +334,7 @@ pub fn Document.pre_insert(mut d: Document, node: u64, parent: u64, child: Optio
         }
         Option.None => {}
     }
+    d.adopt_for_insert(node, parent)?
     tree_insert_validated(mut d, node, parent, reference)?
 }
 
@@ -461,6 +462,7 @@ pub fn Document.replace_child(mut d: Document, parent: u64, node: u64, child: u6
     } else {
         nodes.push(node)
     }
+    d.adopt_for_insert(node, parent)?
     // Remove node from its old parent first (observable on that parent).
     match d.parent_of(node) {
         Option.Some(oldp) => d.remove_child(oldp, node)?,
@@ -517,6 +519,12 @@ pub fn Document.replace_all(mut d: Document, parent: u64, node: Option<u64>) -> 
                 fail .NoSuchNode { index: n }
             }
             ensure_pre_insert_validity(d, n, parent, Option.None, TREE_EXCL_ALL)?
+        }
+        Option.None => {}
+    }
+    match node {
+        Option.Some(n) => {
+            d.adopt_for_insert(n, parent)?
         }
         Option.None => {}
     }

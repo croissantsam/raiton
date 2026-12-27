@@ -702,6 +702,7 @@ interface Document : Node {
   CDATASection createCDATASection(DOMString data);
   DocumentFragment createDocumentFragment();
   Node importNode(Node node, optional boolean deep = false);
+  Node adoptNode(Node node);
   Element? getElementById(DOMString elementId);
   HTMLCollection getElementsByTagName(DOMString qualifiedName);
   HTMLCollection getElementsByTagNameNS(DOMString namespace, DOMString localName);
@@ -855,6 +856,7 @@ test "dom idl subset generates binding table" {
     assert doc_ops.contains("createProcessingInstruction")
     assert doc_ops.contains("createCDATASection")
     assert doc_ops.contains("importNode")
+    assert doc_ops.contains("adoptNode")
     let parser = t.interface("DOMParser") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "DOMParser" }
     assert parser.has_constructor() == true
     assert parser.operation_names().len() == 1

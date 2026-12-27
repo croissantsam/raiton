@@ -16,7 +16,7 @@ DOM/IDL; 7 idlharness interface checks), slice 7 adds the inline
 `createElementNS`/`getElementsByTagNameNS`/`namespaceURI`, slice 34 adds
 `DOMTokenList` with Element `classList`, and slice 35 adds the `form`
 attribute on form-associated HTML element interfaces plus
-`HTMLImageElement.name`; upstream WPT
+`HTMLImageElement.name`, and slice 36 adds `Document.adoptNode`; upstream WPT
 `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,

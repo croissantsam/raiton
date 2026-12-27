@@ -540,6 +540,13 @@ circularly.
     resets; baseline is 2828 PASS, 202 FAIL, 715 TIMEOUT (floor 2828).
     Limits: no shadow trees (8 remaining tests in the two form move files
     need them), no `form.elements`, no form submission.
+    Slice 36 adds node adoption (`engine/dom/adopt.blood`,
+    `dom_bridge_adopt.blood`): `Document.adoptNode` and cross-document
+    insertion adopt the node, its inclusive descendants and Attr nodes;
+    DocumentFragments keep their node document and only children are
+    adopted; baseline is 2841 PASS, 189 FAIL, 715 TIMEOUT (floor 2841).
+    Limits: no template contents/template adopting steps and no shadow
+    roots.
 
 ## Consequences
 

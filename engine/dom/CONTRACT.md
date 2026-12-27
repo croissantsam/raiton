@@ -289,3 +289,11 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   associations crossing the removed subtree; `moveBefore` preserves an
   association only when element and form move in the same subtree. No
   shadow trees or form attribute mutation reset hook.
+
+- Node adoption (slice 36, `adopt.blood`): `Document.adopt_node`,
+  `Document.adopt_external`, `Document.adopt_into_subtree` and
+  `Document.adopt_for_insert` update node documents on a node, its
+  inclusive descendants and their Attr nodes; DocumentFragments keep
+  their own node document during insertion and only their children are
+  adopted. Template contents owner documents and shadow roots are not
+  implemented.

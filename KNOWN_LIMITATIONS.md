@@ -388,8 +388,8 @@ Missing, documented simplifications:
   `ParentNode-querySelectorAll-removed-elements.html`,
   `ParentNode-querySelectors-exclusive.html`, and
   `ParentNode-querySelectors-namespaces.html` now pass.
-  Upstream `dom/nodes` baseline: 451 files, 2828 PASS,
-  202 FAIL, 715 TIMEOUT, floor 2828
+  Upstream `dom/nodes` baseline: 451 files, 2841 PASS,
+  189 FAIL, 715 TIMEOUT, floor 2841
   (`tools/wpt/testharness-nodes-baseline.json`, CI job
   `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
   are not implemented beyond basic reflected properties/anchor URLs.
@@ -471,6 +471,14 @@ Missing, documented simplifications:
   `form.elements` or named collection methods, no submission or form data,
   and no reset hook when the `form` content attribute changes after
   parsing.
+  M4d slice 36 adds `Document.adoptNode` and cross-document insertion
+  adoption: the node, its inclusive descendants and their Attr nodes get
+  the target node document; DocumentFragments keep their own node
+  document on insertion and only their children are adopted. Limits: no
+  shadow roots and no `template.content` or template adopting steps, so
+  `Document-adoptNode.html` passes fully while the DocumentFragment-with-host
+  and adoption `.window.js` files keep only their template/shadow cases
+  failing.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

@@ -1,0 +1,10 @@
+namespace raiton.javascript
+
+// DOM bridge tests for Document.adoptNode and cross-document insertion
+// adoption (M4d slice 36).
+
+test "dom bridge adoptNode and insertion adoption" {
+    let js = "let out = []; let doc = document.implementation.createDocument(null, null, null); let el = doc.createElement('div'); let attr = doc.createAttribute('data-a'); el.setAttributeNode(attr); out.push(el.ownerDocument === doc && attr.ownerDocument === doc); let body = document.createElement('section'); body.appendChild(el); out.push(el.ownerDocument === document && attr.ownerDocument === document && el.parentNode === body); out.push(document.adoptNode(el) === el && el.parentNode === null && el.ownerDocument === document); let doc2 = document.implementation.createDocument(null, null, null); let el2 = doc2.createElement('p'); let child = doc2.createElement('span'); el2.appendChild(child); out.push(document.adoptNode(el2) === el2 && el2.ownerDocument === document && child.ownerDocument === document); let frag = document.createDocumentFragment(); let fchild = document.createElement('i'); frag.appendChild(fchild); let target = document.implementation.createHTMLDocument(''); out.push(target.adoptNode(frag) === frag && frag.ownerDocument === target && fchild.ownerDocument === target && frag.childNodes.length === 1); let df = doc2.createDocumentFragment(); let dfc = doc2.createElement('b'); df.appendChild(dfc); document.body.appendChild(df); out.push(df.childNodes.length === 0 && dfc.ownerDocument === document && df.ownerDocument === doc2); let errs = []; try { document.adoptNode(document); errs.push('none'); } catch (e) { errs.push(e.name); } try { document.adoptNode(null); errs.push('none'); } catch (e) { errs.push(e.name); } out.push(errs.join(',')); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true|true|true|true|NotSupportedError,TypeError"
+}

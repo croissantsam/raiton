@@ -1,0 +1,80 @@
+namespace raiton.dom
+
+// Node adoption (WHATWG DOM §4.2.2 "adopt", M4d slice 36).
+// adoptNode removes the node from its parent and sets the node document
+// on the node and every inclusive descendant, plus every Attr node of
+// descendant elements. Cross-document insertion adopts the inserted node
+// (or each child of a DocumentFragment) into the parent's node document.
+// Template contents owner documents and shadow roots are not implemented.
+
+pub fn Document.adopt_into_subtree(mut d: Document, id: u64, doc_id: u64) -> () {
+    let order = d.preorder(id)
+    let i: u64 = 0
+    while i < order.len() {
+        let x = order[i]
+        d.set_owner(x, doc_id)
+        if d.node_kind(x) == "element" {
+            let attrs = d.element_attribute_ids(x)
+            let j: u64 = 0
+            while j < attrs.len() {
+                d.set_owner(attrs[j], doc_id)
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+    ()
+}
+
+// Remove `id` from its parent when needed, then adopt its subtree.
+pub fn Document.adopt_external(mut d: Document, id: u64, doc_id: u64) -> () fails { DomError } {
+    match d.parent_of(id) {
+        Option.Some(p) => d.remove_child(p, id)?,
+        Option.None => {}
+    }
+    d.adopt_into_subtree(id, doc_id)
+    ()
+}
+
+// DOM Document.adoptNode(node).
+pub fn Document.adopt_node(mut d: Document, doc_id: u64, id: u64) -> () fails { DomError } {
+    if id >= d.nodes.len() {
+        fail .NoSuchNode { index: id }
+    }
+    if d.node_kind(id) == "document" {
+        fail .WrongNodeKind { index: id }
+    }
+    d.adopt_external(id, doc_id)?
+}
+
+// Pre-insert adoption: a normal node is adopted whole; a DocumentFragment
+// keeps its own node document and only its children are adopted.
+pub fn Document.adopt_for_insert(mut d: Document, node: u64, parent: u64) -> () fails { DomError } {
+    let parent_doc = match d.owner_of(parent) {
+        Option.Some(o) => o,
+        Option.None => parent,
+    }
+    if is_fragment_node(d, node) {
+        let kids = d.children_of(node)
+        let i: u64 = 0
+        while i < kids.len() {
+            let kd = match d.owner_of(kids[i]) {
+                Option.Some(o) => o,
+                Option.None => kids[i],
+            }
+            if kd != parent_doc {
+                d.adopt_into_subtree(kids[i], parent_doc)
+            }
+            i = i + 1
+        }
+        return ()
+    }
+    let nd = match d.owner_of(node) {
+        Option.Some(o) => o,
+        Option.None => node,
+    }
+    if nd != parent_doc {
+        d.adopt_external(node, parent_doc)?
+    }
+    ()
+}

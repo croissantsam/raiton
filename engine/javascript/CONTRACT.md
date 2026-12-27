@@ -1556,6 +1556,20 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   338. Limits: no shadow trees (8 shadow-root tests in the two moveBefore
   form files still fail), no `form.elements`/named collection methods,
   no reset hook on `form` attribute mutation.
+- Node adoption (slice 36, `engine/dom/adopt.blood`,
+  `dom_bridge_adopt.blood`, `dom_bridge_adopt_tests.blood`,
+  `dom_bridge_character_data.blood` (CharacterData dispatch split out of
+  dom_bridge_nodes.blood to keep it under 1000 lines), `dom_idl.blood`): `Document.adoptNode` validates the Node argument
+  (TypeError), rejects a Document with NotSupportedError, removes the
+  node from its parent, and sets the node document on the node, every
+  inclusive descendant and every Attr node of descendant elements
+  (`Document.adopt_external`, `Document.adopt_into_subtree`).
+  Pre-insert/replace paths call `Document.adopt_for_insert`: a normal
+  node is adopted whole when its node document differs from the parent's;
+  a DocumentFragment keeps its own node document and only its children
+  are adopted. Upstream `dom/nodes` baseline 2841 PASS, 189 FAIL,
+  715 TIMEOUT, floor 2841; total tests 339. Limits: no template contents
+  owner document or template adopting steps, no shadow roots.
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer

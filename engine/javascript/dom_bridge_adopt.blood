@@ -1,0 +1,37 @@
+namespace raiton.javascript
+
+// DOM bridge: Document.adoptNode (M4d slice 36).
+
+priv fn dom_document_adopt_node(mut vm: Vm, doc_id: u64, args: Vec<Value>) -> Value fails { JsError } {
+    dom_require_argc(mut vm, args, 1)?
+    let node_id = match dom_node_id(mut vm, args[0])? {
+        Option.Some(id) => id,
+        Option.None => {
+            let ex = dom_type_error(mut vm, "Argument is not a Node.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    let kind = dom_node_kind_of(mut vm, node_id)
+    if kind == "document" {
+        let ex = dom_make_exception(mut vm, "NotSupportedError", "The operation failed.")?
+        fail .Thrown { value: ex }
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.adopt_node(doc_id, node_id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => Result.Ok(()),
+    }
+    match outcome {
+        Result.Ok(_) => {}
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+    dom_refresh_and_schedule(mut vm)?
+    dom_wrap_node(mut vm, node_id)?
+}

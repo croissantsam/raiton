@@ -720,81 +720,6 @@ priv fn dom_parent_node_method(mut vm: Vm, name: str, this_val: Value, args: Vec
     Value.Undefined
 }
 
-priv fn dom_character_data_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
-    let id = dom_require_this_node(mut vm, this_val)?
-    let kind = dom_node_kind_of(mut vm, id)
-    if kind != "text" && kind != "comment" && kind != "cdatasection" && kind != "processinginstruction" {
-        let ex = dom_type_error(mut vm, "Illegal invocation.")?
-        fail .Thrown { value: ex }
-    }
-    if name == "remove" {
-        match dom_parent_of(mut vm, id) {
-            Option.Some(p) => dom_op_remove_child(mut vm, p, id)?,
-            Option.None => {}
-        }
-        return Value.Undefined
-    }
-    if name == "appendData" {
-        dom_require_argc(mut vm, args, 1)?
-        let data = dom_arg_str(mut vm, args, 0)?
-        dom_char_append(mut vm, id, data)?
-        return Value.Undefined
-    }
-    if name == "insertData" {
-        dom_require_argc(mut vm, args, 2)?
-        let offset = dom_to_unsigned_long(mut vm, dom_arg(args, 0))?
-        let data = dom_arg_str(mut vm, args, 1)?
-        dom_char_insert(mut vm, id, offset, data)?
-        return Value.Undefined
-    }
-    if name == "deleteData" {
-        dom_require_argc(mut vm, args, 2)?
-        let offset = dom_to_unsigned_long(mut vm, dom_arg(args, 0))?
-        let count = dom_to_unsigned_long(mut vm, dom_arg(args, 1))?
-        dom_char_delete(mut vm, id, offset, count)?
-        return Value.Undefined
-    }
-    if name == "replaceData" {
-        dom_require_argc(mut vm, args, 3)?
-        let offset = dom_to_unsigned_long(mut vm, dom_arg(args, 0))?
-        let count = dom_to_unsigned_long(mut vm, dom_arg(args, 1))?
-        let data = dom_arg_str(mut vm, args, 2)?
-        dom_char_replace(mut vm, id, offset, count, data)?
-        return Value.Undefined
-    }
-    if name == "splitText" {
-        dom_require_argc(mut vm, args, 1)?
-        let offset = dom_to_unsigned_long(mut vm, dom_arg(args, 0))?
-        let outcome: Result<u64, raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
-            Option.Some(d) => {
-                let mut_d = d
-                let r: Result<u64, raiton.dom.DomError> = try mut_d.split_text_node(id, offset)
-                let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
-                r
-            }
-            Option.None => Result.Ok(0),
-        }
-        match outcome {
-            Result.Ok(nid) => {
-                dom_refresh_and_schedule(mut vm)?
-                return dom_wrap_node(mut vm, nid)?
-            }
-            Result.Err(e) => {
-                let ex = dom_exception_for(mut vm, e)?
-                fail .Thrown { value: ex }
-            }
-        }
-    }
-    // substringData
-    dom_require_argc(mut vm, args, 2)?
-    let offset = dom_to_unsigned_long(mut vm, dom_arg(args, 0))?
-    let count = dom_to_unsigned_long(mut vm, dom_arg(args, 1))?
-    match dom_char_substring(mut vm, id, offset, count)? {
-        Option.Some(s) => return vm.rt.alloc_string(s)?,
-        Option.None => return vm.rt.alloc_string("")?,
-    }
-}
-
 priv fn dom_closest_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
@@ -985,6 +910,10 @@ priv fn dom_extra_method_call(mut vm: Vm, iface: str, name: str, this_val: Value
         if iface == "Document" && name == "importNode" {
             let doc_id = dom_require_this_node(mut vm, this_val)?
             return Option.Some(dom_document_import_node(mut vm, doc_id, args)?)
+        }
+        if iface == "Document" && name == "adoptNode" {
+            let doc_id = dom_require_this_node(mut vm, this_val)?
+            return Option.Some(dom_document_adopt_node(mut vm, doc_id, args)?)
         }
         if iface == "Document" && name == "createRange" {
             let doc_id = dom_require_this_node(mut vm, this_val)?
