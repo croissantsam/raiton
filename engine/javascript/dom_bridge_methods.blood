@@ -141,6 +141,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "HTMLDialogElement" && (name == "show" || name == "close") {
         return dom_dialog_method(mut vm, name, this_val)?
     }
+    if iface == "NodeIterator" {
+        return dom_ni_method_call(mut vm, name, this_val, args)?
+    }
     if iface == "TreeWalker" {
         return dom_tw_method_call(mut vm, name, this_val, args)?
     }
@@ -152,6 +155,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     }
     if iface == "Document" && name == "createTreeWalker" {
         return dom_create_tree_walker_method(mut vm, this_val, args)?
+    }
+    if iface == "Document" && name == "createNodeIterator" {
+        return dom_create_node_iterator_method(mut vm, this_val, args)?
     }
     if iface == "NodeList" || iface == "HTMLCollection" {
         return dom_collection_method_call(mut vm, iface, name, this_val, args)?

@@ -5,6 +5,10 @@ namespace raiton.javascript
 
 priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64>) -> () fails { JsError } {
     let old_parent = dom_parent_of(mut vm, node)
+    match old_parent {
+        Option.Some(_) => dom_ni_pre_remove(mut vm, node)?,
+        Option.None => {}
+    }
     let old_idx = match old_parent {
         Option.Some(p) => dom_child_index_in(mut vm, p, node),
         Option.None => 0,

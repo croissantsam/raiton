@@ -1795,6 +1795,15 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   floor 2992; total tests 370. Limits: non-modal dialog only, no focus
   events or disabled-fieldset focusability, tree-order autofocus search,
   no focus-visible state.
+- NodeIterator (slice 49, new `dom_bridge_node_iterator.blood`,
+  `dom_bridge_s49_tests.blood`): `Document.createNodeIterator` and
+  `NodeIterator` root/referenceNode/pointerBeforeReference/whatToShow/filter,
+  nextNode/previousNode/detach, plus `NodeFilter` constants. Iterators are
+  registered on the global object and receive pre-remove
+  adjustments before moveBefore and removeChild. Interfaces 112; upstream
+  `dom/nodes` baseline 2993 PASS, 37 FAIL, 715 TIMEOUT, floor 2993; total
+  tests 372. Limits: pre-remove only for moveBefore/removeChild, detach is
+  a no-op and leaves registration, no NodeIterator on other DOM mutations.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

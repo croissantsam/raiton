@@ -115,6 +115,9 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     if iface == "FormData" {
         return Value.Undefined
     }
+    if iface == "NodeIterator" {
+        return dom_ni_attr_get(mut vm, name, this_val)?
+    }
     if iface == "TreeWalker" {
         return dom_tw_attr_get(mut vm, name, this_val)?
     }
@@ -669,10 +672,13 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         dom_tw_attr_set(mut vm, name, this_val, args)?
         return ()
     }
+    if iface == "NodeIterator" {
+        return ()
+    }
     if dom_shadow_attr_set(mut vm, iface, name, this_val, args)? {
         return ()
     }
-    if dom_event_iface(iface) || iface == "DOMException" || iface == "DocumentType" || iface == "NodeList" || iface == "HTMLCollection" || iface == "DOMStringMap" || iface == "NamedNodeMap" || iface == "Range" || iface == "FormData" || iface == "TreeWalker" {
+    if dom_event_iface(iface) || iface == "DOMException" || iface == "DocumentType" || iface == "NodeList" || iface == "HTMLCollection" || iface == "DOMStringMap" || iface == "NamedNodeMap" || iface == "Range" || iface == "FormData" || iface == "TreeWalker" || iface == "NodeIterator" {
         return ()
     }
     if iface == "DOMTokenList" {

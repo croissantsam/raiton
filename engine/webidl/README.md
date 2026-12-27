@@ -36,13 +36,14 @@ with network constants and `networkState` (with `HTMLAudioElement` and
 and `HTMLStyleElement.sheet` (110 interfaces); slice 46 adds
 `HTMLElement` `focus`/`blur` operations and `Document.activeElement`
 (110 interfaces); slice 48 adds `HTMLElement.autofocus` and
-`HTMLDialogElement` `open`/`show`/`close` (110 interfaces); upstream WPT
-`webidl/` + `idlharness` remain NOTRUN.
+`HTMLDialogElement` `open`/`show`/`close` (110 interfaces); slice 49 adds
+`NodeFilter` constants and `NodeIterator` with `Document.createNodeIterator`
+(112 interfaces); upstream WPT `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,
 tests, bench), `binding.blood` (binding table, validation, type mapping,
-accessor snapshots, tests), `dom_idl.blood` (`DOM_IDL` subset source and
-binding-table test). See `CONTRACT.md` for public signatures, grammar
+accessor snapshots, tests), `dom_idl.blood` (`DOM_IDL` subset source) and `dom_idl_tests.blood`
+(binding-table test). See `CONTRACT.md` for public signatures, grammar
 subset, limits, and `KNOWN_LIMITATIONS.md` for grammar/binding gaps.
 
 Tests: inline `test` blocks in `parser.blood` and `binding.blood`;

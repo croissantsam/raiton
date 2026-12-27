@@ -1,0 +1,16 @@
+namespace raiton.javascript
+
+// M4d slice 49 inline tests: NodeIterator traversal, NodeFilter constants,
+// and pre-remove steps on moveBefore/removal.
+
+test "dom bridge node iterator traversal and filter" {
+    let js = "let out = []; document.body.innerHTML = '<div id=\"r\">a<span id=\"s\">b</span><!--c--></div>'; let r = document.getElementById('r'); let it = document.createNodeIterator(r, NodeFilter.SHOW_ELEMENT); out.push(it.root === r); out.push(it.whatToShow); out.push(it.filter === null); out.push(it.pointerBeforeReference); out.push(it.nextNode().id); out.push(it.nextNode().tagName); out.push(it.nextNode()); out.push(it.previousNode().tagName); out.push(it.referenceNode.tagName); out.push(it.pointerBeforeReference); it.detach(); out.push(String(it.previousNode().id)); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|1|true|true|r|SPAN||SPAN|SPAN|true|r"
+}
+
+test "dom bridge node iterator pre-remove on moveBefore and remove" {
+    let js = "let out = []; let oldp = document.createElement('div'); let newp = document.createElement('div'); document.body.append(oldp, newp); oldp.innerHTML = '<i id=\"a\"></i><b id=\"t\"><u id=\"in\"></u></b><em id=\"b\"></em>'; let it = document.createNodeIterator(oldp, NodeFilter.SHOW_ELEMENT); it.nextNode(); it.nextNode(); it.nextNode(); it.nextNode(); newp.moveBefore(oldp.querySelector('#t'), null); out.push(it.nextNode().id); let it2 = document.createNodeIterator(oldp, NodeFilter.SHOW_ELEMENT); it2.nextNode(); it2.nextNode(); oldp.querySelector('#a').remove(); out.push(it2.nextNode().tagName); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "b|EM"
+}

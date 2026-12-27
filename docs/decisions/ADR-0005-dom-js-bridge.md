@@ -675,6 +675,12 @@ circularly.
     Interfaces remain 110; baseline 2992 PASS, 38 FAIL, 715 TIMEOUT (floor
     2992), total tests 370. Limits: no modal trapping/backdrop/dialog events,
     no focus event dispatch, tree-order autofocus only.
+    Slice 49 adds `NodeIterator` and `NodeFilter` constants with
+    `Document.createNodeIterator`, tree-order traversal/filtering, and
+    pre-remove adjustments before moveBefore/removeChild. Interfaces 112;
+    baseline 2993 PASS, 37 FAIL, 715 TIMEOUT (floor 2993), total tests 372.
+    Limits: pre-remove only for moveBefore/removeChild, detach no-op, no
+    iterator adjustments for other mutations.
 
 ## Consequences
 

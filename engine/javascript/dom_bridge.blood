@@ -308,6 +308,13 @@ priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Opt
 }
 
 priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { JsError } {
+    let is_child = match dom_parent_of(mut vm, child) {
+        Option.Some(p) => p == parent,
+        Option.None => false,
+    }
+    if is_child {
+        dom_ni_pre_remove(mut vm, child)?
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d

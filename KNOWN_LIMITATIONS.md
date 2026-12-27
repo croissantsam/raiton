@@ -682,6 +682,14 @@ Missing, documented simplifications:
   tests 370. Limits: non-modal dialog only (no showModal trapping/backdrop/
   events), no focus/blur event dispatch or disabled-fieldset focusability,
   autofocus uses tree order only, and no :focus-visible state.
+  M4d slice 49 adds `NodeIterator` and `NodeFilter` constants in
+  `dom_bridge_node_iterator.blood`: tree-order nextNode/previousNode,
+  filter/whatToShow, referenceNode/pointerBeforeReference, and pre-remove
+  adjustments on moveBefore and removeChild. Interfaces 112; upstream
+  `dom/nodes` baseline 2993 PASS, 37 FAIL, 715 TIMEOUT, floor 2993; total
+  tests 372. Limits: pre-remove steps cover only moveBefore/removeChild,
+  detach leaves the iterator registered, and other tree mutations do not
+  run iterator pre-remove steps.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
