@@ -697,6 +697,13 @@ Missing, documented simplifications:
   floor 2994; total tests 374. Limits: URL, target, and features are
   ignored; no opener, no close(), no navigation, and popup windows share
   the top-level JS global as prototype.
+  M4d slice 51 adds HTML DOCTYPE `PUBLIC`/`SYSTEM` literal tokenization in
+  `engine/html/tokenizer.blood`, builder storage in `engine/dom/builder.blood`,
+  and identifier serialization in `engine/dom/dom.blood`; JS
+  `DocumentType.publicId`/`systemId` reflect the IDs. Baseline 2995 PASS, 35
+  FAIL, 715 TIMEOUT, floor 2995; total tests 376. Limits: DOCTYPE parsing does
+  not track force-quirks/compatMode, and malformed DOCTYPE recovery is
+  simplified.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

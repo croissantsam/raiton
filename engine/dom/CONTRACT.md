@@ -302,3 +302,11 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   their own node document during insertion and only their children are
   adopted. Template contents owner documents and shadow roots are not
   implemented.
+
+- HTML DOCTYPE literals (slice 51): the HTML builder calls
+  `Document.set_doctype_ids` for `Token.Doctype` public/system literals, and
+  `Document.serialize` emits `PUBLIC "..."`/`SYSTEM "..."` identifiers.
+  `Document.doctype_public_id` and `Document.doctype_system_id` serve the JS
+  bridge; clone and isEqualNode already preserve and compare the IDs. Known
+  gap: no force-quirks/compatMode tracking; malformed DOCTYPE error recovery
+  is simplified.

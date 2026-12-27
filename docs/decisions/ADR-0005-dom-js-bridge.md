@@ -685,6 +685,10 @@ circularly.
     HTMLDocuments in the same DOM arena, enabling cross-document adoption.
     Baseline 2994 PASS, 36 FAIL, 715 TIMEOUT (floor 2994), total tests 374.
     Limits: URL/target/features ignored, no opener/close/navigation.
+    Slice 51 adds HTML DOCTYPE PUBLIC/SYSTEM identifier parsing, builder
+    storage, and serialization; DocumentType.publicId/systemId reflect them.
+    Baseline 2995 PASS, 35 FAIL, 715 TIMEOUT (floor 2995), total tests 376.
+    Limits: no force-quirks/compatMode, simplified malformed DOCTYPE recovery.
 
 ## Consequences
 

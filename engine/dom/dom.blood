@@ -817,6 +817,22 @@ priv fn serialize_into(d: Document, id: u64, mut out: std.bytes.Bytes, parent_ra
         NodeKind.Doctype(name) => {
             out.push_str("<!DOCTYPE ")
             out.push_str(name)
+            let pubid = d.doctype_public_id(id)
+            let sysid = d.doctype_system_id(id)
+            if pubid.len() > 0 {
+                out.push_str(" PUBLIC \"")
+                out.push_str(pubid)
+                out.push_byte(34)
+                if sysid.len() > 0 {
+                    out.push_str(" \"")
+                    out.push_str(sysid)
+                    out.push_byte(34)
+                }
+            } else if sysid.len() > 0 {
+                out.push_str(" SYSTEM \"")
+                out.push_str(sysid)
+                out.push_byte(34)
+            }
             out.push_byte(62)
         }
         NodeKind.Comment(data) => {

@@ -97,10 +97,21 @@ priv fn token_line(t: raiton.html.Token) -> str {
             out.push(escape_debug(data))
             out.push("\"\n")
         }
-        raiton.html.Token.Doctype(name) => {
+        raiton.html.Token.Doctype { name, public_id, system_id } => {
             out.push("Doctype \"")
             out.push(escape_debug(name))
-            out.push("\"\n")
+            out.push("\"")
+            if public_id.len() > 0 {
+                out.push(" PUBLIC \"")
+                out.push(escape_debug(public_id))
+                out.push("\"")
+            }
+            if system_id.len() > 0 {
+                out.push(" SYSTEM \"")
+                out.push(escape_debug(system_id))
+                out.push("\"")
+            }
+            out.push("\n")
         }
         raiton.html.Token.Eof => {
             out.push("Eof\n")

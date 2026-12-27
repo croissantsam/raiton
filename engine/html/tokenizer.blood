@@ -26,7 +26,7 @@ pub enum Token {
     EndTag { name: str },
     Comment(str),
     ProcessingInstruction { target: str, data: str },
-    Doctype(str),
+    Doctype { name: str, public_id: str, system_id: str },
     Eof,
 }
 
@@ -597,6 +597,29 @@ priv fn Scanner.scan_comment(mut s: Scanner) {
     s.pos = after
 }
 
+priv fn doctype_quoted(s: Scanner, start: u64) -> (str, u64, bool) {
+    let i = start
+    let n = s.data.len()
+    if i >= n {
+        return ("", i, false)
+    }
+    let q = s.data[i]
+    if q != 34 && q != 39 {
+        return ("", i, false)
+    }
+    i = i + 1
+    let out = std.bytes.Bytes.new()
+    while i < n && s.data[i] != q && s.data[i] != 62 {
+        out.push_byte(s.data[i])
+        i = i + 1
+    }
+    let txt = slice_str(out.view_of(), 0, out.len())
+    if i < n && s.data[i] == q {
+        return (txt, i + 1, true)
+    }
+    (txt, i, false)
+}
+
 priv fn Scanner.scan_doctype(mut s: Scanner) {
     // s.pos at "<!doctype" (case-insensitive, verified by caller).
     let n = s.data.len()
@@ -610,10 +633,48 @@ priv fn Scanner.scan_doctype(mut s: Scanner) {
         i = i + 1
     }
     let name = slice_str(name_bytes.view_of(), 0, name_bytes.len())
+    let pubid = ""
+    let sysid = ""
+    while i < n && is_space_b(s.data[i]) {
+        i = i + 1
+    }
+    if i < n && s.data[i] != 62 {
+        if starts_at_ci(s.data.view_of(), i, std.bytes.of_str("public").view_of()) {
+            i = i + 6
+            while i < n && is_space_b(s.data[i]) {
+                i = i + 1
+            }
+            let (lit, ni, ok) = doctype_quoted(s, i)
+            if ok {
+                pubid = lit
+                i = ni
+                while i < n && is_space_b(s.data[i]) {
+                    i = i + 1
+                }
+                if i < n && (s.data[i] == 34 || s.data[i] == 39) {
+                    let (lit2, ni2, ok2) = doctype_quoted(s, i)
+                    if ok2 {
+                        sysid = lit2
+                        i = ni2
+                    }
+                }
+            }
+        } else if starts_at_ci(s.data.view_of(), i, std.bytes.of_str("system").view_of()) {
+            i = i + 6
+            while i < n && is_space_b(s.data[i]) {
+                i = i + 1
+            }
+            let (lit, ni, ok) = doctype_quoted(s, i)
+            if ok {
+                sysid = lit
+                i = ni
+            }
+        }
+    }
     while i < n && s.data[i] != 62 {
         i = i + 1
     }
-    s.tokens.push(Token.Doctype(name))
+    s.tokens.push(Token.Doctype { name: name, public_id: pubid, system_id: sysid })
     s.pos = if i < n { i + 1 } else { i }
 }
 
@@ -751,10 +812,44 @@ test "start tag text end tag with entity" {
     }
 }
 
+test "doctype public and system literals" {
+    let ts = tokenize("<!doctype HTML public \"STAFF\" \"staffNS.dtd\">")?
+    match ts.get(0)? {
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == "STAFF"
+            assert system_id == "staffNS.dtd"
+        }
+        _ => assert false,
+    }
+    let ts2 = tokenize("<!DOCTYPE html SYSTEM 'about:legacy-compat'>")?
+    match ts2.get(0)? {
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == ""
+            assert system_id == "about:legacy-compat"
+        }
+        _ => assert false,
+    }
+    let ts3 = tokenize("<!DOCTYPE html PUBLIC \"only-public\">")?
+    match ts3.get(0)? {
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == "only-public"
+            assert system_id == ""
+        }
+        _ => assert false,
+    }
+}
+
 test "doctype and comment" {
     let ts = tokenize("<!DOCTYPE html><!-- hi --><br/>")?
     match ts.get(0)? {
-        Token.Doctype(name) => assert name == "html",
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == ""
+            assert system_id == ""
+        }
         _ => assert false,
     }
     match ts.get(1)? {

@@ -647,8 +647,9 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                 let parent = builder_content_parent(mut d, top, decls)
                 builder_attach(mut d, parent, id)
             }
-            raiton.html.Token.Doctype(name) => {
+            raiton.html.Token.Doctype { name, public_id, system_id } => {
                 let id = builder_push_node(mut d, builder_blank_node(NodeKind.Doctype(name), doc_id))
+                d.set_doctype_ids(id, public_id, system_id)
                 let top = stack[stack.len() - 1]
                 let parent = builder_content_parent(mut d, top, decls)
                 builder_attach(mut d, parent, id)

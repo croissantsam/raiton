@@ -1811,6 +1811,11 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   `dom/nodes` baseline 2994 PASS, 36 FAIL, 715 TIMEOUT, floor 2994; total
   tests 374. Limits: URL/target/features ignored, no opener, no close(),
   popup windows inherit the top-level JS global.
+- DOCTYPE public/system IDs (slice 51, new `dom_bridge_s51_tests.blood`):
+  HTML DOCTYPE literals populate `DocumentType.publicId` and `systemId` in
+  the builder; DOM serialization writes the IDs. Upstream `dom/nodes`
+  baseline 2995 PASS, 35 FAIL, 715 TIMEOUT, floor 2995; total tests 376.
+  Limits: no force-quirks/compatMode, simplified malformed DOCTYPE recovery.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
