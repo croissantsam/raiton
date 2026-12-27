@@ -686,7 +686,9 @@ interface HTMLTableRowElement : HTMLElement {
 interface HTMLTableSectionElement : HTMLElement {
   readonly attribute HTMLCollection rows;
 };
-interface HTMLTemplateElement : HTMLElement {};
+interface HTMLTemplateElement : HTMLElement {
+  readonly attribute DocumentFragment content;
+};
 interface HTMLTextAreaElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
 };
@@ -789,6 +791,8 @@ interface FormData {
 };
 
 interface HTMLDocument : Document {
+  undefined write(DOMString text);
+  undefined writeln(DOMString text);
 };
 
 interface XMLDocument : Document {

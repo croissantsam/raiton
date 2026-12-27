@@ -605,6 +605,16 @@ circularly.
     script execution in shadow trees, no slotchange events, no focus/
     activeElement tracking, no event retargeting/composedPath shadow path,
     no CSS layout or manual slot state.
+    Slice 41 adds template contents (`engine/dom/template.blood`,
+    `engine/dom/clone.blood`, `dom_bridge_template.blood`):
+    `HTMLTemplateElement.content` with template contents owner documents,
+    parser attachment to content, template innerHTML/serialization/clone/
+    adoption, declarative shadow roots in document parsing and
+    `Document.write`, and `write`/`writeln` document replacement. Baseline
+    2934 PASS, 96 FAIL, 715 TIMEOUT (floor 2934), total tests 354.Limits:
+    no slotchange events, no declarative roots in innerHTML parsing, no
+    custom elements, no write insertion point, no shadow script
+    post-connection steps, no event retargeting/focus/CSS layout.
 
 ## Consequences
 

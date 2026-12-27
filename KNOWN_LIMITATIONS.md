@@ -577,6 +577,25 @@ Missing, documented simplifications:
   no event retargeting/composedPath shadow path, focus/activeElement
   tracking, CSS slot styling or layout; slot assignment is computed from
   the current light children and does not keep manual-slot state.
+
+  M4d slice 41 adds template contents and declarative shadow roots:
+  `HTMLTemplateElement.content` is an inert `DocumentFragment` with a
+  template contents owner document (one per node document; a template
+  contents owner document owns itself so nested templates share it); the
+  HTML parser puts template children into `content`; template innerHTML,
+  serialization, cloning and adoption handle contents (adoption moves
+  content owner documents, including nested templates); declarative
+  `<template shadowrootmode="open|closed">` under a valid host creates a
+  shadow root during document parsing and `Document.write`; `write` and
+  `writeln` replace the document's children from parsed HTML. Interfaces
+  remain 109; upstream `dom/nodes` baseline 2934 PASS, 96 FAIL, 715
+  TIMEOUT, floor 2934; total tests 354. Limits: `slotchange` events are
+  still not dispatched; declarative shadow roots are not processed by
+  `innerHTML` fragment parsing; custom element definitions and upgraded
+  constructors are not implemented; `Document.write` only replaces the
+  whole document and does not track an open parser insertion point;
+  scripts inserted into shadow trees still do not run post-connection
+  steps; event retargeting/focus/CSS layout remain absent.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

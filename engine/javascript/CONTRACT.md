@@ -1685,6 +1685,28 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   post-connection script execution in shadow trees, no slotchange events,
   no focus/activeElement tracking, no event retargeting/composedPath
   shadow path, no CSS layout or manual slot state.
+- Template contents and declarative shadow roots (slice 41,
+  `engine/dom/template.blood`, `engine/dom/clone.blood`,
+  `engine/javascript/dom_bridge_template.blood`,
+  `dom_bridge_s41_tests.blood`, `dom_bridge_html.blood`,
+  `dom_bridge_inner_html.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_methods.blood`, `engine/dom/dom.blood`,
+  `engine/dom/builder.blood`, `engine/dom/adopt.blood`,
+  `engine/webidl/dom_idl.blood`): `HTMLTemplateElement.content` is a
+  template contents `DocumentFragment` with a template contents owner
+  document (`Document.template_owner_doc_for`/`ensure_template_content`);
+  parser attaches template children to the content fragment; template
+  innerHTML and serialization use content; clone/import deep-copy content
+  into a content fragment owned by the target template contents owner
+  document; adoption updates content and nested template owner documents;
+  declarative `<template shadowrootmode="open|closed">` under a valid host
+  creates a shadow root in document parsing and `Document.write`;
+  `HTMLDocument.write`/`writeln` replace the document's children from
+  parsed HTML. Interfaces remain 109; upstream `dom/nodes` baseline 2934
+  PASS, 96 FAIL, 715 TIMEOUT, floor 2934; total tests 354. Limits: no
+  `slotchange` events, no declarative roots in `innerHTML` fragment
+  parsing, no custom elements, no write insertion point, no shadow script
+  post-connection steps, no event retargeting/focus/CSS layout.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

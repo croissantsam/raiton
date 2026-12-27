@@ -128,6 +128,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "MutationObserver" {
         return dom_mo_method_call(mut vm, name, this_val, args)?
     }
+    if (iface == "HTMLDocument" || iface == "Document") && (name == "write" || name == "writeln") {
+        return dom_document_write_method(mut vm, name, this_val, args)?
+    }
     match dom_shadow_method_call(mut vm, iface, name, this_val, args)? {
         Option.Some(v) => return v,
         Option.None => {}

@@ -411,6 +411,36 @@ priv fn builder_add_element_attrs(mut d: Document, el: u64, elem_ns: str, attrs:
     }
 }
 
+priv fn builder_decl_mode(attrs: Vec<(str, str)>) -> str {
+    let i = 0
+    while i < attrs.len() {
+        if ascii_lower_str(attrs[i].0) == "shadowrootmode" {
+            let m = ascii_lower_str(attrs[i].1.clone())
+            if m == "open" || m == "closed" {
+                return m
+            }
+        }
+        i = i + 1
+    }
+    ""
+}
+
+// Children of a template element go into its template contents fragment;
+// children of a declarative shadow template go into the shadow root.
+priv fn builder_content_parent(mut d: Document, top: u64, decls: Vec<(u64, u64)>) -> u64 {
+    let i = 0
+    while i < decls.len() {
+        if decls[i].0 == top {
+            return decls[i].1
+        }
+        i = i + 1
+    }
+    if d.is_template_element(top) {
+        return d.ensure_template_content(top)
+    }
+    top
+}
+
 // Builds a Document into an existing arena document node.
 priv fn build_impl_into(mut d: Document, doc_id: u64, move tokens: Vec<raiton.html.Token>, imply: bool) {
     build_impl_into_ctx(mut d, doc_id, move tokens, imply, Option.None)
@@ -433,10 +463,13 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
         stack.push(doc_id)
     }
     let form_ptr: Option<u64> = Option.None
+    let decls = Vec.new<(u64, u64)>()
     for tok in move tokens {
         match tok {
             raiton.html.Token.Text(data) => {
-                append_text_to(mut d, doc_id, stack[stack.len() - 1], move data)
+                let top = stack[stack.len() - 1]
+                let parent = builder_content_parent(mut d, top, decls)
+                append_text_to(mut d, doc_id, parent, move data)
             }
             raiton.html.Token.StartTag { name, attrs, self_closing } => {
                 let elem_ns = HTML_NAMESPACE
@@ -477,17 +510,29 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                     // Nested form start tags are ignored.
                 } else {
                     let stored_name = if elem_ns == BUILDER_SVG_NS { builder_svg_tag_adjust(name) } else { name.clone() }
+                    let decl_mode = if elem_ns == HTML_NAMESPACE && name == "template" {
+                        builder_decl_mode(attrs)
+                    } else {
+                        ""
+                    }
                     let tag_id = d.interner.intern(stored_name)
                     let ns_id = d.interner.intern(elem_ns)
                     let node = builder_blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc_id)
                     let id = builder_push_node(mut d, move node)
                     builder_add_element_attrs(mut d, id, elem_ns, attrs)
-                    let parent = stack[stack.len() - 1]
+                    let top = stack[stack.len() - 1]
+                    let parent = builder_content_parent(mut d, top, decls)
                     let parent_tag = match d.tag_name(parent) {
                         Option.Some(t) => t,
                         Option.None => "",
                     }
-                    builder_attach(mut d, parent, id)
+                    let is_decl = !has_context && decl_mode.len() > 0 && d.supports_shadow_root(parent) && d.shadow_root_of(parent).is_none()
+                    if is_decl {
+                        let sroot = d.attach_shadow_root(parent, decl_mode)
+                        decls.push((id, sroot))
+                    } else {
+                        builder_attach(mut d, parent, id)
+                    }
                     let form_in_table = is_html_form && (parent_tag == "table" || parent_tag == "tbody" || parent_tag == "thead" || parent_tag == "tfoot" || parent_tag == "tr")
                     if is_html_form {
                         form_ptr = Option.Some(id)
@@ -537,17 +582,20 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
             }
             raiton.html.Token.Comment(data) => {
                 let id = builder_push_node(mut d, builder_blank_node(NodeKind.Comment { data: data }, doc_id))
-                let parent = stack[stack.len() - 1]
+                let top = stack[stack.len() - 1]
+                let parent = builder_content_parent(mut d, top, decls)
                 builder_attach(mut d, parent, id)
             }
             raiton.html.Token.ProcessingInstruction { target, data } => {
                 let id = builder_push_node(mut d, builder_blank_node(NodeKind.ProcessingInstruction { target: target, data: data }, doc_id))
-                let parent = stack[stack.len() - 1]
+                let top = stack[stack.len() - 1]
+                let parent = builder_content_parent(mut d, top, decls)
                 builder_attach(mut d, parent, id)
             }
             raiton.html.Token.Doctype(name) => {
                 let id = builder_push_node(mut d, builder_blank_node(NodeKind.Doctype(name), doc_id))
-                let parent = doc_id
+                let top = stack[stack.len() - 1]
+                let parent = builder_content_parent(mut d, top, decls)
                 builder_attach(mut d, parent, id)
             }
             raiton.html.Token.Eof => {}
@@ -619,6 +667,25 @@ pub fn Document.parse_html_into(mut d: Document, html: str) -> u64 fails { raito
     let tokens = raiton.html.tokenize(html)?
     build_impl_into(mut d, doc, move tokens, true)
     doc
+}
+
+// Document.write replacement content (M4d slice 41): parse into the
+// existing document node, replacing its children and allowing
+// declarative shadow roots.
+pub fn Document.write_html(mut d: Document, doc_id: u64, html: str) -> () fails { raiton.html.TokenizeError } {
+    let tokens = raiton.html.tokenize(html)?
+    let kids = d.nodes[doc_id].children.clone()
+    let i = 0
+    while i < kids.len() {
+        let cn = d.nodes[kids[i]].clone()
+        cn.parent = Option.None
+        d.nodes[kids[i]] = move cn
+        i = i + 1
+    }
+    let dn = d.nodes[doc_id].clone()
+    dn.children = Vec.new<u64>()
+    d.nodes[doc_id] = move dn
+    build_impl_into_ctx(mut d, doc_id, move tokens, true, Option.None)
 }
 
 // Fragment parsing (innerHTML): no implied html/head/body wrappers.

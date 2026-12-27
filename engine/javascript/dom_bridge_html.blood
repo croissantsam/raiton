@@ -252,6 +252,12 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
+    if iface == "HTMLTemplateElement" {
+        if name == "content" {
+            return Option.Some(dom_template_content_value(mut vm, this_val, id)?)
+        }
+        return Option.None
+    }
     if iface == "HTMLElement" {
         if name == "title" || name == "lang" || name == "dir" {
             let s = dom_html_attr_string(mut vm, id, name)

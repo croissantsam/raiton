@@ -1,0 +1,151 @@
+namespace raiton.dom
+
+// Template contents and template contents owner documents (HTML §4.12.3,
+// M4d slice 41). Each HTML template element has an inert DocumentFragment
+// whose node document is the template contents owner document of the
+// template's node document. A template contents owner document is its own
+// template contents owner document so nested templates share it.
+
+pub fn Document.is_template_element(d: Document, id: u64) -> bool {
+    if !d.is_element(id) {
+        return false
+    }
+    if d.node_kind(id) != "element" {
+        return false
+    }
+    let ns = match d.namespace_uri(id) {
+        Option.Some(n) => n,
+        Option.None => "",
+    }
+    let tag = match d.tag_name(id) {
+        Option.Some(t) => ascii_lower_str(t),
+        Option.None => "",
+    }
+    ns == HTML_NAMESPACE && tag == "template"
+}
+
+pub fn Document.template_content_of(d: Document, template: u64) -> Option<u64> {
+    let i: u64 = 0
+    while i < d.template_contents.len() {
+        if d.template_contents[i].0 == template {
+            return Option.Some(d.template_contents[i].1)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn Document.template_owner_doc_for(mut d: Document, doc: u64) -> u64 {
+    // A template contents owner document owns itself.
+    let i: u64 = 0
+    while i < d.template_owner_docs.len() {
+        if d.template_owner_docs[i].1 == doc {
+            return doc
+        }
+        i = i + 1
+    }
+    let i2: u64 = 0
+    while i2 < d.template_owner_docs.len() {
+        if d.template_owner_docs[i2].0 == doc {
+            return d.template_owner_docs[i2].1
+        }
+        i2 = i2 + 1
+    }
+    let new_doc = d.create_document_node()
+    d.set_content_type(new_doc, "text/html")
+    d.template_owner_docs.push((doc, new_doc))
+    new_doc
+}
+
+pub fn Document.ensure_template_content(mut d: Document, template: u64) -> u64 {
+    match d.template_content_of(template) {
+        Option.Some(c) => return c,
+        Option.None => {}
+    }
+    let node_doc = match d.owner_of(template) {
+        Option.Some(o) => o,
+        Option.None => d.root,
+    }
+    let tdoc = d.template_owner_doc_for(node_doc)
+    let content = d.create_document_fragment_in(tdoc)
+    d.template_contents.push((template, content))
+    content
+}
+
+// Adopt a subtree, including shadow roots and template contents. A template
+// content fragment takes the template contents owner document of the
+// template's target node document.
+pub fn Document.adopt_subtree_with_templates(mut d: Document, id: u64, target_doc: u64) -> () {
+    let stack = Vec.new<(u64, u64)>()
+    stack.push((id, target_doc))
+    while !stack.is_empty() {
+        let removed: Option<(u64, u64)> = try stack.remove(stack.len() - 1)
+        match removed {
+            Option.Some(pair) => {
+                let x = pair.0
+                let want = pair.1
+                d.set_owner(x, want)
+                if d.is_element(x) {
+                    let attrs = d.element_attribute_ids(x)
+                    let j: u64 = 0
+                    while j < attrs.len() {
+                        d.set_owner(attrs[j], want)
+                        j = j + 1
+                    }
+                    match d.shadow_root_of(x) {
+                        Option.Some(r) => stack.push((r, want)),
+                        Option.None => {}
+                    }
+                    if d.is_template_element(x) {
+                        match d.template_content_of(x) {
+                            Option.Some(c) => {
+                                let cdoc = d.template_owner_doc_for(want)
+                                stack.push((c, cdoc))
+                            }
+                            Option.None => {}
+                        }
+                    }
+                }
+                let kids = d.children_of(x)
+                let i = kids.len()
+                while i > 0 {
+                    i = i - 1
+                    stack.push((kids[i], want))
+                }
+            }
+            Option.None => {}
+        }
+    }
+    ()
+}
+
+// Supported shadow host names for declarative shadow roots and attachShadow.
+pub fn Document.supports_shadow_root(d: Document, id: u64) -> bool {
+    if !d.is_element(id) {
+        return false
+    }
+    let ns = match d.namespace_uri(id) {
+        Option.Some(n) => n,
+        Option.None => "",
+    }
+    if ns != HTML_NAMESPACE {
+        return false
+    }
+    let tag = match d.tag_name(id) {
+        Option.Some(t) => ascii_lower_str(t),
+        Option.None => "",
+    }
+    if tag == "article" || tag == "aside" || tag == "blockquote" || tag == "body" { return true }
+    if tag == "div" || tag == "footer" || tag == "h1" || tag == "h2" || tag == "h3" { return true }
+    if tag == "h4" || tag == "h5" || tag == "h6" || tag == "header" || tag == "main" { return true }
+    if tag == "nav" || tag == "p" || tag == "section" || tag == "span" { return true }
+    let bytes = std.bytes.of_str(tag)
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] == 45 {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}

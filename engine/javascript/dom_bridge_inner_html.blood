@@ -105,6 +105,7 @@ priv fn dom_fragment_parse_failure(mut vm: Vm) -> () fails { JsError } {
 }
 
 priv fn dom_set_inner_html(mut vm: Vm, target: u64, html: str) -> () fails { JsError } {
+    let effective_target = dom_template_inner_target(mut vm, target)
     let ctx_node = match dom_shadow_host_of_id(mut vm, target) {
         Option.Some(h) => h,
         Option.None => target,
@@ -127,7 +128,7 @@ priv fn dom_set_inner_html(mut vm: Vm, target: u64, html: str) -> () fails { JsE
             let built = dom_build_fragment_in(move d, src)
             let mut_d = built.0
             let rep: Result<(), raiton.dom.DomError> = match built.1 {
-                Result.Ok(frag) => try mut_d.replace_all(target, Option.Some(frag)),
+                Result.Ok(frag) => try mut_d.replace_all(effective_target, Option.Some(frag)),
                 Result.Err(e) => Result.Err(e),
             }
             let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))

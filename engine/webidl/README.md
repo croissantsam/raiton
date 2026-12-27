@@ -25,8 +25,9 @@ HTMLFormElement `elements`/`checkValidity`, HTMLInputElement
 HTMLBodyElement proxied handler names (107 interfaces), and slice 40 adds
 `ShadowRoot`, `HTMLSlotElement`, Element `attachShadow`/`shadowRoot`/
 `slot`/`assignedSlot`, and HTMLSlotElement `name`/`assignedNodes`/
-`assignedElements` (109 interfaces); upstream WPT `webidl/` + `idlharness`
-remain NOTRUN.
+`assignedElements` (109 interfaces), and slice 41 adds
+`HTMLTemplateElement.content` and HTMLDocument `write`/`writeln`; upstream
+WPT `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,
 tests, bench), `binding.blood` (binding table, validation, type mapping,

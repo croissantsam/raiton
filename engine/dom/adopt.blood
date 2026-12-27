@@ -3,27 +3,12 @@ namespace raiton.dom
 // Node adoption (WHATWG DOM §4.2.2 "adopt", M4d slice 36).
 // adoptNode removes the node from its parent and sets the node document
 // on the node and every inclusive descendant, plus every Attr node of
-// descendant elements. Cross-document insertion adopts the inserted node
-// (or each child of a DocumentFragment) into the parent's node document.
-// Template contents owner documents and shadow roots are not implemented.
+// descendant elements, shadow roots and template contents. Cross-document
+// insertion adopts the inserted node (or each child of a DocumentFragment)
+// into the parent's node document.
 
 pub fn Document.adopt_into_subtree(mut d: Document, id: u64, doc_id: u64) -> () {
-    let order = d.shadow_including_preorder(id)
-    let i: u64 = 0
-    while i < order.len() {
-        let x = order[i]
-        d.set_owner(x, doc_id)
-        if d.node_kind(x) == "element" {
-            let attrs = d.element_attribute_ids(x)
-            let j: u64 = 0
-            while j < attrs.len() {
-                d.set_owner(attrs[j], doc_id)
-                j = j + 1
-            }
-        }
-        i = i + 1
-    }
-    ()
+    d.adopt_subtree_with_templates(id, doc_id)
 }
 
 // Remove `id` from its parent when needed, then adopt its subtree.
