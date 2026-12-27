@@ -1,0 +1,53 @@
+namespace raiton.javascript
+
+// DOMString argument conversion for bridge methods (M4d slice 38).
+// WebIDL DOMString uses JS ToString, so arrays join with commas and
+// objects with a callable toString() invoke it. Kept out of vm.blood
+// (oversized) and reached through dom_arg_str/dom_arg_str_or_empty_on_null.
+
+priv fn dom_to_string(mut vm: Vm, v: Value) -> str fails { JsError } {
+    match v {
+        Value.Object(_) => {
+            if vm.rt.is_array(v) {
+                let out = std.bytes.Bytes.new()
+                let n = vm.rt.array_length(v)?
+                let i: u64 = 0
+                while i < n {
+                    if i > 0 {
+                        out.push_byte(44)
+                    }
+                    let elem = vm.rt.array_get(v, i)?
+                    match elem {
+                        Value.Null => {}
+                        Value.Undefined => {}
+                        _ => {
+                            let s = dom_to_string(mut vm, elem)?
+                            out.push_str(s)
+                        }
+                    }
+                    i = i + 1
+                }
+                return match try out.to_str() {
+                    Result.Ok(s) => s,
+                    Result.Err(_) => "",
+                }
+            }
+            let tkey = vm.rt.alloc_string("toString")?
+            let tv = vm_get_property(mut vm, v, tkey)?
+            if vm_is_callable(tv) {
+                let noargs = Vec.new<Value>()
+                let r = vm_call_sync(mut vm, tv, v, noargs)?
+                match r {
+                    Value.String(_) => return vm_to_key(vm, r)?,
+                    Value.Number(_) => return vm_to_key(vm, r)?,
+                    Value.Boolean(_) => return vm_to_key(vm, r)?,
+                    Value.Null => return "null",
+                    Value.Undefined => return "undefined",
+                    _ => {}
+                }
+            }
+            vm_to_key(vm, v)?
+        }
+        _ => vm_to_key(vm, v)?,
+    }
+}

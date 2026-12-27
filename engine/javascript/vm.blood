@@ -6581,16 +6581,16 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         return out
     }
     if id == NID_ARRAY_FOREACH || id == NID_ARRAY_SOME || id == NID_ARRAY_EVERY || id == NID_ARRAY_FIND || id == NID_ARRAY_FINDINDEX {
-        let arr = vm_this_array(vm, this_val)?
+        let arr = vm_arraylike_ensure(mut vm, this_val)?
         let cb = if args.len() > 0 { args[0] } else { Value.Undefined }
         if !vm_is_callable(cb) {
             fail .TypeError
         }
         let this_arg = if args.len() > 1 { args[1] } else { Value.Undefined }
-        let len = vm.rt.array_length(arr)?
+        let len = vm_arraylike_length(mut vm, arr)?
         let i: u64 = 0
         while i < len {
-            let elem = vm.rt.array_get(arr, i)?
+            let elem = vm_arraylike_get(mut vm, arr, i)?
             let r = vm_array_callback3(mut vm, cb, this_arg, elem, i, arr)?
             let truth = vm_truthy(vm, r)?
             if id == NID_ARRAY_FOREACH {
@@ -6632,14 +6632,14 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         return Value.Undefined
     }
     if id == NID_ARRAY_INDEXOF || id == NID_ARRAY_INCLUDES {
-        let arr = vm_this_array(vm, this_val)?
+        let arr = vm_arraylike_ensure(mut vm, this_val)?
         let needle = if args.len() > 0 { args[0] } else { Value.Undefined }
-        let len_n = vm.rt.array_length(arr)?
+        let len_n = vm_arraylike_length(mut vm, arr)?
         let len = len_n.to_i64()
         let start = vm_slice_bound(vm, args, 1, 0.0, len)?.to_i64()
         let i = start
         while i < len {
-            let elem = vm.rt.array_get(arr, i.to_u64())?
+            let elem = vm_arraylike_get(mut vm, arr, i.to_u64())?
             let hit = if id == NID_ARRAY_INDEXOF {
                 vm_strict_eq(vm, elem, needle)?
             } else {

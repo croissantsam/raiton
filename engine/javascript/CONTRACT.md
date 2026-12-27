@@ -1601,6 +1601,34 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   implemented (`moveBefore-style-roots` passes 3/4, child-list selector
   invalidation passes 9/9, `moveBefore-old-parent-removed-recalc` blocked
   on layout).
+- Collection conformance and iteration (slice 38, `engine/javascript/vm_array_like.blood`,
+  `dom_bridge_tostring.blood`, `dom_bridge_table.blood`,
+  `dom_bridge_collections_tests.blood`, `dom_bridge_collections.blood`,
+  `dom_bridge.blood`, `dom_bridge_mutation_queue.blood`,
+  `dom_bridge_methods.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_html.blood`, `webidl/dom_idl.blood`, same-line hooks in
+  `vm.blood`): `NodeList` exposes `keys`/`values`/`entries`/`forEach`/
+  `@@iterator` as aliases of the `Array.prototype` methods, whose
+  generic branches accept arrays or DOM collections via array-like
+  helpers (`vm_arraylike_ensure`/`vm_arraylike_length`/
+  `vm_arraylike_get`; collection length reads the descriptor chain so a
+  tampered own/prototype length getter is honored, item reads use the
+  hidden items array). DOMString argument conversion uses
+  `dom_to_string` (null/undefined stringify, arrays join with commas,
+  objects call their `toString`). Live collections refresh in
+  `dom_done_mutate` after attribute changes. `HTMLCollection` named
+  properties expose `id` in any namespace and `name` only for
+  HTML-namespace elements; class matching is ASCII case-insensitive in
+  quirks mode (no standards HTML5 doctype). Minimal live table
+  collections add `HTMLTableElement.tBodies`/`rows`/`deleteRow(index)`
+  (IndexSizeError validation), `HTMLTableSectionElement.rows` and
+  `HTMLTableRowElement.cells`. Upstream `dom/nodes` baseline 2881 PASS,
+  147 FAIL, 715 TIMEOUT, floor 2881; total tests 343. Limits: no
+  `createTBody`/`insertRow`/other table mutation APIs; DOMString
+  conversion is not full WebIDL; `Element.closest` keeps 3
+  scope/`:invalid` failures; the two tampered NodeList length `indexOf`
+  stress tests hit the VM heap limit inside a harness `.call()` callback
+  and remain ERROR.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

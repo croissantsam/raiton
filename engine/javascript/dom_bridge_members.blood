@@ -151,7 +151,7 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         }
         return Value.Undefined
     }
-    if iface == "HTMLElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
         match dom_html_attr_get(mut vm, iface, name, this_val)? {
             Option.Some(v) => return v,
             Option.None => {}

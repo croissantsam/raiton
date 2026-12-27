@@ -142,6 +142,10 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
             return dom_get_computed_style_method(mut vm, args)?
         }
     }
+    match dom_table_method_call(mut vm, iface, name, this_val, args)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
     if iface == "DOMTokenList" {
         return dom_classlist_method_call(mut vm, name, this_val, args)?
     }

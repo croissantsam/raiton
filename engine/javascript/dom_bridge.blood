@@ -499,7 +499,7 @@ priv fn dom_op_clone_node(mut vm: Vm, id: u64, deep: bool) -> u64 fails { JsErro
 
 priv fn dom_arg_str(mut vm: Vm, args: Vec<Value>, idx: u64) -> str fails { JsError } {
     let v = dom_arg(args, idx)
-    vm_to_key(vm, v)?
+    dom_to_string(mut vm, v)?
 }
 
 priv fn dom_arg_str_or_empty_on_null(mut vm: Vm, args: Vec<Value>, idx: u64) -> str fails { JsError } {
@@ -507,7 +507,7 @@ priv fn dom_arg_str_or_empty_on_null(mut vm: Vm, args: Vec<Value>, idx: u64) -> 
     match v {
         Value.Null => "",
         Value.Undefined => "",
-        _ => vm_to_key(vm, v)?,
+        _ => dom_to_string(mut vm, v)?,
     }
 }
 
@@ -515,7 +515,7 @@ priv fn dom_arg_string_data(mut vm: Vm, args: Vec<Value>, idx: u64) -> str fails
     let v = dom_arg(args, idx)
     match v {
         Value.Null => "",
-        _ => vm_to_key(vm, v)?,
+        _ => dom_to_string(mut vm, v)?,
     }
 }
 
@@ -688,6 +688,9 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
         if name == "NodeList" || name == "HTMLCollection" {
             let iter_fn = vm.rt.get_property(vm.array_proto, "@@iterator")?
             vm_define_hidden_prop(mut vm, proto, "@@iterator", iter_fn)?
+            if name == "NodeList" {
+                dom_init_nodelist_iterable(mut vm, proto)?
+            }
         }
         vm.dom_protos.push((name.clone(), proto))
 

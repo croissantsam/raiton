@@ -632,9 +632,17 @@ interface HTMLStyleElement : HTMLElement {};
 interface HTMLTableCaptionElement : HTMLElement {};
 interface HTMLTableCellElement : HTMLElement {};
 interface HTMLTableColElement : HTMLElement {};
-interface HTMLTableElement : HTMLElement {};
-interface HTMLTableRowElement : HTMLElement {};
-interface HTMLTableSectionElement : HTMLElement {};
+interface HTMLTableElement : HTMLElement {
+  readonly attribute HTMLCollection tBodies;
+  readonly attribute HTMLCollection rows;
+  void deleteRow(long index);
+};
+interface HTMLTableRowElement : HTMLElement {
+  readonly attribute HTMLCollection cells;
+};
+interface HTMLTableSectionElement : HTMLElement {
+  readonly attribute HTMLCollection rows;
+};
 interface HTMLTemplateElement : HTMLElement {};
 interface HTMLTextAreaElement : HTMLElement {
   readonly attribute HTMLFormElement? form;

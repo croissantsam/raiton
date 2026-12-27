@@ -249,6 +249,27 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
+    if iface == "HTMLTableElement" {
+        if name == "tBodies" {
+            return Option.Some(dom_live_table_collection(mut vm, this_val, id, "table_bodies")?)
+        }
+        if name == "rows" {
+            return Option.Some(dom_live_table_collection(mut vm, this_val, id, "table_rows")?)
+        }
+        return Option.None
+    }
+    if iface == "HTMLTableSectionElement" {
+        if name == "rows" {
+            return Option.Some(dom_live_table_collection(mut vm, this_val, id, "table_rows")?)
+        }
+        return Option.None
+    }
+    if iface == "HTMLTableRowElement" {
+        if name == "cells" {
+            return Option.Some(dom_live_table_collection(mut vm, this_val, id, "row_cells")?)
+        }
+        return Option.None
+    }
     if iface == "HTMLInputElement" {
         if name == "type" {
             let s = dom_html_attr_string(mut vm, id, "type")

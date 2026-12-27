@@ -506,6 +506,29 @@ Missing, documented simplifications:
   (`Element.animate`) remain unimplemented, so `moveBefore-style-roots`
   passes 3 of 4 tests and `moveBefore-old-parent-removed-recalc` stays
   blocked on `getBoundingClientRect`.
+
+  M4d slice 38 adds collection conformance and iteration: `NodeList`
+  exposes `keys`/`values`/`entries`/`forEach`/`@@iterator` aliased from
+  `Array.prototype`, and generic `Array.prototype` methods (`forEach`,
+  `map`, `indexOf`, `includes`, etc.) accept collections through
+  array-like helpers. DOMString arguments run ToString (arrays join
+  with commas, objects call custom `toString`); live collections
+  refresh after attribute mutations; `HTMLCollection` named properties
+  expose `id` for any element namespace and `name` only for
+  HTML-namespace elements; class matching is ASCII case-insensitive in
+  quirks mode (simplified: a document without a standards HTML5 doctype
+  is treated as quirks). Minimal HTML table collections are live:
+  `HTMLTableElement.tBodies`/`rows`/`deleteRow`, `HTMLTableSectionElement.rows`
+  and `HTMLTableRowElement.cells`. Upstream `dom/nodes` baseline 2881
+  PASS, 147 FAIL, 715 TIMEOUT, floor 2881; total tests 343. Limits:
+  table collections omit `createTBody`/`insertRow` and other table
+  mutation APIs; DOMString conversion is not full WebIDL (no Symbol
+  rejection); `Element.closest` still fails 3 scope/`:invalid` cases;
+  the two tampered NodeList length `indexOf` stress tests now run the
+  real `indexOf` loop but hit the VM heap limit inside a harness
+  `.call()` callback (ERROR, non-passing) because the nested sync-call
+  loop has no GC scope; the other four tampered-length files remain
+  ERROR.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

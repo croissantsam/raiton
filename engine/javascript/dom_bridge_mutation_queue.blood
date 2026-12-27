@@ -116,6 +116,7 @@ priv fn dom_schedule_mutation_microtask(mut vm: Vm) -> () fails { JsError } {
 }
 
 priv fn dom_done_mutate(mut vm: Vm) -> () fails { JsError } {
+    dom_refresh_collections(mut vm)?
     dom_refresh_attributes(mut vm)?
     dom_schedule_mutation_microtask(mut vm)?
 }

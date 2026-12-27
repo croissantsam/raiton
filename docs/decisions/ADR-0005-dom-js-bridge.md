@@ -558,6 +558,22 @@ circularly.
     shorthand expansion, no CSSStyleDeclaration length/item/indices,
     Window named access ids-only; layout (`getBoundingClientRect`) and
     Web Animations (`Element.animate`) still absent.
+    Slice 38 adds collection conformance and iteration
+    (`vm_array_like.blood`, `dom_bridge_tostring.blood`,
+    `dom_bridge_table.blood`): NodeList aliases Array.prototype
+    keys/values/entries/forEach/@@iterator and generic Array.prototype
+    methods accept collections; DOMString arguments run ToString; live
+    collections refresh after attribute mutations; HTMLCollection named
+    properties expose id in any namespace and name only in the HTML
+    namespace; quirks-mode class matching is ASCII case-insensitive
+    (simplified no-standards-doctype rule); minimal live HTML table
+    collections (tBodies/rows/cells/deleteRow) are added. Baseline is
+    2881 PASS, 147 FAIL, 715 TIMEOUT (floor 2881), total tests 343.
+    Limits: no createTBody/insertRow/other table mutations, DOMString
+    conversion is not full WebIDL, `Element.closest` keeps 3
+    scope/:invalid failures, and the two tampered NodeList indexOf stress
+    tests hit the VM heap limit inside a harness `.call()` callback
+    (ERROR).
 
 ## Consequences
 

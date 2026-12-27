@@ -1,0 +1,55 @@
+namespace raiton.javascript
+
+// Generic Array.prototype method support for DOM collections (M4d
+// slice 38). NodeList aliases Array.prototype keys/values/entries/
+// forEach/@@iterator, so those methods must accept a collection as an
+// array-like object instead of requiring a real Array. Length is read
+// through the descriptor chain so a tampered own/prototype length getter
+// is observed; collection items are read from the hidden items array to
+// avoid per-access string allocation in hot loops.
+
+priv fn vm_arraylike_ensure(mut vm: Vm, v: Value) -> Value fails { JsError } {
+    match v {
+        Value.Object(_) => {
+            if vm.rt.is_array(v) {
+                return v
+            }
+            if dom_collection_is(mut vm, v)? {
+                return v
+            }
+            fail .TypeError
+        }
+        _ => fail .TypeError,
+    }
+}
+
+priv fn vm_arraylike_length(mut vm: Vm, v: Value) -> u64 fails { JsError } {
+    if vm.rt.is_array(v) {
+        return vm.rt.array_length(v)?
+    }
+    let desc_opt = vm.rt.find_descriptor(v, "length")?
+    let lv = match desc_opt {
+        Option.Some(desc) => vm_read_descriptor(mut vm, v, desc)?,
+        Option.None => Value.Undefined,
+    }
+    let ln = vm_to_number(vm, lv)?
+    if std.f64.is_nan(ln) || ln <= 0.0 {
+        return 0
+    }
+    if ln > 4294967295.0 {
+        fail .RangeError
+    }
+    std.f64.trunc(ln).to_u64()
+}
+
+priv fn vm_arraylike_get(mut vm: Vm, v: Value, i: u64) -> Value fails { JsError } {
+    if vm.rt.is_array(v) {
+        return vm.rt.array_get(v, i)?
+    }
+    let items = dom_coll_items_of(mut vm, v)?
+    let n = vm.rt.array_length(items)?
+    if i < n {
+        return vm.rt.array_get(items, i)?
+    }
+    Value.Undefined
+}

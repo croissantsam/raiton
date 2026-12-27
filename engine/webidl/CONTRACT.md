@@ -282,7 +282,10 @@ unchanged and raises `dom/nodes` baseline to 2428 PASS, floor 2428; slice 26 add
 `operation_required_args`/`constructor_required_args` and DocumentType
 ChildNode methods, `dom/nodes` baseline 2558 PASS, floor 2558; slice 28 keeps
 DOM_IDL unchanged and raises `dom/nodes` baseline to 2565 PASS, floor 2565; slice 29 keeps
-DOM_IDL unchanged and raises `dom/nodes` baseline to 2592 PASS, floor 2592; slice 30 makes `outerHTML` writable and adds `HTMLInputElement.type`, raising `dom/nodes` baseline to 2645 PASS, floor 2645), with upstream suites beyond
+DOM_IDL unchanged and raises `dom/nodes` baseline to 2592 PASS, floor 2592; slice 30 makes `outerHTML` writable and adds `HTMLInputElement.type`, raising `dom/nodes` baseline to 2645 PASS, floor 2645; slice 38 adds
+`HTMLTableElement` `tBodies`/`rows`/`deleteRow`,
+`HTMLTableSectionElement.rows` and `HTMLTableRowElement.cells` (105
+interfaces), raising `dom/nodes` baseline to 2881 PASS, floor 2881), with upstream suites beyond
 `dom/collections` and `dom/nodes` (selectors, html) remaining. Variadic operation arguments are declared with a single
 `DOMString` parameter because the IDL subset has no variadics/unions;
 the bridge still accepts any number of node/string arguments.
