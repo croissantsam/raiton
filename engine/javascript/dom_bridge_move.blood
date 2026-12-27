@@ -9,6 +9,10 @@ priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64
         Option.Some(p) => dom_child_index_in(mut vm, p, node),
         Option.None => 0,
     }
+    match dom_select_nearest(mut vm, node) {
+        Option.Some(sel) => dom_select_materialize(mut vm, sel)?,
+        Option.None => {}
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -27,6 +31,7 @@ priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64
                 Option.Some(p) => dom_live_range_adjust_remove(mut vm, node, p, old_idx)?,
                 Option.None => {}
             }
+            dom_select_after_move(mut vm, node)?
             dom_refresh_and_schedule(mut vm)?
         }
         Result.Err(e) => {

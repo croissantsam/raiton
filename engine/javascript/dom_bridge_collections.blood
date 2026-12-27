@@ -459,6 +459,10 @@ priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec
         Option.Some(fids) => return fids,
         Option.None => {}
     }
+    match dom_select_collection_ids(mut vm, root, mode) {
+        Option.Some(sids) => return sids,
+        Option.None => {}
+    }
     if mode == "children" {
         let all = dom_children_of(mut vm, root)
         let out = Vec.new<u64>()
@@ -472,6 +476,30 @@ priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec
         return out
     }
     let out = Vec.new<u64>()
+    if mode == "name" {
+        if filter == "" {
+            return out
+        }
+        let order = dom_preorder_of(mut vm, root)
+        let i: u64 = 0
+        while i < order.len() {
+            let id = order[i]
+            if dom_node_kind_of(mut vm, id) == "element" {
+                let html_ns = match dom_namespace_uri_of(mut vm, id) {
+                    Option.Some(u) => u == raiton.dom.HTML_NAMESPACE,
+                    Option.None => false,
+                }
+                if html_ns {
+                    match dom_get_attribute_of(mut vm, id, "name") {
+                        Option.Some(n) => if n == filter { out.push(id) },
+                        Option.None => {}
+                    }
+                }
+            }
+            i = i + 1
+        }
+        return out
+    }
     let wanted_classes: Vec<str> = if mode == "class" { dom_split_html_space(filter) } else { Vec.new<str>() }
     if mode == "class" && wanted_classes.len() == 0 {
         return out
@@ -601,7 +629,7 @@ priv fn dom_live_list(mut vm: Vm) -> Value fails { JsError } {
 }
 
 priv fn dom_live_collection(mut vm: Vm, wrapper: Value, root: u64, mode: str, filter: str) -> Value fails { JsError } {
-    let iface = if mode == "childNodes" { "NodeList" } else { "HTMLCollection" }
+    let iface = if mode == "childNodes" || mode == "name" { "NodeList" } else { "HTMLCollection" }
     let cache_key = if mode == "childNodes" {
         "childNodes"
     } else if mode == "children" {

@@ -8,11 +8,16 @@ namespace raiton.javascript
 // property writes go through dom_css_style_try_set (called from
 // vm_collection_try_set). Split from dom_bridge_attributes.blood.
 
-// Window named properties (minimal, slice 37): identifiers and
-// `window.<name>` fall back to document.getElementById. Only ids are
-// supported (no name=, no collections, no frames).
+// Window named properties: identifiers, `window.<name>` and unresolved
+// globals fall back to document.getElementById, then embed/form/img/object
+// elements with a matching name attribute (slice 43). Collections and frames
+// are not modeled.
 priv fn dom_window_named_lookup_opt(mut vm: Vm, key: str) -> Option<Value> fails { JsError } {
     match dom_get_element_by_id_of(mut vm, key) {
+        Option.Some(id) => return Option.Some(dom_wrap_node(mut vm, id)?),
+        Option.None => {}
+    }
+    match dom_window_named_element_by_name(mut vm, key) {
         Option.Some(id) => Option.Some(dom_wrap_node(mut vm, id)?),
         Option.None => Option.None,
     }

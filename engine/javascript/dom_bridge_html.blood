@@ -268,6 +268,31 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
+    if iface == "HTMLSelectElement" {
+        if name == "options" {
+            return Option.Some(dom_live_collection(mut vm, this_val, id, "select_options", "")?)
+        }
+        if name == "length" {
+            let opts = dom_select_options_of(mut vm, id)
+            return Option.Some(Value.Number(opts.len().to_f64()))
+        }
+        if name == "selectedIndex" {
+            return Option.Some(Value.Number(dom_select_selected_index(mut vm, id)?.to_f64()))
+        }
+    }
+    if iface == "HTMLOptionElement" {
+        if name == "selected" {
+            return Option.Some(Value.Boolean(dom_select_option_selected(mut vm, id)?))
+        }
+        if name == "label" {
+            let s = dom_html_attr_string(mut vm, id, "label")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+    }
+    if iface == "HTMLOptGroupElement" && name == "label" {
+        let s = dom_html_attr_string(mut vm, id, "label")
+        return Option.Some(vm.rt.alloc_string(s)?)
+    }
     if name == "form" && dom_form_iface(iface) {
         return Option.Some(dom_form_owner_value(mut vm, this_val, id)?)
     }
@@ -564,6 +589,47 @@ priv fn dom_anchor_set_part(mut vm: Vm, id: u64, part: str, value: str) -> () fa
 
 priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> bool fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
+    if iface == "HTMLOptionElement" {
+        if name == "selected" {
+            let v = dom_arg_bool(mut vm, args, 0)?
+            dom_opt_store_selected(mut vm, id, v)?
+            if v {
+                match dom_select_nearest(mut vm, id) {
+                    Option.Some(sel) => {
+                        let opts = dom_select_options_of(mut vm, sel)
+                        let i: u64 = 0
+                        while i < opts.len() {
+                            if opts[i] != id && dom_opt_stored_selected(mut vm, opts[i])? {
+                                dom_opt_store_selected(mut vm, opts[i], false)?
+                            }
+                            i = i + 1
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+            return true
+        }
+        if name == "label" {
+            dom_html_set_attr(mut vm, id, "label", dom_arg_str(mut vm, args, 0)?)?
+            return true
+        }
+    }
+    if iface == "HTMLOptGroupElement" && name == "label" {
+        dom_html_set_attr(mut vm, id, "label", dom_arg_str(mut vm, args, 0)?)?
+        return true
+    }
+    if iface == "HTMLSelectElement" && name == "selectedIndex" {
+        let n = vm_to_number(vm, dom_arg(args, 0))?
+        let idx: i64 = if std.f64.is_nan(n) { 0 } else { std.f64.trunc(n).to_i64() }
+        let opts = dom_select_options_of(mut vm, id)
+        let i: u64 = 0
+        while i < opts.len() {
+            dom_opt_store_selected(mut vm, opts[i], i.to_i64() == idx)?
+            i = i + 1
+        }
+        return true
+    }
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
     if iface == "HTMLBodyElement" {
         if dom_body_proxied_handler(name) {

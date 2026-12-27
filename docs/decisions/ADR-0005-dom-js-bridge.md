@@ -622,6 +622,13 @@ circularly.
     lone-surrogate escapes become U+FFFD, cross-global constructor realms,
     global URL, blob URLs, and parser-time MutationObserver mutations are
     absent.
+    Slice 43 adds shadow-root form owner lookup, live
+    getElementsByName, Window named access by element name attributes, and
+    select/option selectedness with moveBefore updates in
+    `dom_bridge_select.blood`, `dom_bridge_window_names.blood` and
+    `engine/dom/form_owner.blood`. Baseline 2954 PASS, 76 FAIL, 715 TIMEOUT
+    (floor 2954), total tests 358. Limits: no getBoundingClientRect/layout
+    API, no Window named collections/frames, select state kept on wrappers.
 
 ## Consequences
 

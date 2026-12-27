@@ -650,8 +650,13 @@ interface HTMLObjectElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
 };
 interface HTMLOListElement : HTMLElement {};
-interface HTMLOptGroupElement : HTMLElement {};
-interface HTMLOptionElement : HTMLElement {};
+interface HTMLOptGroupElement : HTMLElement {
+  attribute DOMString label;
+};
+interface HTMLOptionElement : HTMLElement {
+  attribute DOMString label;
+  attribute boolean selected;
+};
 interface HTMLOutputElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
 };
@@ -663,6 +668,9 @@ interface HTMLQuoteElement : HTMLElement {};
 interface HTMLScriptElement : HTMLElement {};
 interface HTMLSelectElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
+  readonly attribute unsigned long length;
+  readonly attribute HTMLCollection options;
+  attribute long selectedIndex;
 };
 interface HTMLSlotElement : HTMLElement {
   attribute DOMString name;
@@ -758,6 +766,7 @@ interface Document : Node {
   Node importNode(Node node, optional boolean deep = false);
   Node adoptNode(Node node);
   Element? getElementById(DOMString elementId);
+  NodeList getElementsByName(DOMString elementName);
   HTMLCollection getElementsByTagName(DOMString qualifiedName);
   HTMLCollection getElementsByTagNameNS(DOMString namespace, DOMString localName);
   HTMLCollection getElementsByClassName(DOMString classNames);

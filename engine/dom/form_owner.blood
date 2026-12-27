@@ -60,9 +60,6 @@ pub fn Document.form_owner(d: Document, el: u64) -> Option<u64> {
     match d.get_attribute(el, "form") {
         Option.Some(raw) => {
             let root = form_root_of(d, el)
-            if d.node_kind(root) != "document" {
-                return Option.None
-            }
             match d.get_element_by_id_from(root, raw) {
                 Option.Some(m) => {
                     if d.is_form_element(m) {

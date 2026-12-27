@@ -610,6 +610,21 @@ Missing, documented simplifications:
   global `URL` constructor and blob URLs are absent (relative DOMParser base
   clone WPT tests fail), and MutationObserver does not deliver parser-time
   mutations because scripts run after parsing.
+  M4d slice 43 closes form, select and named-map gaps: form-owner ID lookup
+  now searches the element's tree root (document or shadow root), so a
+  competing ID inside a shadow tree is resolved there and moving a blocker
+  across a shadow boundary updates form owners; `Document.getElementsByName`
+  returns a live NodeList over HTML elements with a matching name attribute;
+  Window named access also finds embed/form/img/object elements by name
+  attribute; `HTMLSelectElement.options`/`length`/`selectedIndex` and
+  `HTMLOptionElement.selected` work, with selectedness preserved or updated
+  on `moveBefore()` and optgroups; option/optgroup `label` reflect content
+  attributes. Interfaces remain 109; upstream `dom/nodes` baseline 2954 PASS,
+  76 FAIL, 715 TIMEOUT, floor 2954; total tests 358. Limits: optgroup visual
+  rendering equality test still fails because no layout box API
+  (`getBoundingClientRect`) is exposed, Window named collections/frames and
+  named-access duplicates are not modeled, and select state is kept on node
+  wrappers rather than cloned option state.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

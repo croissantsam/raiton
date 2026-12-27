@@ -1717,6 +1717,21 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   tests 356. Limits: lone-surrogate escapes become U+FFFD, cross-global
   constructors/iframe realms are absent, global URL and blob URLs are
   absent, parser-time MutationObserver mutations are not delivered.
+- Form, select and named-map fixes (slice 43, new
+  `dom_bridge_select.blood`, `dom_bridge_window_names.blood`,
+  `dom_bridge_s43_tests.blood`, edits in `engine/dom/form_owner.blood`,
+  `dom_bridge_html.blood`, `dom_bridge_collections.blood`,
+  `dom_bridge_methods.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_move.blood`, `dom_bridge_style.blood`,
+  `webidl/dom_idl.blood`): form owner ID lookup uses the element tree root
+  (document or shadow root); `Document.getElementsByName` live NodeList;
+  Window named access from embed/form/img/object name attributes;
+  `HTMLSelectElement.options`/`length`/`selectedIndex` and
+  `HTMLOptionElement.selected` with moveBefore selectedness updates;
+  option/optgroup label. Upstream `dom/nodes` baseline 2954 PASS, 76 FAIL,
+  715 TIMEOUT, floor 2954; total tests 358. Limits: no
+  getBoundingClientRect/layout API, Window named collections/frames absent,
+  select state kept on wrappers.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
