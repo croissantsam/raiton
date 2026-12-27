@@ -1849,6 +1849,23 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 57 — pending-Promise await suspension (2026-12-27):
+- VM (`vm_async.blood`, new topic file; `vm.blood` adds `async_waits`,
+  `suspended`, `VmFrame.async_promise`): `Instr.Await` on a pending
+  Promise pops the current async frame into `Vm.async_waits` (saving
+  chunk, ip, env, stack values, handlers, result promise) and attaches
+  kind-4 reactions to the awaited Promise. The first suspension creates
+  the async result Promise and pushes it to the calling frame; resumed
+  frames keep it. Microtask job kind 4 resumes the frame with the settled
+  value or throws the rejection reason through the frame handlers;
+  resumed completion resolves/rejects the async Promise. Handler stack
+  slots are rebased on resume, and `vm_async_sync_roots` keeps suspended
+  continuations alive through GC. Top-level/non-async `await` on a
+  pending Promise still raises TypeError.
+- Tests: new `dom_bridge_s57_tests.blood`; total tests 408; full
+  `dom/nodes` baseline unchanged 3033 PASS/133 FAIL/713 TIMEOUT, floor
+  3033.
+
 M4d slice 56 — async functions and rejected promises (2026-12-27):
 - AST/parser (`ast.blood`, `parser.blood`): `Stmt.AsyncFunctionDeclaration`,
   `Stmt.AsyncFunctionDeclarationPattern`, `Expr.AsyncFunction`,

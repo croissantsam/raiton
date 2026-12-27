@@ -729,8 +729,15 @@ circularly.
     async functions and arrows to `Instr.PromiseReject`, and rejected
     `await` propagates. Full `dom/nodes` baseline 3033 PASS/133 FAIL/
     713 TIMEOUT, floor 3033, total tests 403. Limits: synchronous promise
-    settlement only (pending Promise await throws TypeError), no async
-    generators/`for await`, `.then` callbacks run only at checkpoints.
+    settlement only (pending Promise await threw TypeError), no async
+    generators/`for await`.
+- M4d slice 57 (pending-Promise await suspension): async frames awaiting
+    pending Promises are saved in `Vm.async_waits` and resumed by kind-4
+    promise reactions at microtask checkpoints (`vm_async.blood`). Full
+    `dom/nodes` baseline unchanged 3033 PASS/133 FAIL/713 TIMEOUT, floor
+    3033, total tests 408. Limits: top-level pending await still throws
+    TypeError, timers are not advanced by the WPT harness, no async
+    generators/`for await`.
 
 ## Consequences
 

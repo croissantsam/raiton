@@ -48,6 +48,8 @@ pub struct Vm {
     weak_map_proto: Value,
     weak_set_proto: Value,
     microtasks: Vec<VmJob>,
+    async_waits: Vec<VmAsyncCont>,
+    suspended: bool,
     tasks: Vec<VmJob>,
     timers: Vec<VmTimer>,
     job_roots: Vec<Value>,
@@ -77,6 +79,7 @@ priv struct VmFrame {
     is_construct: bool,
     new_obj: Value,
     handlers: Vec<VmHandler>,
+    async_promise: Option<Value>,
 }
 
 priv struct VmJob {
@@ -158,6 +161,8 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.
         weak_map_proto: Value.Undefined,
         weak_set_proto: Value.Undefined,
         microtasks: Vec.new<VmJob>(),
+        async_waits: Vec.new<VmAsyncCont>(),
+        suspended: false,
         tasks: Vec.new<VmJob>(),
         timers: Vec.new<VmTimer>(),
         job_roots: Vec.new<Value>(),
@@ -968,6 +973,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         is_construct: is_construct,
         new_obj: new_obj,
         handlers: Vec.new<VmHandler>(),
+        async_promise: Option.None,
     })
 }
 
@@ -1402,6 +1408,15 @@ priv fn vm_promise_finally_internal(mut vm: Vm, p: Value, on_finally: Value) -> 
 
 priv fn vm_run_microtask_job(mut vm: Vm, job: VmJob) -> () fails { JsError } {
     vm_root_job(mut vm, job)
+    if job.kind == 4 {
+        let cid = match job.handler {
+            Value.Number(n) => n.to_u64(),
+            _ => 0,
+        }
+        vm_resume_async(mut vm, cid, job.value, job.state == 1)?
+        vm.job_roots.clear()
+        return ()
+    }
     if job.kind == 0 {
         let _ = vm_call_sync(mut vm, job.callee, job.this_val, job.args)?
         vm.job_roots.clear()
@@ -8740,8 +8755,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                 } else if st == 2 {
                     fail .Thrown { value: vm_promise_value(mut vm, v)? }
                 } else {
-                    let err = vm_make_error(mut vm, "TypeError", "await on pending Promise is not supported.")?
-                    fail .Thrown { value: err }
+                    vm_await_suspend(mut vm, v)?
                 }
             } else {
                 vm.stack.push(v)
@@ -8799,6 +8813,7 @@ priv fn vm_sync_roots(mut vm: Vm) {
         vm.rt.push_host_root(vm.dom_protos[dpi].1)
         dpi = dpi + 1
     }
+    vm_async_sync_roots(mut vm)
     let mqi: u64 = 0
     while mqi < vm.microtasks.len() {
         let j = vm.microtasks[mqi]
@@ -8964,6 +8979,7 @@ pub fn Vm.run(mut vm: Vm) -> Value fails { JsError } {
         is_construct: false,
         new_obj: Value.Undefined,
         handlers: Vec.new<VmHandler>(),
+        async_promise: Option.None,
     })
     let res: Result<Value, JsError> = try vm_execute(mut vm)
     vm.rt.reset_gc_roots()

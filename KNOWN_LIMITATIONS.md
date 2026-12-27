@@ -767,11 +767,20 @@ Missing, documented simplifications:
   `await` on a rejected Promise propagates the rejection. New
   `dom_bridge_s56_tests.blood`; full `dom/nodes` baseline 3033 PASS,
   133 FAIL, 713 TIMEOUT (floor 3033 — async function syntax unblocked 16
-  more tests, 1 more pass); total tests 403. Limits: `await`/promise
-  settlement is still synchronous only (`await` on a pending Promise
-  throws TypeError, no suspension); no async generators, `for await`,
-  or top-level-await rules; `.then` callbacks still run only at microtask
-  checkpoints.
+  more tests, 1 more pass); total tests 403. Limits: `await` on a pending
+  Promise was not supported yet (slice 57 adds suspension); no async
+  generators, `for await`, or top-level-await rules.
+  M4d slice 57 adds pending-Promise `await` suspension (new
+  `vm_async.blood`, `dom_bridge_s57_tests.blood`, small edits in
+  `vm.blood`): an async frame that awaits a pending Promise is saved in
+  `Vm.async_waits`; a kind-4 promise reaction resumes it at the microtask
+  checkpoint with the settled value or thrown rejection reason, and
+  resolved continuations settle the async promise. Full `dom/nodes`
+  baseline unchanged at 3033 PASS, 133 FAIL, 713 TIMEOUT (floor 3033);
+  total tests 408. Limits: top-level `await` on a pending Promise still
+  throws TypeError (no top-level suspension); timers are not advanced by
+  the WPT harness, so promise tests that wait on timers still time out;
+  no async generators or `for await`.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

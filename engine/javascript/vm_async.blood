@@ -1,0 +1,189 @@
+namespace raiton.javascript
+
+// Async function suspension for `await` on a pending Promise (M4d slice
+// 57). When an async chunk awaits a pending Promise, its frame is popped
+// and saved in `Vm.async_waits`. A kind-4 promise reaction resumes the
+// frame with the settled value (or throws the rejection reason) when the
+// awaited Promise settles at a microtask checkpoint.
+
+priv struct VmAsyncCont {
+    active: bool,
+    chunk: u64,
+    ip: u64,
+    env: Value,
+    var_env: Value,
+    this_val: Value,
+    stack_base: u64,
+    stack: Vec<Value>,
+    handlers: Vec<VmHandler>,
+    promise: Value,
+}
+
+priv fn vm_async_sync_roots(mut vm: Vm) {
+    let i: u64 = 0
+    while i < vm.async_waits.len() {
+        if vm.async_waits[i].active {
+            vm.rt.push_host_root(vm.async_waits[i].env)
+            vm.rt.push_host_root(vm.async_waits[i].var_env)
+            vm.rt.push_host_root(vm.async_waits[i].this_val)
+            vm.rt.push_host_root(vm.async_waits[i].promise)
+            let si: u64 = 0
+            while si < vm.async_waits[i].stack.len() {
+                vm.rt.push_host_root(vm.async_waits[i].stack[si])
+                si = si + 1
+            }
+            let hi: u64 = 0
+            while hi < vm.async_waits[i].handlers.len() {
+                vm.rt.push_host_root(vm.async_waits[i].handlers[hi].env)
+                hi = hi + 1
+            }
+        }
+        i = i + 1
+    }
+}
+
+priv fn vm_await_suspend(mut vm: Vm, pending: Value) -> () fails { JsError } {
+    let fopt: Option<VmFrame> = try vm.frames.pop()
+    let frame = match fopt {
+        Option.Some(f) => f,
+        Option.None => fail .Unsupported { feature: "await without frame" },
+    }
+    let kind = vm.bc.chunks[frame.chunk].kind.clone()
+    let is_async_chunk = kind == "async-arrow" || kind == "async-function"
+    if !is_async_chunk && frame.async_promise.is_none() {
+        let err = vm_make_error(mut vm, "TypeError", "await on pending Promise outside async function.")?
+        fail .Thrown { value: err }
+    }
+    let n = vm.stack.len()
+    let vals = Vec.new<Value>()
+    let i0: u64 = frame.stack_base
+    let mut_i = i0
+    while mut_i < n {
+        vals.push(vm.stack[mut_i])
+        mut_i = mut_i + 1
+    }
+    while vm.stack.len() > frame.stack_base {
+        let _ = vm_pop(mut vm)
+    }
+    let prom: Value = match frame.async_promise {
+        Option.Some(p) => p,
+        Option.None => {
+            let p = vm_promise_new(mut vm)?
+            if vm.frames.len() > vm.stop_depth {
+                vm.stack.push(p)
+            }
+            p
+        }
+    }
+    let cid = vm.async_waits.len()
+    vm.async_waits.push(VmAsyncCont {
+        active: true,
+        chunk: frame.chunk,
+        ip: frame.ip,
+        env: frame.env,
+        var_env: frame.var_env,
+        this_val: frame.this_val,
+        stack_base: frame.stack_base,
+        stack: vals,
+        handlers: frame.handlers,
+        promise: prom,
+    })
+    vm.suspended = true
+    let r1 = vm_promise_new_reaction(mut vm, 4, Value.Number(cid.to_f64()), Value.Undefined, 0, Value.Undefined, 0)?
+    let r2 = vm_promise_new_reaction(mut vm, 4, Value.Number(cid.to_f64()), Value.Undefined, 0, Value.Undefined, 0)?
+    vm_promise_attach(mut vm, pending, r1, false)?
+    vm_promise_attach(mut vm, pending, r2, true)?
+    ()
+}
+
+priv fn vm_resume_async(mut vm: Vm, cid: u64, settled: Value, rejected: bool) -> () fails { JsError } {
+    if cid >= vm.async_waits.len() {
+        return ()
+    }
+    if !vm.async_waits[cid].active {
+        return ()
+    }
+    vm.async_waits[cid].active = false
+    let cont_chunk = vm.async_waits[cid].chunk
+    let cont_ip = vm.async_waits[cid].ip
+    let cont_env = vm.async_waits[cid].env
+    let cont_var_env = vm.async_waits[cid].var_env
+    let cont_this = vm.async_waits[cid].this_val
+    let cont_base = vm.async_waits[cid].stack_base
+    let cont_promise = vm.async_waits[cid].promise
+    let cont_stack = vm.async_waits[cid].stack.clone()
+    let cont_handlers = vm.async_waits[cid].handlers.clone()
+    let base = vm.frames.len()
+    let new_base = vm.stack.len()
+    let offset = new_base - cont_base
+    let mut_handlers = Vec.new<VmHandler>()
+    let hi: u64 = 0
+    while hi < cont_handlers.len() {
+        let h = cont_handlers[hi]
+        let adj = if h.sp >= cont_base {
+            h.sp + offset
+        } else {
+            new_base
+        }
+        mut_handlers.push(VmHandler { catch_ip: h.catch_ip, sp: adj, env: h.env })
+        hi = hi + 1
+    }
+    let si: u64 = 0
+    while si < cont_stack.len() {
+        vm.stack.push(cont_stack[si])
+        si = si + 1
+    }
+    vm.frames.push(VmFrame {
+        chunk: cont_chunk,
+        ip: cont_ip,
+        env: cont_env,
+        var_env: cont_var_env,
+        this_val: cont_this,
+        stack_base: new_base,
+        is_construct: false,
+        new_obj: Value.Undefined,
+        handlers: mut_handlers,
+        async_promise: Option.Some(cont_promise),
+    })
+    let saved_stop = vm.stop_depth
+    let saved_floor = vm.sync_floor
+    vm.stop_depth = base
+    vm.sync_floor = base
+    vm.suspended = false
+    if rejected {
+        let hres: Result<Option<Value>, JsError> = try vm_handle_error(mut vm, JsError.Thrown { value: settled })
+        match hres {
+            Result.Ok(Option.Some(rv)) => {
+                vm.stop_depth = saved_stop
+                vm.sync_floor = saved_floor
+                vm_promise_resolve_internal(mut vm, cont_promise, rv)?
+                return ()
+            }
+            Result.Ok(Option.None) => {}
+            Result.Err(e) => {
+                vm.stop_depth = saved_stop
+                vm.sync_floor = saved_floor
+                let reason = vm_error_to_value(mut vm, e)?
+                vm_promise_reject_internal(mut vm, cont_promise, reason)?
+                return ()
+            }
+        }
+    } else {
+        vm.stack.push(settled)
+    }
+    let res: Result<Value, JsError> = try vm_execute(mut vm)
+    vm.stop_depth = saved_stop
+    vm.sync_floor = saved_floor
+    if vm.suspended {
+        let _ = std.mem.replace(mut vm.suspended, false)
+        return ()
+    }
+    match res {
+        Result.Ok(rv) => vm_promise_resolve_internal(mut vm, cont_promise, rv)?,
+        Result.Err(e) => {
+            let reason = vm_error_to_value(mut vm, e)?
+            vm_promise_reject_internal(mut vm, cont_promise, reason)?
+        }
+    }
+    ()
+}
