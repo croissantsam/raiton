@@ -711,6 +711,23 @@ Missing, documented simplifications:
   tests 378. Limits: no URL component setters, `searchParams`,
   `URL.canParse`/`URL.parse`, `Blob`, or `URL.createObjectURL`; no blob URL
   iframe loading; `String(url)` returns `[object Object]`.
+  M4d slice 53 adds the URL component getters/setters (`protocol`,
+  `username`, `password`, `host`, `hostname`, `port`, `pathname`,
+  `search`, `hash`, `href`, read-only `origin`), `toJSON`, static
+  `URL.canParse`/`URL.parse`, and `URLSearchParams` (new
+  `dom_bridge_search_params.blood`, `dom_bridge_s53_tests.blood`) with
+  string, array-of-pairs and plain-record initialization,
+  `append`/`delete`/`get`/`getAll`/`has`/`set`/`sort`/`forEach`/`keys`/
+  `values`/`entries`/`size`/`toString`, and a live `URL.searchParams`
+  binding that rewrites the URL query. Total tests 388; upstream
+  `dom/nodes` baseline stays 2997 PASS, 33 FAIL, 715 TIMEOUT (floor 2997)
+  because no runnable `dom/nodes` test changes state. Limits: still no
+  `Blob`/`URL.createObjectURL`/blob URL iframe loading; `String(url)`
+  still returns `[object Object]`; URL setter transitions between special
+  and non-special schemes and invalid-host decoding are simplified;
+  `URLSearchParams` constructor ignores arbitrary iterables and `FormData`;
+  `keys`/`values`/`entries` return snapshot array iterators; `sort`
+  compares UTF-8 bytes rather than UTF-16 code units.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

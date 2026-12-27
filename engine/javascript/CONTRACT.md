@@ -1825,6 +1825,18 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   TIMEOUT, floor 2997; total tests 378. Limits: only `href`/`toString()`,
   no component setters, `searchParams`, `URL.canParse`/`URL.parse`, or
   `createObjectURL`; `String(url)` returns `[object Object]`.
+- URL API (slice 53, new `dom_bridge_search_params.blood`,
+  `dom_bridge_s53_tests.blood`): URL component getters/setters (protocol,
+  username, password, host, hostname, port, pathname, search, hash, href;
+  read-only origin), `toJSON`, static `URL.canParse`/`URL.parse`, and
+  `URLSearchParams` (string, array-of-pairs and record init; append,
+  delete, get, getAll, has, set, sort, forEach, keys, values, entries,
+  size, toString; live `URL.searchParams` binding). Total tests 388;
+  upstream `dom/nodes` baseline unchanged at 2997 PASS, 33 FAIL, 715
+  TIMEOUT, floor 2997. Limits: no Blob/createObjectURL/blob iframe loading;
+  `String(url)` returns `[object Object]`; simplified scheme-transition and
+  host-validation rules; URLSearchParams ignores arbitrary iterables and
+  keys/values/entries return snapshot array iterators.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

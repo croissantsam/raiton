@@ -694,6 +694,14 @@ circularly.
     CLI-loaded HTML documents. Baseline 2997 PASS, 33 FAIL, 715 TIMEOUT
     (floor 2997), total tests 378. Limits: no setters/searchParams/Blob/
     createObjectURL; `String(url)` returns `[object Object]`.
+    Slice 53 adds URL component getters/setters, `toJSON`, static
+    `URL.canParse`/`URL.parse`, and `URLSearchParams` with a live
+    `URL.searchParams` binding (`dom_bridge_search_params.blood`).
+    Baseline stays 2997 PASS, 33 FAIL, 715 TIMEOUT (floor 2997), total
+    tests 388. Limits: no Blob/createObjectURL/blob iframe loading;
+    `String(url)` returns `[object Object]`; simplified scheme-transition
+    and host-validation rules; URLSearchParams ignores arbitrary iterables
+    and returns snapshot array iterators for keys/values/entries.
 
 ## Consequences
 

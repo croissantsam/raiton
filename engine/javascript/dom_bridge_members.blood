@@ -85,6 +85,9 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
     if iface == "URL" {
         return dom_url_ctor(mut vm, args)?
     }
+    if iface == "URLSearchParams" {
+        return dom_sp_ctor(mut vm, args)?
+    }
     if iface == "MutationObserver" {
         return dom_mo_ctor(mut vm, args)?
     }
@@ -115,6 +118,15 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
 }
 
 priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Value fails { JsError } {
+    if iface == "URL" {
+        return dom_url_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "URLSearchParams" {
+        if name == "size" {
+            return dom_sp_method_call(mut vm, "size", this_val, Vec.new<Value>())?
+        }
+        return Value.Undefined
+    }
     if iface == "FormData" {
         return Value.Undefined
     }
@@ -671,6 +683,13 @@ priv fn dom_clear_children(mut vm: Vm, id: u64) -> () fails { JsError } {
 }
 
 priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> () fails { JsError } {
+    if iface == "URL" {
+        dom_url_attr_set(mut vm, name, this_val, args)?
+        return ()
+    }
+    if iface == "URLSearchParams" {
+        return ()
+    }
     if iface == "TreeWalker" {
         dom_tw_attr_set(mut vm, name, this_val, args)?
         return ()
