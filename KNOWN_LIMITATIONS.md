@@ -625,6 +625,20 @@ Missing, documented simplifications:
   (`getBoundingClientRect`) is exposed, Window named collections/frames and
   named-access duplicates are not modeled, and select state is kept on node
   wrappers rather than cloned option state.
+  M4d slice 44 adds post-connection scripts and frame windows in
+  `dom_bridge_lifecycle.blood`: inserted scripts run once in
+  shadow-including tree order after DOM insertion (skipping non-JavaScript
+  `type` values), connected frame/iframe elements get lightweight child
+  window objects with documents, inherited top-level globals and dynamic
+  `length`/indexed child windows (never in created documents without a
+  browsing context, and including shadow trees), and ordinary insertion
+  clears element `nonce` attributes while `moveBefore` preserves them.
+  Interfaces remain 109; upstream `dom/nodes` baseline 2971 PASS, 59 FAIL,
+  715 TIMEOUT, floor 2971; total tests 360. Limits: child windows share
+  top-level constructors rather than separate realms, top-level window frame
+  indexing is not populated, external scripts/navigation/script error
+  reporting are absent, and only scripts inserted through DOM bridge
+  mutations execute.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

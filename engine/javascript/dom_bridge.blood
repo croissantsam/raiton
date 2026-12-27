@@ -282,6 +282,7 @@ priv fn dom_preorder_of(mut vm: Vm, from: u64) -> Vec<u64> {
 // ---------- mutating Document helpers ----------
 
 priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Option<u64>) -> () fails { JsError } {
+    let roots = dom_roots_for_insert(mut vm, child)
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -295,7 +296,10 @@ priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Opt
         }
     }
     match outcome {
-        Result.Ok(_) => dom_refresh_and_schedule(mut vm)?,
+        Result.Ok(_) => {
+            dom_refresh_and_schedule(mut vm)?
+            dom_lifecycle_after_insert(mut vm, roots)?
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }
@@ -317,7 +321,10 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
         }
     }
     match outcome {
-        Result.Ok(_) => dom_refresh_and_schedule(mut vm)?,
+        Result.Ok(_) => {
+            dom_refresh_and_schedule(mut vm)?
+            dom_lifecycle_after_remove(mut vm, parent)?
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }

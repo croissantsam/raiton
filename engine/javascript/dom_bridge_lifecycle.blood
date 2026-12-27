@@ -1,0 +1,277 @@
+namespace raiton.javascript
+
+// DOM bridge: post-connection lifecycle (slice 44).
+// Inserted scripts run once in shadow-including tree order after DOM insertion.
+// Connected frame/iframe elements get child window objects, and ordinary
+// insertion clears nonce attributes while moveBefore keeps them.
+
+priv fn dom_shadow_parent_of(mut vm: Vm, id: u64) -> Option<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.shadow_including_parent(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_shadow_preorder_ids(mut vm: Vm, from: u64) -> Vec<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.shadow_including_preorder(from)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => Vec.new<u64>(),
+    }
+}
+
+priv fn dom_roots_for_insert(mut vm: Vm, node: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    if dom_node_kind_of(mut vm, node) == "documentfragment" && !dom_is_shadow_root_id(mut vm, node) {
+        let kids = dom_children_of(mut vm, node)
+        let i: u64 = 0
+        while i < kids.len() {
+            out.push(kids[i])
+            i = i + 1
+        }
+        return out
+    }
+    out.push(node)
+    out
+}
+
+priv fn dom_make_window_obj(mut vm: Vm, doc_wrapper: Value) -> Value fails { JsError } {
+    let base = vm.global
+    let w = vm.rt.alloc_object()?
+    vm.rt.set_prototype(w, base)?
+    vm_define_hidden_prop(mut vm, w, "window", w)?
+    vm_define_hidden_prop(mut vm, w, "self", w)?
+    vm_define_hidden_prop(mut vm, w, "document", doc_wrapper)?
+    vm_define_hidden_prop(mut vm, w, "length", Value.Number(0.0))?
+    vm_define_hidden_prop(mut vm, w, "__raiton_frame_count", Value.Number(0.0))?
+    w
+}
+
+priv fn dom_doc_window_of(mut vm: Vm, doc_id: u64) -> Value fails { JsError } {
+    if doc_id == dom_root_id(mut vm) {
+        return vm.global
+    }
+    let dw = dom_wrap_node(mut vm, doc_id)?
+    if vm.rt.has_own_property(dw, "__raiton_window")? {
+        return vm.rt.get_property(dw, "__raiton_window")?
+    }
+    let w = dom_make_window_obj(mut vm, dw)?
+    vm_define_hidden_prop(mut vm, dw, "__raiton_window", w)?
+    w
+}
+
+priv fn dom_refresh_doc_window(mut vm: Vm, doc_id: u64) -> () fails { JsError } {
+    // Child window objects inherit from the top-level global, so do not put
+    // indexed frame properties on the top-level object (it would leak through
+    // every child window's prototype chain).
+    if doc_id == dom_root_id(mut vm) {
+        return ()
+    }
+    let parent_win = dom_doc_window_of(mut vm, doc_id)?
+    let order = dom_shadow_preorder_ids(mut vm, doc_id)
+    let child_wins = Vec.new<Value>()
+    let i: u64 = 0
+    while i < order.len() {
+        let n = order[i]
+        if dom_node_kind_of(mut vm, n) == "element" {
+            match dom_tag_name_of(mut vm, n) {
+                Option.Some(t) => {
+                    let low = dom_ascii_lower_str(t)
+                    if low == "frame" || low == "iframe" {
+                        let ew = dom_wrap_node(mut vm, n)?
+                        if vm.rt.has_own_property(ew, "__raiton_frame_win")? {
+                            let w = vm.rt.get_property(ew, "__raiton_frame_win")?
+                            child_wins.push(w)
+                        }
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    let old_count: u64 = match vm.rt.get_property(parent_win, "__raiton_frame_count")? {
+        Value.Number(v) => v.to_u64(),
+        _ => 0,
+    }
+    let j: u64 = 0
+    while j < old_count {
+        let key = dom_u64_str(j)
+        let _: bool = vm.rt.delete_property(parent_win, key)?
+        j = j + 1
+    }
+    let k: u64 = 0
+    while k < child_wins.len() {
+        let key = dom_u64_str(k)
+        vm_define_hidden_prop(mut vm, parent_win, key, child_wins[k])?
+        k = k + 1
+    }
+    let count = Value.Number(child_wins.len().to_f64())
+    vm_define_hidden_prop(mut vm, parent_win, "length", count)?
+    vm_define_hidden_prop(mut vm, parent_win, "__raiton_frame_count", count)?
+}
+
+priv fn dom_frame_ensure_doc(mut vm: Vm, elem_wrapper: Value, id: u64) -> Value fails { JsError } {
+    let _ = id
+    if vm.rt.has_own_property(elem_wrapper, "__raiton_iframe_doc")? {
+        return vm.rt.get_property(elem_wrapper, "__raiton_iframe_doc")?
+    }
+    let doc_id = dom_op_create_html_doc(mut vm)?
+    let html = dom_op_create_element_for(mut vm, doc_id, "html")?
+    let head = dom_op_create_element_for(mut vm, doc_id, "head")?
+    let body = dom_op_create_element_for(mut vm, doc_id, "body")?
+    dom_op_append_raw(mut vm, doc_id, html)?
+    dom_op_append_raw(mut vm, html, head)?
+    dom_op_append_raw(mut vm, html, body)?
+    let wrapper = dom_wrap_node(mut vm, doc_id)?
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_browsing_doc", Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, elem_wrapper, "__raiton_iframe_doc", wrapper)?
+    wrapper
+}
+
+priv fn dom_frame_content_document(mut vm: Vm, this_val: Value, id: u64) -> Value fails { JsError } {
+    if !(dom_iframe_connected(mut vm, id)?) {
+        return Value.Null
+    }
+    dom_frame_ensure_doc(mut vm, this_val, id)?
+}
+
+priv fn dom_frame_ensure_window(mut vm: Vm, elem_wrapper: Value, id: u64) -> Value fails { JsError } {
+    if vm.rt.has_own_property(elem_wrapper, "__raiton_frame_win")? {
+        return vm.rt.get_property(elem_wrapper, "__raiton_frame_win")?
+    }
+    let doc = dom_frame_ensure_doc(mut vm, elem_wrapper, id)?
+    let w = if vm.rt.has_own_property(doc, "__raiton_window")? {
+        vm.rt.get_property(doc, "__raiton_window")?
+    } else {
+        let nw = dom_make_window_obj(mut vm, doc)?
+        vm_define_hidden_prop(mut vm, doc, "__raiton_window", nw)?
+        nw
+    }
+    vm_define_hidden_prop(mut vm, elem_wrapper, "__raiton_frame_win", w)?
+    w
+}
+
+priv fn dom_frame_content_window(mut vm: Vm, this_val: Value, id: u64) -> Value fails { JsError } {
+    if !(dom_iframe_connected(mut vm, id)?) {
+        return Value.Null
+    }
+    if vm.rt.has_own_property(this_val, "__raiton_frame_win")? {
+        return vm.rt.get_property(this_val, "__raiton_frame_win")?
+    }
+    Value.Null
+}
+
+priv fn dom_frame_post_connect(mut vm: Vm, id: u64) -> () fails { JsError } {
+    if !(dom_iframe_connected(mut vm, id)?) {
+        return ()
+    }
+    let ew = dom_wrap_node(mut vm, id)?
+    let _ = dom_frame_ensure_window(mut vm, ew, id)?
+    let owner_doc = dom_node_document_id(mut vm, id)
+    dom_refresh_doc_window(mut vm, owner_doc)?
+}
+
+priv fn dom_script_is_js_type(low: str) -> bool {
+    if low == "" { return true }
+    if low == "text/javascript" || low == "application/javascript" || low == "application/ecmascript" || low == "text/ecmascript" { return true }
+    if low == "application/x-javascript" || low == "text/jscript" || low == "text/livescript" { return true }
+    if low == "text/javascript1.0" || low == "text/javascript1.1" || low == "text/javascript1.2" || low == "text/javascript1.3" || low == "text/javascript1.4" || low == "text/javascript1.5" { return true }
+    false
+}
+
+priv fn dom_script_execute(mut vm: Vm, id: u64, wrapper: Value) -> () fails { JsError } {
+    if !(dom_iframe_connected(mut vm, id)?) {
+        return ()
+    }
+    if vm.rt.has_own_property(wrapper, "__raiton_script_started")? {
+        match vm.rt.get_property(wrapper, "__raiton_script_started")? {
+            Value.Boolean(true) => return (),
+            _ => {}
+        }
+    }
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_script_started", Value.Boolean(true))?
+    match dom_get_attribute_of(mut vm, id, "type") {
+        Option.Some(t) => {
+            let low = dom_ascii_lower_str(t)
+            if !dom_script_is_js_type(low) {
+                return ()
+            }
+        }
+        Option.None => {}
+    }
+    let src = dom_text_content_of(mut vm, id)
+    if src.len() == 0 {
+        return ()
+    }
+    let doc_id = dom_node_document_id(mut vm, id)
+    let env = dom_doc_window_of(mut vm, doc_id)?
+    let body = vm.rt.alloc_string(src)?
+    let args = Vec.new<Value>()
+    args.push(body)
+    let saved = vm.global
+    vm.global = env
+    let compiled: Result<Value, JsError> = try vm_function_ctor(mut vm, args)
+    let outcome: Result<Value, JsError> = Result.Err(JsError.Unsupported { feature: "script" })
+    match compiled {
+        Result.Ok(f) => {
+            let noargs = Vec.new<Value>()
+            outcome = try vm_call_sync(mut vm, f, env, noargs)
+        }
+        Result.Err(e) => {
+            outcome = Result.Err(e)
+        }
+    }
+    vm.global = saved
+    match outcome {
+        Result.Ok(_) => {}
+        Result.Err(_) => {}
+    }
+}
+
+priv fn dom_lifecycle_after_insert(mut vm: Vm, roots: Vec<u64>) -> () fails { JsError } {
+    let ri: u64 = 0
+    while ri < roots.len() {
+        let order = dom_shadow_preorder_ids(mut vm, roots[ri])
+        let oi: u64 = 0
+        while oi < order.len() {
+            let n = order[oi]
+            if dom_node_kind_of(mut vm, n) == "element" {
+                let connected = dom_iframe_connected(mut vm, n)?
+                if connected {
+                    match dom_get_attribute_of(mut vm, n, "nonce") {
+                        Option.Some(_) => dom_op_set_attribute(mut vm, n, "nonce", "")?,
+                        Option.None => {}
+                    }
+                    match dom_tag_name_of(mut vm, n) {
+                        Option.Some(t) => {
+                            let low = dom_ascii_lower_str(t)
+                            if low == "frame" || low == "iframe" {
+                                dom_frame_post_connect(mut vm, n)?
+                            } else if low == "script" {
+                                let sw = dom_wrap_node(mut vm, n)?
+                                dom_script_execute(mut vm, n, sw)?
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+            }
+            oi = oi + 1
+        }
+        ri = ri + 1
+    }
+}
+
+priv fn dom_lifecycle_after_remove(mut vm: Vm, parent: u64) -> () fails { JsError } {
+    let doc_id = dom_node_document_id(mut vm, parent)
+    dom_refresh_doc_window(mut vm, doc_id)?
+    ()
+}

@@ -164,7 +164,7 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         }
         return Value.Undefined
     }
-    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || iface == "HTMLFormElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLFormElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
         match dom_html_attr_get(mut vm, iface, name, this_val)? {
             Option.Some(v) => return v,
             Option.None => {}
@@ -679,7 +679,7 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         }
         return ()
     }
-    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLScriptElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || dom_form_iface(iface) {
         if dom_html_attr_set(mut vm, iface, name, this_val, args)? {
             return ()
         }

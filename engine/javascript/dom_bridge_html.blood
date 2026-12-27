@@ -343,7 +343,24 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
             return Option.Some(dom_iframe_content_document(mut vm, this_val, id)?)
         }
         if name == "contentWindow" {
-            return Option.Some(Value.Null)
+            return Option.Some(dom_frame_content_window(mut vm, this_val, id)?)
+        }
+        return Option.None
+    }
+    if iface == "HTMLFrameElement" {
+        if name == "contentWindow" {
+            return Option.Some(dom_frame_content_window(mut vm, this_val, id)?)
+        }
+        return Option.None
+    }
+    if iface == "HTMLScriptElement" {
+        if name == "text" {
+            let s = dom_text_content_of(mut vm, id)
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        if name == "type" {
+            let s = dom_html_attr_string(mut vm, id, "type")
+            return Option.Some(vm.rt.alloc_string(s)?)
         }
         return Option.None
     }
@@ -680,6 +697,27 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "required" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
             dom_html_set_bool(mut vm, id, "required", v)?
+            return true
+        }
+        return false
+    }
+    if iface == "HTMLScriptElement" {
+        if name == "type" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "type", s)?
+            return true
+        }
+        if name == "text" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_clear_children(mut vm, id)?
+            if s.len() > 0 {
+                let doc = match dom_owner_id(mut vm, id) {
+                    Option.Some(o) => o,
+                    Option.None => dom_root_id(mut vm),
+                }
+                let tid = dom_op_create_text_for(mut vm, doc, s)?
+                dom_op_insert_before(mut vm, id, tid, Option.None)?
+            }
             return true
         }
         return false

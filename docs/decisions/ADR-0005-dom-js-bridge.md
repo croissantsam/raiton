@@ -629,6 +629,17 @@ circularly.
     `engine/dom/form_owner.blood`. Baseline 2954 PASS, 76 FAIL, 715 TIMEOUT
     (floor 2954), total tests 358. Limits: no getBoundingClientRect/layout
     API, no Window named collections/frames, select state kept on wrappers.
+    Slice 44 adds post-connection lifecycle handling in
+    `dom_bridge_lifecycle.blood`: scripts run once in shadow-including tree
+    order after DOM insertion completes (with script `text`/`type` support),
+    connected frame/iframe elements get lightweight child window objects with
+    documents and refreshed `length`/indexed child frames, and ordinary
+    insertion clears `nonce` attributes while `moveBefore` keeps them.
+    Baseline 2971 PASS, 59 FAIL, 715 TIMEOUT (floor 2971), total tests 360.
+    Limits: child windows share top-level constructors instead of separate
+    realms, top-level window frame indexing is absent, external script
+    loading/navigation/error reporting are absent, and only bridge DOM
+    insertions execute scripts.
 
 ## Consequences
 

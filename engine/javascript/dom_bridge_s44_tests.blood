@@ -1,0 +1,16 @@
+namespace raiton.javascript
+
+// M4d slice 44 inline tests: post-connection script order, frame/iframe child
+// windows, shadow-tree post-connection, and insertion nonce clearing.
+
+test "dom bridge post-connection script order and nonce clearing" {
+    let js = "let out = []; window.iframe = document.createElement('iframe'); let script = document.createElement('script'); script.text = 'window.state = window.iframe.contentWindow ? \"yes\" : \"no\"'; let div = document.createElement('div'); div.appendChild(window.iframe); div.appendChild(script); document.body.appendChild(div); out.push(window.state); out.push(window.iframe.contentWindow !== null); let d = document.createElement('div'); document.body.appendChild(d); d.setAttribute('nonce', 'abc'); let host = document.createElement('section'); document.body.appendChild(host); host.moveBefore(d, null); out.push(d.getAttribute('nonce')); host.insertBefore(d, null); out.push(d.getAttribute('nonce')); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "yes|true|abc|"
+}
+
+test "dom bridge frame windows, shadow scripts and disconnected documents" {
+    let js = "let out = []; let outer = document.createElement('iframe'); document.body.appendChild(outer); let win = outer.contentWindow; let doc = outer.contentDocument; out.push(win !== null && doc !== null); let fs = doc.createElement('frameset'); let f = doc.createElement('frame'); let i = doc.createElement('iframe'); let s = doc.createElement('script'); s.textContent = 'window.ran = window.length'; doc.body.replaceWith(fs); let frag = doc.createDocumentFragment(); frag.append(f, i, s); fs.append(frag); out.push(win.length); out.push(win[0] === f.contentWindow); out.push(win[1] === i.contentWindow); out.push(win.ran); f.remove(); out.push(win.length); out.push(win[0] === i.contentWindow); out.push(1 in win); fs.remove(); out.push(win.length); out.push(0 in win); let shadowHost = document.createElement('div'); let root = shadowHost.attachShadow({mode: 'closed'}); let shScript = document.createElement('script'); window.counter = 0; shScript.text = 'window.counter++'; root.append(shScript); out.push(window.counter); document.body.appendChild(shadowHost); out.push(window.counter); let plain = document.implementation.createHTMLDocument(''); let pf = plain.createElement('iframe'); plain.body.appendChild(pf); out.push(pf.contentWindow === null); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|2|true|true|2|1|true|false|0|false|0|1|true"
+}

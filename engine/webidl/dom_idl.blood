@@ -618,7 +618,9 @@ interface HTMLFormElement : HTMLElement {
   readonly attribute HTMLCollection elements;
   boolean checkValidity();
 };
-interface HTMLFrameElement : HTMLElement {};
+interface HTMLFrameElement : HTMLElement {
+  readonly attribute any contentWindow;
+};
 interface HTMLFrameSetElement : HTMLElement {};
 interface HTMLHeadingElement : HTMLElement {};
 interface HTMLHeadElement : HTMLElement {};
@@ -665,7 +667,10 @@ interface HTMLParamElement : HTMLElement {};
 interface HTMLPreElement : HTMLElement {};
 interface HTMLProgressElement : HTMLElement {};
 interface HTMLQuoteElement : HTMLElement {};
-interface HTMLScriptElement : HTMLElement {};
+interface HTMLScriptElement : HTMLElement {
+  attribute DOMString text;
+  attribute DOMString type;
+};
 interface HTMLSelectElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
   readonly attribute unsigned long length;

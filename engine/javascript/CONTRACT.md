@@ -1732,6 +1732,21 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   715 TIMEOUT, floor 2954; total tests 358. Limits: no
   getBoundingClientRect/layout API, Window named collections/frames absent,
   select state kept on wrappers.
+- Post-connection lifecycle and frame windows (slice 44, new
+  `dom_bridge_lifecycle.blood`, `dom_bridge_s44_tests.blood`): insertion
+  hooks in `dom_bridge.blood`/`dom_bridge_nodes.blood` run shadow-including
+  post-connection steps in inserted tree order. Script elements execute once
+  when connected to a browsing-context document via `HTMLScriptElement.text`
+  (and skip non-JavaScript `type` values); connected `frame`/`iframe`
+  elements get lightweight child window objects with their own document,
+  inherited top-level globals, and parent-window `length`/indexed child
+  windows refreshed on post-connection and removal. Ordinary insertion
+  clears element `nonce` attributes; `moveBefore` preserves them. Upstream
+  `dom/nodes` baseline 2971 PASS, 59 FAIL, 715 TIMEOUT, floor 2971; total
+  tests 360. Limits: child windows share top-level constructors (not true
+  separate realms), top-level window frame indexing is not populated,
+  external scripts/navigation/script error reporting are absent, and only
+  bridge DOM insertions execute scripts.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
