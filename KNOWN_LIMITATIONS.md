@@ -728,6 +728,21 @@ Missing, documented simplifications:
   `URLSearchParams` constructor ignores arbitrary iterables and `FormData`;
   `keys`/`values`/`entries` return snapshot array iterators; `sort`
   compares UTF-8 bytes rather than UTF-16 code units.
+  M4d slice 54 adds `Blob` (constructor over text/Blob parts, `size`,
+  `type`, `slice`, `text()` returning a Promise), `URL.createObjectURL`/
+  `URL.revokeObjectURL`, reflected `HTMLIFrameElement.src`/`srcdoc`,
+  and blob URL iframe loading (`dom_bridge_blob.blood`,
+  `dom_bridge_s54_tests.blood`): a connected iframe whose `src` is a live
+  blob URL gets the blob text written into its document, gets that blob
+  URL as its document URL, and dispatches a synchronous `load` event.
+  `Document-cloneNode-base-url.window.js` now passes 11/11 (targeted
+  run); baseline floor updated to 2998 PASS, 32 FAIL, 715 TIMEOUT
+  (the full `dom/nodes` suite was not rerun in this change); total tests
+  393. Limits: Blob content is UTF-8 text only (no `File`, typed-array/
+  BufferSource parts, or `arrayBuffer()`); iframe `srcdoc` is stored but
+  not loaded, no network iframe navigation, and `load` fires only for
+  blob URLs; `revokeObjectURL` only prevents future loads of that URL;
+  object URL entries are kept in memory on the global object.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

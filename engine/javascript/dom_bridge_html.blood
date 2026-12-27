@@ -351,6 +351,10 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         if name == "contentWindow" {
             return Option.Some(dom_frame_content_window(mut vm, this_val, id)?)
         }
+        if name == "src" || name == "srcdoc" {
+            let s = dom_html_attr_string(mut vm, id, name)
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
         return Option.None
     }
     if iface == "HTMLFrameElement" {
@@ -747,6 +751,19 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "content" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, "content", s)?
+            return true
+        }
+        return false
+    }
+    if iface == "HTMLIFrameElement" {
+        if name == "src" || name == "srcdoc" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, name, s)?
+            if name == "src" {
+                if dom_iframe_connected(mut vm, id)? {
+                    dom_blob_load_iframe(mut vm, id)?
+                }
+            }
             return true
         }
         return false

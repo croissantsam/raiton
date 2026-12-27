@@ -1837,6 +1837,17 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   `String(url)` returns `[object Object]`; simplified scheme-transition and
   host-validation rules; URLSearchParams ignores arbitrary iterables and
   keys/values/entries return snapshot array iterators.
+- Blob and object URLs (slice 54, new `dom_bridge_blob.blood`,
+  `dom_bridge_s54_tests.blood`): `Blob` (text/Blob parts, size, type,
+  slice, text), `URL.createObjectURL`/`URL.revokeObjectURL`, reflected
+  `HTMLIFrameElement.src`/`srcdoc`, and blob URL iframe loading that
+  writes the blob text into the child document, sets its URL, and fires
+  a synchronous `load` event. `Document-cloneNode-base-url.window.js`
+  passes 11/11 (targeted); baseline floor 2998 PASS, 32 FAIL, 715
+  TIMEOUT (full suite not rerun); total tests 393. Limits: Blob is
+  UTF-8 text only (no File/BufferSource/arrayBuffer), no srcdoc loading
+  or network iframe navigation, revokeObjectURL only prevents future
+  loads, object URL map lives in memory on the global object.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

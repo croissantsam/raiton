@@ -1,0 +1,33 @@
+namespace raiton.javascript
+
+// M4d slice 54 inline tests: Blob, object URLs and blob: iframe loading.
+
+test "dom bridge Blob constructor and properties" {
+    let js = "let b = new Blob(['ab', 'cd'], {type: 'Text/HTML'}); let out = []; out.push(b.size); out.push(b.type); out.push(b instanceof Blob); let e = new Blob(); out.push(e.size); out.push(e.type === ''); let fromBlob = new Blob([b, 'ef']); out.push(fromBlob.size); let u = new Blob(['abc']); out.push(u.type === ''); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "4|text/html|true|0|true|6|true"
+}
+
+test "dom bridge Blob slice and text" {
+    let js = "let b = new Blob(['hello', ' world']); let s = b.slice(0, 5); let out = []; out.push(s.size); out.push(s.type === ''); let t = b.slice(-5); out.push(t.size); let c = b.slice(0, 2, 'TEXT/PLAIN'); out.push(c.type); out.push(b.slice(3, 1).size); out.push(b.text() instanceof Promise); out.push(typeof b.slice); out.push(b.slice.length); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "5|true|5|text/plain|0|true|function|0"
+}
+
+test "dom bridge URL createObjectURL and revokeObjectURL" {
+    let js = "let b = new Blob(['<!doctype html>'], {type: 'text/html'}); let u = URL.createObjectURL(b); let out = []; out.push(u.indexOf('blob:') === 0); out.push(URL.createObjectURL(b) === u); let errs = []; try { URL.createObjectURL({}); } catch (e) { errs.push(e.name); } try { URL.createObjectURL(); } catch (e) { errs.push(e.name); } out.push(errs.join(',')); URL.revokeObjectURL(u); out.push(typeof URL.revokeObjectURL); out.push(URL.createObjectURL.length); out.push(URL.revokeObjectURL.length); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|false|TypeError,TypeError|function|1|1"
+}
+
+test "dom bridge blob iframe loads document and fires load" {
+    let js = "let out = []; let loaded = false; let blobURL = URL.createObjectURL(new Blob(['<!doctype html><base href=\"sub/\">'], {type: 'text/html'})); let iframe = document.createElement('iframe'); iframe.src = blobURL; out.push(iframe.getAttribute('src')); iframe.onload = function(e) { loaded = true; let doc = iframe.contentDocument; out.push(doc.URL); out.push(doc.baseURI); out.push(doc.cloneNode(false).baseURI); out.push(doc.documentURI); out.push(e.target === iframe); }; document.body.appendChild(iframe); out.push(loaded); out.push(iframe.contentDocument.URL); document.body.removeChild(iframe); document.body.appendChild(iframe); out.push(loaded); URL.revokeObjectURL(blobURL); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "blob:null/00000000-0000-4000-8000-000000000001|blob:null/00000000-0000-4000-8000-000000000001|blob:null/00000000-0000-4000-8000-000000000001|blob:null/00000000-0000-4000-8000-000000000001|blob:null/00000000-0000-4000-8000-000000000001|true|true|blob:null/00000000-0000-4000-8000-000000000001|true"
+}
+
+test "dom bridge blob iframe loads after connected src assignment" {
+    let js = "let out = []; let iframe = document.createElement('iframe'); document.body.appendChild(iframe); out.push(iframe.contentDocument.URL); let blobURL = URL.createObjectURL(new Blob(['<p id=\"x\">hi</p>'], {type: 'text/html'})); iframe.onload = function() { out.push('loaded'); }; iframe.src = blobURL; out.push(iframe.contentDocument.URL === blobURL); out.push(iframe.contentDocument.getElementById('x').textContent); out.push(out.indexOf('loaded') >= 0); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "about:blank|loaded|true|hi|true"
+}

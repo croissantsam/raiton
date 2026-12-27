@@ -353,7 +353,22 @@ priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () f
         }
     }
     match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            if dom_ascii_lower_str(name) == "src" {
+                match dom_tag_name_of(mut vm, el) {
+                    Option.Some(t) => {
+                        let low = dom_ascii_lower_str(t)
+                        if low == "iframe" || low == "frame" {
+                            if dom_iframe_connected(mut vm, el)? {
+                                dom_blob_load_iframe(mut vm, el)?
+                            }
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }
@@ -770,6 +785,7 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     dom_init_style_globals(mut vm)?
     dom_init_window_open_globals(mut vm)?
     dom_init_url_globals(mut vm)?
+    dom_init_blob_globals(mut vm)?
     dom_init_unscopables(mut vm)?
 
     let root = dom_root_id(mut vm)

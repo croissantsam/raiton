@@ -702,6 +702,14 @@ circularly.
     `String(url)` returns `[object Object]`; simplified scheme-transition
     and host-validation rules; URLSearchParams ignores arbitrary iterables
     and returns snapshot array iterators for keys/values/entries.
+    Slice 54 adds Blob (text/Blob parts, size/type/slice/text),
+    URL.createObjectURL/revokeObjectURL, reflected HTMLIFrameElement
+    src/srcdoc, and blob URL iframe loading with a synchronous load event
+    (`dom_bridge_blob.blood`). Document-cloneNode-base-url.window.js
+    11/11 PASS (targeted); baseline floor 2998 PASS, 32 FAIL, 715 TIMEOUT
+    (full suite not rerun); total tests 393. Limits: text-only Blob (no
+    File/BufferSource/arrayBuffer), no srcdoc loading or network iframe
+    navigation, revoke only stops future loads.
 
 ## Consequences
 

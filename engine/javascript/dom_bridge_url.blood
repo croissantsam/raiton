@@ -77,6 +77,12 @@ priv fn dom_url_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
 
 priv fn dom_url_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let _ = this_val
+    if name == "createObjectURL" {
+        return dom_blob_create_object_url(mut vm, args)?
+    }
+    if name == "revokeObjectURL" {
+        return dom_blob_revoke_object_url(mut vm, args)?
+    }
     if name == "canParse" {
         match dom_url_parse_args(mut vm, args)? {
             Option.Some(_) => return Value.Boolean(true),

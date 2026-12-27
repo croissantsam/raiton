@@ -641,6 +641,8 @@ interface HTMLHeadElement : HTMLElement {};
 interface HTMLHRElement : HTMLElement {};
 interface HTMLHtmlElement : HTMLElement {};
 interface HTMLIFrameElement : HTMLElement {
+  attribute DOMString src;
+  attribute DOMString srcdoc;
   readonly attribute Document? contentDocument;
   readonly attribute any contentWindow;
 };
