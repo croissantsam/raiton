@@ -755,13 +755,23 @@ Missing, documented simplifications:
   run); full `dom/nodes` suite rerun: baseline 3032 PASS, 119 FAIL,
   712 TIMEOUT (floor 3032 — async arrows unblocked 118 more tests, 34
   of them passing); total tests 398. Limits: `async`/`await` is synchronous only —
-  `await` on a pending Promise throws a TypeError (no suspension), no
-  `async function` declarations/expressions, no async generators or
-  `for await`; throws inside an async arrow propagate synchronously
-  instead of rejecting the returned Promise; `await` is lexed as an
-  operator everywhere; iframe `load`
+  `await` on a pending Promise throws a TypeError (no suspension);
+  `await` is lexed as an operator everywhere; iframe `load`
   is synchronous and still fires only for `srcdoc`, `about:blank` and blob
   URLs, with no network navigation.
+  M4d slice 56 adds `async function` declarations and expressions
+  (`Stmt.AsyncFunctionDeclaration`, `Expr.AsyncFunction` and pattern
+  variants) with kind `async-function` chunks, and `Instr.PromiseReject`:
+  throws inside async functions and async arrows are caught by an
+  implicit chunk try/catch and return a rejected Promise, and
+  `await` on a rejected Promise propagates the rejection. New
+  `dom_bridge_s56_tests.blood`; full `dom/nodes` baseline 3033 PASS,
+  133 FAIL, 713 TIMEOUT (floor 3033 — async function syntax unblocked 16
+  more tests, 1 more pass); total tests 403. Limits: `await`/promise
+  settlement is still synchronous only (`await` on a pending Promise
+  throws TypeError, no suspension); no async generators, `for await`,
+  or top-level-await rules; `.then` callbacks still run only at microtask
+  checkpoints.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

@@ -1849,6 +1849,26 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 56 — async functions and rejected promises (2026-12-27):
+- AST/parser (`ast.blood`, `parser.blood`): `Stmt.AsyncFunctionDeclaration`,
+  `Stmt.AsyncFunctionDeclarationPattern`, `Expr.AsyncFunction`,
+  `Expr.AsyncFunctionPattern`; `async function` declarations and
+  expressions parse when `async` is followed by `function` without a line
+  terminator (`peek_word` lookahead helper).
+- Bytecode (`bytecode.blood`): new `Instr.PromiseReject`; async function
+  chunks use kind `async-function`; `comp_function_chunk_params` and
+  `comp_async_arrow_chunk_params` wrap the body in an implicit
+  `PushCatch`/`PopCatch` pair and emit `PromiseResolve` on normal
+  completion and `PromiseReject` on the catch path, so throws inside
+  async functions/arrows return a rejected Promise instead of throwing
+  synchronously; `Stmt.Return` wraps return values with `PromiseResolve`
+  for kinds `async-arrow` and `async-function`.
+- VM (`vm.blood`): `Instr.PromiseReject` creates a rejected Promise;
+  `async-function` functions are not constructible and have no
+  `prototype` property.
+- Tests: new `dom_bridge_s56_tests.blood`; total tests 403; full
+  `dom/nodes` baseline 3033 PASS/133 FAIL/713 TIMEOUT, floor 3033.
+
 M4d slice 55 — iframe srcdoc/about:blank loading and async arrows (2026-12-27):
 - DOM host (`engine/dom/base_url.blood`, `dom.blood`, `clone.blood`):
   `Document.fallback_base_url`/`set_fallback_base_url` store a document's

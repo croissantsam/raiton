@@ -869,6 +869,7 @@ priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } 
     let env = vm_current_env(vm)
     let this_now = vm_current_this(vm)
     let is_arrow_fn = kind == "arrow" || kind == "async-arrow"
+    let is_async_fn = kind == "async-function"
     let captured = if is_arrow_fn {
         this_now
     } else {
@@ -877,7 +878,7 @@ priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } 
     let f = vm.rt.alloc_function()?
     vm.rt.install_function(f, chunk_idx, env, captured)?
     vm.rt.set_prototype(f, vm.function_proto)?
-    if !is_arrow_fn {
+    if !is_arrow_fn && !is_async_fn {
         let proto = vm.rt.alloc_object()?
         vm.rt.set_prototype(proto, vm.object_proto)?
         vm.rt.set_property(f, "prototype", proto)?
@@ -5666,7 +5667,7 @@ priv fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () f
             fail .Unsupported { feature: "bad function chunk" }
         }
         let kind = vm.bc.chunks[code_idx].kind.clone()
-        if kind == "arrow" || kind == "async-arrow" {
+        if kind == "arrow" || kind == "async-arrow" || kind == "async-function" {
             fail .TypeError
         }
     }
@@ -8493,7 +8494,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                     fail .Unsupported { feature: "bad function chunk" }
                 }
                 let kind = vm.bc.chunks[code_idx].kind.clone()
-                if kind == "arrow" || kind == "async-arrow" {
+                if kind == "arrow" || kind == "async-arrow" || kind == "async-function" {
                     fail .TypeError
                 }
             }
@@ -8749,6 +8750,12 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         Instr.PromiseResolve => {
             let v = vm_pop(mut vm)
             let p = vm_promise_resolve_value(mut vm, v)?
+            vm.stack.push(p)
+        }
+        Instr.PromiseReject => {
+            let v = vm_pop(mut vm)
+            let p = vm_promise_new(mut vm)?
+            vm_promise_reject_internal(mut vm, p, v)?
             vm.stack.push(p)
         }
         Instr.Return => {

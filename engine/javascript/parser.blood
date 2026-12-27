@@ -149,6 +149,17 @@ priv fn peek_starts_binding(mut p: Parser) -> bool fails { JsError } {
     }
 }
 
+priv fn peek_word(mut p: Parser, s: str) -> bool fails { JsError } {
+    ensure_peek(mut p)?
+    if p.peeked.is_empty() {
+        return false
+    }
+    match p.peeked[0].kind() {
+        TokenKind.Identifier(n) => n == s,
+        _ => false,
+    }
+}
+
 priv fn peek_lt_before(mut p: Parser) -> bool fails { JsError } {
     ensure_peek(mut p)?
     if p.peeked.is_empty() {
@@ -455,7 +466,15 @@ priv fn parse_statement_inner(mut p: Parser) -> Stmt fails { JsError } {
                 }
             }
             if name == "function" {
-                return parse_function_declaration(mut p)?
+                return parse_function_declaration(mut p, false)?
+            }
+            if name == "async" {
+                if peek_word(mut p, "function")? {
+                    if !peek_lt_before(mut p)? {
+                        advance(mut p, true)?
+                        return parse_function_declaration(mut p, true)?
+                    }
+                }
             }
             if name == "if" {
                 return parse_if_statement(mut p)?
@@ -828,19 +847,27 @@ priv fn parse_switch_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.Switch { discriminant: discr, cases: cases }
 }
 
-priv fn parse_function_declaration(mut p: Parser) -> Stmt fails { JsError } {
+priv fn parse_function_declaration(mut p: Parser, is_async: bool) -> Stmt fails { JsError } {
     advance(mut p, false)?
     let name = required_binding_name(p.cur)?
     advance(mut p, false)?
     let plist = parse_param_list(mut p)?
     let body = parse_block_body(mut p, true)?
     match params_to_simple(plist) {
-        Option.Some(simple) => Stmt.FunctionDeclaration { name: name, params: simple, body: body },
-        Option.None => Stmt.FunctionDeclarationPattern { name: name, params: plist, body: body },
+        Option.Some(simple) => if is_async {
+            Stmt.AsyncFunctionDeclaration { name: name, params: simple, body: body }
+        } else {
+            Stmt.FunctionDeclaration { name: name, params: simple, body: body }
+        },
+        Option.None => if is_async {
+            Stmt.AsyncFunctionDeclarationPattern { name: name, params: plist, body: body }
+        } else {
+            Stmt.FunctionDeclarationPattern { name: name, params: plist, body: body }
+        },
     }
 }
 
-priv fn parse_function_expression(mut p: Parser) -> Expr fails { JsError } {
+priv fn parse_function_expression(mut p: Parser, is_async: bool) -> Expr fails { JsError } {
     advance(mut p, false)?
     let name: Option<str> = match p.cur.kind() {
         TokenKind.Identifier(n) => {
@@ -856,8 +883,16 @@ priv fn parse_function_expression(mut p: Parser) -> Expr fails { JsError } {
     let plist = parse_param_list(mut p)?
     let body = parse_block_body(mut p, false)?
     match params_to_simple(plist) {
-        Option.Some(simple) => Expr.Function { name: name, params: simple, body: body },
-        Option.None => Expr.FunctionPattern { name: name, params: plist, body: body },
+        Option.Some(simple) => if is_async {
+            Expr.AsyncFunction { name: name, params: simple, body: body }
+        } else {
+            Expr.Function { name: name, params: simple, body: body }
+        },
+        Option.None => if is_async {
+            Expr.AsyncFunctionPattern { name: name, params: plist, body: body }
+        } else {
+            Expr.FunctionPattern { name: name, params: plist, body: body }
+        },
     }
 }
 
@@ -1309,6 +1344,12 @@ priv fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
 
 priv fn parse_identifier_primary(mut p: Parser, name: str, allow_in: bool) -> Expr fails { JsError } {
     if name == "async" {
+        if peek_word(mut p, "function")? {
+            if !peek_lt_before(mut p)? {
+                advance(mut p, false)?
+                return parse_function_expression(mut p, true)?
+            }
+        }
         if peek_is_punct(mut p, "(")? {
             advance(mut p, false)?
             let arrow = parse_paren_or_arrow(mut p, allow_in)?
@@ -1371,7 +1412,7 @@ priv fn parse_identifier_primary(mut p: Parser, name: str, allow_in: bool) -> Ex
         return Expr.This
     }
     if name == "function" {
-        return parse_function_expression(mut p)?
+        return parse_function_expression(mut p, false)?
     }
     if is_keyword(name) {
         syntax_at(p.cur)?

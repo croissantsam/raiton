@@ -722,8 +722,15 @@ circularly.
     promises and rejects pending ones (no suspension).
     Document-cloneNode-srcdoc-base-url and
     Document-cloneNode-about-base-url-relative pass 4/4 each (targeted).
-    Limits: pending-promise await throws, no async function declarations,
-    no network iframe navigation.
+    Limits: pending-promise await throws, no network iframe navigation.
+- M4d slice 56 (async functions and rejected promises):
+    `async function` declarations/expressions compile to kind
+    `async-function` chunks; implicit chunk try/catch lowers throws inside
+    async functions and arrows to `Instr.PromiseReject`, and rejected
+    `await` propagates. Full `dom/nodes` baseline 3033 PASS/133 FAIL/
+    713 TIMEOUT, floor 3033, total tests 403. Limits: synchronous promise
+    settlement only (pending Promise await throws TypeError), no async
+    generators/`for await`, `.then` callbacks run only at checkpoints.
 
 ## Consequences
 
