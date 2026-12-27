@@ -128,6 +128,18 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "MutationObserver" {
         return dom_mo_method_call(mut vm, name, this_val, args)?
     }
+    if iface == "TreeWalker" {
+        return dom_tw_method_call(mut vm, name, this_val, args)?
+    }
+    if iface == "FormData" {
+        return dom_formdata_method(mut vm, name, this_val, args)?
+    }
+    if iface == "HTMLFormElement" && name == "checkValidity" {
+        return dom_form_check_validity(mut vm, this_val)?
+    }
+    if iface == "Document" && name == "createTreeWalker" {
+        return dom_create_tree_walker_method(mut vm, this_val, args)?
+    }
     if iface == "NodeList" || iface == "HTMLCollection" {
         return dom_collection_method_call(mut vm, iface, name, this_val, args)?
     }

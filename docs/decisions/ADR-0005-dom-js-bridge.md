@@ -574,6 +574,24 @@ circularly.
     scope/:invalid failures, and the two tampered NodeList indexOf stress
     tests hit the VM heap limit inside a harness `.call()` callback
     (ERROR).
+    Slice 39 adds small DOM conformance gaps
+    (`dom_bridge_tree_walker.blood`, `dom_bridge_formdata.blood`): the
+    ID concept ignores namespaced `id` attributes while `getAttribute`
+    keeps qualified-name matching; `Element.closest` matches inclusive
+    ancestors with the context element as explicit `:scope` and
+    `:invalid`/`:valid` cover required controls and invalid
+    fieldsets/forms; `TreeWalker`/`createTreeWalker` support fields and
+    all seven traversal methods with accept/reject/skip filtering;
+    `FormData` and form `elements`/`checkValidity` are added;
+    `Document.defaultView`, iframe `contentWindow`/`contentDocument`
+    browsing-context checks, and null body proxied handler placeholders
+    are added. Baseline is 2896 PASS, 132 FAIL, 715 TIMEOUT (floor
+    2896), total tests 347. Limits: Blood strings are scalar-only, so
+    lone surrogate escapes become U+FFFD and the six
+    `CharacterData-surrogates` tests remain failing; NodeFilter is not a
+    global interface; FormData has no files/Blob/iterators;
+    checkValidity is required-only; `namespaced-attribute-mutations.html`
+    keeps a JS syntax error.
 
 ## Consequences
 

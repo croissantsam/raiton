@@ -1,0 +1,354 @@
+namespace raiton.javascript
+
+// DOM bridge: TreeWalker and Document.createTreeWalker (WHATWG DOM
+// §6.1, M4d slice 39). Supports root/whatToShow/filter/currentNode and
+// parentNode/firstChild/lastChild/previousSibling/nextSibling/
+// previousNode/nextNode with accept/reject/skip filtering. NodeFilter
+// is not exposed as a global interface (KNOWN_LIMITATIONS.md).
+
+priv const TW_ROOT: str = "__raiton_tw_root"
+priv const TW_CURRENT: str = "__raiton_tw_current"
+priv const TW_WHAT: str = "__raiton_tw_what"
+priv const TW_FILTER: str = "__raiton_tw_filter"
+
+priv fn dom_tw_node_bit(kind: str) -> u64 {
+    if kind == "element" {
+        1
+    } else if kind == "attr" {
+        2
+    } else if kind == "text" {
+        4
+    } else if kind == "cdatasection" {
+        8
+    } else if kind == "processinginstruction" {
+        64
+    } else if kind == "comment" {
+        128
+    } else if kind == "document" {
+        256
+    } else if kind == "doctype" {
+        512
+    } else if kind == "documentfragment" {
+        1024
+    } else {
+        0
+    }
+}
+
+priv fn dom_tw_root_of(mut vm: Vm, tw: Value) -> u64 fails { JsError } {
+    match vm.rt.get_property(tw, TW_ROOT)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_tw_current_of(mut vm: Vm, tw: Value) -> u64 fails { JsError } {
+    match vm.rt.get_property(tw, TW_CURRENT)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+// Returns 0 = reject, 1 = accept, 2 = skip.
+priv fn dom_tw_accept(mut vm: Vm, tw: Value, node_id: u64) -> u64 fails { JsError } {
+    let what = match vm.rt.get_property(tw, TW_WHAT)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 4294967295,
+    }
+    let kind = dom_node_kind_of(mut vm, node_id)
+    let bit = dom_tw_node_bit(kind)
+    if bit == 0 || (what & bit) == 0 {
+        return 0
+    }
+    let filter = vm.rt.get_property(tw, TW_FILTER)?
+    let has_filter = match filter {
+        Value.Null | Value.Undefined => false,
+        _ => true,
+    }
+    if !has_filter {
+        return 1
+    }
+    let wrapper = dom_wrap_node(mut vm, node_id)?
+    let cargs = Vec.new<Value>()
+    cargs.push(wrapper)
+    let res: Value = if vm_is_callable(filter) {
+        vm_call_sync(mut vm, filter, Value.Undefined, cargs)?
+    } else {
+        let accept_fn = vm_get_property(mut vm, filter, vm.rt.alloc_string("acceptNode")?)?
+        if !vm_is_callable(accept_fn) {
+            let ex = dom_type_error(mut vm, "Filter has no acceptNode.")?
+            fail .Thrown { value: ex }
+        }
+        vm_call_sync(mut vm, accept_fn, filter, cargs)?
+    }
+    let num = vm_to_number(vm, res)?
+    if num == 1.0 {
+        1
+    } else if num == 3.0 {
+        2
+    } else {
+        0
+    }
+}
+
+priv fn dom_tw_is_descendant(mut vm: Vm, node: u64, anc: u64) -> bool {
+    let cur: Option<u64> = dom_parent_of(mut vm, node)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(p) => {
+                if p == anc {
+                    return true
+                }
+                cur = dom_parent_of(mut vm, p)
+            }
+            Option.None => return false,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_tw_index_of(order: Vec<u64>, node: u64) -> Option<u64> {
+    let i: u64 = 0
+    while i < order.len() {
+        if order[i] == node {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn dom_tw_set_current(mut vm: Vm, tw: Value, node: u64) -> Value fails { JsError } {
+    vm_hidden_set(mut vm, tw, TW_CURRENT, Value.Number(node.to_f64()))?
+    dom_wrap_node(mut vm, node)?
+}
+
+priv fn dom_tw_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let _ = args
+    if !vm_is_object_like(this_val) || !vm.rt.has_own_property(this_val, TW_ROOT)? {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    let root = dom_tw_root_of(mut vm, this_val)?
+    let cur = dom_tw_current_of(mut vm, this_val)?
+    if cur < 1 && cur >= 0 && dom_node_kind_of(mut vm, cur) == "" {
+        return Value.Null
+    }
+    if name == "parentNode" {
+        let n = cur
+        let guard: u64 = 0
+        while n != root && guard < 1000000 {
+            match dom_parent_of(mut vm, n) {
+                Option.Some(p) => {
+                    if dom_tw_accept(mut vm, this_val, p)? == 1 {
+                        return dom_tw_set_current(mut vm, this_val, p)?
+                    }
+                    n = p
+                }
+                Option.None => break,
+            }
+            guard = guard + 1
+        }
+        return Value.Null
+    }
+    let order = dom_preorder_of(mut vm, root)
+    let ci: u64 = match dom_tw_index_of(order, cur) {
+        Option.Some(i) => i,
+        Option.None => return Value.Null,
+    }
+    if name == "firstChild" {
+        let k = ci + 1
+        while k < order.len() {
+            let cand = order[k]
+            if !dom_tw_is_descendant(mut vm, cand, cur) {
+                break
+            }
+            let st = dom_tw_accept(mut vm, this_val, cand)?
+            if st == 1 {
+                return dom_tw_set_current(mut vm, this_val, cand)?
+            }
+            if st == 2 {
+                let mut_k = k + 1
+                while mut_k < order.len() && dom_tw_is_descendant(mut vm, order[mut_k], cand) {
+                    mut_k = mut_k + 1
+                }
+                k = mut_k
+            } else {
+                k = k + 1
+            }
+        }
+        return Value.Null
+    }
+    if name == "lastChild" {
+        let mut_k = order.len()
+        while mut_k > ci + 1 {
+            mut_k = mut_k - 1
+            let cand = order[mut_k]
+            if !dom_tw_is_descendant(mut vm, cand, cur) {
+                continue
+            }
+            let st = dom_tw_accept(mut vm, this_val, cand)?
+            if st == 1 {
+                return dom_tw_set_current(mut vm, this_val, cand)?
+            }
+            if st == 2 {
+                while mut_k > ci + 1 && dom_tw_is_descendant(mut vm, order[mut_k - 1], cand) {
+                    mut_k = mut_k - 1
+                }
+            }
+        }
+        return Value.Null
+    }
+    if name == "nextSibling" || name == "previousSibling" {
+        let parent = match dom_parent_of(mut vm, cur) {
+            Option.Some(p) => p,
+            Option.None => return Value.Null,
+        }
+        let sibs = dom_children_of(mut vm, parent)
+        let mut_i: Option<u64> = Option.None
+        let j: u64 = 0
+        while j < sibs.len() {
+            if sibs[j] == cur {
+                mut_i = Option.Some(j)
+            }
+            j = j + 1
+        }
+        let si = match mut_i {
+            Option.Some(v) => v,
+            Option.None => return Value.Null,
+        }
+        if name == "nextSibling" {
+            let k = si + 1
+            while k < sibs.len() {
+                let cand = sibs[k]
+                if dom_tw_accept(mut vm, this_val, cand)? == 1 {
+                    return dom_tw_set_current(mut vm, this_val, cand)?
+                }
+                k = k + 1
+            }
+            return Value.Null
+        }
+        let mut_k = si
+        while mut_k > 0 {
+            mut_k = mut_k - 1
+            let cand = sibs[mut_k]
+            if dom_tw_accept(mut vm, this_val, cand)? == 1 {
+                return dom_tw_set_current(mut vm, this_val, cand)?
+            }
+        }
+        return Value.Null
+    }
+    if name == "nextNode" {
+        let mut_k = ci + 1
+        while mut_k < order.len() {
+            let cand = order[mut_k]
+            let st = dom_tw_accept(mut vm, this_val, cand)?
+            if st == 1 {
+                return dom_tw_set_current(mut vm, this_val, cand)?
+            }
+            if st == 2 {
+                mut_k = mut_k + 1
+                while mut_k < order.len() && dom_tw_is_descendant(mut vm, order[mut_k], cand) {
+                    mut_k = mut_k + 1
+                }
+            } else {
+                mut_k = mut_k + 1
+            }
+        }
+        return Value.Null
+    }
+    if name == "previousNode" {
+        let mut_k = ci
+        while mut_k > 1 {
+            mut_k = mut_k - 1
+            let cand = order[mut_k]
+            let st = dom_tw_accept(mut vm, this_val, cand)?
+            if st == 1 {
+                return dom_tw_set_current(mut vm, this_val, cand)?
+            }
+            if st == 2 {
+                while mut_k > 1 && dom_tw_is_descendant(mut vm, order[mut_k - 1], cand) {
+                    mut_k = mut_k - 1
+                }
+            }
+        }
+        return Value.Null
+    }
+    Value.Null
+}
+
+priv fn dom_tw_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    if !vm_is_object_like(this_val) || !vm.rt.has_own_property(this_val, TW_ROOT)? {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "root" {
+        let r = dom_tw_root_of(mut vm, this_val)?
+        return dom_wrap_node(mut vm, r)?
+    }
+    if name == "whatToShow" {
+        return vm.rt.get_property(this_val, TW_WHAT)?
+    }
+    if name == "filter" {
+        return vm.rt.get_property(this_val, TW_FILTER)?
+    }
+    if name == "currentNode" {
+        let c = dom_tw_current_of(mut vm, this_val)?
+        return dom_wrap_node(mut vm, c)?
+    }
+    Value.Undefined
+}
+
+priv fn dom_tw_attr_set(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> () fails { JsError } {
+    if name != "currentNode" {
+        return ()
+    }
+    match dom_node_id(mut vm, dom_arg(args, 0))? {
+        Option.Some(nid) => {
+            vm_hidden_set(mut vm, this_val, TW_CURRENT, Value.Number(nid.to_f64()))?
+        }
+        Option.None => {
+            let ex = dom_type_error(mut vm, "Argument is not a Node.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    ()
+}
+
+priv fn dom_create_tree_walker_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let doc_id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, doc_id, "document", "Illegal invocation.")?
+    dom_require_argc(mut vm, args, 1)?
+    let root_id: u64 = match dom_node_id(mut vm, dom_arg(args, 0))? {
+        Option.Some(id) => id,
+        Option.None => {
+            let ex = dom_type_error(mut vm, "Argument 1 is not a Node.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    let what: u64 = match dom_arg(args, 1) {
+        Value.Undefined => 4294967295,
+        _ => {
+            let one = Vec.new<Value>()
+            one.push(dom_arg(args, 1))
+            dom_collection_index(mut vm, one)?
+        }
+    }
+    let filter = match dom_arg(args, 2) {
+        Value.Undefined | Value.Null => Value.Null,
+        _ => dom_arg(args, 2),
+    }
+    let proto = match dom_proto_lookup(vm, "TreeWalker") {
+        Option.Some(p) => p,
+        Option.None => vm.object_proto,
+    }
+    let o = vm.rt.alloc_object()?
+    vm.rt.set_prototype(o, proto)?
+    vm_define_hidden_prop(mut vm, o, TW_ROOT, Value.Number(root_id.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, TW_CURRENT, Value.Number(root_id.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, TW_WHAT, Value.Number(what.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, TW_FILTER, filter)?
+    o
+}

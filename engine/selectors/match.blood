@@ -533,6 +533,24 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
             Option.None => return false,
         }
     }
+    if name == "invalid" {
+        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
+            return sel_control_invalid(d, el)
+        }
+        if tag_is(d, el, "fieldset") || tag_is(d, el, "form") {
+            return sel_descendant_invalid(d, el)
+        }
+        return false
+    }
+    if name == "valid" {
+        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
+            return !sel_control_invalid(d, el)
+        }
+        if tag_is(d, el, "fieldset") || tag_is(d, el, "form") {
+            return !sel_descendant_invalid(d, el)
+        }
+        return false
+    }
     if name == "enabled" {
         return is_form_tag(d, el) && !sel_form_control_disabled(d, el)
     }
@@ -685,7 +703,10 @@ priv fn chain_exists(d: raiton.dom.Document, current: u64, sel: ComplexSelector,
 }
 
 priv fn has_match(d: raiton.dom.Document, scope_el: u64, rel: RelativeSelector, outer_scope: Option<u64>) -> bool {
-    let _ = outer_scope
+    let eff = match outer_scope {
+        Option.Some(s) => Option.Some(s),
+        Option.None => Option.Some(scope_el),
+    }
     let leading = match rel.leading {
         Option.Some(c) => c,
         Option.None => Combinator.Descendant,
@@ -694,7 +715,7 @@ priv fn has_match(d: raiton.dom.Document, scope_el: u64, rel: RelativeSelector, 
     let i = 0
     while i < cands.len() {
         let cand = cands[i]
-        if match_compound(d, cand, rel.complex.compounds[0], Option.Some(scope_el)) && chain_exists(d, cand, rel.complex, 0, Option.Some(scope_el)) {
+        if match_compound(d, cand, rel.complex.compounds[0], eff) && chain_exists(d, cand, rel.complex, 0, eff) {
             return true
         }
         i = i + 1
@@ -707,9 +728,16 @@ pub fn matches_complex(d: raiton.dom.Document, element: u64, sel: ComplexSelecto
 }
 
 pub fn matches_selector(d: raiton.dom.Document, element: u64, selector: SelectorList) -> bool {
+    matches_selector_scoped(d, element, selector, element)
+}
+
+// Match against a selector list with an explicit :scope element (used by
+// Element.closest, where :scope is the context element for every
+// inclusive ancestor candidate).
+pub fn matches_selector_scoped(d: raiton.dom.Document, element: u64, selector: SelectorList, scope: u64) -> bool {
     let i = 0
     while i < selector.selectors.len() {
-        if matches_complex_scoped(d, element, selector.selectors[i].clone(), Option.Some(element)) {
+        if matches_complex_scoped(d, element, selector.selectors[i].clone(), Option.Some(scope)) {
             return true
         }
         i = i + 1

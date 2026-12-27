@@ -455,6 +455,10 @@ priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec
         Option.Some(tids) => return tids,
         Option.None => {}
     }
+    match dom_form_collection_ids(mut vm, root, mode) {
+        Option.Some(fids) => return fids,
+        Option.None => {}
+    }
     if mode == "children" {
         let all = dom_children_of(mut vm, root)
         let out = Vec.new<u64>()

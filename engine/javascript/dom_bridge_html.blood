@@ -226,9 +226,25 @@ priv fn dom_url_protocol_string(s: str) -> str {
 
 // ---------- HTML element property getters ----------
 
+priv fn dom_body_proxied_handler(name: str) -> bool {
+    name == "onafterprint" || name == "onbeforeprint" || name == "onbeforeunload" || name == "onblur" || name == "onerror" || name == "onfocus" || name == "onhashchange" || name == "onload" || name == "onmessage" || name == "onoffline" || name == "ononline" || name == "onpagehide" || name == "onpageshow" || name == "onpopstate" || name == "onresize" || name == "onscroll" || name == "onstorage" || name == "onunload"
+}
+
 priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Option<Value> fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+    if iface == "HTMLBodyElement" {
+        if dom_body_proxied_handler(name) {
+            return Option.Some(Value.Null)
+        }
+        return Option.None
+    }
+    if iface == "HTMLFormElement" {
+        if name == "elements" {
+            return Option.Some(dom_live_collection(mut vm, this_val, id, "form_elements", "")?)
+        }
+        return Option.None
+    }
     if iface == "HTMLElement" {
         if name == "title" || name == "lang" || name == "dir" {
             let s = dom_html_attr_string(mut vm, id, name)
@@ -275,11 +291,21 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
             let s = dom_html_attr_string(mut vm, id, "type")
             return Option.Some(vm.rt.alloc_string(s)?)
         }
+        if name == "name" {
+            let s = dom_html_attr_string(mut vm, id, "name")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        if name == "required" {
+            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "required")))
+        }
         return Option.None
     }
     if iface == "HTMLIFrameElement" {
         if name == "contentDocument" {
             return Option.Some(dom_iframe_content_document(mut vm, this_val, id)?)
+        }
+        if name == "contentWindow" {
+            return Option.Some(Value.Null)
         }
         return Option.None
     }
@@ -526,6 +552,12 @@ priv fn dom_anchor_set_part(mut vm: Vm, id: u64, part: str, value: str) -> () fa
 priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> bool fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+    if iface == "HTMLBodyElement" {
+        if dom_body_proxied_handler(name) {
+            return true
+        }
+        return false
+    }
     if iface == "HTMLElement" {
         if name == "title" || name == "lang" || name == "dir" {
             let s = dom_arg_str(mut vm, args, 0)?
@@ -551,6 +583,16 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "type" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, "type", s)?
+            return true
+        }
+        if name == "name" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "name", s)?
+            return true
+        }
+        if name == "required" {
+            let v = vm_truthy(vm, dom_arg(args, 0))?
+            dom_html_set_bool(mut vm, id, "required", v)?
             return true
         }
         return false

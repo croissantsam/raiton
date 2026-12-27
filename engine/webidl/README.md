@@ -18,7 +18,11 @@ DOM/IDL; 7 idlharness interface checks), slice 7 adds the inline
 attribute on form-associated HTML element interfaces plus
 `HTMLImageElement.name`, slice 36 adds `Document.adoptNode`, and slice 38
 adds `HTMLTableElement` `tBodies`/`rows`/`deleteRow`,
-`HTMLTableSectionElement.rows` and `HTMLTableRowElement.cells`; upstream WPT
+`HTMLTableSectionElement.rows` and `HTMLTableRowElement.cells`, and slice 39
+adds `TreeWalker`/`FormData`, Document `defaultView`/`createTreeWalker`,
+HTMLFormElement `elements`/`checkValidity`, HTMLInputElement
+`name`/`required`, HTMLIFrameElement `contentWindow` and the
+HTMLBodyElement proxied handler names (107 interfaces); upstream WPT
 `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,

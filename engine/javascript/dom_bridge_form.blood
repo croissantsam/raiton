@@ -50,6 +50,81 @@ priv fn dom_form_named_lookup(mut vm: Vm, obj: Value, key: str) -> Option<Value>
     }
 }
 
+priv fn dom_form_check_validity(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+    let tag = match dom_tag_name_of(mut vm, id) {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    if tag != "form" {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    let ok = match dom_form_collection_ids(mut vm, id, "form_elements") {
+        Option.Some(ids) => {
+            let valid = true
+            let i: u64 = 0
+            while i < ids.len() {
+                let el = ids[i]
+                let etag = match dom_tag_name_of(mut vm, el) {
+                    Option.Some(t) => t,
+                    Option.None => "",
+                }
+                if (etag == "input" || etag == "select" || etag == "textarea") && dom_get_attribute_of(mut vm, el, "required").is_some() {
+                    let bad = if etag == "input" || etag == "textarea" {
+                        match dom_get_attribute_of(mut vm, el, "value") {
+                            Option.Some(v) => v == "",
+                            Option.None => true,
+                        }
+                    } else {
+                        let order = dom_preorder_of(mut vm, el)
+                        let has_opt = order.len() > 1
+                        !has_opt
+                    }
+                    if bad {
+                        valid = false
+                    }
+                }
+                i = i + 1
+            }
+            valid
+        }
+        Option.None => true,
+    }
+    Value.Boolean(ok)
+}
+
+// HTMLFormElement.elements (html.spec.whatwg.org#dom-form-elements):
+// listed form-associated elements whose form owner is the form, in tree
+// order across the form's document.
+priv fn dom_form_collection_ids(mut vm: Vm, form: u64, mode: str) -> Option<Vec<u64>> {
+    if mode != "form_elements" {
+        return Option.None
+    }
+    let doc = dom_node_document_id(mut vm, form)
+    let order = dom_preorder_of(mut vm, doc)
+    let out = Vec.new<u64>()
+    let i: u64 = 0
+    while i < order.len() {
+        let el = order[i]
+        if dom_node_kind_of(mut vm, el) == "element" {
+            let tag = match dom_tag_name_of(mut vm, el) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+            if tag != "img" {
+                match dom_form_owner_of(mut vm, el) {
+                    Option.Some(f) => if f == form { out.push(el) },
+                    Option.None => {}
+                }
+            }
+        }
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
 // Property read helper used by vm_get_property for DOM wrappers: normal
 // lookup first, then the HTMLFormElement named getter. Keeps vm.blood the
 // same size (slice 34/35 rule for oversized files).

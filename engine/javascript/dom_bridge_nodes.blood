@@ -303,9 +303,13 @@ priv fn dom_document_element_of_id(mut vm: Vm, doc: u64) -> Option<u64> {
 }
 
 priv fn dom_matches_element(mut vm: Vm, id: u64, selector: raiton.selectors.SelectorList) -> bool {
+    dom_matches_element_scoped(mut vm, id, selector, id)
+}
+
+priv fn dom_matches_element_scoped(mut vm: Vm, id: u64, selector: raiton.selectors.SelectorList, scope: u64) -> bool {
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
-            let v = raiton.selectors.matches_selector(d, id, selector)
+            let v = raiton.selectors.matches_selector_scoped(d, id, selector, scope)
             let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
             v
         }
@@ -738,7 +742,7 @@ priv fn dom_closest_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Val
         match cur {
             Option.Some(c) => {
                 if dom_node_kind_of(mut vm, c) == "element" {
-                    if dom_matches_element(mut vm, c, selector) {
+                    if dom_matches_element_scoped(mut vm, c, selector, id) {
                         return dom_wrap_node(mut vm, c)?
                     }
                 }

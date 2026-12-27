@@ -565,7 +565,26 @@ interface HTMLAnchorElement : HTMLElement {
 interface HTMLAreaElement : HTMLElement {};
 interface HTMLAudioElement : HTMLElement {};
 interface HTMLBaseElement : HTMLElement {};
-interface HTMLBodyElement : HTMLElement {};
+interface HTMLBodyElement : HTMLElement {
+  attribute any onafterprint;
+  attribute any onbeforeprint;
+  attribute any onbeforeunload;
+  attribute any onblur;
+  attribute any onerror;
+  attribute any onfocus;
+  attribute any onhashchange;
+  attribute any onload;
+  attribute any onmessage;
+  attribute any onoffline;
+  attribute any ononline;
+  attribute any onpagehide;
+  attribute any onpageshow;
+  attribute any onpopstate;
+  attribute any onresize;
+  attribute any onscroll;
+  attribute any onstorage;
+  attribute any onunload;
+};
 interface HTMLBRElement : HTMLElement {};
 interface HTMLButtonElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
@@ -582,7 +601,10 @@ interface HTMLFieldSetElement : HTMLElement {
   readonly attribute HTMLFormElement? form;
 };
 interface HTMLFontElement : HTMLElement {};
-interface HTMLFormElement : HTMLElement {};
+interface HTMLFormElement : HTMLElement {
+  readonly attribute HTMLCollection elements;
+  boolean checkValidity();
+};
 interface HTMLFrameElement : HTMLElement {};
 interface HTMLFrameSetElement : HTMLElement {};
 interface HTMLHeadingElement : HTMLElement {};
@@ -591,6 +613,7 @@ interface HTMLHRElement : HTMLElement {};
 interface HTMLHtmlElement : HTMLElement {};
 interface HTMLIFrameElement : HTMLElement {
   readonly attribute Document? contentDocument;
+  readonly attribute any contentWindow;
 };
 interface HTMLImageElement : HTMLElement {
   attribute DOMString name;
@@ -598,6 +621,8 @@ interface HTMLImageElement : HTMLElement {
 };
 interface HTMLInputElement : HTMLElement {
   attribute DOMString type;
+  attribute DOMString name;
+  attribute boolean required;
   readonly attribute HTMLFormElement? form;
 };
 interface HTMLLabelElement : HTMLElement {};
@@ -669,6 +694,7 @@ interface Document : Node {
   readonly attribute Element? head;
   readonly attribute Element? body;
   readonly attribute DOMImplementation implementation;
+  readonly attribute any defaultView;
   readonly attribute HTMLCollection children;
   readonly attribute Element? firstElementChild;
   readonly attribute Element? lastElementChild;
@@ -717,6 +743,31 @@ interface Document : Node {
   HTMLCollection getElementsByClassName(DOMString classNames);
   Element? querySelector(DOMString selectors);
   NodeList querySelectorAll(DOMString selectors);
+  TreeWalker createTreeWalker(Node root, optional unsigned long whatToShow = 4294967295, optional any filter = null);
+};
+
+interface TreeWalker {
+  readonly attribute Node root;
+  readonly attribute unsigned long whatToShow;
+  readonly attribute any filter;
+  attribute Node currentNode;
+  Node? parentNode();
+  Node? firstChild();
+  Node? lastChild();
+  Node? previousSibling();
+  Node? nextSibling();
+  Node? previousNode();
+  Node? nextNode();
+};
+
+interface FormData {
+  constructor(optional HTMLFormElement? form = null);
+  undefined append(DOMString name, DOMString value);
+  undefined delete(DOMString name);
+  DOMString? get(DOMString name);
+  any getAll(DOMString name);
+  boolean has(DOMString name);
+  undefined set(DOMString name, DOMString value);
 };
 
 interface HTMLDocument : Document {
@@ -767,12 +818,12 @@ interface DOMParser {
 
 test "dom idl subset generates binding table" {
     let t = generate(DOM_IDL)?
-    assert t.interface_count() == 105
+    assert t.interface_count() == 107
     assert t.callback_count() == 2
     assert t.dictionary_count() == 16
     let names = t.interface_names()
     assert names[0] == "Event"
-    assert names.len() == 105
+    assert names.len() == 107
     assert names.contains("MouseEvent")
     assert names.contains("CustomEvent")
     assert names.contains("DOMParser")

@@ -529,6 +529,35 @@ Missing, documented simplifications:
   `.call()` callback (ERROR, non-passing) because the nested sync-call
   loop has no GC scope; the other four tampered-length files remain
   ERROR.
+
+  M4d slice 39 adds small DOM conformance gaps: the ID concept and
+  `getElementById`/form association ignore `id` attributes in non-null
+  namespaces (while `getAttribute`/`hasAttribute`/`removeAttribute`
+  keep qualified-name matching, as the DOM spec requires);
+  `Element.closest` matches every inclusive ancestor with the context
+  element as explicit `:scope` and `:invalid`/`:valid` now cover
+  required controls and invalid-containing fieldsets/forms;
+  `Document.createTreeWalker(root, whatToShow, filter)` returns a
+  `TreeWalker` with root/whatToShow/filter/currentNode and all seven
+  traversal methods with accept/reject/skip filtering; minimal
+  `FormData(form)` entries plus `HTMLFormElement.elements` and
+  `checkValidity()` (required-only validation, no file inputs/Blob);
+  `Document.defaultView` is `window` for the main document and the
+  active iframe document, null for created documents;
+  `HTMLIFrameElement.contentWindow` is null and `contentDocument` is
+  null in documents without a browsing context;
+  `HTMLBodyElement` exposes the proxied Window event handler names as
+  null/ignored because Window event handlers are not implemented.
+  Upstream `dom/nodes` baseline 2896 PASS, 132 FAIL, 715 TIMEOUT, floor
+  2896; total tests 347. Limits: Blood strings are valid Unicode
+  scalar values, so lone surrogate code units from `\uXXXX` escapes
+  are replaced with U+FFFD; the `CharacterData-surrogates` six tests
+  therefore still fail (lone surrogate preservation needs a WTF-8
+  string representation); NodeFilter is not exposed as a global
+  interface and filter callbacks have no legacy `null` coercion;
+  FormData has no file/Blob support or iterator methods; checkValidity
+  covers only required controls; `namespaced-attribute-mutations.html`
+  still fails to parse with a JavaScript syntax error.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

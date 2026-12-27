@@ -821,7 +821,7 @@ pub fn Document.get_element_by_id_from(d: Document, root: u64, wanted: str) -> O
                 let j = 0
                 while j < attrs.len() {
                     let aid = attrs[j]
-                    if d.attribute_node_name(aid) == "id" && d.attribute_node_value(aid) == wanted {
+                    if d.attribute_node_name(aid) == "id" && d.attribute_node_namespace(aid).is_none() && d.attribute_node_value(aid) == wanted {
                         return Option.Some(id)
                     }
                     j = j + 1

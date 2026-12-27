@@ -1,0 +1,30 @@
+namespace raiton.javascript
+
+// DOM bridge tests for M4d slice 39: namespaced attributes, form
+// validity/FormData, TreeWalker, defaultView/contentWindow and body
+// proxied event handlers.
+
+test "dom bridge namespaced id and form validity" {
+    let js = "let out = []; const ns = 'urn:attrs'; let form = document.createElement('form'); form.id = 'owner'; form.setAttributeNS(ns, 'id', 'unrelated'); let input = document.createElement('input'); input.name = 'field'; input.required = true; input.setAttribute('form', 'owner'); document.body.append(form, input); out.push(document.getElementById('owner') === form); out.push(document.getElementById('unrelated') === null); out.push(input.form === form); out.push(Array.from(form.elements).length); out.push(form.checkValidity()); let fd = new FormData(form); out.push(fd.has('field') + ':' + fd.get('field')); fd.append('x', '1'); fd.set('x', '2'); out.push(fd.get('x') + ':' + fd.getAll('x').length); fd.delete('x'); out.push(fd.has('x')); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true|1|false|true:|2:1|false"
+}
+
+test "dom bridge closest scoped selectors" {
+    let (r1, _vm) = dom_eval("<html><body><div id=d><select><option id=o>x</option></select></div></body></html>", "return document.getElementById('o').closest('select > :scope').id + '|' + document.getElementById('o').closest('div > :scope');")?
+    assert r1 == "o|null"
+    let (r2, _vm2) = dom_eval("<html><body><fieldset id=f><input required></fieldset></body></html>", "return document.getElementById('f').matches(':invalid');")?
+    assert r2 == "true"
+}
+
+test "dom bridge tree walker" {
+    let js = "let root = document.body; let tw0 = document.createTreeWalker(root); let out = []; out.push(tw0.root === root); out.push(tw0.currentNode === root); out.push(tw0.whatToShow); out.push(tw0.filter === null); let tw = document.createTreeWalker(root, 1); tw.currentNode = root.firstChild; out.push(tw.currentNode.tagName); out.push(tw.nextNode().tagName); out.push(tw.nextNode().id); out.push(tw.parentNode().tagName); out.push(tw.nextSibling().tagName); out.push(tw.previousSibling().tagName); out.push(tw.firstChild().tagName); out.push(tw.parentNode().tagName); out.push(tw.lastChild().id); out.push(tw.previousNode().tagName); let f = function(n) { return n.tagName === 'SPAN' ? 2 : 1; }; let tw2 = document.createTreeWalker(root, 1, f); out.push(tw2.filter === f); out.push(tw2.nextNode().tagName); out.push(tw2.nextNode().id); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body><div id=a><span>x</span><b id=b>y</b></div><i id=i>z</i></body></html>", js)?
+    assert r == "true|true|4294967295|true|DIV|SPAN|b|DIV|I|DIV|SPAN|DIV|b|SPAN|true|DIV|b"
+}
+
+test "dom bridge defaultView and body proxied handlers" {
+    let js = "let out = []; out.push(document.defaultView === window); let d = document.implementation.createHTMLDocument(); out.push(d.defaultView === null); d.body.onload = '1 + 2'; out.push(d.body.onload === null); let f = d.createElement('iframe'); d.body.appendChild(f); out.push(f.contentWindow === null); out.push(f.contentDocument === null); f.src = 'http://example.com/'; out.push(f.contentDocument === null); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true|true|true|true"
+}

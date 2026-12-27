@@ -101,6 +101,9 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
     if iface == "DOMParser" {
         return dom_domparser_ctor(mut vm)?
     }
+    if iface == "FormData" {
+        return dom_formdata_ctor(mut vm, args)?
+    }
     if iface == "Range" {
         return dom_range_new(mut vm)?
     }
@@ -109,6 +112,12 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
 }
 
 priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Value fails { JsError } {
+    if iface == "FormData" {
+        return Value.Undefined
+    }
+    if iface == "TreeWalker" {
+        return dom_tw_attr_get(mut vm, name, this_val)?
+    }
     if iface == "NodeList" || iface == "HTMLCollection" {
         if name == "length" {
             return dom_collection_length_value(mut vm, iface, this_val)?
@@ -151,7 +160,7 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         }
         return Value.Undefined
     }
-    if iface == "HTMLElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLIFrameElement" || iface == "HTMLFormElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
         match dom_html_attr_get(mut vm, iface, name, this_val)? {
             Option.Some(v) => return v,
             Option.None => {}
@@ -169,6 +178,13 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     if name == "implementation" {
         dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
         return dom_implementation_object(mut vm, this_val, id)?
+    }
+    if name == "defaultView" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        if id == dom_root_id(mut vm) {
+            return vm.global
+        }
+        return Value.Null
     }
     if name == "URL" || name == "documentURI" {
         dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
@@ -655,7 +671,11 @@ priv fn dom_clear_children(mut vm: Vm, id: u64) -> () fails { JsError } {
 }
 
 priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> () fails { JsError } {
-    if dom_event_iface(iface) || iface == "DOMException" || iface == "DocumentType" || iface == "NodeList" || iface == "HTMLCollection" || iface == "DOMStringMap" || iface == "NamedNodeMap" || iface == "Range" {
+    if iface == "TreeWalker" {
+        dom_tw_attr_set(mut vm, name, this_val, args)?
+        return ()
+    }
+    if dom_event_iface(iface) || iface == "DOMException" || iface == "DocumentType" || iface == "NodeList" || iface == "HTMLCollection" || iface == "DOMStringMap" || iface == "NamedNodeMap" || iface == "Range" || iface == "FormData" || iface == "TreeWalker" {
         return ()
     }
     if iface == "DOMTokenList" {
@@ -666,7 +686,7 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         }
         return ()
     }
-    if iface == "HTMLElement" || iface == "HTMLAnchorElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || dom_form_iface(iface) {
         if dom_html_attr_set(mut vm, iface, name, this_val, args)? {
             return ()
         }

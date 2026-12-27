@@ -1629,6 +1629,36 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   scope/`:invalid` failures; the two tampered NodeList length `indexOf`
   stress tests hit the VM heap limit inside a harness `.call()` callback
   and remain ERROR.
+- Small DOM conformance gaps (slice 39, `engine/javascript/dom_bridge_tree_walker.blood`,
+  `dom_bridge_formdata.blood`, `dom_bridge_s39_tests.blood`,
+  `dom_bridge_form.blood`, `dom_bridge_collections.blood`,
+  `dom_bridge_html.blood`, `dom_bridge_iframe.blood`,
+  `dom_bridge_members.blood`, `dom_bridge_methods.blood`,
+  `dom_bridge_nodes.blood`, `engine/dom/dom.blood`,
+  `engine/selectors/match.blood`, `engine/selectors/pseudo_form.blood`,
+  `webidl/dom_idl.blood`): `getElementById`/form association use the ID
+  concept (null-namespace `id` only) while `getAttribute` keeps
+  qualified-name matching; `Element.closest` matches inclusive ancestors
+  with the context element as explicit `:scope` and `:invalid`/`:valid`
+  cover required controls and invalid fieldsets/forms;
+  `Document.createTreeWalker(root, whatToShow, filter)` returns a
+  `TreeWalker` with root/whatToShow/filter/currentNode and parentNode/
+  firstChild/lastChild/previousSibling/nextSibling/previousNode/nextNode
+  using accept/reject/skip filtering; `FormData(form)` stores enumerated
+  name/value entries with append/delete/get/getAll/has/set;
+  `HTMLFormElement.elements` is a live collection and `checkValidity()`
+  checks required controls; `Document.defaultView` returns `window` for
+  browsing-context documents and null for created documents;
+  `HTMLIFrameElement.contentWindow` is null and `contentDocument` is
+  null in documents without a browsing context;
+  `HTMLBodyElement` proxied event handler names return null/ignore
+  writes. Upstream `dom/nodes` baseline 2896 PASS, 132 FAIL, 715 TIMEOUT,
+  floor 2896; total tests 347. Limits: lone surrogate `\uXXXX` escapes
+  still become U+FFFD because Blood strings are scalar-only
+  (`CharacterData-surrogates` fails); NodeFilter is not a global
+  interface; FormData has no file/Blob/iterator support; checkValidity
+  is required-only; `namespaced-attribute-mutations.html` keeps a JS
+  syntax error.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
