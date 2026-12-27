@@ -134,6 +134,14 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "NamedNodeMap" {
         return dom_namedmap_method_call(mut vm, name, this_val, args)?
     }
+    if iface == "CSSStyleDeclaration" {
+        return dom_css_style_method_call(mut vm, name, this_val, args)?
+    }
+    if iface == "Window" {
+        if name == "getComputedStyle" {
+            return dom_get_computed_style_method(mut vm, args)?
+        }
+    }
     if iface == "DOMTokenList" {
         return dom_classlist_method_call(mut vm, name, this_val, args)?
     }

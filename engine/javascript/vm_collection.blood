@@ -61,6 +61,10 @@ priv fn vm_collection_try_set(mut vm: Vm, obj: Value, key: str, val: Value, stri
     if !vm_is_object_like(obj) {
         return false
     }
+    match dom_css_style_try_set(mut vm, obj, key, val)? {
+        Option.Some(handled) => return handled,
+        Option.None => {}
+    }
     if dom_dataset_is(mut vm, obj)? {
         dom_dataset_set_prop(mut vm, obj, key, val)?
         return true

@@ -748,6 +748,7 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
         }
         i = i + 1
     }
+    dom_init_style_globals(mut vm)?
     dom_init_unscopables(mut vm)?
 
     let root = dom_root_id(mut vm)

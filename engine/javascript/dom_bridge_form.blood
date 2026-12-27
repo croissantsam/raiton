@@ -59,6 +59,16 @@ priv fn dom_legacy_read_chain(mut vm: Vm, obj: Value, key: str) -> Value fails {
         Value.Undefined => {}
         _ => return val,
     }
+    if vm_strict_eq(vm, obj, vm.global)? {
+        match dom_window_named_lookup_opt(mut vm, key)? {
+            Option.Some(v) => return v,
+            Option.None => {}
+        }
+    }
+    match dom_css_style_read(mut vm, obj, key)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
     match dom_form_named_lookup(mut vm, obj, key)? {
         Option.Some(v) => v,
         Option.None => Value.Undefined,

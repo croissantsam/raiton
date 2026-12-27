@@ -1,0 +1,679 @@
+namespace raiton.javascript
+
+// DOM bridge: getComputedStyle and CSSStyleDeclaration / Element.style
+// (M4d slice 37). getComputedStyle snapshots raiton.style computed values
+// into a CSSStyleDeclaration object. Element.style is a cached inline
+// declaration object backed by the `style` content attribute. Property
+// reads go through dom_css_style_read (called from dom_legacy_read_chain);
+// property writes go through dom_css_style_try_set (called from
+// vm_collection_try_set). Split from dom_bridge_attributes.blood.
+
+// Window named properties (minimal, slice 37): identifiers and
+// `window.<name>` fall back to document.getElementById. Only ids are
+// supported (no name=, no collections, no frames).
+priv fn dom_window_named_lookup_opt(mut vm: Vm, key: str) -> Option<Value> fails { JsError } {
+    match dom_get_element_by_id_of(mut vm, key) {
+        Option.Some(id) => Option.Some(dom_wrap_node(mut vm, id)?),
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_env_missing_global(mut vm: Vm, key: str) -> Value fails { JsError } {
+    match dom_window_named_lookup_opt(mut vm, key)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
+    fail .ReferenceError
+}
+
+priv const ST_CACHE: str = "__raiton_style_obj"
+priv const ST_INLINE_ELEM: str = "__raiton_css_inline_elem"
+priv const ST_VALUES: str = "__raiton_css_style_values"
+priv const ST_PROTO: str = "__raiton_css_style_proto"
+
+priv fn dom_style_lower(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_style_trim(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let a: u64 = 0
+    let b: u64 = bs.len()
+    while a < b && (bs[a] == 32 || bs[a] == 9 || bs[a] == 10 || bs[a] == 13 || bs[a] == 12) {
+        a = a + 1
+    }
+    while b > a && (bs[b - 1] == 32 || bs[b - 1] == 9 || bs[b - 1] == 10 || bs[b - 1] == 13 || bs[b - 1] == 12) {
+        b = b - 1
+    }
+    let out = std.bytes.Bytes.new()
+    let i = a
+    while i < b {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_css_camel_to_kebab(key: str) -> str {
+    if key.starts_with("--") || key == "cssText" {
+        return key.clone()
+    }
+    if key == "cssFloat" {
+        return "float"
+    }
+    let bs = std.bytes.of_str(key)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 65 && b <= 90 {
+            if out_len_positive(out) {
+                out.push_byte(45)
+            }
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Bytes has no length query in this std subset; check by attempting a
+// zero-length prefix through a string-free helper below.
+priv fn out_len_positive(out: std.bytes.Bytes) -> bool {
+    match try out.to_str() {
+        Result.Ok(s) => s.len() > 0,
+        Result.Err(_) => false,
+    }
+}
+
+priv fn dom_css_style_known(prop: str) -> bool {
+    if prop.starts_with("--") {
+        return true
+    }
+    let low = dom_style_lower(prop)
+    let props = raiton.style.supported_properties()
+    let i: u64 = 0
+    while i < props.len() {
+        if props[i] == low {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn dom_css_hex_val(b: u8) -> u64 {
+    if b >= 48 && b <= 57 {
+        return (b - 48).to_u64()
+    }
+    if b >= 65 && b <= 70 {
+        return (b - 55).to_u64()
+    }
+    if b >= 97 && b <= 102 {
+        return (b - 87).to_u64()
+    }
+    0
+}
+
+priv fn dom_css_dec_str(v: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_u64(v)
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "0",
+    }
+}
+
+priv fn dom_css_rgb(r: u64, g: u64, b: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("rgb(")
+    out.push_str(dom_css_dec_str(r))
+    out.push_str(", ")
+    out.push_str(dom_css_dec_str(g))
+    out.push_str(", ")
+    out.push_str(dom_css_dec_str(b))
+    out.push_str(")")
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_css_rgb_tokens(inner: str) -> Vec<str> {
+    let bs = std.bytes.of_str(inner)
+    let out = Vec.new<str>()
+    let cur = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if (b >= 48 && b <= 57) || b == 46 {
+            cur.push_byte(b)
+        } else if cur_len_positive(cur) {
+            match try cur.to_str() {
+                Result.Ok(t) => out.push(t),
+                Result.Err(_) => {}
+            }
+            cur = std.bytes.Bytes.new()
+        }
+        i = i + 1
+    }
+    if cur_len_positive(cur) {
+        match try cur.to_str() {
+            Result.Ok(t) => out.push(t),
+            Result.Err(_) => {}
+        }
+    }
+    out
+}
+
+priv fn cur_len_positive(cur: std.bytes.Bytes) -> bool {
+    match try cur.to_str() {
+        Result.Ok(s) => s.len() > 0,
+        Result.Err(_) => false,
+    }
+}
+
+priv fn dom_style_index_byte(s: str, want: u8) -> Option<u64> {
+    let bs = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == want {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn dom_style_color_serialize(raw: str) -> str {
+    let s = dom_style_trim(raw)
+    let low = dom_style_lower(s)
+    if low == "green" { return "rgb(0, 128, 0)" }
+    if low == "red" { return "rgb(255, 0, 0)" }
+    if low == "blue" { return "rgb(0, 0, 255)" }
+    if low == "purple" { return "rgb(128, 0, 128)" }
+    if low == "teal" { return "rgb(0, 128, 128)" }
+    if low == "olive" { return "rgb(128, 128, 0)" }
+    if low == "navy" { return "rgb(0, 0, 128)" }
+    if low == "maroon" { return "rgb(128, 0, 0)" }
+    if low == "lime" { return "rgb(0, 255, 0)" }
+    if low == "aqua" || low == "cyan" { return "rgb(0, 255, 255)" }
+    if low == "fuchsia" || low == "magenta" { return "rgb(255, 0, 255)" }
+    if low == "yellow" { return "rgb(255, 255, 0)" }
+    if low == "white" || low == "canvas" { return "rgb(255, 255, 255)" }
+    if low == "black" || low == "canvastext" { return "rgb(0, 0, 0)" }
+    if low == "gray" || low == "grey" { return "rgb(128, 128, 128)" }
+    if low == "silver" { return "rgb(192, 192, 192)" }
+    if low == "orange" { return "rgb(255, 165, 0)" }
+    if low == "transparent" { return "rgba(0, 0, 0, 0)" }
+    if low.starts_with("rgb(") || low.starts_with("rgba(") {
+        let open = match dom_style_index_byte(s, 40) {
+            Option.Some(i) => i,
+            Option.None => 0,
+        }
+        let close = match dom_style_index_byte(s, 41) {
+            Option.Some(i) => i,
+            Option.None => s.len(),
+        }
+        if close > open {
+            let inner = dom_str_slice(s, open + 1, close)
+            let toks = dom_css_rgb_tokens(inner)
+            if toks.len() >= 4 && low.starts_with("rgba(") {
+                let out = std.bytes.Bytes.new()
+                out.push_str("rgba(")
+                out.push_str(toks[0].clone())
+                out.push_str(", ")
+                out.push_str(toks[1].clone())
+                out.push_str(", ")
+                out.push_str(toks[2].clone())
+                out.push_str(", ")
+                out.push_str(toks[3].clone())
+                out.push_str(")")
+                match try out.to_str() {
+                    Result.Ok(v) => return v,
+                    Result.Err(_) => {}
+                }
+            }
+            if toks.len() >= 3 {
+                let r = dom_style_u64(toks[0].clone())
+                let g = dom_style_u64(toks[1].clone())
+                let b = dom_style_u64(toks[2].clone())
+                return dom_css_rgb(r, g, b)
+            }
+        }
+    }
+    if s.starts_with("#") {
+        let bs = std.bytes.of_str(s)
+        if bs.len() == 7 {
+            let r = dom_css_hex_val(bs[1]) * 16 + dom_css_hex_val(bs[2])
+            let g = dom_css_hex_val(bs[3]) * 16 + dom_css_hex_val(bs[4])
+            let b = dom_css_hex_val(bs[5]) * 16 + dom_css_hex_val(bs[6])
+            return dom_css_rgb(r, g, b)
+        }
+        if bs.len() == 4 {
+            let r = dom_css_hex_val(bs[1]) * 17
+            let g = dom_css_hex_val(bs[2]) * 17
+            let b = dom_css_hex_val(bs[3]) * 17
+            return dom_css_rgb(r, g, b)
+        }
+    }
+    raw.clone()
+}
+
+priv fn dom_style_u64(tok: str) -> u64 {
+    let bs = std.bytes.of_str(tok)
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 48 && b <= 57 {
+            v = v * 10 + (b - 48).to_u64()
+        } else if b == 46 {
+            i = bs.len()
+        }
+        i = i + 1
+    }
+    v
+}
+
+priv fn dom_style_serialize_value(prop: str, raw: str) -> str {
+    let p = dom_style_lower(prop)
+    if p == "color" || p.ends_with("color") {
+        return dom_style_color_serialize(raw)
+    }
+    raw.clone()
+}
+
+priv fn dom_style_decl_name(entry: str) -> str {
+    let colon = match dom_style_index_byte(entry, 58) {
+        Option.Some(i) => i,
+        Option.None => entry.len(),
+    }
+    dom_style_trim(dom_str_slice(entry, 0, colon))
+}
+
+priv fn dom_style_decl_value(entry: str) -> str {
+    let colon = match dom_style_index_byte(entry, 58) {
+        Option.Some(i) => i,
+        Option.None => return "",
+    }
+    let v0 = dom_style_trim(dom_str_slice(entry, colon + 1, entry.len()))
+    let v1 = if v0.ends_with(";") {
+        dom_style_trim(dom_str_slice(v0, 0, v0.len() - 1))
+    } else {
+        v0
+    }
+    if v1.ends_with("!important") {
+        dom_style_trim(dom_str_slice(v1, 0, v1.len() - 10))
+    } else {
+        v1
+    }
+}
+
+priv fn dom_style_parse_entries(raw: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let parsed: Option<Vec<raiton.css.Declaration>> = try raiton.css.parse_declaration_list(raw)
+    match parsed {
+        Option.Some(decls) => {
+            let i: u64 = 0
+            while i < decls.len() {
+                let text = raiton.css.serialize_declaration(decls[i].clone())
+                let trimmed = if text.ends_with(";") {
+                    dom_str_slice(text, 0, text.len() - 1)
+                } else {
+                    text
+                }
+                out.push(trimmed)
+                i = i + 1
+            }
+        }
+        Option.None => {}
+    }
+    out
+}
+
+priv fn dom_style_join_entries(entries: Vec<str>) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < entries.len() {
+        if i > 0 {
+            out.push_str("; ")
+        }
+        out.push_str(entries[i].clone())
+        i = i + 1
+    }
+    if entries.len() > 0 {
+        out.push_byte(59)
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_style_inline_prop(raw: str, css_name: str) -> str {
+    let entries = dom_style_parse_entries(raw)
+    let want = dom_style_lower(css_name)
+    let i: u64 = 0
+    while i < entries.len() {
+        if dom_style_lower(dom_style_decl_name(entries[i].clone())) == want {
+            return dom_style_decl_value(entries[i].clone())
+        }
+        i = i + 1
+    }
+    ""
+}
+
+priv fn dom_style_inline_set_decl(raw: str, css_name: str, value: str, important: bool) -> str {
+    let entries = dom_style_parse_entries(raw)
+    let want = dom_style_lower(css_name)
+    let out = Vec.new<str>()
+    let replaced = false
+    let i: u64 = 0
+    while i < entries.len() {
+        let nm = dom_style_lower(dom_style_decl_name(entries[i].clone()))
+        if nm == want {
+            if value != "" {
+                out.push(dom_style_make_decl(css_name, value, important))
+            }
+            replaced = true
+        } else {
+            out.push(entries[i].clone())
+        }
+        i = i + 1
+    }
+    if !replaced && value != "" {
+        out.push(dom_style_make_decl(css_name, value, important))
+    }
+    dom_style_join_entries(out)
+}
+
+priv fn dom_style_make_decl(css_name: str, value: str, important: bool) -> str {
+    if important {
+        "${css_name}: ${value} !important"
+    } else {
+        "${css_name}: ${value}"
+    }
+}
+
+priv fn dom_css_style_proto(vm: Vm) -> Value fails { JsError } {
+    if vm.rt.has_own_property(vm.global, ST_PROTO)? {
+        match vm.rt.get_property(vm.global, ST_PROTO)? {
+            Value.Object(_) => return vm.rt.get_property(vm.global, ST_PROTO)?,
+            _ => {}
+        }
+    }
+    vm.object_proto
+}
+
+priv fn dom_element_style(mut vm: Vm, wrapper: Value, elem: u64) -> Value fails { JsError } {
+    if vm_is_object_like(wrapper) && vm.rt.has_own_property(wrapper, ST_CACHE)? {
+        return vm.rt.get_property(wrapper, ST_CACHE)?
+    }
+    let obj = vm.rt.alloc_object()?
+    vm.rt.set_prototype(obj, dom_css_style_proto(vm))?
+    vm_define_hidden_prop(mut vm, obj, ST_INLINE_ELEM, Value.Number(elem.to_f64()))?
+    if vm_is_object_like(wrapper) {
+        vm_define_hidden_prop(mut vm, wrapper, ST_CACHE, obj)?
+    }
+    obj
+}
+
+priv fn dom_css_style_read(mut vm: Vm, obj: Value, key: str) -> Option<Value> fails { JsError } {
+    if !vm_is_object_like(obj) {
+        return Option.None
+    }
+    if vm.rt.has_own_property(obj, ST_VALUES)? {
+        let vals = vm.rt.get_property(obj, ST_VALUES)?
+        if key == "cssText" {
+            return Option.Some(vm.rt.alloc_string("")?)
+        }
+        let css_name = dom_css_camel_to_kebab(key)
+        if vm.rt.has_own_property(vals, css_name)? {
+            return Option.Some(vm.rt.get_property(vals, css_name)?)
+        }
+        if vm.rt.has_own_property(vals, key)? {
+            return Option.Some(vm.rt.get_property(vals, key)?)
+        }
+        return Option.None
+    }
+    if vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
+        let elem = match vm.rt.get_property(obj, ST_INLINE_ELEM)? {
+            Value.Number(n) => n.to_u64(),
+            _ => return Option.None,
+        }
+        if key == "cssText" {
+            let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+                Option.Some(s) => s,
+                Option.None => "",
+            }
+            return Option.Some(vm.rt.alloc_string(raw)?)
+        }
+        let css_name = dom_css_camel_to_kebab(key)
+        if !dom_css_style_known(css_name) {
+            return Option.None
+        }
+        let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+            Option.Some(s) => s,
+            Option.None => "",
+        }
+        let val = dom_style_inline_prop(raw, css_name)
+        return Option.Some(vm.rt.alloc_string(val)?)
+    }
+    Option.None
+}
+
+priv fn dom_css_style_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> Option<bool> fails { JsError } {
+    if !vm_is_object_like(obj) || !vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
+        return Option.None
+    }
+    let elem = match vm.rt.get_property(obj, ST_INLINE_ELEM)? {
+        Value.Number(n) => n.to_u64(),
+        _ => return Option.None,
+    }
+    if key == "cssText" {
+        let s = vm_to_key(vm, val)?
+        dom_op_set_attribute(mut vm, elem, "style", s)?
+        return Option.Some(true)
+    }
+    let css_name = dom_css_camel_to_kebab(key)
+    if !dom_css_style_known(css_name) {
+        return Option.None
+    }
+    let s = vm_to_key(vm, val)?
+    let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+        Option.Some(r) => r,
+        Option.None => "",
+    }
+    let next = dom_style_inline_set_decl(raw, css_name, dom_style_trim(s), false)
+    dom_op_set_attribute(mut vm, elem, "style", next)?
+    Option.Some(true)
+}
+
+priv fn dom_css_read_prop_text(mut vm: Vm, obj: Value, prop: str) -> str fails { JsError } {
+    let p = dom_css_camel_to_kebab(prop)
+    if vm.rt.has_own_property(obj, ST_VALUES)? {
+        let vals = vm.rt.get_property(obj, ST_VALUES)?
+        if vm.rt.has_own_property(vals, p)? {
+            return vm_to_key(vm, vm.rt.get_property(vals, p)?)?
+        }
+        if vm.rt.has_own_property(vals, prop)? {
+            return vm_to_key(vm, vm.rt.get_property(vals, prop)?)?
+        }
+        return ""
+    }
+    let elem = match vm.rt.get_property(obj, ST_INLINE_ELEM)? {
+        Value.Number(n) => n.to_u64(),
+        _ => return "",
+    }
+    let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+        Option.Some(s) => s,
+        Option.None => "",
+    }
+    dom_style_inline_prop(raw, p)
+}
+
+priv fn dom_css_write_prop(mut vm: Vm, obj: Value, prop: str, value: str, priority: str) -> () fails { JsError } {
+    if !vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
+        return ()
+    }
+    let elem = match vm.rt.get_property(obj, ST_INLINE_ELEM)? {
+        Value.Number(n) => n.to_u64(),
+        _ => return (),
+    }
+    let p = dom_css_camel_to_kebab(prop)
+    let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+        Option.Some(s) => s,
+        Option.None => "",
+    }
+    let imp = dom_style_lower(priority) == "important"
+    let next = dom_style_inline_set_decl(raw, p, dom_style_trim(value), imp)
+    dom_op_set_attribute(mut vm, elem, "style", next)?
+    ()
+}
+
+priv fn dom_css_style_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    if !vm_is_object_like(this_val) || (!vm.rt.has_own_property(this_val, ST_VALUES)? && !vm.rt.has_own_property(this_val, ST_INLINE_ELEM)?) {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "getPropertyValue" {
+        dom_require_argc(mut vm, args, 1)?
+        let prop = dom_arg_str(mut vm, args, 0)?
+        let val = dom_css_read_prop_text(mut vm, this_val, prop)?
+        return vm.rt.alloc_string(val)?
+    }
+    if name == "setProperty" {
+        dom_require_argc(mut vm, args, 2)?
+        let prop = dom_arg_str(mut vm, args, 0)?
+        let value = dom_arg_str(mut vm, args, 1)?
+        let priority = if args.len() >= 3 {
+            match args[2] {
+                Value.Undefined => "",
+                _ => dom_arg_str(mut vm, args, 2)?,
+            }
+        } else {
+            ""
+        }
+        dom_css_write_prop(mut vm, this_val, prop, value, priority)?
+        return Value.Undefined
+    }
+    if name == "removeProperty" {
+        dom_require_argc(mut vm, args, 1)?
+        let prop = dom_arg_str(mut vm, args, 0)?
+        let old = dom_css_read_prop_text(mut vm, this_val, prop)?
+        dom_css_write_prop(mut vm, this_val, prop, "", "")?
+        return vm.rt.alloc_string(old)?
+    }
+    fail .Unsupported { feature: "cssstyledeclaration method" }
+}
+
+priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    dom_require_argc(mut vm, args, 1)?
+    let v = dom_arg(args, 0)
+    let el = match dom_node_id(mut vm, v)? {
+        Option.Some(id) => id,
+        Option.None => {
+            let ex = dom_type_error(mut vm, "Argument 1 is not an Element.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    if dom_node_kind_of(mut vm, el) != "element" {
+        let ex = dom_type_error(mut vm, "Argument 1 is not an Element.")?
+        fail .Thrown { value: ex }
+    }
+    let pairs = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let sources = raiton.style.document_stylesheets(d, "screen")
+            let sheets = Vec.new<raiton.css.Stylesheet>()
+            let si: u64 = 0
+            while si < sources.len() {
+                match sources[si].clone() {
+                    raiton.style.SheetSource.Inline(text) => {
+                        let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                        match parsed {
+                            Option.Some(sheet) => sheets.push(sheet),
+                            Option.None => {}
+                        }
+                    }
+                    raiton.style.SheetSource.External(_href) => {}
+                }
+                si = si + 1
+            }
+            let styles = raiton.style.compute_styles(d, sheets, "screen")
+            let props = raiton.style.supported_properties()
+            let out = Vec.new<(str, str)>()
+            let pi: u64 = 0
+            while pi < props.len() {
+                let prop = props[pi].clone()
+                let raw = match styles.get_text(el, prop) {
+                    Option.Some(t) => t,
+                    Option.None => "",
+                }
+                out.push((prop.clone(), dom_style_serialize_value(prop, raw)))
+                pi = pi + 1
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            out
+        }
+        Option.None => Vec.new<(str, str)>(),
+    }
+    let obj = vm.rt.alloc_object()?
+    vm.rt.set_prototype(obj, dom_css_style_proto(vm))?
+    let vals = dom_blank_object(mut vm)?
+    let i: u64 = 0
+    while i < pairs.len() {
+        let sv = vm.rt.alloc_string(pairs[i].1.clone())?
+        vm.rt.set_property(vals, pairs[i].0.clone(), sv)?
+        i = i + 1
+    }
+    vm_define_hidden_prop(mut vm, obj, ST_VALUES, vals)?
+    obj
+}
+
+priv fn dom_init_style_globals(mut vm: Vm) -> () fails { JsError } {
+    let proto = dom_blank_object(mut vm)?
+    let names = Vec.new<str>()
+    names.push("getPropertyValue")
+    names.push("setProperty")
+    names.push("removeProperty")
+    let i: u64 = 0
+    while i < names.len() {
+        let mname = names[i].clone()
+        let idx = dom_add_member(mut vm, "CSSStyleDeclaration", mname)
+        let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+        let req: f64 = if mname == "setProperty" { 2.0 } else { 1.0 }
+        vm_define_hidden_prop(mut vm, f, "length", Value.Number(req))?
+        vm_define_hidden_prop(mut vm, proto, mname, f)?
+        i = i + 1
+    }
+    vm_define_hidden_prop(mut vm, vm.global, ST_PROTO, proto)?
+    let gidx = dom_add_member(mut vm, "Window", "getComputedStyle")
+    let gf = vm_make_native(mut vm, dom_member_nid(gidx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, gf, "length", Value.Number(1.0))?
+    vm_define_hidden_prop(mut vm, vm.global, "getComputedStyle", gf)?
+    ()
+}

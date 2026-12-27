@@ -388,8 +388,8 @@ Missing, documented simplifications:
   `ParentNode-querySelectorAll-removed-elements.html`,
   `ParentNode-querySelectors-exclusive.html`, and
   `ParentNode-querySelectors-namespaces.html` now pass.
-  Upstream `dom/nodes` baseline: 451 files, 2841 PASS,
-  189 FAIL, 715 TIMEOUT, floor 2841
+  Upstream `dom/nodes` baseline: 451 files, 2860 PASS,
+  170 FAIL, 715 TIMEOUT, floor 2860
   (`tools/wpt/testharness-nodes-baseline.json`, CI job
   `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
   are not implemented beyond basic reflected properties/anchor URLs.
@@ -421,9 +421,9 @@ Missing, documented simplifications:
   `DocumentFragment.getElementById` (empty id returns null), UTF-16
   `String.length`, and sloppy-mode property assignment on primitives is a
   no-op. Limits: `Element.insertAdjacentHTML` is not implemented;
-  `<template>.content` (HTMLTemplateElement), shadow roots (`attachShadow`),
-  and `Element.style` as a CSSStyleDeclaration object are not implemented
-  (tests using them still fail).
+  `<template>.content` (HTMLTemplateElement) and shadow roots (`attachShadow`)
+  are not implemented (tests using them still fail); `Element.style` is a
+  minimal CSSStyleDeclaration object from slice 37.
   M4d slice 32 adds `ParentNode.moveBefore` (DOM §4.2.6 move validity:
   same root, ancestor, child-parent, Element/CharacterData, Text-into-
   document and document element/doctype rules, then an atomic reordering
@@ -479,6 +479,33 @@ Missing, documented simplifications:
   `Document-adoptNode.html` passes fully while the DocumentFragment-with-host
   and adoption `.window.js` files keep only their template/shadow cases
   failing.
+
+  M4d slice 37 adds `window.getComputedStyle(element)` and a minimal
+  `Element.style` `CSSStyleDeclaration`: `getComputedStyle` snapshots
+  `raiton.style` computed values for the current DOM (inline `<style>`
+  sheets only; external `<link>` stylesheets are not loaded) into a
+  CSSStyleDeclaration object with camelCase property getters and
+  `getPropertyValue`/`setProperty`/`removeProperty`; colors serialize as
+  `rgb(r, g, b)` (`rgba(...)` for transparent/alpha, named colors and
+  hex normalized), `color`/`*color` properties normalize, initial
+  `canvastext` maps to `rgb(0, 0, 0)`. `Element.style` is a cached inline
+  declaration object backed by the `style` content attribute (camelCase
+  property get/set, `cssText`, `getPropertyValue`/`setProperty`/
+  `removeProperty`; empty string removes a declaration). Minimal Window
+  named properties resolve missing global identifiers and
+  `window.<id>` to `document.getElementById` (ids only, no `name=`
+  named access or collections). Limits: the getComputedStyle second
+  (pseudo-element) argument is ignored and returns element values; the
+  returned declaration is a snapshot, not live; no CSSOM stylesheet
+  mutation or external stylesheet loading; unsupported CSS properties
+  return empty/undefined per the style-engine subset; `Element.style`
+  does not validate CSS values or expand shorthands, keeps `!important`
+  only through `setProperty(..., 'important')`, and has no `length`,
+  `item()` or numeric index properties; `getComputedStyle` requires an
+  Element; layout APIs (`getBoundingClientRect`) and Web Animations
+  (`Element.animate`) remain unimplemented, so `moveBefore-style-roots`
+  passes 3 of 4 tests and `moveBefore-old-parent-removed-recalc` stays
+  blocked on `getBoundingClientRect`.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

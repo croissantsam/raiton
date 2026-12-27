@@ -1570,6 +1570,38 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   are adopted. Upstream `dom/nodes` baseline 2841 PASS, 189 FAIL,
   715 TIMEOUT, floor 2841; total tests 339. Limits: no template contents
   owner document or template adopting steps, no shadow roots.
+- Computed and inline style (slice 37, `engine/javascript/dom_bridge_style.blood`,
+  `dom_bridge_style_tests.blood`): the global `getComputedStyle(element)`
+  requires an Element argument (TypeError otherwise), runs
+  `raiton.style.document_stylesheets`/`compute_styles` for the current
+  document (screen medium; inline `<style>` sheets only) and returns a
+  `CSSStyleDeclaration` whose hidden value map stores all
+  `supported_properties()` serialized strings; color/`*color` values are
+  normalized to `rgb(r, g, b)` (named colors, hex and rgb()/rgba() input;
+  `canvastext` -> `rgb(0, 0, 0)`). CamelCase property reads go through
+  `dom_css_style_read` (called from `dom_legacy_read_chain`), writes
+  through `dom_css_style_try_set` (called from `vm_collection_try_set`);
+  `getPropertyValue`, `setProperty(name, value, priority)` and
+  `removeProperty` are registered as synthetic CSSStyleDeclaration
+  members. `Element.style` returns a cached inline declaration object
+  backed by the `style` content attribute (parse via CSS declaration-list
+  parser, canonical re-serialization on write, empty value removes the
+  declaration, `cssText` maps to the raw attribute). Missing global
+  identifiers and `window.<id>` reads use a minimal Window named property
+  lookup by `getElementById` (ids only). `vm.blood` does not grow:
+  `vm_env_get` takes `mut vm` and calls `dom_env_missing_global` in place
+  of the ReferenceError line. Upstream `dom/nodes` baseline 2860 PASS,
+  170 FAIL, 715 TIMEOUT, floor 2860; total tests 341. Limits:
+  pseudo-element second argument ignored (element values returned),
+  snapshots are not live, no external stylesheet loading or CSSOM
+  stylesheet mutation, style-engine property/selector subset only,
+  no CSS value validation or shorthand expansion, no `length`/`item()`/
+  numeric indexed properties, Window named properties are ids-only;
+  `getBoundingClientRect` and Web Animations `Element.animate` are not
+  implemented (`moveBefore-style-roots` passes 3/4, child-list selector
+  invalidation passes 9/9, `moveBefore-old-parent-removed-recalc` blocked
+  on layout).
+
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer

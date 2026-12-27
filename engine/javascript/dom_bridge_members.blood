@@ -467,10 +467,7 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     }
     if name == "style" {
         dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
-        match dom_get_attribute_of(mut vm, id, "style") {
-            Option.Some(s) => return vm.rt.alloc_string(s)?,
-            Option.None => return vm.rt.alloc_string("")?,
-        }
+        return dom_element_style(mut vm, this_val, id)?
     }
     if name == "value" || name == "specified" {
         if kind == "attr" {

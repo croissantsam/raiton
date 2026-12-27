@@ -547,6 +547,17 @@ circularly.
     adopted; baseline is 2841 PASS, 189 FAIL, 715 TIMEOUT (floor 2841).
     Limits: no template contents/template adopting steps and no shadow
     roots.
+    Slice 37 adds `getComputedStyle` and CSSStyleDeclaration
+    (`dom_bridge_style.blood`): computed styles are snapshotted from
+    `raiton.style` (inline `<style>` only), colors normalize to
+    `rgb(...)`, and `Element.style` is a cached inline declaration
+    object; minimal Window id named properties back the global lookup.
+    Baseline is 2860 PASS, 170 FAIL, 715 TIMEOUT (floor 2860), total
+    tests 341. Limits: pseudo-elements ignored, snapshots not live, no
+    external CSS/CSSOM stylesheet mutation, no value validation or
+    shorthand expansion, no CSSStyleDeclaration length/item/indices,
+    Window named access ids-only; layout (`getBoundingClientRect`) and
+    Web Animations (`Element.animate`) still absent.
 
 ## Consequences
 

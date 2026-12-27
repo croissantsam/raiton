@@ -816,10 +816,10 @@ priv fn vm_instanceof(vm: Vm, left: Value, right: Value) -> bool fails { JsError
     false
 }
 
-priv fn vm_env_get(vm: Vm, name: str) -> Value fails { JsError } {
+priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
     let env = vm_current_env(vm)
     if !vm.rt.has_property(env, name)? {
-        fail .ReferenceError
+        return dom_env_missing_global(mut vm, name)?
     }
     vm.rt.get_property(env, name)?
 }
@@ -8315,7 +8315,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             vm.stack.push(b)
         }
         Instr.GetName(name) => {
-            let v = vm_env_get(vm, name)?
+            let v = vm_env_get(mut vm, name)?
             vm.stack.push(v)
         }
         Instr.SetName(name) => {
@@ -8371,7 +8371,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             vm.stack.push(out)
         }
         Instr.UpdateName { op, prefix, name } => {
-            let old = vm_env_get(vm, name)?
+            let old = vm_env_get(mut vm, name)?
             let oldn = vm_to_number(vm, old)?
             let newn = if op == "++" { oldn + 1.0 } else { oldn - 1.0 }
             vm_env_set(mut vm, name, Value.Number(newn))?
