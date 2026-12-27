@@ -689,6 +689,11 @@ circularly.
     storage, and serialization; DocumentType.publicId/systemId reflect them.
     Baseline 2995 PASS, 35 FAIL, 715 TIMEOUT (floor 2995), total tests 376.
     Limits: no force-quirks/compatMode, simplified malformed DOCTYPE recovery.
+    Slice 52 adds global `URL` with base resolution, read-only href and
+    toString, DOMParser document URL inheritance, and file URL for
+    CLI-loaded HTML documents. Baseline 2997 PASS, 33 FAIL, 715 TIMEOUT
+    (floor 2997), total tests 378. Limits: no setters/searchParams/Blob/
+    createObjectURL; `String(url)` returns `[object Object]`.
 
 ## Consequences
 

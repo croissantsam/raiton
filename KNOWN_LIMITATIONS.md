@@ -704,6 +704,13 @@ Missing, documented simplifications:
   FAIL, 715 TIMEOUT, floor 2995; total tests 376. Limits: DOCTYPE parsing does
   not track force-quirks/compatMode, and malformed DOCTYPE recovery is
   simplified.
+  M4d slice 52 adds global `URL` in `dom_bridge_url.blood` with
+  `new URL(input, base?)`, read-only `.href` and `toString()`, DOMParser
+  document URL inheritance, and a `file:` URL for CLI-loaded HTML
+  documents. Baseline 2997 PASS, 33 FAIL, 715 TIMEOUT, floor 2997; total
+  tests 378. Limits: no URL component setters, `searchParams`,
+  `URL.canParse`/`URL.parse`, `Blob`, or `URL.createObjectURL`; no blob URL
+  iframe loading; `String(url)` returns `[object Object]`.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

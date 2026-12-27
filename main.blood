@@ -616,7 +616,16 @@ pub fn main() fails { std.sys.IoError } {
                                     Option.Some(html) => {
                                         let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
                                         match doc_opt {
-                                            Option.Some(doc) => try raiton.javascript.Vm.with_document(bc, doc),
+                                            Option.Some(doc) => {
+                                                let doc_path = args[2]
+                                                let doc_url = if doc_path.starts_with("/") {
+                                                    "file://${doc_path}"
+                                                } else {
+                                                    "file:///${doc_path}"
+                                                }
+                                                doc.set_url(doc.root, doc_url)
+                                                try raiton.javascript.Vm.with_document(bc, doc)
+                                            }
                                             Option.None => Option.None,
                                         }
                                     }

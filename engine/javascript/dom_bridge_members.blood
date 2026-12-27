@@ -82,6 +82,9 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
     if iface == "DOMException" {
         return dom_exception_ctor(mut vm, args)?
     }
+    if iface == "URL" {
+        return dom_url_ctor(mut vm, args)?
+    }
     if iface == "MutationObserver" {
         return dom_mo_ctor(mut vm, args)?
     }

@@ -280,6 +280,7 @@ priv fn dom_domparser_method(mut vm: Vm, name: str, this_val: Value, args: Vec<V
         let ex = dom_type_error(mut vm, "Unsupported MIME type.")?
         fail .Thrown { value: ex }
     }
+    dom_inherit_document_url(mut vm, doc_id)
     dom_wrap_node(mut vm, doc_id)?
 }
 

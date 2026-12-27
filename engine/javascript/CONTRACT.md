@@ -1816,6 +1816,15 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   the builder; DOM serialization writes the IDs. Upstream `dom/nodes`
   baseline 2995 PASS, 35 FAIL, 715 TIMEOUT, floor 2995; total tests 376.
   Limits: no force-quirks/compatMode, simplified malformed DOCTYPE recovery.
+- global URL (slice 52, new `dom_bridge_url.blood`,
+  `dom_bridge_s52_tests.blood`): `new URL(input, base?)` resolves through
+  `raiton.url`, exposes read-only `href` and `toString()`, and throws
+  `TypeError` on invalid input/base. DOMParser documents inherit the
+  relevant document URL; the `js` CLI sets the loaded HTML document URL to a
+  `file:` URL. Upstream `dom/nodes` baseline 2997 PASS, 33 FAIL, 715
+  TIMEOUT, floor 2997; total tests 378. Limits: only `href`/`toString()`,
+  no component setters, `searchParams`, `URL.canParse`/`URL.parse`, or
+  `createObjectURL`; `String(url)` returns `[object Object]`.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
