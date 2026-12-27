@@ -1,0 +1,66 @@
+namespace raiton.javascript
+
+// DOM bridge: minimal non-modal HTMLDialogElement show()/close() (M4d
+// slice 48). show() sets the open attribute and focuses the first
+// autofocus descendant when present. close() clears open and focus when the
+// dialog contains the focused element. Full modal/showModal focus trapping
+// and events are not implemented.
+
+priv fn dom_dialog_find_autofocus(mut vm: Vm, dialog: u64) -> u64 {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let order = d.preorder(dialog)
+            let found: u64 = 0
+            let i: u64 = 1
+            while i < order.len() {
+                let id = order[i]
+                if d.is_element(id) && d.get_attribute(id, "autofocus").is_some() {
+                    found = id
+                    break
+                }
+                i = i + 1
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            found
+        }
+        Option.None => 0,
+    }
+}
+
+priv fn dom_dialog_contains(mut vm: Vm, dialog: u64, node: u64) -> bool {
+    let cur: Option<u64> = Option.Some(node)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if id == dialog {
+                    return true
+                }
+                cur = dom_parent_of(mut vm, id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_dialog_method(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+    if name == "show" {
+        dom_op_set_attribute(mut vm, id, "open", "")?
+        let auto = dom_dialog_find_autofocus(mut vm, id)
+        if auto != 0 {
+            dom_focus_assign(mut vm, auto)
+        }
+        return Value.Undefined
+    }
+    dom_op_remove_attribute(mut vm, id, "open")?
+    let doc = dom_node_document_id(mut vm, id)
+    let focused = dom_focus_current(mut vm, doc)
+    if focused != 0 && dom_dialog_contains(mut vm, id, focused) {
+        dom_focus_set(mut vm, doc, 0)
+    }
+    Value.Undefined
+}

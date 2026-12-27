@@ -1782,6 +1782,19 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   45 FAIL, 715 TIMEOUT, floor 2985; total tests 368. Limits: lone-surrogate
   escapes remain U+FFFD-limited, button scope is simplified, and foster
   parenting/adoption-agency parsing remain absent.
+- Dialog focus and :focus-within (slice 48, new
+  `dom_bridge_dialog.blood`, `dom_bridge_s48_tests.blood`, selectors
+  `focus_within.blood`): focus state is stored per DOM document. Minimal
+  `HTMLDialogElement.open`/`show()`/`close()` reflects `open`; `show()`
+  focuses the first autofocus descendant, `close()` clears contained focus;
+  `HTMLElement.autofocus` reflects its attribute. `ShadowRoot.activeElement`
+  returns a focused plain descendant, and `:focus-within` walks flat-tree
+  ancestors via assigned slots and shadow hosts (unassigned light children
+  stop the chain). moveBefore preserves focus without events. Interfaces
+  remain 110; upstream `dom/nodes` baseline 2992 PASS, 38 FAIL, 715 TIMEOUT,
+  floor 2992; total tests 370. Limits: non-modal dialog only, no focus
+  events or disabled-fieldset focusability, tree-order autofocus search,
+  no focus-visible state.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

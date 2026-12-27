@@ -263,8 +263,14 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
             let s = dom_html_attr_string(mut vm, id, name)
             return Option.Some(vm.rt.alloc_string(s)?)
         }
-        if name == "hidden" {
-            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "hidden")))
+        if name == "hidden" || name == "autofocus" {
+            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, name)))
+        }
+        return Option.None
+    }
+    if iface == "HTMLDialogElement" {
+        if name == "open" {
+            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "open")))
         }
         return Option.None
     }
@@ -691,9 +697,17 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
             dom_html_set_attr(mut vm, id, name, s)?
             return true
         }
-        if name == "hidden" {
+        if name == "hidden" || name == "autofocus" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
-            dom_html_set_bool(mut vm, id, "hidden", v)?
+            dom_html_set_bool(mut vm, id, name, v)?
+            return true
+        }
+        return false
+    }
+    if iface == "HTMLDialogElement" {
+        if name == "open" {
+            let v = vm_truthy(vm, dom_arg(args, 0))?
+            dom_html_set_bool(mut vm, id, "open", v)?
             return true
         }
         return false

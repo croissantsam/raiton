@@ -669,6 +669,19 @@ Missing, documented simplifications:
   PASS, 45 FAIL, 715 TIMEOUT, floor 2985; total tests 368. Limits:
   lone-surrogate selector escapes remain U+FFFD-limited, paragraph button
   scope is simplified, and foster parenting/adoption agency remain absent.
+  M4d slice 48 adds dialog focus and `:focus-within` in
+  `dom_bridge_dialog.blood`, `dom_bridge_focus.blood` (DOM-backed focused
+  element), and `engine/selectors/focus_within.blood`: `HTMLDialogElement`
+  `open`/`show()`/`close()` (non-modal), `show()` focuses the first
+  `autofocus` descendant, `close()` clears contained focus,
+  `HTMLElement.autofocus` reflection, `ShadowRoot.activeElement` for a
+  focused plain descendant, and flat-tree `:focus-within` across assigned
+  slots and shadow hosts (unassigned light children stop the chain).
+  moveBefore keeps focus without events. Interfaces remain 110; upstream
+  `dom/nodes` baseline 2992 PASS, 38 FAIL, 715 TIMEOUT, floor 2992; total
+  tests 370. Limits: non-modal dialog only (no showModal trapping/backdrop/
+  events), no focus/blur event dispatch or disabled-fieldset focusability,
+  autofocus uses tree order only, and no :focus-visible state.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

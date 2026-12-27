@@ -285,7 +285,9 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   `Document.parser_associate_form`, `Document.reset_form_owners_on_remove`,
   `Document.reset_form_owners_on_move`, `Document.form_named_element`.
   The parser records associations from the HTML form pointer (including
-  in-table forms that are inserted and popped); block start tags (including
+  in-table forms that are inserted and popped); focus state is stored per
+  document (`set_focused_element(doc, element)`, `focused_element(doc)`;
+  0 = none) for bridge activeElement and selector :focus-within use; block start tags (including
   `p`, `div`, `table`, headings and lists) close an open `p` in simplified
   button scope (boundaries: table, cell, template, html), and an unmatched
   `</p>` inserts an empty `p` element; removal clears parser

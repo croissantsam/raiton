@@ -242,7 +242,7 @@ priv fn dom_shadow_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) 
             return Option.Some(vm.rt.alloc_string("named")?)
         }
         if name == "activeElement" {
-            return Option.Some(Value.Null)
+            return Option.Some(dom_focus_shadow_active_element(mut vm, id)?)
         }
         if name == "innerHTML" {
             let kids = dom_children_of(mut vm, id)

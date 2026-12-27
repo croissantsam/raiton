@@ -1,0 +1,16 @@
+namespace raiton.javascript
+
+// M4d slice 48 inline tests: dialog show/close autofocus, shadow active
+// element, and flat-tree :focus-within across slotting and moveBefore.
+
+test "dom bridge dialog show autofocus focus-within and close" {
+    let js = "let out = []; document.body.innerHTML = '<dialog id=\"d\"><button id=\"b\" autofocus></button></dialog><div id=\"o\"></div>'; let d = document.getElementById('d'); let b = document.getElementById('b'); let o = document.getElementById('o'); d.show(); out.push(d.open); out.push(document.activeElement === b); out.push(document.body.matches(':focus-within')); out.push(d.matches(':focus-within')); out.push(o.matches(':focus-within')); d.close(); out.push(d.open); out.push(document.activeElement === document.body); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|true|true|true|false|false|true"
+}
+
+test "dom bridge shadow activeElement and slotted focus-within moveBefore" {
+    let js = "let out = []; let oldp = document.createElement('div'); let host = document.createElement('div'); let target = document.createElement('div'); document.body.append(oldp, host, target); oldp.innerHTML = '<dialog id=\"d\"><button autofocus></button></dialog>'; let d = oldp.querySelector('dialog'); let b = d.querySelector('button'); let shadow = host.attachShadow({mode: 'open'}); shadow.innerHTML = '<slot></slot>'; d.show(); out.push(document.activeElement === b); out.push(host.matches(':focus-within')); out.push(shadow.querySelector('slot').matches(':focus-within')); shadow.moveBefore(d, null); out.push(shadow.activeElement === b); out.push(host.matches(':focus-within')); out.push(shadow.querySelector('slot').matches(':focus-within')); target.moveBefore(host, null); out.push(target.matches(':focus-within')); out.push(oldp.matches(':focus-within')); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|false|false|true|true|false|true|false"
+}

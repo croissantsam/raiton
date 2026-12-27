@@ -1,54 +1,69 @@
 namespace raiton.javascript
 
-// DOM bridge: minimal focus state (M4d slice 46).
-// HTMLElement.focus()/blur() update document.activeElement for connected
-// elements. No focus/blur/focusin/focusout events are dispatched, and DOM
-// removal or moveBefore does not fire blur/focusout/focus events.
+// DOM bridge: minimal focus state (M4d slices 46/48). Focused element is
+// stored per document in the DOM arena so selector matching can evaluate
+// :focus-within. No focus/blur/focusin/focusout events are dispatched, and
+// DOM removal or moveBefore does not fire focus events.
 
-priv const FOCUS_KEY: str = "__raiton_focused_element"
+priv fn dom_focus_get(mut vm: Vm, doc: u64) -> u64 {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.focused_element(doc)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => 0,
+    }
+}
 
-priv fn dom_focus_document_wrapper(mut vm: Vm, node: u64) -> Value fails { JsError } {
-    let doc = dom_node_document_id(mut vm, node)
-    dom_wrap_node(mut vm, doc)?
+priv fn dom_focus_set(mut vm: Vm, doc: u64, element: u64) {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            d.set_focused_element(doc, element)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+        }
+        Option.None => {}
+    }
+}
+
+priv fn dom_focus_assign(mut vm: Vm, id: u64) {
+    let doc = dom_node_document_id(mut vm, id)
+    if dom_shadow_including_root_id(mut vm, id) == doc {
+        dom_focus_set(mut vm, doc, id)
+    }
+}
+
+priv fn dom_focus_current(mut vm: Vm, doc: u64) -> u64 {
+    let focused = dom_focus_get(mut vm, doc)
+    if focused == 0 {
+        return 0
+    }
+    if dom_node_kind_of(mut vm, focused) == "element" && dom_shadow_including_root_id(mut vm, focused) == doc {
+        return focused
+    }
+    // A removed focused element loses focus without firing events.
+    dom_focus_set(mut vm, doc, 0)
+    0
 }
 
 priv fn dom_focus_method(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
     let doc = dom_node_document_id(mut vm, id)
-    let wrapper = dom_focus_document_wrapper(mut vm, id)?
     if name == "focus" {
-        let connected = dom_shadow_including_root_id(mut vm, id) == doc
-        if connected {
-            vm_hidden_set(mut vm, wrapper, FOCUS_KEY, Value.Number(id.to_f64()))?
-        }
+        dom_focus_assign(mut vm, id)
         return Value.Undefined
     }
-    // blur: clear only when this element is the stored focused element.
-    let current = dom_hidden_or(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
-    let same = match current {
-        Value.Number(n) => n.to_u64() == id,
-        _ => false,
-    }
-    if same {
-        vm_hidden_set(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
+    if dom_focus_get(mut vm, doc) == id {
+        dom_focus_set(mut vm, doc, 0)
     }
     Value.Undefined
 }
 
 priv fn dom_focus_active_element(mut vm: Vm, doc: u64) -> Value fails { JsError } {
-    let wrapper = dom_wrap_node(mut vm, doc)?
-    let stored = dom_hidden_or(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
-    let focused = match stored {
-        Value.Number(n) => n.to_u64(),
-        _ => 0,
-    }
-    if focused != 0 && dom_node_kind_of(mut vm, focused) == "element" {
-        if dom_shadow_including_root_id(mut vm, focused) == doc {
-            return dom_wrap_node(mut vm, focused)?
-        }
-        // A removed focused element loses focus without firing events.
-        vm_hidden_set(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
+    let focused = dom_focus_current(mut vm, doc)
+    if focused != 0 {
+        return dom_wrap_node(mut vm, focused)?
     }
     match dom_document_element_of_id(mut vm, doc) {
         Option.Some(html) => match dom_element_child_by_tag(mut vm, html, "body") {
@@ -57,4 +72,30 @@ priv fn dom_focus_active_element(mut vm: Vm, doc: u64) -> Value fails { JsError 
         },
         Option.None => Value.Null,
     }
+}
+
+priv fn dom_focus_shadow_active_element(mut vm: Vm, root: u64) -> Value fails { JsError } {
+    let doc = match dom_owner_id(mut vm, root) {
+        Option.Some(o) => o,
+        Option.None => dom_root_id(mut vm),
+    }
+    let focused = dom_focus_current(mut vm, doc)
+    if focused == 0 {
+        return Value.Null
+    }
+    let cur: Option<u64> = Option.Some(focused)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if id == root {
+                    return dom_wrap_node(mut vm, focused)?
+                }
+                cur = dom_parent_of(mut vm, id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    Value.Null
 }

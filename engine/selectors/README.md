@@ -10,6 +10,10 @@ pseudo-classes `:not`/`:is`/`:where`/`:has`, `:lang`/`:dir`,
 :link-family, basic form-state pseudo-classes, and pseudo-elements
 (parsed; element matching false). Dynamic-state pseudo-classes
 parse as valid but match false (no browsing context yet). Scoped query
+Slice 48 adds `focus_within.blood`: `:focus-within` matches the focused
+element and its flat-tree ancestors (following assigned slots and shadow
+hosts, stopping at unassigned light children).
+
 Slice 47 fixes selector-list parsing when a compound after whitespace starts
 with a non-token component such as an attribute SimpleBlock, and makes
 `:root` match any element whose parent is a document node (including

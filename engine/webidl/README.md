@@ -35,7 +35,9 @@ with network constants and `networkState` (with `HTMLAudioElement` and
 `HTMLVideoElement` inheriting it), `HTMLMetaElement.httpEquiv`/`content`,
 and `HTMLStyleElement.sheet` (110 interfaces); slice 46 adds
 `HTMLElement` `focus`/`blur` operations and `Document.activeElement`
-(110 interfaces); upstream WPT `webidl/` + `idlharness` remain NOTRUN.
+(110 interfaces); slice 48 adds `HTMLElement.autofocus` and
+`HTMLDialogElement` `open`/`show`/`close` (110 interfaces); upstream WPT
+`webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,
 tests, bench), `binding.blood` (binding table, validation, type mapping,

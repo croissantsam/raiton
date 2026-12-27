@@ -549,6 +549,7 @@ interface HTMLElement : Element {
   attribute DOMString lang;
   attribute DOMString dir;
   attribute boolean hidden;
+  attribute boolean autofocus;
   undefined focus();
   undefined blur();
 };
@@ -614,7 +615,11 @@ interface HTMLButtonElement : HTMLElement {
 interface HTMLCanvasElement : HTMLElement {};
 interface HTMLDataElement : HTMLElement {};
 interface HTMLDataListElement : HTMLElement {};
-interface HTMLDialogElement : HTMLElement {};
+interface HTMLDialogElement : HTMLElement {
+  attribute boolean open;
+  undefined show();
+  undefined close();
+};
 interface HTMLDirectoryElement : HTMLElement {};
 interface HTMLDivElement : HTMLElement {};
 interface HTMLDListElement : HTMLElement {};

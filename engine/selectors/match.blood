@@ -389,6 +389,13 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
             Option.None => return false,
         }
     }
+    if name == "focus-within" {
+        let doc = match d.owner_of(el) {
+            Option.Some(o) => o,
+            Option.None => d.root(),
+        }
+        return focus_is_within(d, el, d.focused_element(doc))
+    }
     if name == "scope" {
         match scope {
             Option.Some(s) => return el == s,

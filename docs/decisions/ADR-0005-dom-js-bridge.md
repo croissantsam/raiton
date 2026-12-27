@@ -667,6 +667,14 @@ circularly.
     110; baseline 2985 PASS, 45 FAIL, 715 TIMEOUT (floor 2985), total tests
     368. Limits: lone-surrogate escapes, simplified button scope, and no
     foster parenting/adoption agency.
+    Slice 48 adds minimal non-modal `HTMLDialogElement` `open`/`show()`/
+    `close()` with autofocus, `HTMLElement.autofocus`, DOM-backed focus
+    state, `ShadowRoot.activeElement`, and selector `:focus-within` over
+    flat-tree ancestors (assigned slots and shadow hosts; unassigned light
+    children stop the chain). moveBefore preserves focus without events.
+    Interfaces remain 110; baseline 2992 PASS, 38 FAIL, 715 TIMEOUT (floor
+    2992), total tests 370. Limits: no modal trapping/backdrop/dialog events,
+    no focus event dispatch, tree-order autofocus only.
 
 ## Consequences
 

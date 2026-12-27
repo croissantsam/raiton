@@ -1,0 +1,41 @@
+namespace raiton.selectors
+
+// Focus-within matching over the flat tree (M4d slice 48).
+// A node follows its assigned slot when it is a light child of a shadow
+// host; unassigned light children have no flat-tree parent, so their old
+// light-DOM ancestors stop matching :focus-within.
+
+priv fn focus_flat_parent(d: raiton.dom.Document, cur: u64) -> Option<u64> {
+    match d.shadow_host_of(cur) {
+        Option.Some(h) => return Option.Some(h),
+        Option.None => {}
+    }
+    match d.parent_of(cur) {
+        Option.Some(p) => {
+            if d.is_element(p) && d.shadow_root_of(p).is_some() {
+                return d.assigned_slot_of(cur)
+            }
+            Option.Some(p)
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn focus_is_within(d: raiton.dom.Document, candidate: u64, focused: u64) -> bool {
+    if focused == 0 {
+        return false
+    }
+    let cur = focused
+    let guard: u64 = 0
+    while guard < 1000000 {
+        if cur == candidate {
+            return true
+        }
+        match focus_flat_parent(d, cur) {
+            Option.Some(p) => cur = p,
+            Option.None => return false,
+        }
+        guard = guard + 1
+    }
+    false
+}

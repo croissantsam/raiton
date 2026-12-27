@@ -143,6 +143,7 @@ pub struct Document {
     shadow_modes: Vec<(u64, str)>,
     template_contents: Vec<(u64, u64)>,
     template_owner_docs: Vec<(u64, u64)>,
+    focused_elements: Vec<(u64, u64)>,
 }
 
 pub fn is_void_element(name: str) -> bool {
@@ -156,7 +157,7 @@ priv fn blank_node(move kind: NodeKind, owner: u64) -> Node {
 pub fn Document.new() -> Document {
     let nodes = Vec.new<Node>()
     nodes.push(blank_node(NodeKind.Document, 0))
-    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false, shadow_hosts: Vec.new<(u64, u64)>(), shadow_modes: Vec.new<(u64, str)>(), template_contents: Vec.new<(u64, u64)>(), template_owner_docs: Vec.new<(u64, u64)>() }
+    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false, shadow_hosts: Vec.new<(u64, u64)>(), shadow_modes: Vec.new<(u64, str)>(), template_contents: Vec.new<(u64, u64)>(), template_owner_docs: Vec.new<(u64, u64)>(), focused_elements: Vec.new<(u64, u64)>() }
 }
 
 // Create a detached Document node in the same arena (DOMImplementation
@@ -176,6 +177,31 @@ pub fn Document.create_document_node_xml(mut d: Document) -> u64 {
     d.nodes.push(blank_node(NodeKind.Document, id))
     d.xml_documents.push(id)
     id
+}
+
+// Focused element per document (0 = none), M4d slice 46/48. Stored in the
+// DOM arena so selector matching can evaluate :focus-within.
+pub fn Document.set_focused_element(mut d: Document, doc: u64, element: u64) {
+    let i: u64 = 0
+    while i < d.focused_elements.len() {
+        if d.focused_elements[i].0 == doc {
+            d.focused_elements[i].1 = element
+            return ()
+        }
+        i = i + 1
+    }
+    d.focused_elements.push((doc, element))
+}
+
+pub fn Document.focused_element(d: Document, doc: u64) -> u64 {
+    let i: u64 = 0
+    while i < d.focused_elements.len() {
+        if d.focused_elements[i].0 == doc {
+            return d.focused_elements[i].1
+        }
+        i = i + 1
+    }
+    0
 }
 
 pub fn Document.is_xml_document(d: Document, doc: u64) -> bool {

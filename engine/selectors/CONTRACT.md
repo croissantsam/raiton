@@ -36,8 +36,11 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   PERFORMANCE.md; caching candidates noted there).
 - Effects: none (pure). Dynamic pseudo-classes requiring browsing
   state (hover, focus, visited) or form validation state match
-  false; structural ones (:root/:empty/:nth-*/first-child…)
-  compute from the tree. :dir's `auto` case matches false and a
+  false; structural ones (:root/:empty/:nth-*/first-child…) and
+  :focus-within compute from the tree (focus-within uses the DOM
+  document's focused element and flat-tree ancestors through assigned
+  slots and shadow hosts; unassigned light children have no flat parent).
+  :dir's `auto` case matches false and a
   missing dir defaults to ltr (documented simplifications).
 - Form-state pseudo-classes (slice 32, `pseudo_form.blood`):
   `:disabled`/`:enabled` cover button, input, select, textarea, option,
