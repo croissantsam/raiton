@@ -596,6 +596,20 @@ Missing, documented simplifications:
   whole document and does not track an open parser insertion point;
   scripts inserted into shadow trees still do not run post-connection
   steps; event retargeting/focus/CSS layout remain absent.
+  M4d slice 42 closes small DOM gaps: live Range boundary points update
+  when `Node.normalize()` merges text nodes (points inside or at the end of
+  removed text move into the surviving node) and when `moveBefore()` removes
+  a node containing a range boundary (the point snaps to the old parent);
+  `Node.insertBefore` requires the second argument (missing argument throws
+  TypeError); `new Text()`/`new Comment()` use DOMString ToString for object
+  arguments. Interfaces remain 109; upstream `dom/nodes` baseline 2942
+  PASS, 88 FAIL, 715 TIMEOUT, floor 2942; total tests 356. Limits:
+  lone-surrogate string escapes still become U+FFFD (so PI target and CSS
+  escape never-match tests fail), cross-global `new iframe.contentWindow.Text()`
+  async tests still time out because iframe realms are not modeled, the
+  global `URL` constructor and blob URLs are absent (relative DOMParser base
+  clone WPT tests fail), and MutationObserver does not deliver parser-time
+  mutations because scripts run after parsing.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

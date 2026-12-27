@@ -5,7 +5,8 @@ namespace raiton.javascript
 // content types (text/xml, application/xml, application/xhtml+xml,
 // image/svg+xml) and Document.importNode.
 
-priv fn dom_op_normalize_node(mut vm: Vm, id: u64) -> () {
+priv fn dom_op_normalize_node(mut vm: Vm, id: u64) -> () fails { JsError } {
+    let meta = dom_normalize_range_meta(mut vm, id)
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -19,6 +20,7 @@ priv fn dom_op_normalize_node(mut vm: Vm, id: u64) -> () {
         }
         Option.None => {}
     }
+    dom_live_ranges_normalize(mut vm, meta.0, meta.1)?
 }
 
 priv fn dom_op_set_doctype_ids(mut vm: Vm, id: u64, public_id: str, system_id: str) -> () {

@@ -1707,6 +1707,16 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   `slotchange` events, no declarative roots in `innerHTML` fragment
   parsing, no custom elements, no write insertion point, no shadow script
   post-connection steps, no event retargeting/focus/CSS layout.
+- Residual DOM fixes (slice 42, new `dom_bridge_ranges_live.blood`,
+  `dom_bridge_s42_tests.blood`, edits in `dom_bridge_nodes.blood`,
+  `dom_bridge_methods.blood`, `dom_bridge_move.blood`,
+  `dom_bridge_parser.blood`): live Range boundaries update on normalize
+  text merges and moveBefore removals; insertBefore requires the reference
+  argument; Text/Comment constructors use DOMString ToString. Upstream
+  `dom/nodes` baseline 2942 PASS, 88 FAIL, 715 TIMEOUT, floor 2942; total
+  tests 356. Limits: lone-surrogate escapes become U+FFFD, cross-global
+  constructors/iframe realms are absent, global URL and blob URLs are
+  absent, parser-time MutationObserver mutations are not delivered.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

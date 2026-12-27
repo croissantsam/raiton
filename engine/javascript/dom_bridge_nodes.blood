@@ -424,7 +424,7 @@ priv fn dom_to_unsigned_long(mut vm: Vm, v: Value) -> u64 fails { JsError } {
 priv fn dom_text_like_ctor(mut vm: Vm, args: Vec<Value>, is_comment: bool) -> Value fails { JsError } {
     let data = match dom_arg(args, 0) {
         Value.Undefined => "",
-        v => vm_to_key(vm, v)?,
+        v => dom_to_string(mut vm, v)?,
     }
     let doc = dom_root_id(mut vm)
     let id = if is_comment {

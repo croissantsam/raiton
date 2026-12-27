@@ -615,6 +615,13 @@ circularly.
     no slotchange events, no declarative roots in innerHTML parsing, no
     custom elements, no write insertion point, no shadow script
     post-connection steps, no event retargeting/focus/CSS layout.
+    Slice 42 adds live Range updates for normalize/moveBefore removals in
+    `dom_bridge_ranges_live.blood`, insertBefore reference-argument
+    validation, and Text/Comment DOMString ToString. Baseline 2942 PASS,
+    88 FAIL, 715 TIMEOUT (floor 2942), total tests 356. Limits:
+    lone-surrogate escapes become U+FFFD, cross-global constructor realms,
+    global URL, blob URLs, and parser-time MutationObserver mutations are
+    absent.
 
 ## Consequences
 

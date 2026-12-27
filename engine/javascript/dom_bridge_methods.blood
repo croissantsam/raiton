@@ -185,7 +185,7 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     }
     if name == "normalize" {
         let nid = dom_require_this_node(mut vm, this_val)?
-        dom_op_normalize_node(mut vm, nid)
+        dom_op_normalize_node(mut vm, nid)?
         dom_refresh_and_schedule(mut vm)?
         return Value.Undefined
     }
@@ -257,6 +257,7 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         return dom_wrap_node(mut vm, child)?
     }
     if name == "insertBefore" {
+        dom_require_argc(mut vm, args, 2)?
         let parent = dom_require_this_node(mut vm, this_val)?
         let child = dom_require_arg_node(mut vm, args, 0)?
         let refv = dom_arg(args, 1)
