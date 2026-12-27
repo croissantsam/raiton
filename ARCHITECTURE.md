@@ -29,12 +29,12 @@ modelled by the directory layout; modules are `PLANNED` until funded.
 | `browser` | Tabs, navigation, context lifecycle | PLANNED |
 | `url` | WHATWG URL parser/serializer + base resolution | Implemented (IDNA subset; 864/864 generated WPT cases) |
 | `html` | HTML tokenizer | Implemented (documented subset) |
-| `dom` | DOM tree, mutations, serialization | Implemented (subset; no adoption agency) |
+| `dom` | DOM tree, mutations, serialization | Implemented (subset; no adoption agency; tree builder in `builder.blood` implies html/head/body; Element carries a namespace id) |
 | `css` | CSS tokenizer/parser | Implemented (Syntax 3 subset; no context-validity checks) |
 | `selectors` | Selector parsing/matching | Implemented (Level 4 subset; dynamic pseudos match false; scoped query helpers for the JS DOM bridge) |
 | `style` | Cascade, computed style | Implemented (core cascade subset incl. var() substitution) |
 | `layout` | Box/fragment layout | Implemented (block/inline subset; text stub metrics) |
-| `javascript` | ECMAScript runtime + DOM host bridge | IN PROGRESS (M4a–M4c landed; M4b/M4d slices 2–9 DOM↔JS bridge, MutationObserver binding with spec-ordered microtask delivery, selector queries, live collections, WPT testharness/idlharness subset runner, inline event handler attributes and upstream WPT testharness support with a dom/collections baseline landed; remaining built-ins, more upstream WPT suites) |
+| `javascript` | ECMAScript runtime + DOM host bridge | IN PROGRESS (M4a–M4c landed; M4b/M4d slices 2–14 DOM↔JS bridge, MutationObserver binding with spec-ordered microtask delivery, selector queries, live legacy platform object collections incl. getElementsByClassName, namespaces and indexed/named own properties, DOMStringMap/dataset, NamedNodeMap/attributes and Attr wrappers, partial strict property writes/deletes, WPT testharness/idlharness subset runner, inline event handler attributes and upstream WPT testharness support with a dom/collections baseline (55 PASS) landed; remaining built-ins, more upstream WPT suites) |
 | `webidl` | WebIDL binding generation | IMPLEMENTED (M4d slices 1–5: parser + binding table + `DOM_IDL` subset incl. MutationObserver, querySelector and NodeList/HTMLCollection consumed by the JS DOM bridge; slice 6 adds a local testharness/idlharness subset runner; slice 7 adds inline event handler attributes (`attribute any on*`); slice 8 orders MutationObserver delivery in the JS bridge checkpoint; upstream WPT runner pending) |
 | `network` | HTTP/TLS transport | PLANNED (M5) |
 | `fetch` | Fetch API, navigation | PLANNED (M5) |

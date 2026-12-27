@@ -1,0 +1,194 @@
+namespace raiton.javascript
+
+// innerHTML/outerHTML setters (M4d slices 29-30). Split from
+// dom_bridge_methods.blood to keep file sizes down. Fragment parsing uses
+// the context element namespace/tag and copies node/attribute namespaces.
+
+// Build a DocumentFragment in `mut_d` from a parsed fragment document.
+priv fn dom_build_fragment_in(move mut_d: raiton.dom.Document, src: raiton.dom.Document) -> (raiton.dom.Document, Result<u64, raiton.dom.DomError>) {
+    let order = src.preorder(src.root())
+    let d = mut_d
+    let frag = d.create_document_fragment()
+    let mappings = Vec.new<(u64, u64)>()
+    let failure: Option<raiton.dom.DomError> = Option.None
+    let i = 1
+    while i < order.len() {
+        if failure.is_some() {
+            break
+        }
+        let sid = order[i]
+        let skind = src.node_kind(sid)
+        let created: u64 = frag
+        let skip_node = false
+        if skind == "element" {
+            let tag = match src.tag_name(sid) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+            let ens = match src.namespace_uri(sid) {
+                Option.Some(n) => n,
+                Option.None => "",
+            }
+            created = d.create_element_ns(ens, tag)
+            let aids = src.element_attribute_ids(sid)
+            let ai = 0
+            while ai < aids.len() {
+                let aid = aids[ai]
+                let aname = src.attribute_node_name(aid)
+                let ans = match src.attribute_node_namespace(aid) {
+                    Option.Some(n) => n,
+                    Option.None => "",
+                }
+                let apre = src.attribute_node_prefix(aid)
+                let alocal = src.attribute_node_local_name(aid)
+                let aval = src.attribute_node_value(aid)
+                d.add_parsed_attribute_ns(created, aname, ans, apre, alocal, aval)
+                ai = ai + 1
+            }
+        } else if skind == "text" {
+            let data = match src.character_data(sid) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+            created = d.create_text_node(data)
+        } else if skind == "comment" {
+            let data = match src.character_data(sid) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+            created = d.create_comment(data)
+        } else if skind == "processinginstruction" {
+            let target_pi = match src.processing_instruction_target(sid) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+            let pi_data = match src.character_data(sid) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+            created = d.create_processing_instruction(target_pi, pi_data)
+        } else {
+            skip_node = true
+        }
+        if failure.is_none() && !skip_node {
+            let parent_sid = src.parent_of(sid)
+            let parent_t: u64 = frag
+            match parent_sid {
+                Option.Some(ps) => {
+                    let pi = 0
+                    while pi < mappings.len() {
+                        if mappings[pi].0 == ps {
+                            parent_t = mappings[pi].1
+                        }
+                        pi = pi + 1
+                    }
+                }
+                Option.None => {}
+            }
+            let ap: Result<(), raiton.dom.DomError> = try d.append_child(parent_t, created)
+            match ap {
+                Result.Ok(_) => mappings.push((sid, created)),
+                Result.Err(e) => failure = Option.Some(e),
+            }
+        }
+        i = i + 1
+    }
+    match failure {
+        Option.Some(e) => (d, Result.Err(e)),
+        Option.None => (d, Result.Ok(frag)),
+    }
+}
+
+priv fn dom_fragment_parse_failure(mut vm: Vm) -> () fails { JsError } {
+    let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+    fail .Thrown { value: ex }
+}
+
+priv fn dom_set_inner_html(mut vm: Vm, target: u64, html: str) -> () fails { JsError } {
+    let ctx_ns = match dom_namespace_uri_of(mut vm, target) {
+        Option.Some(n) => n,
+        Option.None => raiton.dom.HTML_NAMESPACE,
+    }
+    let ctx_tag = match dom_tag_name_of(mut vm, target) {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    let parsed: Result<raiton.dom.Document, raiton.html.TokenizeError> = try raiton.dom.parse_fragment_in_context(html, ctx_ns, ctx_tag)
+    let src = match parsed {
+        Result.Ok(d) => d,
+        Result.Err(_) => return (),
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let built = dom_build_fragment_in(move d, src)
+            let mut_d = built.0
+            let rep: Result<(), raiton.dom.DomError> = match built.1 {
+                Result.Ok(frag) => try mut_d.replace_all(target, Option.Some(frag)),
+                Result.Err(e) => Result.Err(e),
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            rep
+        }
+        Option.None => {
+            dom_fragment_parse_failure(mut vm)?
+            Result.Ok(())
+        }
+    }
+    match outcome {
+        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+// outerHTML setter (DOM §4.9): parse with the parent element as context
+// and replace the target element with the resulting fragment.
+priv fn dom_set_outer_html(mut vm: Vm, target: u64, html: str) -> () fails { JsError } {
+    let parent = match dom_parent_of(mut vm, target) {
+        Option.Some(p) => p,
+        Option.None => return (),
+    }
+    let parent_kind = dom_node_kind_of(mut vm, parent)
+    if parent_kind == "document" {
+        let ex = dom_make_exception(mut vm, "NoModificationAllowedError", "Cannot set outerHTML of a document child.")?
+        fail .Thrown { value: ex }
+    }
+    let ctx_ns = match dom_namespace_uri_of(mut vm, parent) {
+        Option.Some(n) => n,
+        Option.None => raiton.dom.HTML_NAMESPACE,
+    }
+    let ctx_tag = match dom_tag_name_of(mut vm, parent) {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    let parsed: Result<raiton.dom.Document, raiton.html.TokenizeError> = try raiton.dom.parse_fragment_in_context(html, ctx_ns, ctx_tag)
+    let src = match parsed {
+        Result.Ok(d) => d,
+        Result.Err(_) => return (),
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let built = dom_build_fragment_in(move d, src)
+            let mut_d = built.0
+            let rep: Result<(), raiton.dom.DomError> = match built.1 {
+                Result.Ok(frag) => try mut_d.replace_child(parent, frag, target),
+                Result.Err(e) => Result.Err(e),
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            rep
+        }
+        Option.None => {
+            dom_fragment_parse_failure(mut vm)?
+            Result.Ok(())
+        }
+    }
+    match outcome {
+        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}

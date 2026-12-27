@@ -21,6 +21,7 @@ pub struct MutationRecord {
     previous_sibling: Option<u64>,
     next_sibling: Option<u64>,
     attribute_name: Option<str>,
+    attribute_namespace: Option<str>,
     old_value: Option<str>,
 }
 
@@ -76,6 +77,10 @@ pub fn MutationRecord.attribute_name_value(r: MutationRecord) -> Option<str> {
     r.attribute_name.clone()
 }
 
+pub fn MutationRecord.attribute_namespace_text(r: MutationRecord) -> Option<str> {
+    r.attribute_namespace.clone()
+}
+
 pub fn MutationRecord.old_value_text(r: MutationRecord) -> Option<str> {
     r.old_value.clone()
 }
@@ -121,7 +126,7 @@ priv fn maybe_clone_old(wants: bool, old: Option<str>) -> Option<str> {
     }
 }
 
-priv fn queue_mutation_record(mut d: Document, kind: str, target: u64, attribute_name: Option<str>, old_value: Option<str>, added: Vec<u64>, removed: Vec<u64>, prev_sib: Option<u64>, next_sib: Option<u64>) {
+priv fn queue_mutation_record(mut d: Document, kind: str, target: u64, attribute_name: Option<str>, attribute_namespace: Option<str>, old_value: Option<str>, added: Vec<u64>, removed: Vec<u64>, prev_sib: Option<u64>, next_sib: Option<u64>) {
     // interestedObservers: (observer_id, mapped_old_value) deduped,
     // later registrations may overwrite the mapped old value.
     let interested = Vec.new<(u64, Option<str>)>()
@@ -141,6 +146,10 @@ priv fn queue_mutation_record(mut d: Document, kind: str, target: u64, attribute
                 skip = true
             }
             if kind == "attributes" && !reg.options.attribute_filter.is_empty() {
+                match attribute_namespace {
+                    Option.Some(_) => skip = true,
+                    Option.None => {}
+                }
                 match attribute_name {
                     Option.Some(aname) => {
                         let in_filter = false
@@ -171,7 +180,9 @@ priv fn queue_mutation_record(mut d: Document, kind: str, target: u64, attribute
                 let ii = 0
                 while ii < interested.len() {
                     if interested[ii].0 == reg.observer_id {
-                        interested[ii] = (reg.observer_id, mapped_old.clone())
+                        if wants_old {
+                            interested[ii] = (reg.observer_id, mapped_old.clone())
+                        }
                         replaced = true
                         break
                     }
@@ -202,6 +213,7 @@ priv fn queue_mutation_record(mut d: Document, kind: str, target: u64, attribute
                     previous_sibling: prev_sib,
                     next_sibling: next_sib,
                     attribute_name: attribute_name.clone(),
+                    attribute_namespace: attribute_namespace.clone(),
                     old_value: mapped_old,
                 })
                 pending_push(mut d, oid)
@@ -213,7 +225,7 @@ priv fn queue_mutation_record(mut d: Document, kind: str, target: u64, attribute
 }
 
 priv fn queue_tree_mutation_record(mut d: Document, target: u64, added: Vec<u64>, removed: Vec<u64>, prev_sib: Option<u64>, next_sib: Option<u64>) {
-    queue_mutation_record(mut d, "childList", target, Option.None, Option.None, added, removed, prev_sib, next_sib)
+    queue_mutation_record(mut d, "childList", target, Option.None, Option.None, Option.None, added, removed, prev_sib, next_sib)
 }
 
 priv fn add_transient_observers(mut d: Document, node: u64, old_parent: u64) {
@@ -465,100 +477,41 @@ priv fn lower_ascii(s: str) -> str {
     }
 }
 
-pub fn Document.set_attribute(mut d: Document, el: u64, name: str, value: str) -> () fails { DomError } {
-    if el >= d.nodes.len() {
-        fail .NoSuchNode { index: el }
-    }
-    if !d.is_element(el) {
-        fail .WrongNodeKind { index: el }
-    }
-    let lname = lower_ascii(name)
-    let name_id = d.interner.intern(lname)
-    let attrs = d.nodes[el].attrs.clone()
-    let old_value: Option<str> = Option.None
-    let i = 0
-    while i < attrs.len() {
-        if attrs[i].0 == name_id {
-            old_value = Option.Some(attrs[i].1.clone())
-        }
-        i = i + 1
-    }
-    queue_mutation_record(mut d, "attributes", el, Option.Some(lname.clone()), old_value, Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
-    let node = d.nodes[el].clone()
-    let replaced = false
-    let j = 0
-    while j < node.attrs.len() {
-        if node.attrs[j].0 == name_id {
-            node.attrs[j] = (name_id, value.clone())
-            replaced = true
-            break
-        }
-        j = j + 1
-    }
-    if !replaced {
-        node.attrs.push((name_id, value.clone()))
-    }
-    d.nodes[el] = move node
-    ()
-}
+// (set_attribute/remove_attribute and namespace attribute algorithms
+// live in attrs.blood, M4d slice 17.)
 
-pub fn Document.remove_attribute(mut d: Document, el: u64, name: str) -> () fails { DomError } {
-    if el >= d.nodes.len() {
-        fail .NoSuchNode { index: el }
+// Set CharacterData data for Text, Comment, CDATASection and
+// ProcessingInstruction (DOM §4.10 "replace data" subset: queue the
+// characterData record, then replace the node kind's data).
+pub fn Document.set_character_data(mut d: Document, node_id: u64, data: str) -> () fails { DomError } {
+    if node_id >= d.nodes.len() {
+        fail .NoSuchNode { index: node_id }
     }
-    if !d.is_element(el) {
-        fail .WrongNodeKind { index: el }
+    let old: str = match d.character_data(node_id) {
+        Option.Some(t) => t,
+        Option.None => fail .WrongNodeKind { index: node_id },
     }
-    let lname = lower_ascii(name)
-    match d.interner.lookup(lname) {
-        Option.None => {
-            return ()
-        }
-        Option.Some(name_id) => {
-            let attrs = d.nodes[el].attrs.clone()
-            let old_value: Option<str> = Option.None
-            let found = false
-            let i = 0
-            while i < attrs.len() {
-                if attrs[i].0 == name_id {
-                    old_value = Option.Some(attrs[i].1.clone())
-                    found = true
-                }
-                i = i + 1
-            }
-            if !found {
-                return ()
-            }
-            queue_mutation_record(mut d, "attributes", el, Option.Some(lname.clone()), old_value, Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
-            let kept = Vec.new<(u64, str)>()
-            let j = 0
-            while j < attrs.len() {
-                if attrs[j].0 != name_id {
-                    kept.push(attrs[j].clone())
-                }
-                j = j + 1
-            }
-            let node = d.nodes[el].clone()
-            node.attrs = kept
-            d.nodes[el] = move node
-            ()
-        }
+    queue_mutation_record(mut d, "characterData", node_id, Option.None, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
+    let node = d.nodes[node_id].clone()
+    match node.kind.clone() {
+        NodeKind.Text { data: _ } => node.kind = NodeKind.Text { data: data.clone() },
+        NodeKind.Comment { data: _ } => node.kind = NodeKind.Comment { data: data.clone() },
+        NodeKind.CDATASection { data: _ } => node.kind = NodeKind.CDATASection { data: data.clone() },
+        NodeKind.ProcessingInstruction { target, data: _ } => node.kind = NodeKind.ProcessingInstruction { target: target, data: data.clone() },
+        _ => fail .WrongNodeKind { index: node_id },
     }
+    d.nodes[node_id] = move node
+    ()
 }
 
 pub fn Document.set_text_data(mut d: Document, node_id: u64, data: str) -> () fails { DomError } {
     if node_id >= d.nodes.len() {
         fail .NoSuchNode { index: node_id }
     }
-    let old: str = match d.text_data(node_id) {
-        Option.Some(t) => t,
-        Option.None => fail .WrongNodeKind { index: node_id },
+    if !d.is_text(node_id) {
+        fail .WrongNodeKind { index: node_id }
     }
-    queue_mutation_record(mut d, "characterData", node_id, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
-    let node = d.nodes[node_id].clone()
-    node.kind = NodeKind.Text { data: data.clone() }
-    d.nodes[node_id] = move node
-    ()
+    d.set_character_data(node_id, data)?
 }
 
 pub fn Document.set_comment_data(mut d: Document, node_id: u64, data: str) -> () fails { DomError } {
@@ -568,15 +521,7 @@ pub fn Document.set_comment_data(mut d: Document, node_id: u64, data: str) -> ()
     if !is_comment_node(d, node_id) {
         fail .WrongNodeKind { index: node_id }
     }
-    let old: str = match d.character_data(node_id) {
-        Option.Some(t) => t,
-        Option.None => "",
-    }
-    queue_mutation_record(mut d, "characterData", node_id, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
-    let node = d.nodes[node_id].clone()
-    node.kind = NodeKind.Comment { data: data.clone() }
-    d.nodes[node_id] = move node
-    ()
+    d.set_character_data(node_id, data)?
 }
 
 test "mutation record accessors and pending observer draining" {

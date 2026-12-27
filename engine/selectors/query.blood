@@ -6,12 +6,45 @@ namespace raiton.selectors
 // document element for Document queries, and matches nothing for a
 // non-element scoping root such as DocumentFragment.
 
+pub fn has_specified_namespace(list: SelectorList) -> bool {
+    let si = 0
+    while si < list.selectors.len() {
+        let sel = list.selectors[si].clone()
+        let ci = 0
+        while ci < sel.compounds.len() {
+            let comp = sel.compounds[ci].clone()
+            let pi = 0
+            while pi < comp.simples.len() {
+                match comp.simples[pi].clone() {
+                    SimpleSelector.Type { ns, .. } => match ns {
+                        Option.Some(Namespace.Named(_)) => return true,
+                        _ => {}
+                    },
+                    SimpleSelector.Universal { ns } => match ns {
+                        Option.Some(Namespace.Named(_)) => return true,
+                        _ => {}
+                    },
+                    SimpleSelector.Attr(a) => match a.ns {
+                        Option.Some(Namespace.Named(_)) => return true,
+                        _ => {}
+                    },
+                    _ => {}
+                }
+                pi = pi + 1
+            }
+            ci = ci + 1
+        }
+        si = si + 1
+    }
+    false
+}
+
 pub fn query_selector_all_scoped(d: raiton.dom.Document, root: u64, selector: SelectorList) -> Vec<u64> {
     let out = Vec.new<u64>()
     let scope: Option<u64> = if d.is_element(root) {
         Option.Some(root)
     } else if d.node_kind(root) == "document" {
-        d.document_element()
+        d.document_element_of(root)
     } else {
         Option.None
     }

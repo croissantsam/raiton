@@ -10,10 +10,24 @@ namespace raiton.selectors
 // :scope is the element itself for matches(), the document element
 // for query_selector_all, and the :has() anchor inside :has().
 
-priv fn tag_is(d: raiton.dom.Document, el: u64, name: str) -> bool {
-    match d.tag_name(el) {
-        Option.Some(v) => v == name,
+priv fn node_doc_is_xml(d: raiton.dom.Document, el: u64) -> bool {
+    match d.owner_of(el) {
+        Option.Some(doc) => d.is_xml_document(doc),
         Option.None => false,
+    }
+}
+
+priv fn tag_is(d: raiton.dom.Document, el: u64, name: str) -> bool {
+    if node_doc_is_xml(d, el) {
+        match d.local_name(el) {
+            Option.Some(v) => v == name,
+            Option.None => false,
+        }
+    } else {
+        match d.tag_name(el) {
+            Option.Some(v) => sel_lower(v) == sel_lower(name),
+            Option.None => false,
+        }
     }
 }
 
@@ -183,8 +197,35 @@ priv fn cmp_value(actual: str, wanted: str, ci: bool) -> (str, str) {
     }
 }
 
+priv fn match_attr_value(d: raiton.dom.Document, el: u64, a: AttrSelector) -> Option<str> {
+    let is_xml = node_doc_is_xml(d, el)
+    match a.ns {
+        Option.Some(Namespace.Named(_)) => Option.None,
+        Option.Some(Namespace.Any) => {
+            let ids = d.element_attribute_ids(el)
+            let i: u64 = 0
+            while i < ids.len() {
+                let local = d.attribute_node_local_name(ids[i])
+                let hit = if is_xml { local == a.name } else { sel_lower(local) == sel_lower(a.name) }
+                if hit {
+                    return Option.Some(d.attribute_node_value(ids[i]))
+                }
+                i = i + 1
+            }
+            Option.None
+        }
+        _ => {
+            if is_xml {
+                d.get_attribute_ns(el, "", a.name)
+            } else {
+                d.get_attribute(el, a.name)
+            }
+        }
+    }
+}
+
 priv fn match_attr(d: raiton.dom.Document, el: u64, a: AttrSelector) -> bool {
-    let actual: str = match d.get_attribute(el, a.name) {
+    let actual: str = match match_attr_value(d, el, a) {
         Option.Some(v) => v,
         Option.None => return false,
     }
@@ -851,7 +892,7 @@ priv fn spec_of(text: str) -> (u64, u64, u64) {
 
 test "query counts for types classes ids attributes combinators" {
     let d = raiton.dom.parse_document("<html lang=\"en-US\"><body><div id=\"main\" class=\"wrap lead\"><p class=\"item\">one</p><p class=\"item hot\" data-x=\"AbC\">two</p><span>three</span><br><a href=\"https://ex.com/\">L</a><ul><li>1</li><li>2</li><li>3</li><li>4</li></ul></div><p id=\"only\">tail</p></body></html>")?
-    assert count_sel(d, "*") == 14
+    assert count_sel(d, "*") == 15
     assert count_sel(d, "p") == 3
     assert count_sel(d, ".item") == 2
     assert count_sel(d, ".item.hot") == 1
@@ -900,7 +941,7 @@ test "logical and has pseudo classes" {
     assert count_sel(d, "a:link") == 1
     assert count_sel(d, "a:visited") == 0
     assert count_sel(d, "p:lang(en)") == 3
-    assert count_sel(d, ":lang(en)") == 14
+    assert count_sel(d, ":lang(en)") == 15
 }
 
 test "specificity examples from the spec" {

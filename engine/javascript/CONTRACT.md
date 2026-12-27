@@ -20,12 +20,16 @@ Promise.allSettled and AggregateError, Math helpers, and Date setters;
 M4c landed: task and
 microtask queues, Promise, queueMicrotask, virtual-clock timers and the
 microtask checkpoint hook for host MutationObserver delivery; M4d
-slices 2–9 landed: DOM↔JS host bridge, MutationObserver JS binding
+slices 2–14 landed: DOM↔JS host bridge, MutationObserver JS binding
 with spec-ordered microtask delivery, selector queries via
-`raiton.selectors`, live NodeList/HTMLCollection bindings, a WPT
+`raiton.selectors`, live legacy platform object NodeList/HTMLCollection
+bindings incl. `getElementsByClassName`, namespaces and indexed/named
+own properties, DOMStringMap/dataset, NamedNodeMap/attributes and Attr
+wrappers, partial strict property assignment/delete, a WPT
 testharness/idlharness subset runner, inline event handler attributes,
 MutationObserver microtask ordering, upstream `.window.js`/`.any.js`
-wrapping and a `dom/collections` baseline).
+wrapping, a `dom/collections` baseline, implied `html`/`head`/`body`
+tree building, `parse_fragment` `innerHTML` parsing and namespace APIs).
 M4b remainder and the rest of M4d remain planned.
 Milestone: M4. ADR: `docs/decisions/ADR-0004-javascript-runtime.md`.
 Specs: ECMA-262, 17th edition (ES2026) — pinned 2026-12-26; HTML
@@ -970,7 +974,10 @@ M4d slice 2 — DOM↔JavaScript host bridge (`dom_bridge.blood`, 2026-12-26):
   details are approximated; at slice 4 the WPT `testharness.js` runner
   remained NOTRUN (slice 6 adds a local subset runner; slice 9 adds
   upstream `.window.js`/`.any.js` wrapping and a `dom/collections`
-  baseline of 12 PASS, 43 FAIL; other upstream suites remain NOTRUN).
+  baseline of 12 PASS, then slice 10 raises it to 18 PASS, 37 FAIL and
+  slice 11 raises it to 21 PASS, 34 FAIL, slice 12 to 23 PASS, 32 FAIL,
+  slice 13 to 47 PASS, 8 FAIL and slice 14 to 55 PASS, 0 FAIL; other
+  upstream suites remain NOTRUN).
 
 M4d slice 3 — MutationObserver JS binding and checkpoint delivery
 (2026-12-26):
@@ -1056,17 +1063,18 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   prefixes never match, no shadow scoping; `:has()` anchor behavior as in
   selectors contract). No new DOM API was added: DOM keeps arena/tree
   ownership and the bridge uses the existing Document access.
-- Collections (slice 5, `engine/javascript/dom_bridge_collections.blood`):
-  NodeList/HTMLCollection values are JS arrays (`Runtime.alloc_array`)
-  with the interface prototype (`@@iterator` copied from
-  `Array.prototype`) and hidden brand/metadata properties on a hidden
+- Collections (slice 5, `engine/javascript/dom_bridge_collections.blood`;
+  superseded by slice 13 legacy platform objects): NodeList/
+  HTMLCollection values were JS arrays (`Runtime.alloc_array`) with the
+  interface prototype and hidden brand/metadata properties on a hidden
   global registry (live) or unregistered (static). `childNodes`,
   `children`, `Document.getElementsByTagName` and
   `Element.getElementsByTagName` return cached live collections
   (`children`/tag matching excludes the root for Element; `*` wildcard;
   case-insensitive tags; `namedItem` matches `id` or `name`). `item`
-  coerces the argument as WebIDL unsigned long (NaN/negative/out of
-  range -> 0; missing argument -> 0) and returns `null` out of range.
+  coerces the argument as WebIDL unsigned long (slice 13: modulo-2^32
+  `ToUint32`, so `-2` -> 4294967294 and `4294967296` -> 0; NaN/missing ->
+  0) and returns `null` out of range.
   Live collections recompute via existing DOM host helpers after
   `insertBefore`/`removeChild`/`innerHTML`. `querySelectorAll` and
   `MutationRecord.addedNodes`/`removedNodes` are static NodeList
@@ -1079,12 +1087,18 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   the DOM bridge adversarial corpus, and `bench_dom_bridge` adds cached
   live collection reads plus append/remove refresh per iteration.
   Total tests: 286 at slice 5; 29 benchmarks (289 tests after slice 8).
-- Deliberate limits (slice 5): collections are real JS arrays
-  (`Array.isArray` true); no HTMLCollection named-property access; live
-  collections refresh only after bridge tree mutations; static
-  `querySelectorAll` NodeList; selector subset limits remain. No new
-  DOM API was added: collection ids use existing DOM helpers. The IDL
-  subset adds NodeList/HTMLCollection interfaces and types.
+- Deliberate limits (slice 5, updated slices 13/14): collections are
+  legacy platform objects (plain JS objects, `Array.isArray` false) with
+  indexed/named virtual own properties; live collections refresh only
+  after bridge tree mutations; static `querySelectorAll` NodeList;
+  selector subset limits remain; `DOMStringMap`/`NamedNodeMap` attribute
+  maps refresh only after bridge mutations and `Object.defineProperty`
+  on `dataset` creates an expando; `Attr` is a full `Node` with
+  attribute namespaces since slice 17; strict mode is partial (`"use strict"` directive
+  prologue enables TypeError on failed property assignment and member
+  delete only). No new DOM API was added:
+  collection ids use existing DOM helpers. The IDL subset adds
+  NodeList/HTMLCollection interfaces and types.
 - WPT runner tooling (slice 6, no JS runtime API change): `main.blood`
   adds `raiton js <file|-> [html-file]` to run a script with an optional
   parsed DOM document and print its result (or global `__raiton_result`
@@ -1104,6 +1118,174 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   `dom/collections` baseline: 13 files, 12 PASS, 43 FAIL, 1 ERROR,
   1 NOTRUN, floor 12 in `tools/wpt/testharness-upstream-baseline.json`,
   CI job `wpt-testharness`. No Blood tests or benchmarks changed.
+- DOM collection bridge work (slice 10, `DOM_IDL` + `dom_bridge_methods.blood`
+  + `dom_bridge_collections.blood`): `Document`/`Element` gain live
+  `getElementsByClassName(DOMString)` (ASCII-whitespace token filter,
+  cache on the bound wrapper, refreshed by `dom_refresh_collections`) and
+  `HTMLCollection.namedItem("")` returns null. Uses existing DOM
+  `attributes_of`; no new DOM API. Upstream `dom/collections` baseline is
+  now 18 PASS, 37 FAIL, 1 ERROR, 1 NOTRUN (floor 18).
+- Builder/implied elements (slice 11, `engine/dom/builder.blood` +
+  `dom_bridge_methods.blood`): the HTML tree builder is split out of
+  `engine/dom/dom.blood` and inserts implied `html`/`head`/`body`
+  elements; `innerHTML` uses new `raiton.dom.parse_fragment` (no implied
+  wrappers). Upstream `dom/collections` baseline is now 21 PASS, 34 FAIL,
+  1 ERROR, 1 NOTRUN (floor 21); `HTMLCollection-live-item-removal.html`
+  passes fully. Total tests: 291; 29 benchmarks (`bench_dom_bridge`
+  remeasured: ~74532 ns/iter median, p95 ~80846, peak 68.1 MiB).
+- Namespace support (slice 12, `dom` Element `ns` field + `DOM_IDL` +
+  `dom_bridge*.blood`): `NodeKind.Element` stores an interned namespace
+  id (`HTML_NAMESPACE` default, empty string for null namespace); DOM
+  helpers `create_element_ns`, `namespace_uri`, `local_name`; bridge
+  `Element.namespaceURI`/`localName`, `Document.createElementNS`,
+  `Document`/`Element.getElementsByTagNameNS` (live collection filter
+  mode `tag_ns` with `*` wildcards). Upstream `dom/collections` baseline
+  is 23 PASS, 32 FAIL, 1 ERROR, 1 NOTRUN (floor 23);
+  `HTMLCollection-empty-name.html` passes fully. Total tests: 292;
+  29 benchmarks (`bench_dom_bridge` ~71857 ns/iter median, p95 ~79172,
+  peak 68.0 MiB; `bench_dom_build` ~1197.4 ns/iter, 1.9 MiB).
+- Legacy platform object collections + strict property writes (slice 13,
+  `dom_bridge_collections.blood`, `vm_collection.blood`,
+  `runtime_keys.blood`, `runtime.blood`, `vm.blood`, `bytecode.blood`,
+  `bytecode_tests.blood`): NodeList/HTMLCollection are plain objects
+  (`Array.isArray` false) with the interface prototype and materialized
+  virtual own properties (indices enumerable/non-writable/configurable;
+  named HTML-namespace id/name properties non-enumerable/non-writable/
+  configurable, numeric indices reserved). Expandos shadow named
+  properties and survive refresh; deleting an expando reveals the named
+  property; assignment/define/delete of virtual properties fail or throw
+  TypeError in strict code. Runtime own-key enumeration filters internal
+  `__raiton_*` slots; `Object.getOwnPropertyNames`/`getOwnPropertyDescriptors`
+  use VM-ordered collection keys. Compiler detects leading `"use strict"`
+  directives in scripts/functions/arrows and emits `SetPropertyStrict`/
+  `DeletePropertyStrict`; strict mode remains partial (no other strict
+  rules/early errors). VM string primitive index reads fixed (WPT
+  iterator test). `item()` uses WebIDL unsigned-long modulo-2^32
+  conversion. Upstream `dom/collections` baseline is 47 PASS, 8 FAIL, 1
+  ERROR, 1 NOTRUN (floor 47); all 9 runnable `HTMLCollection-*` files
+  pass. Total tests: 293; 29 benchmarks (`bench_dom_bridge` ~76296
+  ns/iter median, p95 ~77082, peak 86.6 MiB; `bench_compile_js` ~17438
+  ns/iter, 2.4 MiB).
+- Dataset/attributes maps (slice 14, `engine/javascript/dom_bridge_attributes.blood`
+  + `dom_bridge_collections.blood`, `vm_collection.blood`,
+  `dom_bridge_members.blood`, `dom_bridge_methods.blood`,
+  `dom_bridge_mutation_queue.blood`, `DOM_IDL`): `DOM_IDL` adds
+  `DOMStringMap`, `Attr`, `NamedNodeMap` (18 interfaces) and Element
+  `attributes`/`dataset` attributes. `Element.dataset` is a cached live
+  `DOMStringMap` mapping camelCase property names to `data-*` attributes
+  (own names ordered by attributes; assignment maps to `setAttribute`,
+  `delete` maps to `removeAttribute`; VM set/delete hooks);
+  `Element.attributes` is a cached live `NamedNodeMap` with indexed and
+  named virtual own properties (`Attr` wrappers), `length`, `item`,
+  `getNamedItem`, `removeNamedItem` and `setNamedItem`; `Attr` wrappers
+  (cached per element wrapper) expose `name`, live `value` (setter
+  updates the attribute) and `ownerElement`. Live attribute maps refresh
+  through `dom_done_mutate`/`dom_refresh_and_schedule` after bridge
+  mutations; hidden `__raiton_*` slots use the shared virtual-key list.
+  Subset limits: `Attr` is not a `Node`, no attribute namespace/prefix,
+  `setNamedItem` copies the value by name, `Object.defineProperty` on
+  `dataset` creates an expando, and host-side document mutations leave
+  maps stale until the next bridge mutation. Upstream `dom/collections`
+  baseline is 55 PASS, 0 FAIL, 1 ERROR, 1 NOTRUN (file status 11 PASS,
+  1 ERROR, 1 NOTRUN; floor 55); all runnable tests pass. Total tests: 294;
+  29 benchmarks (`bench_dom_bridge` ~101977 ns/iter median, p95 ~112755,
+  peak 44.9 MiB).
+- Node mutation/ChildNode/ParentNode/CharacterData constructors (slice 15,
+  `engine/javascript/dom_bridge_nodes.blood` + `dom_bridge_members.blood`,
+  `dom_bridge_methods.blood`, `engine/dom/tree_ops.blood`, `DOM_IDL`):
+  `DOM_IDL` adds `Text`/`Comment`/`DocumentFragment` constructors,
+  `CharacterData` `appendData`/`deleteData`/`insertData`/`replaceData`/
+  `substringData`/`before`/`after`/`replaceWith`/`remove`, Element
+  `before`/`after`/`replaceWith`/`append`/`prepend`/`replaceChildren`/
+  `closest`, `Node.isSameNode`, ParentNode `children`/
+  `firstElementChild`/`lastElementChild`/`childElementCount`,
+  DocumentType `publicId`/`systemId`, Document `implementation` and
+  `DOMImplementation` (19 interfaces). Node arguments/strings convert via
+  `convert nodes into a node` (strings become Text nodes in the node's
+  owner document; multiple nodes go into a DocumentFragment moved in
+  order). Required WebIDL arguments throw TypeError when missing.
+  `DOMImplementation` is cached per document wrapper (`hasFeature` always
+  true, `createDocumentType`, `createDocument`, `createHTMLDocument`;
+  created documents are new Document nodes in the same arena with
+  per-node owner documents). `DomError` maps to DOMException names;
+  `IndexSizeError` comes from CharacterData offset checks. Upstream
+  `dom/nodes` baseline: 939 PASS, 1813 FAIL, 716 TIMEOUT, floor 939. Total
+  tests: 299. Limits: no ProcessingInstruction, Attr is not a Node,
+  UTF-8 byte offsets, no legacy event classes/HTML element classes,
+  createElementNS validation subset, Document has no URL/characterSet/
+  contentType/compatMode, and native function `length`/`name` are absent
+  (which changes some WPT feature checks).
+- ProcessingInstruction and CDATASection (slice 16,
+  `engine/javascript/dom_bridge_methods.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_nodes.blood`, `dom_bridge.blood`, new `dom_bridge_util.blood`,
+  `DOM_IDL`): `DOM_IDL` adds `ProcessingInstruction : CharacterData`
+  (`target`) and `CDATASection : Text` (21 interfaces), plus Document
+  `createProcessingInstruction` and `createCDATASection`.
+  `createProcessingInstruction` validates the XML 1.0 Fifth Edition
+  Name production over decoded UTF-8 code points and rejects `?>` in
+  data with `InvalidCharacterError`; `createCDATASection` throws
+  `NotSupportedError` because all engine documents are HTML documents.
+  Wrappers expose `nodeType` 7/4, `nodeName` (PI target or
+  `#cdata-section`), `nodeValue`/`textContent`/`data`/`length` and
+  CharacterData methods including `remove()` (fixed routing that
+  previously fell through to `substringData`), with CharacterData
+  `textContent` sets data instead of replacing children. Small
+  coercion/exception helpers moved to `dom_bridge_util.blood` to keep
+  `dom_bridge.blood` under the file-size limit. Upstream `dom/nodes`
+  baseline 986 PASS, 1789 FAIL, 716 TIMEOUT, floor 986; total tests 301.
+  Limits: no PI pseudo-attributes (`getAttribute`/`setAttribute` on
+  ProcessingInstruction), no DOMParser/XML documents, UTF-8 byte offsets
+  and native functions without `length` remain.
+- Attr as a full Node and attribute namespaces (slice 17, new
+  `dom_bridge_attr_nodes.blood`, reworked `dom_bridge_attributes.blood`,
+  `dom_bridge_members.blood`, `dom_bridge_methods.blood`,
+  `dom_bridge_nodes.blood`, `dom_bridge.blood`, `engine/dom/attrs.blood`,
+  `DOM_IDL`): Attr arena nodes back `Element.attributes`, wrappers use
+  the normal node wrapper cache (nodeType 2, name/nodeName, live
+  value/nodeValue/textContent, namespaceURI/prefix/localName,
+  ownerElement, specified). Document gains `createAttribute`,
+  `createAttributeNS`, `new Document()`, metadata getters and XML
+  document creation (case-preserving names, contentType). Element gains
+  attribute namespace/node methods, `hasAttributes`, `toggleAttribute`,
+  `getAttributeNames` and `style` string attribute; NamedNodeMap gains
+  NS methods, node-backed remove/set and HTML-document lowercase named
+  exposure. Attribute namespace validation maps to InvalidCharacterError,
+  NamespaceError and the DOMException names; setAttributeNode adopts
+  across documents and rejects in-use Attr with InUseAttributeError.
+  `Array.prototype.map` now accepts array-like receivers. Upstream
+  `dom/nodes` baseline 1333 PASS, 1559 FAIL, 716 TIMEOUT, floor 1333;
+  total tests 303. Limits: no DOMParser, no XMLDocument/HTML element
+  interface globals, parser foreign-content namespaces (SVG/MathML
+  attributes), UTF-8 byte offsets, native function `length`.
+- DOMParser, XML parsing and document helpers (slice 18, new
+  `dom_bridge_parser.blood`, `engine/dom/xml_parser.blood`,
+  `engine/dom/normalize.blood`, new `vm_array_builtins.blood`):
+  `DOMParser.parseFromString` supports `text/html` (HTML builder into a
+  detached arena document), `text/xml`, `application/xml`,
+  `application/xhtml+xml` and `image/svg+xml`; unsupported types throw
+  TypeError. XML parsing handles declarations/PIs, comments, doctypes,
+  elements, attributes, namespace declarations, character references,
+  CDATA and matching end tags, producing a parsererror document on
+  failure. Document `contentType` comes from per-document stored content
+  types; `createDocument` maps XHTML/SVG namespaces to
+  `application/xhtml+xml`/`image/svg+xml` and `createHTMLDocument` builds
+  an HTML document. Document `importNode` clones across documents with
+  new owner; `Node.normalize` merges exclusive Text siblings and queues
+  MutationRecords; `MutationRecord.attributeNamespace` returns null. XML
+  documents support `createCDATASection` (rejecting `]]>`), doctype
+  public/system ids, and Document clone; tagName uppercases only HTML
+  elements in HTML documents. `DOM_IDL` has 22 interfaces (`DOMParser`).
+  Selector ASTs preserve identifier case; XML documents match local names
+  case-sensitively and HTML documents ASCII-insensitively; unprefixed and
+  `*|` selectors match any namespace/attribute local name, and top-level
+  named namespace prefixes in `querySelector` throw SyntaxError. Generic
+  `Array.prototype.map` moved from `vm.blood` to
+  `vm_array_builtins.blood`. Inline tests added in `xml_parser.blood`,
+  `normalize.blood`, `dom_bridge_tests.blood` and `dom_idl.blood`.
+  Upstream `dom/nodes` baseline 1473 PASS, 1428 FAIL, 716 TIMEOUT,
+  floor 1473; total tests 306. Limits: XML parser is a subset, no
+  XMLDocument/HTML element interface globals, PI pseudo-attributes and
+  parser foreign-content namespaces remain.
 - Inline event handlers (slice 7, `engine/javascript/dom_bridge_inline.blood`):
   Element and Document gain 21 `attribute any on*` attributes in
   `DOM_IDL` (documented HTML GlobalEventHandlers subset). Element content
@@ -1123,6 +1305,156 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   dispatch + clear per iteration. Total tests then: 288 at slice 7;
   29 benchmarks (289 tests after slice 8).
 
+- Document and element interface classes (slice 19, new
+  `dom_bridge_interfaces.blood`, `dom.blood`, `dom_bridge*.blood`,
+  `DOM_IDL`): `HTMLDocument`/`XMLDocument`, `HTMLElement`,
+  `HTMLUnknownElement` and 65 specific HTML element interfaces (89 total),
+  document interface storage (`XMLDocument` for `createDocument`/XML
+  `DOMParser`, `HTMLDocument` default, `Document` for `new Document()`)
+  copied on clone, wrapper prototype selection by document interface or
+  HTML-namespace local name, and `Document.title`. Upstream `dom/nodes`
+  baseline 1675 PASS, 1226 FAIL, 716 TIMEOUT, floor 1675; total tests 307.
+  Limits: HTML element APIs beyond interface classes are not implemented
+  (anchor `href` URL reflection fails two tests).
+
+- Qualified-name validation and namespace prefixes (slice 20, new
+  `dom_bridge_names.blood`, `dom_bridge*.blood`, `dom/names.blood`):
+  modern valid element/attribute local names, namespace prefixes and
+  doctype names; `InvalidCharacterError`/`NamespaceError` rules for
+  XML/XMLNS prefixes; `Element.prefix` and first-colon local names;
+  case-preserving `createElementNS`; `createDocument` doctype `TypeError`,
+  owner update and root validation; `createDocumentType` validation.
+  `dom.blood` helpers split to `dom/names.blood`. Upstream `dom/nodes`
+  baseline 1830 PASS, 1071 FAIL, 716 TIMEOUT, floor 1830; total tests 308.
+
+
+- Basic HTML element APIs and anchor URLs (slice 21, new
+  `dom_bridge_html.blood`, `dom_bridge_members.blood`, `DOM_IDL`):
+  reflected `HTMLElement` `title`/`lang`/`dir`/`hidden` and
+  `HTMLAnchorElement` content/URL properties (`href` resolution and
+  UTF-8 percent-encoding through `raiton.url`, URL component getters and
+  setter rebuild/reparse, `text`), with IDL attributes on both
+  interfaces. Upstream `dom/nodes` baseline 1832 PASS, 1069 FAIL, 716
+  TIMEOUT, floor 1832; total tests 309.
+  Limits: other HTML element APIs are not implemented.
+
+- Legacy event interfaces and `Document.createEvent` (slice 22, new
+  `dom_bridge_events.blood`, `dom_bridge_event_ctors.blood`,
+  `dom_bridge_event_init_methods.blood`, hooks in
+  `dom_bridge_members.blood`/`dom_bridge_methods.blood`, `DOM_IDL`):
+  14 legacy event interfaces (UIEvent, CustomEvent, MouseEvent,
+  KeyboardEvent, FocusEvent, CompositionEvent, DragEvent, MessageEvent,
+  HashChangeEvent, StorageEvent, BeforeUnloadEvent, TextEvent,
+  DeviceMotionEvent, DeviceOrientationEvent), 13 init dictionaries,
+  case-insensitive `createEvent` aliases with `NotSupportedError` for
+  unknown names/plurals/unexposed TouchEvent, constructors, `composed`,
+  and legacy init methods. Upstream `dom/nodes` baseline 2114 PASS, 787
+  FAIL, 716 TIMEOUT, floor 2114; total tests 310.
+  Limits: `TouchEvent` optional support, `cancelBubble`/`returnValue`,
+  `timeStamp`, `keyCode`/`charCode`, and keyboard modifiers-list parsing
+  are not implemented.
+
+- Node namespace lookup methods (slice 23, `DOM_IDL`,
+  `dom_bridge_namespace.blood`, `dom_bridge_methods.blood`,
+  `engine/dom/namespace_lookup.blood`): `lookupNamespaceURI`, `lookupPrefix`,
+  and `isDefaultNamespace` delegate to the DOM locate-namespace algorithms
+  over elements, documents, fragments, doctypes, character data, and
+  connected/disconnected Attr nodes, including XML/XMLNS built-ins and
+  `xmlns`/`xmlns:*` attributes. Upstream `dom/nodes` baseline 2189 PASS,
+  712 FAIL, 716 TIMEOUT, floor 2189; total tests 312.
+  Limits: parser foreign content and namespace declarations are still
+  not implemented.
+
+- ProcessingInstruction pseudo-attributes and Range bridge (slice 24,
+  `dom_bridge_pi.blood`, `dom_bridge_range.blood`, `dom_bridge_nodes.blood`,
+  `dom_bridge_members.blood`, `dom_bridge_methods.blood`, `DOM_IDL`,
+  `engine/dom/pi_attributes.blood`, `engine/dom/range_values.blood`):
+  `ProcessingInstruction.getAttribute`/`hasAttribute`/`getAttributeNames`/
+  `setAttribute`/`removeAttribute` expose the all-or-nothing XML `PseudoAtts`
+  parse of PI data with validation and data replacement through
+  `set_character_data`; `Range` (6 attributes, 21 operations, constructor)
+  and `Document.createRange` use tracked live wrappers and collapse PI
+  boundary points to offset 0 when PI attributes replace data. HTML `<?...?>`
+  tokens and `innerHTML` PI copy feed parser-created PI nodes. Upstream
+  `dom/nodes` baseline 2402 PASS, 499 FAIL, 716 TIMEOUT, floor 2402;
+  total tests 316. Limits: main `processing-instruction-attributes.html`
+  is ERROR due JS lexer Unicode escape/lone surrogate literals; Range
+  live adjustment covers PI data replacement only.
+
+- CharacterData UTF-16 code-unit offsets (slice 25,
+  `engine/dom/utf16.blood`, `engine/dom/tree_ops.blood`,
+  `engine/dom/range_data.blood`, `engine/dom/range.blood`,
+  `dom_bridge_members.blood`, `dom_bridge.blood`): CharacterData `length`
+  and append/insert/delete/replace/substring operations use UTF-16 code
+  unit offsets through shared helpers; split surrogate halves become
+  U+FFFD because Blood strings hold valid Unicode scalar values;
+  `data = undefined` converts to `"undefined"` while nullable DOMString
+  arguments keep empty-on-undefined behavior. Upstream `dom/nodes`
+  baseline 2428 PASS, 473 FAIL, 716 TIMEOUT, floor 2428; total tests 319.
+  Limits: JS string methods/`String.length` still count UTF-8 bytes and
+  lone surrogate storage is unsupported (`CharacterData-surrogates.html`
+  remains partial).
+
+- Text.splitText/wholeText and harness setup (slice 26,
+  `engine/dom/tree_ops.blood`, `dom_bridge.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_nodes.blood`, `DOM_IDL`, `dom_bridge_tests.blood`,
+  `tools/wpt/harness/testharness.js`): `Text.wholeText` joins contiguous
+  exclusive Text siblings; `Text.splitText(offset)` returns the new tail
+  Text node and updates collections after UTF-16 offset validation;
+  `DOM_IDL` adds `Text` `wholeText` and `splitText`. Synchronous
+  `setup(fn)` callbacks run immediately like upstream testharness.js while
+  `promise_setup` stays deferred. Upstream `dom/nodes` baseline 2548 PASS,
+  444 FAIL, 717 TIMEOUT, floor 2548; total tests 320. Limits: native
+  function `length` is still absent (`CharacterData-remove.html` and
+  `Element-remove.html` fail only their `.length === 0` checks) and
+  DocumentType still lacks ChildNode `remove`.
+
+- DOM native function `length` and DocumentType ChildNode (slice 27,
+  `engine/webidl/binding.blood`, `engine/webidl/dom_idl.blood`,
+  `dom_bridge.blood`, `dom_bridge_nodes.blood`, `dom_bridge_tests.blood`):
+  DOM bridge methods, getters, setters, and constructors expose `length`
+  from WebIDL required arguments (arguments before the first optional or
+  variadic; accessors use 0); `DocumentType` gains ChildNode `before`,
+  `after`, `replaceWith`, and `remove`. Upstream `dom/nodes` baseline
+  2558 PASS, 434 FAIL, 717 TIMEOUT, floor 2558; total tests 321. Limits:
+  core JavaScript built-in functions still lack `length` and `name`.
+
+- HTML foreign-content parser namespaces and Element.nodeName (slice 28,
+  `engine/dom/builder.blood`, `dom_bridge_members.blood`): the HTML parser
+  creates SVG/MathML elements in their namespaces with SVG/MathML
+  tag/attribute adjustments, foreign attribute namespaces, integration
+  points, breakout tags, self-closing foreign elements, and
+  case-insensitive foreign end tags. `Element.nodeName` uppercases only
+  elements in the HTML namespace. Upstream `dom/nodes` baseline 2565 PASS,
+  427 FAIL, 717 TIMEOUT, floor 2565; total tests 322. Limits: fragment
+  parsing (`innerHTML`) still uses an HTML context; the local harness
+  does not register `setup({single_test:true})` tests.
+
+- innerHTML fragment context and tag query case rules (slice 29,
+  `engine/dom/builder.blood`, `engine/dom/dom.blood`,
+  `engine/html/tokenizer.blood`, `dom_bridge_methods.blood`,
+  `dom_bridge_collections.blood`, `dom_bridge_tests.blood`,
+  `tools/wpt/harness/testharness.js`): `innerHTML` uses the element namespace
+  and tag as the fragment parsing context and copies element/attribute
+  namespaces; tag queries lowercase HTML-element input only in HTML
+  documents; getElementsByTagNameNS local names are case-sensitive; the
+  WPT harness registers `setup({single_test:true})` tests. Upstream
+  `dom/nodes` baseline 2592 PASS, 405 FAIL, 717 TIMEOUT, floor 2592; total
+  tests 325. Limits: fragment context attributes are not copied and rawtext
+  fragment contexts treat all input as text.
+
+- MutationObserver semantics and combined childList records (slice 30,
+  `engine/dom/mutations.blood`, `engine/dom/tree_ops.blood`,
+  `engine/dom/attrs.blood`, `dom_bridge_mutations.blood`,
+  `dom_bridge_inner_html.blood`, `dom_bridge_html.blood`): `observe()`
+  throws for empty options and lets old-value/filter members imply their
+  flags unless explicitly false; attribute records carry local names and
+  `attributeNamespace`; overlapping registrations keep a requested old
+  value; replace algorithms queue one combined childList record;
+  `outerHTML` is settable and `HTMLInputElement.type` reflects `type`.
+  Upstream `dom/nodes` baseline 2645 PASS, 385 FAIL, 715 TIMEOUT, floor
+  2645; total tests 325. Limits: `classList`/`DOMTokenList` are missing
+  and parser-time script execution is not modeled.
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer

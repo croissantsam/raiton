@@ -39,9 +39,13 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   pseudo-elements only in the last compound (followed only by
   pseudo-classes/elements) else the selector is invalid.
 - Known gaps: namespaces are single (null) — named-prefix type
-  selectors never match; :nth-col, :host/:host-context,
-  table-column model, shadow-DOM scoping (:scope inside :host)
-  not implemented (parse valid, match false/none).
+  selectors never match; `has_specified_namespace` exposes top-level named
+  namespace prefixes so `querySelector`/`querySelectorAll` throw
+  SyntaxError (slice 18). Type/attribute matching is ASCII
+  case-insensitive in HTML documents and case-sensitive on local names in
+  XML documents; `*|` attribute selectors match all attribute namespaces.
+  :nth-col, :host/:host-context, table-column model, shadow-DOM scoping
+  (:scope inside :host) not implemented (parse valid, match false/none).
 - Required tests: grammar/whitespace validity cases, An+B forms,
   attribute operators/modifiers, structural/logical/:has counts,
   spec specificity examples, scoped query/`:scope` test in `query.blood`,

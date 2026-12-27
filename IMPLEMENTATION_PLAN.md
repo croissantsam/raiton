@@ -154,7 +154,74 @@ KNOWN_LIMITATIONS.md).
       harness `setup(fn)` and forwarded `step_func`/`step_func_done`
       arguments, upstream `dom/collections` baseline with CI job
       `wpt-testharness`: 12 PASS, 43 FAIL, 1 ERROR, 1 NOTRUN, floor 12);
-      remaining: more upstream WPT suites and bridge gaps they expose.
+      M4d slice 10 landed (DOM collection bridge work toward upstream WPT:
+      live `getElementsByClassName` on Document/Element with class-token
+      filtering, empty-string `namedItem` returns null; upstream
+      `dom/collections` baseline 18 PASS, 37 FAIL, 1 ERROR, 1 NOTRUN,
+      floor 18); M4d slice 11 landed (HTML tree builder split into
+      `engine/dom/builder.blood` and gains implied `html`/`head`/`body`
+      elements, with `parse_fragment` for `innerHTML`; upstream
+      `dom/collections` baseline 21 PASS, 34 FAIL, 1 ERROR, 1 NOTRUN,
+      floor 21); M4d slice 12 landed (namespace support: Element
+      namespace field and `HTML_NAMESPACE`, `createElementNS`,
+      `getElementsByTagNameNS` on Document/Element with a live
+      namespace/local-name collection, `namespaceURI` and `localName`
+      getters via DOM helpers; upstream `dom/collections` baseline
+      23 PASS, 32 FAIL, 1 ERROR, 1 NOTRUN, floor 23); M4d slice 13
+      landed (legacy platform object collections: plain JS objects with
+      materialized indexed/named own properties, descriptors, expando
+      shadowing, delete/define rules, partial strict property
+      assignment/delete, VM string index reads, hidden-slot filtering,
+      WebIDL item index wrapping; upstream `dom/collections` baseline
+      47 PASS, 8 FAIL, 1 ERROR, 1 NOTRUN, floor 47); M4d slice 14 landed
+      (`DOMStringMap`/`Element.dataset` camelCase/`data-*` mapping,
+      `NamedNodeMap`/`Element.attributes` with indexed/named `Attr`
+      properties and `length`/`item`/`getNamedItem`/`removeNamedItem`/
+      `setNamedItem`, `Attr` wrappers with live value, cached per
+      element wrapper, live attribute-map refresh; upstream
+      `dom/collections` baseline 55 PASS, 0 FAIL, 1 ERROR, 1 NOTRUN,
+      floor 55); M4d slice 15 landed (pre-insert move semantics and full
+      `ensure pre-insert validity` ordering in `engine/dom/tree_ops.blood`,
+      per-node owner document and multi-document arena nodes, `Text`/
+      `Comment`/`DocumentFragment` constructors, `ChildNode`
+      `before`/`after`/`replaceWith`, `ParentNode` `append`/`prepend`/
+      `replaceChildren`, `firstElementChild`/`lastElementChild`/
+      `childElementCount`/`children` on Document/DocumentFragment,
+      `CharacterData` data operations and `remove`, `Node.isSameNode`,
+      `Element.closest`, `DOMImplementation` (`hasFeature`,
+      `createDocumentType`, `createDocument`, `createHTMLDocument`),
+      harness `async_test(description)` and legacy DOMException names;
+      upstream `dom/nodes` baseline 939 PASS, 1813 FAIL, 716 TIMEOUT,
+      floor 939); M4d slice 16 landed (`ProcessingInstruction` and
+      `CDATASection` node kinds, `Document.createProcessingInstruction`
+      with XML Name validation, `Document.createCDATASection`
+      (NotSupportedError in HTML documents), `set_character_data`,
+      serializer/clone/Range support, JS `ProcessingInstruction` and
+      `CDATASection` interfaces, `target`/`nodeType`/`nodeName`/data
+      accessors, CharacterData `remove()` and `textContent` setter;
+      upstream `dom/nodes` baseline 986 PASS, 1789 FAIL, 716 TIMEOUT,
+      floor 986); M4d slice 17 landed (`Attr` as a full `Node` in the
+      DOM arena with `ownerElement`, `createAttribute`/`createAttributeNS`,
+      Element attribute-node/namespace methods (`getAttributeNS`,
+      `setAttributeNS`, `removeAttributeNS`, `hasAttributeNS`,
+      `getAttributeNode`, `setAttributeNode`, `setAttributeNodeNS`,
+      `removeAttributeNode`, `hasAttributes`, `toggleAttribute`,
+      `getAttributeNames`), `NamedNodeMap` NS methods and node-backed
+      wrappers, XML documents via `DOMImplementation.createDocument`/
+      `new Document()`, Document metadata getters, generic
+      `Array.prototype.map`; upstream `dom/nodes` baseline 1333 PASS,
+      1559 FAIL, 716 TIMEOUT, floor 1333); M4d slice 18 landed (`DOMParser`
+      with `text/html` and XML MIME types, XML parser in
+      `engine/dom/xml_parser.blood` with namespaces/attributes/CDATA/parse
+      error documents, per-document `contentType` storage, `parse_html_into`,
+      `Document.importNode`, `Node.normalize`, XML `createCDATASection`,
+      doctype public/system ids and document clone, XML-aware selector
+      matching, `Array.prototype.map` split to
+      `engine/javascript/vm_array_builtins.blood`; upstream `dom/nodes`
+      baseline 1473 PASS, 1428 FAIL, 716 TIMEOUT, floor 1473; M4d slice 19: HTMLDocument/XMLDocument and HTML element interfaces, document/element prototype selection; M4d slice 20: modern qualified-name validation and namespace checks, Element.prefix/localName and createDocument doctype handling; M4d slice 21: basic HTML element reflected properties and HTMLAnchorElement URL/content properties; M4d slice 22: legacy event interface classes, Document.createEvent aliases and event init methods; M4d slice 23: Node.lookupNamespaceURI/lookupPrefix/isDefaultNamespace; M4d slice 24: ProcessingInstruction pseudo-attribute parser/mutators, JS Range bridge with live PI boundary collapse, HTML PI tokenizer and innerHTML PI copy; M4d slice 25: UTF-16 code unit offsets for CharacterData methods/length and shared utf16 helpers; M4d slice 26: Text.splitText/wholeText and immediate setup(fn), dom/nodes baseline 2548 PASS/444 FAIL/717 TIMEOUT, floor 2548; M4d slice 27: native function length from WebIDL required arguments and DocumentType ChildNode methods, dom/nodes baseline 2558 PASS/434 FAIL/717 TIMEOUT, floor 2558; M4d slice 28: HTML parser foreign content namespaces for SVG/MathML, dom/nodes baseline 2565 PASS/427 FAIL/717 TIMEOUT, floor 2565; M4d slice 29: context-aware fragment parsing, namespace-aware tag queries, harness single_test, dom/nodes baseline 2592 PASS/405 FAIL/717 TIMEOUT, floor 2592; M4d slice 30: MutationObserver option validation, attribute namespace records, combined childList records for replace, outerHTML setter, HTMLInputElement.type, dom/nodes baseline 2645 PASS/385 FAIL/715 TIMEOUT, floor 2645); remaining:
+      upstream WPT suites beyond `dom/collections` and `dom/nodes`
+      (selectors, html), XMLDocument/HTML element interface globals,
+      remaining HTML element APIs, optional TouchEvent support.
 
 ## M5–M9 — not started
 
@@ -177,16 +244,16 @@ Each module directory carries its contract and entry criteria.
 
 1. Extend the WPT runner (§7.3) beyond the local testharness/idlharness
    subset to more upstream browser testharness suites: `dom/collections`
-   now has a baseline (12 PASS, floor 12); css-syntax, selectors, other
-   dom and html suites are still NOTRUN, and the collection failures need
-   bridge work (named/indexed own properties, missing collection APIs).
+   (55 PASS, floor 55) and `dom/nodes` (1333 PASS, floor 1333) now have
+   baselines; css-syntax, selectors, other dom and html suites are still
+   NOTRUN.
 2. Live-range adjustment on tree mutations (needs Document-side
    range registry; M2 remainder, design decision).
 3. ~~Fuzz corpus growth under `tests/fuzz/` with `blood test --fuzz`.~~
    Done: adversarial URL/HTML/CSS/JS-lexer/JS-parser corpora,
    value-store and runtime/GC operation fuzz, JS compiler corpus/prefix
    fuzz, JS VM corpus/prefix fuzz, DOM bridge adversarial corpus, and
-   seeded DOM mutation/Range tape fuzz (289 tests). Extend as parsers
+   seeded DOM mutation/Range tape fuzz (294 tests). Extend as parsers
    arrive (network M5, image M6).
 4. JavaScript runtime (M4) — M4a complete; M4b slice 1 landed (Runtime,
    GC heap, properties/prototypes/arrays); slice 2 landed (bytecode,

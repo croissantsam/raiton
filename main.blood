@@ -90,6 +90,13 @@ priv fn token_line(t: raiton.html.Token) -> str {
             out.push(escape_debug(c))
             out.push("\"\n")
         }
+        raiton.html.Token.ProcessingInstruction { target, data } => {
+            out.push("ProcessingInstruction ")
+            out.push(escape_debug(target))
+            out.push(" \"")
+            out.push(escape_debug(data))
+            out.push("\"\n")
+        }
         raiton.html.Token.Doctype(name) => {
             out.push("Doctype \"")
             out.push(escape_debug(name))

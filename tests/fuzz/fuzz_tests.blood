@@ -92,7 +92,7 @@ test "adversarial nesting is bounded by input size" {
     match tokenized {
         Option.Some(tokens) => {
             let built = raiton.dom.build(move tokens)
-            assert built.node_count() == 2001
+            assert built.node_count() == 2004
         }
         Option.None => assert false,
     }

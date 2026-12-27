@@ -64,6 +64,7 @@ pub enum Instr {
     ArrayAppend,                         // [array, value] -> [array]
     NewObject,                           // [] -> [object]
     SetProperty,                         // [obj, key, value] -> [value]
+    SetPropertyStrict,                   // [obj, key, value] -> [value] ("use strict")
     GetProperty,                         // [obj, key] -> [value]
     Call { argc: u64 },                  // [callee, arg...] -> [result]
     CallMethod { argc: u64 },            // [this, callee, arg...] -> [result]
@@ -87,6 +88,7 @@ pub enum Instr {
     IteratorRest,                        // [iterator] -> [array of rest values]
     IteratorClose,                       // [iterator] -> []; calls return() once if not done
     DeleteProperty,                      // [obj, key] -> [bool]
+    DeletePropertyStrict,                // [obj, key] -> [bool] ("use strict", throws on false)
     DeleteName(str),                     // [] -> [bool]
     ArraySpread,                         // [array, iterable] -> [array]
     ObjectSpread,                        // [target, source] -> [target]
@@ -176,6 +178,10 @@ pub fn compile_script_with_limits(script: Script, max_bytecode_bytes: u64, max_s
     let c = Compiler.new(max_bytecode_bytes)
     comp_push_builder(mut c, "", Vec.new<str>(), "script")
     let body = script.body()
+    if comp_has_use_strict(body) {
+        let bn = c.builders.len()
+        c.builders[bn - 1].strict = true
+    }
     comp_hoist_stmts(mut c, body)?
     compile_stmts(mut c, body)?
     comp_emit(mut c, Instr.PushUndefined)?
@@ -224,6 +230,7 @@ priv struct Builder {
     temp_counter: u64,
     pending_label: Option<str>,
     bytes: u64,
+    strict: bool,
 }
 
 priv struct Compiler {
@@ -316,6 +323,7 @@ priv fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: st
         temp_counter: 0,
         pending_label: Option.None,
         bytes: 0,
+        strict: false,
     })
 }
 
@@ -1712,7 +1720,36 @@ priv fn comp_function_chunk(mut c: Compiler, name: str, params: Vec<str>, kind: 
     comp_function_chunk_params(mut c, name, ps, kind, stmts)?
 }
 
+priv fn comp_current_strict(c: Compiler) -> bool {
+    let n = c.builders.len()
+    if n == 0 {
+        false
+    } else {
+        c.builders[n - 1].strict
+    }
+}
+
+priv fn comp_has_use_strict(stmts: Vec<Stmt>) -> bool {
+    let i: u64 = 0
+    while i < stmts.len() {
+        match stmts[i].clone() {
+            Stmt.Expression { expr } => match expr {
+                Expr.String(s) => {
+                    if s == "use strict" {
+                        return true
+                    }
+                }
+                _ => return false,
+            },
+            _ => return false,
+        }
+        i = i + 1
+    }
+    false
+}
+
 priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param>, kind: str, stmts: Vec<Stmt>) -> u64 fails { JsError } {
+    let outer_strict = comp_current_strict(c)
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
     let rest_name: Option<str> = Option.None
@@ -1737,6 +1774,9 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
     }
     comp_push_builder(mut c, name, raw, kind)
     let bn = c.builders.len()
+    if outer_strict || comp_has_use_strict(stmts) {
+        c.builders[bn - 1].strict = true
+    }
     match rest_name.clone() {
         Option.Some(rn) => c.builders[bn - 1].rest_param = Option.Some(rn),
         Option.None => (),
@@ -1762,6 +1802,7 @@ priv fn comp_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> 
 }
 
 priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+    let outer_strict = comp_current_strict(c)
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
     let rest_name: Option<str> = Option.None
@@ -1786,6 +1827,18 @@ priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: Arrow
     }
     comp_push_builder(mut c, "", raw, "arrow")
     let bn = c.builders.len()
+    match body.clone() {
+        ArrowBody.Block(stmts) => {
+            if outer_strict || comp_has_use_strict(stmts) {
+                c.builders[bn - 1].strict = true
+            }
+        }
+        ArrowBody.Expression(_) => {
+            if outer_strict {
+                c.builders[bn - 1].strict = true
+            }
+        }
+    }
     match rest_name.clone() {
         Option.Some(rn) => c.builders[bn - 1].rest_param = Option.Some(rn),
         Option.None => (),
@@ -2076,7 +2129,11 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         }
                         compile_expr(mut c, object)?
                         comp_property_key(mut c, property)?
-                        comp_emit(mut c, Instr.DeleteProperty)?
+                        if comp_current_strict(c) {
+                            comp_emit(mut c, Instr.DeletePropertyStrict)?
+                        } else {
+                            comp_emit(mut c, Instr.DeleteProperty)?
+                        }
                     }
                     other => {
                         compile_expr(mut c, other)?
@@ -2224,7 +2281,11 @@ priv fn comp_assignment_simple(mut c: Compiler, op: str, left: Expr, right: Expr
             comp_property_key(mut c, property)?
             if op == "=" {
                 compile_expr(mut c, right)?
-                comp_emit(mut c, Instr.SetProperty)?
+                if comp_current_strict(c) {
+                    comp_emit(mut c, Instr.SetPropertyStrict)?
+                } else {
+                    comp_emit(mut c, Instr.SetProperty)?
+                }
             } else {
                 let bop = comp_binop_for_assign(op)
                 if bop == "" {
@@ -2234,7 +2295,11 @@ priv fn comp_assignment_simple(mut c: Compiler, op: str, left: Expr, right: Expr
                 comp_emit(mut c, Instr.GetProperty)?
                 compile_expr(mut c, right)?
                 comp_emit(mut c, Instr.Binary(bop))?
-                comp_emit(mut c, Instr.SetProperty)?
+                if comp_current_strict(c) {
+                    comp_emit(mut c, Instr.SetPropertyStrict)?
+                } else {
+                    comp_emit(mut c, Instr.SetProperty)?
+                }
             }
         }
         _ => fail .Unsupported { feature: "assignment target" },
@@ -2260,380 +2325,4 @@ pub fn bench_compile_js(mut b: std.perf.Bencher) -> u64 {
         Option.None => acc = acc.wrapping_add(1),
     }
     acc.black_box()
-}
-
-// ---------- tests ----------
-
-priv fn comp_parse_compile(src: str) -> Bytecode fails { JsError } {
-    let script = parse_script(src)?
-    compile_script(script)?
-}
-
-priv fn comp_unsupported_feature(src: str) -> str {
-    match try parse_script(src) {
-        Result.Ok(script) => match try compile_script(script) {
-            Result.Ok(_) => "",
-            Result.Err(e) => match e {
-                JsError.Unsupported { feature } => feature,
-                _ => "",
-            },
-        },
-        Result.Err(_) => "",
-    }
-}
-
-test "compiler literals, operators and constants" {
-    let bc = comp_parse_compile("1 + 2 * 3;")?
-    assert bc.chunk_count() == 1
-    assert bc.bytecode_bytes() > 0
-    assert bc.source_bytes() == 10
-    assert bc.instructions() == 8
-    assert bc.jumps_valid()
-    let main = bc.chunks[0]
-    assert main.kind == "script"
-    assert main.name == ""
-    assert main.constants.len() == 3
-    match main.constants[0] {
-        Constant.Number(v) => assert v == 1.0,
-        _ => assert false,
-    }
-    match main.code[0] {
-        Instr.PushConstant(k) => assert k == 0,
-        _ => assert false,
-    }
-    match main.code[1] {
-        Instr.PushConstant(k) => assert k == 1,
-        _ => assert false,
-    }
-    match main.code[2] {
-        Instr.PushConstant(k) => assert k == 2,
-        _ => assert false,
-    }
-    match main.code[3] {
-        Instr.Binary(op) => assert op == "*",
-        _ => assert false,
-    }
-    match main.code[4] {
-        Instr.Binary(op) => assert op == "+",
-        _ => assert false,
-    }
-    match main.code[5] {
-        Instr.Pop => assert true,
-        _ => assert false,
-    }
-    match main.code[6] {
-        Instr.PushUndefined => assert true,
-        _ => assert false,
-    }
-    // booleans/null/this/regexp/string constants
-    let bc2 = comp_parse_compile("true; false; null; this; /ab+c/gi; 's';")?
-    let code2 = bc2.chunks[0].code
-    assert code2.len() == 14
-    match code2[0] {
-        Instr.PushTrue => assert true,
-        _ => assert false,
-    }
-    match code2[2] {
-        Instr.PushFalse => assert true,
-        _ => assert false,
-    }
-    match code2[4] {
-        Instr.PushNull => assert true,
-        _ => assert false,
-    }
-    match code2[6] {
-        Instr.PushThis => assert true,
-        _ => assert false,
-    }
-    let reg_found = false
-    let str_found = false
-    for c in bc2.chunks[0].constants {
-        match c {
-            Constant.RegExp { pattern, flags } => {
-                if pattern == "ab+c" && flags == "gi" {
-                    reg_found = true
-                }
-            }
-            Constant.String(s) => {
-                if s == "s" {
-                    str_found = true
-                }
-            }
-            _ => (),
-        }
-    }
-    assert reg_found
-    assert str_found
-}
-
-test "compiler declarations, assignment and update" {
-    let bc = comp_parse_compile("var a = 1, b; let c = a + b; const d = 'x'; c += 2; obj.x += 3; obj.y++; x++; --y; x &&= y;")?
-    let main = bc.chunks[0]
-    let code = main.code
-    let declare_var = false
-    let declare_let = false
-    let declare_const = false
-    let set_property = false
-    let update_name = false
-    let update_member = false
-    let dup2 = false
-    for ins in code {
-        match ins {
-            Instr.DeclareName { kind, name: _ } => {
-                if kind == "var" {
-                    declare_var = true
-                }
-                if kind == "let" {
-                    declare_let = true
-                }
-                if kind == "const" {
-                    declare_const = true
-                }
-            }
-            Instr.SetProperty => set_property = true,
-            Instr.UpdateName { op: _, prefix: _, name: _ } => update_name = true,
-            Instr.UpdateMember { op: _, prefix: _ } => update_member = true,
-            Instr.Dup2 => dup2 = true,
-            _ => (),
-        }
-    }
-    assert declare_var
-    assert declare_let
-    assert declare_const
-    assert set_property
-    assert update_name
-    assert update_member
-    assert dup2
-    assert bc.jumps_valid()
-    // Logical assignment uses short-circuit jumps; check both jumps valid.
-    let bc2 = comp_parse_compile("x ||= y; x ??= z;")?
-    assert bc2.jumps_valid()
-    // Invalid targets and logical property assignment are rejected.
-    assert comp_unsupported_feature("obj.x &&= 1;") == "logical assignment to a property"
-}
-
-test "compiler if, loops, break and continue" {
-    let bc = comp_parse_compile("if (a) b(); else c(); while (x) x--; do { y(); } while (z); for (let i = 0; i < 3; i++) f(i);")?
-    assert bc.chunks[0].kind == "script"
-    assert bc.jumps_valid()
-    let jumps: u64 = 0
-    for ins in bc.chunks[0].code {
-        match ins {
-            Instr.Jump(_) => jumps = jumps + 1,
-            Instr.JumpIfFalse(_) => jumps = jumps + 1,
-            Instr.JumpIfTrue(_) => jumps = jumps + 1,
-            _ => (),
-        }
-    }
-    assert jumps >= 5
-    // break and continue patch to loop boundaries.
-    let bc2 = comp_parse_compile("for (;;) { if (a) break; else continue; }")?
-    assert bc2.jumps_valid()
-    // Nested loops use their own contexts.
-    let bc3 = comp_parse_compile("while (a) { for (let i = 0; i < 2; i++) { if (i) break; continue; } }")?
-    assert bc3.jumps_valid()
-    assert comp_unsupported_feature("break;") == "break outside loop"
-    assert comp_unsupported_feature("continue;") == "continue outside loop"
-}
-
-test "compiler functions, arrows, calls, members and new" {
-    let bc = comp_parse_compile("function f(a, b) { return a + b; } let g = x => x * 2; f(1, 2); g(3); obj.m(4); new Foo(5);")?
-    assert bc.chunk_count() == 3
-    let main = bc.chunks[0]
-    assert main.kind == "script"
-    let fn_chunk_ok = false
-    let arrow_chunk_ok = false
-    let declare_fn = false
-    let push_fn_const = false
-    let call_plain = false
-    let call_method = false
-    let new_op = false
-    let ci: u64 = 0
-    while ci < bc.chunks.len() {
-        let ch = bc.chunks[ci]
-        if ch.kind == "function" {
-            fn_chunk_ok = ch.name == "f" && ch.params.len() == 2 && ch.params[0] == "a" && ch.params[1] == "b"
-        }
-        if ch.kind == "arrow" {
-            arrow_chunk_ok = ch.params.len() == 1 && ch.params[0] == "x"
-        }
-        ci = ci + 1
-    }
-    for ins in main.code {
-        match ins {
-            Instr.DeclareFunction { name, chunk: _ } => {
-                if name == "f" {
-                    declare_fn = true
-                }
-            }
-            Instr.PushConstant(k) => {
-                match main.constants[k] {
-                    Constant.Function(_) => push_fn_const = true,
-                    _ => (),
-                }
-            }
-            Instr.Call { argc } => {
-                if argc == 2 || argc == 1 {
-                    call_plain = true
-                }
-            }
-            Instr.CallMethod { argc } => {
-                if argc == 1 {
-                    call_method = true
-                }
-            }
-            Instr.New { argc } => {
-                if argc == 1 {
-                    new_op = true
-                }
-            }
-            _ => (),
-        }
-    }
-    assert fn_chunk_ok
-    assert arrow_chunk_ok
-    assert declare_fn
-    assert push_fn_const
-    assert call_plain
-    assert call_method
-    assert new_op
-    assert bc.jumps_valid()
-    // Arrow expression body compiles to expression + Return.
-    let bc2 = comp_parse_compile("let h = (a, b) => { return a - b; }; let k = () => /re/.test('x');")?
-    assert bc2.chunk_count() == 3
-    assert bc2.jumps_valid()
-}
-
-test "compiler arrays, objects, templates, conditional and sequence" {
-    let bc = comp_parse_compile(r#"let a = [1, , 's']; let o = { a: 1, b, ['c']: 2, m(x) { return x; } }; let t = `a${x}b`; a ? b : c; (1, 2, 3);"#)?
-    let main = bc.chunks[0]
-    let new_array = false
-    let array_appends: u64 = 0
-    let new_object = false
-    let set_props: u64 = 0
-    let to_string = false
-    let method_chunk = false
-    let ci: u64 = 0
-    while ci < bc.chunks.len() {
-        if bc.chunks[ci].kind == "function" && bc.chunks[ci].params.len() == 1 {
-            method_chunk = true
-        }
-        ci = ci + 1
-    }
-    for ins in main.code {
-        match ins {
-            Instr.NewArray => new_array = true,
-            Instr.ArrayAppend => array_appends = array_appends + 1,
-            Instr.NewObject => new_object = true,
-            Instr.SetProperty => set_props = set_props + 1,
-            Instr.ToString => to_string = true,
-            _ => (),
-        }
-    }
-    assert new_array
-    assert array_appends == 3
-    assert new_object
-    assert set_props == 4
-    assert to_string
-    assert method_chunk
-    assert bc.jumps_valid()
-    // Sequence compiles to 3 expressions with 2 Pop ops.
-    let bc2 = comp_parse_compile("(1, 2, 3);")?
-    let pops: u64 = 0
-    for ins in bc2.chunks[0].code {
-        match ins {
-            Instr.Pop => pops = pops + 1,
-            _ => (),
-        }
-    }
-    assert pops == 3
-}
-
-test "compiler scopes, try, catch, finally and throw" {
-    let bc = comp_parse_compile("let x = 1; { let x = 2; } try { throw x; } catch (e) { x = e; } finally { x = 3; }")?
-    assert bc.jumps_valid()
-    let main = bc.chunks[0]
-    let enters: u64 = 0
-    let exits: u64 = 0
-    let pushes: u64 = 0
-    let pops: u64 = 0
-    let throws: u64 = 0
-    for ins in main.code {
-        match ins {
-            Instr.EnterScope => enters = enters + 1,
-            Instr.ExitScope => exits = exits + 1,
-            Instr.PushCatch { catch_ip: _ } => pushes = pushes + 1,
-            Instr.PopCatch => pops = pops + 1,
-            Instr.Throw => throws = throws + 1,
-            _ => (),
-        }
-    }
-    // The exception-path hidden catch scope ends with Throw, so one
-    // EnterScope has no matching ExitScope on that path.
-    assert enters == exits + 1
-    assert pushes == pops
-    assert throws == 2
-    // Function hoisting emits the function declaration at chunk start.
-    let bc2 = comp_parse_compile("return f(2); function f(n) { return n * 3; }")?
-    assert bc2.jumps_valid()
-    match bc2.chunks[0].code[0] {
-        Instr.DeclareFunction { name, chunk: _ } => assert name == "f",
-        _ => assert false,
-    }
-    // return/break/continue inside try/finally emit finalizer copies.
-    let bc3 = comp_parse_compile("function g() { try { return 1; } finally { x = 1; } } for (let i = 0; i < 2; i++) { try { break; } finally { y = 2; } }")?
-    assert bc3.jumps_valid()
-}
-
-test "compiler limits and unsupported constructs" {
-    // Source limit.
-    let script = parse_script("let x = 1;")?
-    let kind_ok: u64 = 0
-    match try compile_script_with_limits(script, 1024, 4) {
-        Result.Ok(_) => assert false,
-        Result.Err(e) => match e {
-            JsError.ResourceLimit { kind, limit } => {
-                if kind == "source" && limit == 4 {
-                    kind_ok = 1
-                }
-            }
-            _ => assert false,
-        },
-    }
-    assert kind_ok == 1
-    // Bytecode limit: tiny limit fails; larger limit succeeds.
-    let script2 = parse_script("let x = 1 + 2;")?
-    let b_ok: u64 = 0
-    match try compile_script_with_limits(script2, 8, 1024) {
-        Result.Ok(_) => assert false,
-        Result.Err(e) => match e {
-            JsError.ResourceLimit { kind, limit } => {
-                if kind == "bytecode" && limit == 8 {
-                    b_ok = 1
-                }
-            }
-            _ => assert false,
-        },
-    }
-    assert b_ok == 1
-    let bc = compile_script_with_limits(parse_script("let x = 1 + 2;")?, 4096, 1024)?
-    assert bc.bytecode_bytes() <= 4096
-    assert bc.jumps_valid()
-    // try/catch/finally and throw now compile (slice 3).
-    let try_bc = compile_script(parse_script("try { throw 1; } catch (e) { x = e; } finally { y = 2; }")?)?
-    assert try_bc.jumps_valid()
-    assert try_bc.chunks[0].kind == "script"
-    // Slice 10 constructs compile; invalid abrupt targets still report errors.
-    let bc_sw = comp_parse_compile("switch (x) { case 1: break; default: y = 2; }")?
-    assert bc_sw.jumps_valid()
-    let bc_forin = comp_parse_compile("for (const k in obj) { y = k; }")?
-    assert bc_forin.jumps_valid()
-    let bc_forof = comp_parse_compile("let total = 0; for (let x of list) { total += x; }")?
-    assert bc_forof.jumps_valid()
-    let bc_lab = comp_parse_compile("outer: while (a) { break outer; }")?
-    assert bc_lab.jumps_valid()
-    let bc_opt = comp_parse_compile("a?.b; a?.b(); new Foo()?.x;")?
-    assert bc_opt.jumps_valid()
-    assert comp_unsupported_feature("break;") == "break outside loop"
-    assert comp_unsupported_feature("while (a) { continue label; }") == "unknown continue label"
 }

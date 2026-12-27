@@ -1,0 +1,106 @@
+namespace raiton.javascript
+
+// Element interface selection for the DOM bridge (M4d slice 19).
+// HTML-namespace elements get the interface for their local name from the
+// HTML spec element-interface table. Non-HTML elements stay Element.
+
+priv fn dom_html_proto_for_name(name: str) -> str {
+    if name == "a" { return "HTMLAnchorElement" }
+    if name == "area" { return "HTMLAreaElement" }
+    if name == "audio" { return "HTMLAudioElement" }
+    if name == "base" { return "HTMLBaseElement" }
+    if name == "body" { return "HTMLBodyElement" }
+    if name == "br" { return "HTMLBRElement" }
+    if name == "button" { return "HTMLButtonElement" }
+    if name == "canvas" { return "HTMLCanvasElement" }
+    if name == "caption" { return "HTMLTableCaptionElement" }
+    if name == "col" || name == "colgroup" { return "HTMLTableColElement" }
+    if name == "data" { return "HTMLDataElement" }
+    if name == "datalist" { return "HTMLDataListElement" }
+    if name == "dialog" { return "HTMLDialogElement" }
+    if name == "del" || name == "ins" { return "HTMLModElement" }
+    if name == "dir" { return "HTMLDirectoryElement" }
+    if name == "div" { return "HTMLDivElement" }
+    if name == "dl" { return "HTMLDListElement" }
+    if name == "embed" { return "HTMLEmbedElement" }
+    if name == "fieldset" { return "HTMLFieldSetElement" }
+    if name == "font" { return "HTMLFontElement" }
+    if name == "form" { return "HTMLFormElement" }
+    if name == "frame" { return "HTMLFrameElement" }
+    if name == "frameset" { return "HTMLFrameSetElement" }
+    if name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "h5" || name == "h6" { return "HTMLHeadingElement" }
+    if name == "head" { return "HTMLHeadElement" }
+    if name == "hr" { return "HTMLHRElement" }
+    if name == "html" { return "HTMLHtmlElement" }
+    if name == "iframe" { return "HTMLIFrameElement" }
+    if name == "img" { return "HTMLImageElement" }
+    if name == "input" { return "HTMLInputElement" }
+    if name == "label" { return "HTMLLabelElement" }
+    if name == "legend" { return "HTMLLegendElement" }
+    if name == "li" { return "HTMLLIElement" }
+    if name == "link" { return "HTMLLinkElement" }
+    if name == "map" { return "HTMLMapElement" }
+    if name == "meta" { return "HTMLMetaElement" }
+    if name == "meter" { return "HTMLMeterElement" }
+    if name == "object" { return "HTMLObjectElement" }
+    if name == "ol" { return "HTMLOListElement" }
+    if name == "optgroup" { return "HTMLOptGroupElement" }
+    if name == "option" { return "HTMLOptionElement" }
+    if name == "output" { return "HTMLOutputElement" }
+    if name == "p" { return "HTMLParagraphElement" }
+    if name == "param" { return "HTMLParamElement" }
+    if name == "pre" { return "HTMLPreElement" }
+    if name == "progress" { return "HTMLProgressElement" }
+    if name == "q" { return "HTMLQuoteElement" }
+    if name == "script" { return "HTMLScriptElement" }
+    if name == "select" { return "HTMLSelectElement" }
+    if name == "source" { return "HTMLSourceElement" }
+    if name == "span" { return "HTMLSpanElement" }
+    if name == "style" { return "HTMLStyleElement" }
+    if name == "table" { return "HTMLTableElement" }
+    if name == "tbody" || name == "thead" || name == "tfoot" { return "HTMLTableSectionElement" }
+    if name == "td" || name == "th" { return "HTMLTableCellElement" }
+    if name == "template" { return "HTMLTemplateElement" }
+    if name == "textarea" { return "HTMLTextAreaElement" }
+    if name == "time" { return "HTMLTimeElement" }
+    if name == "title" { return "HTMLTitleElement" }
+    if name == "tr" { return "HTMLTableRowElement" }
+    if name == "track" { return "HTMLTrackElement" }
+    if name == "ul" { return "HTMLUListElement" }
+    if name == "video" { return "HTMLVideoElement" }
+    if dom_html_generic_name(name) { return "HTMLElement" }
+    "HTMLUnknownElement"
+}
+
+priv fn dom_html_generic_name(name: str) -> bool {
+    if name == "abbr" || name == "acronym" || name == "address" || name == "article" || name == "aside" { return true }
+    if name == "b" || name == "bdi" || name == "bdo" || name == "bgsound" || name == "big" || name == "blockquote" { return true }
+    if name == "center" || name == "cite" || name == "code" || name == "dd" || name == "details" || name == "dfn" { return true }
+    if name == "dt" || name == "figcaption" || name == "figure" || name == "footer" || name == "header" || name == "hgroup" { return true }
+    if name == "i" || name == "isindex" || name == "kbd" || name == "main" || name == "mark" || name == "marquee" { return true }
+    if name == "menu" || name == "menuitem" || name == "nav" || name == "nobr" || name == "noframes" || name == "noscript" { return true }
+    if name == "rp" || name == "rt" || name == "ruby" || name == "s" || name == "samp" || name == "section" || name == "small" { return true }
+    if name == "spacer" || name == "strike" || name == "sub" || name == "summary" || name == "sup" || name == "tt" { return true }
+    if name == "u" || name == "var" || name == "wbr" || name == "xmp" { return true }
+    false
+}
+
+priv fn dom_element_interface_name(mut vm: Vm, id: u64) -> str {
+    let ns = match dom_namespace_uri_of(mut vm, id) {
+        Option.Some(u) => u,
+        Option.None => "",
+    }
+    if ns != "http://www.w3.org/1999/xhtml" {
+        return "Element"
+    }
+    let local = match dom_local_name_of(mut vm, id) {
+        Option.Some(n) => n,
+        Option.None => "",
+    }
+    let low = dom_ascii_lower_str(local)
+    dom_html_proto_for_name(low)
+}
+
+priv fn dom_document_proto_name(mut vm: Vm, id: u64) -> str {
+    dom_document_interface_name(mut vm, id)
+}

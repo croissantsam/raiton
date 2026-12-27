@@ -1,0 +1,87 @@
+namespace raiton.javascript
+
+// M4d slice 13: own-property key enumeration for Runtime objects.
+// Split from runtime.blood to keep it under the file limit and to
+// exclude bridge/host internal slots (`__raiton_*`) from JavaScript
+// enumeration APIs. Bridge code reads and writes those slots directly
+// through Runtime.get_property / Runtime.define_property.
+
+priv fn rt_is_internal_key(key: str) -> bool {
+    let bytes = std.bytes.of_str(key)
+    if bytes.len() < 9 {
+        return false
+    }
+    bytes[0] == 95 && bytes[1] == 95 && bytes[2] == 114 && bytes[3] == 97 && bytes[4] == 105 && bytes[5] == 116 && bytes[6] == 111 && bytes[7] == 110 && bytes[8] == 95
+}
+
+pub fn Runtime.own_property_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.objects[h.index()].properties.entries()
+            for e in entries {
+                if !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.Function(h) => {
+            if !rt_function_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.functions[h.index()].properties.entries()
+            for e in entries {
+                if !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.String(h) => {
+            if rt_string_valid(rt, h) {
+                fail .TypeError
+            }
+            fail .InvalidHandle
+        }
+        _ => fail .TypeError,
+    }
+    out
+}
+
+pub fn Runtime.own_enumerable_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.objects[h.index()].properties.entries()
+            for e in entries {
+                if e.1.enumerable && !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.Function(h) => {
+            if !rt_function_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.functions[h.index()].properties.entries()
+            for e in entries {
+                if e.1.enumerable && !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.String(h) => {
+            if rt_string_valid(rt, h) {
+                fail .TypeError
+            }
+            fail .InvalidHandle
+        }
+        _ => fail .TypeError,
+    }
+    out
+}

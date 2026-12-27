@@ -19,12 +19,12 @@ treat single small-sample numbers as approximate.
 | raiton.dom.bench_mutations | 79977 | 4.6 MiB |
 | raiton.dom.bench_range | ~751 (--samples 3) | 2.0 MiB |
 | raiton.css.bench_parse_stylesheet | 4547.4 | 2.0 MiB |
-| raiton.dom.bench_dom_build | 1899.1 | 2.0 MiB |
+| raiton.dom.bench_dom_build | 1197.4 | 1.9 MiB |
 | raiton.javascript.bench_lex_js | ~26336 (`--samples 3`) | 2.2 MiB |
 | raiton.javascript.bench_parse_js | ~36090 (`--samples 3`) | 2.3 MiB |
 | raiton.javascript.bench_value_ops | ~178.9 (`--samples 3`) | 2.1 MiB |
 | raiton.javascript.bench_runtime_gc | ~3466 (`--samples 3`) | 2.2 MiB |
-| raiton.javascript.bench_compile_js | ~24423 (`--samples 3`) | 2.4 MiB |
+| raiton.javascript.bench_compile_js | ~17438 (`--samples 3`) | 2.4 MiB |
 | raiton.javascript.bench_eval_js | ~95708 (`--samples 3`) | 3.0 MiB |
 | raiton.javascript.bench_regexp_js | ~222.9 (`--samples 3`) | 2.1 MiB |
 | raiton.javascript.bench_auto_gc_js | ~4580958 (`--samples 3`) | 4.3 MiB |
@@ -34,7 +34,7 @@ treat single small-sample numbers as approximate.
 | raiton.javascript.bench_destructure_js | ~610359 (`--samples 3`) | 4.3 MiB |
 | raiton.javascript.bench_promise_js | ~137333 (`--samples 3`) | 4.0 MiB |
 | raiton.javascript.bench_weak_js | ~117530 (`--samples 3`) | 3.6 MiB |
-| raiton.javascript.bench_dom_bridge | ~84993 (`--samples 3`) | 69.2 MiB |
+| raiton.javascript.bench_dom_bridge | ~101977 (`--samples 3`) | 44.9 MiB |
 | raiton.webidl.bench_webidl_parse | ~7824 (`--samples 3`) | 2.2 MiB |
 
 Notes: workloads are fixed small inputs in each `bench_*` function

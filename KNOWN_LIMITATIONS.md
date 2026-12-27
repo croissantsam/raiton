@@ -147,10 +147,13 @@ Missing, documented simplifications:
   (EventTarget/Node/CharacterData/Text/Comment/DocumentType/
   DocumentFragment/Element/Document/Event/DOMException/MutationObserver/
   MutationRecord). `MutationObserver` supports `new MutationObserver(cb)`,
-  `observe(target, options)`, `disconnect()`, `takeRecords()`, and
-  `MutationRecord` readonly attributes (`type`, `target`, `addedNodes`,
-  `removedNodes`, `previousSibling`, `nextSibling`, `attributeName`,
-  `oldValue`); delivery runs automatically at VM microtask checkpoints
+  `observe(target, options)` (empty options throw; old-value/filter
+  members imply their flags unless explicitly false), `disconnect()`,
+  `takeRecords()`, and `MutationRecord` readonly attributes (`type`,
+  `target`, `addedNodes`, `removedNodes`, `previousSibling`,
+  `nextSibling`, `attributeName`, `attributeNamespace`, `oldValue`);
+  replace algorithms queue combined childList records; delivery runs
+  automatically at VM microtask checkpoints
   (`Vm.run`, `Vm.run_microtask_checkpoint`, `Vm.advance_time`,
   `Vm.run_next_task`). `querySelector`/`querySelectorAll` work on
   Document, DocumentFragment and Element through `raiton.selectors`
@@ -170,11 +173,61 @@ Missing, documented simplifications:
   eagerly by the bridge after tree mutations (`insertBefore`,
   `removeChild`, `innerHTML`); a collection held across an engine-side
   document mutation made outside the VM stays stale until the next
-  bridge mutation. Collections are implemented as JS arrays under the
-  hood (`Array.isArray(collection)` is true; prototype is
-  `NodeList`/`HTMLCollection` with `@@iterator` copied from
-  `Array.prototype`, and collection named properties such as
-  `collection.foo` are not supported; only `item`/`namedItem` lookup).
+  bridge mutation. M4d slice 13 implements collections as legacy platform
+  objects: plain JS objects (`Array.isArray(collection)` false) with the
+  `NodeList`/`HTMLCollection` prototype; indexed properties `0..length-1`
+  are enumerable, non-writable, configurable own properties; HTMLCollection
+  named properties (non-empty `id`/`name` of HTML-namespace elements, tree
+  order without duplicates, numeric indices excluded) are non-enumerable,
+  non-writable, configurable own properties; `Object.getOwnPropertyNames`,
+  `Object.getOwnPropertyDescriptor`, expandos, named-property shadowing,
+  `delete` and `Object.defineProperty` follow WebIDL legacy platform
+  object rules (assignment/define/delete of virtual properties fail or
+  throw TypeError in strict code; expandos shadow later named properties
+  and deleting an expando reveals them). Internal `__raiton_*` slots are
+  filtered from enumeration/descriptors. `item()` applies WebIDL
+  `unsigned long` modulo-2^32 conversion; `namedItem()` name lookup is
+  HTML-namespace only. M4d slice 14 adds `DOMStringMap` (`Element.dataset`,
+  camelCase/`data-*` mapping, live attribute name refresh) and
+  `NamedNodeMap` (`Element.attributes`); M4d slice 17 makes `Attr` a
+  full arena `Node` (`nodeType` 2, `nodeName`/`name`, live `value`,
+  `nodeValue`/`textContent`, `namespaceURI`, `prefix`, `localName`,
+  `ownerElement`, `specified`) with `createAttribute`/`createAttributeNS`,
+  Element attribute-node/namespace methods, `NamedNodeMap` `item`/
+  `getNamedItem`/`getNamedItemNS`/`removeNamedItem`/`removeNamedItemNS`/
+  `setNamedItem`/`setNamedItemNS`, node identity through `setAttributeNode`
+  (adopts attributes across documents, rejects in-use attributes with
+  `InUseAttributeError`), and XML documents from `createDocument`/
+  `new Document()` (preserve attribute name case, `contentType`
+  `application/xml`). Remaining limits: `Object.defineProperty` on
+  `dataset` creates an ordinary expando rather than a data attribute,
+  attribute maps refresh only after bridge mutations (host-side
+  document mutations made outside the VM leave them stale until the next
+  bridge mutation); the HTML parser switches namespaces for `svg`/`math`
+  foreign content as of slice 28 and fragment parsing uses the target
+  element as context as of slice 29. M4d slice 18 adds
+  `DOMParser` (`text/html`, `text/xml`, `application/xml`,
+  `application/xhtml+xml`, `image/svg+xml`; unsupported types throw
+  TypeError), an XML parser (`xml_parser.blood`: XML declaration/PIs,
+  comments, doctypes, elements, attributes, namespace declarations,
+  character references, CDATA, matching end tags, parsererror document in
+  the Mozilla parsererror namespace), per-document `contentType`,
+  `createDocument` XHTML/SVG content types, `Document.importNode`,
+  `Node.normalize` (mutation records included), `createCDATASection` for
+  XML documents (`]]>` rejects with InvalidCharacterError), doctype
+  public/system ids and document clone. Remaining limits: the XML parser is
+  a well-formedness subset, not a validating XML 1.0 processor (attribute
+  normalization/whitespace rules and external DTD content are not
+  modeled); slice 19 adds document interface storage (`HTMLDocument`,
+  `XMLDocument`, `Document`) and clone copy; HTML element interface
+  classes exist, but their element APIs are not implemented; slice 20
+  validates qualified names and exposes prefixes, while `tagName` still
+  uppercases HTML-namespace names in HTML documents; named namespace
+  prefixes in `querySelector` throw
+  SyntaxError (matching keeps any-namespace/empty behavior for
+  unprefixed selectors and supports `*|`); XML documents use
+  case-sensitive selector matching, while HTML documents compare type and
+  attribute names ASCII-insensitively.
   Inline event handlers (M4d slice 7): 21 element/document `on*`
   attributes (`onblur`, `onchange`, `onclick`, `oncontextmenu`,
   `ondblclick`, `onfocus`, `oninput`, `onkeydown`, `onkeypress`,
@@ -196,8 +249,8 @@ Missing, documented simplifications:
   `addEventListener` is approximated; unsupported `on*` attributes are
   ordinary attributes only. Known gaps: selector matching inherits the
   `raiton.selectors` subset (dynamic pseudo-classes match false, named
-  namespace prefixes never match, no shadow scoping), `outerHTML` is
-  readonly in the subset, no shadow DOM/retargeting or passive
+  namespace prefixes never match, no shadow scoping), `Element.classList`/
+  `DOMTokenList` is not implemented, no shadow DOM/retargeting or passive
   listeners, node
   adoption/reparenting is not implemented (`dom` `HasParent` errors map to
   `HierarchyRequestError`), argument/return conversions are limited to
@@ -211,15 +264,154 @@ Missing, documented simplifications:
   with Promise/`queueMicrotask` jobs in queue order, and a mutation made
   by a callback queues a new microtask at the tail. Observer callback
   exceptions still propagate and stop the checkpoint (there is no
-  report-exception channel). M4d slice 6 adds a local WPT
+  report-exception channel). Parser-time script execution and
+  parser-inserted mutation records are not modeled, and JS `arguments`
+  objects/async arrow functions are absent (these block some
+  MutationObserver WPT files). M4d slice 6 adds a local WPT
   `testharness.js`/`idlharness.js` subset runner (now 15 local fixture
   tests pass); M4d slice 9 adds upstream `.window.js`/`.any.js` wrapping
-  and an upstream `dom/collections` baseline: 12 PASS, 43 FAIL, 1 ERROR,
-  1 NOTRUN (file status 11 FAIL, 1 ERROR, 1 NOTRUN), floor 12. Most
-  upstream DOM suites remain NOTRUN; the collection failures are engine
-  gaps (named/indexed own-property semantics, missing
-  `getElementsByClassName`/`getElementsByTagNameNS`/`createElementNS`,
-  `DOMStringMap`/`NamedNodeMap`, empty-string `namedItem`).
+  and an upstream `dom/collections` baseline; slice 10 adds live
+  `getElementsByClassName` on Document/Element and empty-string
+  `namedItem` returning null; slice 11 adds implied `html`/`head`/`body`
+  elements in the tree builder; slice 12 adds namespace support
+  (`createElementNS`, `getElementsByTagNameNS`, `namespaceURI`,
+  `localName`); slice 13 adds legacy platform object own properties and
+  strict property writes; slice 14 adds `DOMStringMap`/`dataset`,
+  `NamedNodeMap`/`attributes` and `Attr` wrappers: 55 PASS, 0 FAIL,
+  1 ERROR, 1 NOTRUN (file status 11 PASS, 1 ERROR, 1 NOTRUN), floor 55.
+  All runnable tests in `dom/collections` pass; one file is ERROR (async
+  arrow syntax in `common/gc.js`) and one is NOTRUN (registers no tests).
+  M4d slice 15 adds pre-insert move semantics and spec validity ordering
+  (`engine/dom/tree_ops.blood`), per-node owner documents (multiple
+  Document nodes in one arena), `Text`/`Comment`/`DocumentFragment`
+  constructors, `ChildNode` `before`/`after`/`replaceWith`, `ParentNode`
+  `append`/`prepend`/`replaceChildren`, `children`/
+  `firstElementChild`/`lastElementChild`/`childElementCount` on
+  Document/DocumentFragment, `CharacterData` data operations and
+  `remove`, `Node.isSameNode`, `Element.closest` and `DOMImplementation`
+  (`hasFeature` always true, `createDocumentType`, `createDocument`,
+  `createHTMLDocument`); M4d slice 16 adds `ProcessingInstruction` and
+  `CDATASection` node kinds (`Document.createProcessingInstruction` with
+  XML Name validation, CharacterData data operations, clone, Range and
+  serializer support; `Document.createCDATASection` throws
+  `NotSupportedError` in HTML documents and is supported in XML
+  documents), `Document.set_character_data`,
+  JS `ProcessingInstruction`/`CDATASection` interfaces with `target`,
+  `nodeType`, `nodeName`, `nodeValue`/`data`/`length` and CharacterData
+  `remove()`, plus the `textContent` setter on CharacterData nodes, and
+  splits `dom_bridge_util.blood`/`range_data.blood` out of oversized
+  files. M4d slice 17 makes `Attr` a full `Node` with attribute
+  namespaces/prefixes, adds `createAttribute`/`createAttributeNS`,
+  Element attribute-node/namespace methods (`toggleAttribute`,
+  `hasAttributes`, `getAttributeNames`, `setAttributeNS`,
+  `setAttributeNode*`, `getAttributeNode*`, `removeAttribute*`),
+  `NamedNodeMap` NS methods and node-backed wrappers, XML documents via
+  `createDocument`/`new Document()` with `contentType` metadata getters,
+  and generic `Array.prototype.map` over array-like objects. M4d slice 18
+  adds `DOMParser` (`text/html` and XML types), the XML parser subset,
+  per-document `contentType`, `Document.importNode`, `Node.normalize`,
+  XML `createCDATASection`, doctype public/system ids and XML-aware
+  selector matching. M4d slice 19 adds `HTMLDocument`/`XMLDocument` and
+  HTML element interfaces (`HTMLAnchorElement` through `HTMLVideoElement`,
+  `HTMLElement`, `HTMLUnknownElement`), with interface selection by
+  document type and HTML-namespace local name, plus `Document.title`.
+  M4d slice 20 adds modern qualified-name validation (valid element and
+  attribute local names, valid namespace prefixes, doctype names),
+  `Element.prefix`, first-colon local names, XML/XMLNS namespace rules,
+  `createDocument` doctype argument checks and owner update, and
+  case-preserving `createElementNS` with XHTML `createElement`.
+  M4d slice 21 adds basic HTML element reflected properties (`title`,
+  `lang`, `dir`, `hidden`) and `HTMLAnchorElement` content/URL
+  properties (`href` parsing/encoding, component getters/setters, `text`).
+  M4d slice 22 adds legacy event interface classes for
+  `Document.createEvent` (aliases, case-insensitive lookup,
+  `NotSupportedError` for unknown/non-createable names and unexposed
+  `TouchEvent`), constructors, base event properties (`composed`), and
+  legacy init methods for Event/UIEvent/MouseEvent/CustomEvent/
+  KeyboardEvent/FocusEvent/CompositionEvent/DragEvent/MessageEvent/
+  HashChangeEvent/StorageEvent/TextEvent/DeviceMotionEvent/
+  DeviceOrientationEvent. TouchEvent remains an unsupported optional
+  feature; legacy event properties `cancelBubble`, `returnValue`,
+  `keyCode`/`charCode`, `timeStamp`, and keyboard modifiers-list parsing
+  are not implemented.
+  M4d slice 23 adds `Node.lookupNamespaceURI`, `Node.lookupPrefix`, and
+  `Node.isDefaultNamespace` using the DOM locate-namespace algorithms
+  (XML/XMLNS namespaces, element prefix/namespace, `xmlns`/`xmlns:*`
+  attributes, parent-element inheritance, and connected/disconnected Attr handling).
+  M4d slice 24 adds ProcessingInstruction pseudo-attributes (`getAttribute`,
+  `hasAttribute`, `getAttributeNames`, `setAttribute`, `removeAttribute`)
+  as an all-or-nothing XML `PseudoAtts` parse of PI data, a JavaScript
+  `Range` interface/bridge with tracked live wrappers and PI boundary
+  collapse to offset 0 on data replacement, and HTML `<?...?>` PI tokens
+  plus `innerHTML` PI copy. The local WPT harness runs nested synchronous
+  `test()` callbacks immediately (preserving `var` loop closures) and
+  skips intermediate JSON result rebuilds while nested tests run, then
+  rebuilds the report once tests finish.
+  M4d slice 25 adds `engine/dom/utf16.blood`: CharacterData `length` and
+  `appendData`/`insertData`/`deleteData`/`replaceData`/`substringData`
+  count UTF-16 code units; boundaries that split a non-BMP character
+  replace each included surrogate half with U+FFFD because Blood strings
+  hold valid Unicode scalar values and the JavaScript lexer turns lone
+  surrogate literals into U+FFFD. The six main CharacterData test files
+  pass; `CharacterData-surrogates.html` is partial (rejoin cases still
+  fail).
+  M4d slice 26 adds `Text.splitText` (`Document.split_text_node` using the
+  Range split helper) and `Text.wholeText` (`Document.whole_text` joins
+  contiguous exclusive Text siblings), with `DOM_IDL` entries and bridge
+  getter/method routing. The local WPT harness now invokes synchronous
+  `setup(fn)` callbacks immediately like upstream testharness.js, so files
+  that create globals before registering `testRemove` calls run correctly
+  (`CharacterData-remove.html` 9/12, `Element-remove.html` 3/4, and
+  `Node-textContent.html` passes fully).
+  M4d slice 27 adds WebIDL-derived `length` to DOM bridge native
+  functions (required arguments before optional/variadic; getters and
+  setters use 0; constructors use their required arguments) and adds
+  ChildNode `before`/`after`/`replaceWith`/`remove` to `DocumentType`.
+  `CharacterData-remove.html` (12/12), `Element-remove.html` (4/4),
+  `DocumentType-remove.html` (4/4), and `ParentNode-append.html` now pass.
+  M4d slice 28 adds HTML foreign content handling in `builder.blood`: SVG
+  and MathML elements get their namespaces, SVG tag/attribute name
+  adjustments (for example `foreignObject`, `viewBox`), MathML
+  `definitionURL` adjustment, foreign attribute namespaces (`xlink:*`,
+  `xml:*`, `xmlns`, `xmlns:xlink`), MathML text/HTML integration points,
+  foreign breakout tags, self-closing foreign elements, and case-insensitive
+  foreign end tags. JS `Element.nodeName` now uppercases only HTML-namespace
+  elements. `Attr-prefix.html`, `Node-cloneNode-svg.html`, and
+  `Node-nodeName.html` pass fully.
+  M4d slice 29 adds context-aware fragment parsing (`parse_fragment_in_context`,
+  `tokenize_fragment`) for `innerHTML` on HTML/SVG/MathML elements and rawtext
+  contexts; `innerHTML` copies element and attribute namespaces; tag queries
+  use namespace-aware case rules; the local harness supports
+  `setup({single_test:true})`. `Document-createCDATASection.html`,
+  `Document-getElementsByTagNameNS.html`, `Element-getElementsByTagNameNS.html`,
+  `DocumentFragment-querySelectorAll-after-modification.html`,
+  `ParentNode-querySelectorAll-removed-elements.html`,
+  `ParentNode-querySelectors-exclusive.html`, and
+  `ParentNode-querySelectors-namespaces.html` now pass.
+  Upstream `dom/nodes` baseline: 451 files, 2592 PASS,
+  405 FAIL, 717 TIMEOUT, floor 2592
+  (`tools/wpt/testharness-nodes-baseline.json`, CI job
+  `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
+  are not implemented beyond basic reflected properties/anchor URLs.
+  Fragment parsing does not copy context attributes (for example
+  MathML `annotation-xml` encoding), and rawtext fragment contexts treat
+  the whole input as text. The main WPT
+  `processing-instruction-attributes.html` file stays ERROR because the
+  JavaScript lexer rejects its `\u{10000}` Unicode escape and lone
+  surrogate string literals; `processing-instruction-attributes-greater-than.html`,
+  `processing-instruction-toggleAttribute.html`, and
+  `processing-instruction-attributes-clone-and-range.html` pass fully.
+    `Document-createProcessingInstruction.html` passes 48/49 (one invalid
+  target U+FFFD case still differs). JS string methods and `String.length`
+  still count UTF-8 bytes, and lone surrogate storage is unsupported.
+  `Text-splitText.html` and `Text-wholeText.html` pass fully. DOM bridge
+  native functions now have `length`, but core JavaScript built-ins still
+  lack function `length` and `name`. `createHTMLDocument`
+  nodes share one arena and have no URL/contentType/characterSet/compatMode
+  properties; `DOMImplementation` objects are cached per document wrapper.
+  JS Range live adjustment covers PI pseudo-attribute data replacement;
+  general DOM tree mutations still do not adjust Range boundaries. Other
+  upstream DOM suites remain NOTRUN.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
@@ -241,14 +433,23 @@ Missing, documented simplifications:
   the shim avoids JS `arguments` (not implemented by the VM) by using
   rest parameters; timers are not advanced by the virtual clock, so
   timer-only async tests stay pending -> TIMEOUT unless microtasks or
-  Promises finish them; `idlharness` checks interface exposure, parent
+  Promises finish them; `async_test(description)` without a callback is
+  accepted (iframe-driven tests stay pending) and `assert_throws_dom`
+  normalizes legacy DOMException names such as `HIERARCHY_REQUEST_ERR`; `idlharness` checks interface exposure, parent
   prototype chain, constants, attributes and operations only (no IDL
   type/attributes/mixins/partial/union checks); module scripts, iframes,
   external network scripts, server/HTTPS execution and screenshots are
   outside the subset (classified NOTRUN/ERROR). Upstream `dom/collections`
   results are recorded in `tools/wpt/testharness-upstream-baseline.json`
-  (12 PASS, 43 FAIL, 1 ERROR, 1 NOTRUN, floor 12) with the CI job
-  `wpt-testharness`; other upstream browser suites remain NOTRUN. Local
+  (55 PASS, 0 FAIL, 1 ERROR, 1 NOTRUN, floor 55; slice 10 raised 12 to
+  18 with live `getElementsByClassName` and empty-string `namedItem`,
+  slice 11 raised it to 21 with implied `html`/`head`/`body`, slice 12
+  raised it to 23 with namespace collections, slice 13 raised it to 47
+  with legacy platform object own properties, strict property writes and
+  collection iteration, slice 14 raised it to 55 with
+  `DOMStringMap`/`NamedNodeMap` own property names)
+  with the CI job `wpt-testharness`; other upstream browser suites remain
+  NOTRUN. Local
   fixtures under `tools/wpt/fixtures/` (15 tests) are runner self-tests,
   not upstream WPT conformance.
 - **Limits:** source 1 MiB default (`parse_limited` is caller-bounded),
@@ -354,8 +555,10 @@ Missing, documented simplifications:
     `toLocaleString`; bound function `name`/`length` and
     `Function.prototype.toString`. Object-literal `get`/`set` syntax is not
     parsed (use `Object.defineProperty`); defining descriptors on array
-    indices/length fails `Unsupported`; non-strict writes to frozen/non-
-    writable properties are ignored rather than throwing; `Math.random`
+    indices/length fails `Unsupported`; failed non-strict property writes
+    to frozen/non-writable properties are ignored; strict property
+    assignment/member delete throw TypeError only with `"use strict"`;
+    `Math.random`
     is a deterministic per-`Vm` LCG, not an OS/cryptographic source;
     `JSON.parse` has no reviver and caps nesting at 256; `JSON.stringify`
     has no context argument and keeps non-ASCII bytes unchanged.
@@ -408,10 +611,15 @@ Missing, documented simplifications:
     assignment to an undeclared name creates a global property
     (sloppy-mode behavior).
   - `this` is simplified: plain calls pass `undefined` as `this` (sloppy
-    mode would use the global object); there is no strict mode;
-    `arguments`, `new.target`, `super`, and function `name`/`length`
-    properties are not provided. Arrow functions capture the creating
-    `this`.
+    mode would use the global object); strict mode is partial: a leading
+    `"use strict"` directive in a script/function/arrow block enables
+    strict TypeError on failed property assignment and member delete
+    (`SetPropertyStrict`/`DeletePropertyStrict`), but other strict rules
+    (early errors, undeclared-name assignment, `this` coercion, assign to
+    frozen objects in strict mode, delete of unqualified names) are not
+    implemented. `arguments`, `new.target`, `super`, and function
+    `name`/`length` properties are not provided. Arrow functions capture
+    the creating `this`.
   - Operators/coercions are a core subset: `+` concatenates when either
     operand is a string, otherwise both convert to number; objects and
     functions convert to `NaN` numerically (no user `valueOf`/`toString`
@@ -543,10 +751,12 @@ Missing, documented simplifications:
   - No classes, generators, `async`/`await` functions or expressions,
     `yield`, modules (`import`/`export`), `with`, `super`, `new.target`,
     tagged templates, getters/setters, or `for await`.
-  - Strict mode is not implemented: `"use strict"` is parsed as an
-    ordinary string expression statement, and strict-mode early errors
-    are not enforced. Strict reserved words are not rejected as
-    binding names except `let` in declarations/parameters.
+  - Strict mode is partial (slice 13): the `"use strict"` directive
+    prologue is detected for scripts/functions/arrows and enables strict
+    TypeError for failed property assignment and member delete only.
+    Strict-mode early errors are not enforced, and strict reserved words
+    are not rejected as binding names except `let` in
+    declarations/parameters.
   - Object/array/function/statement contexts: trailing commas in
     parameters/arguments/arrays/objects are accepted; holes in array
     literals are represented.
@@ -597,6 +807,22 @@ Missing, documented simplifications:
   no `<template>` contents, no form-element pointer semantics.
   Misnested formatting elements are closed by popping to the matching
   end tag (diverges from spec for `<b><p></b></p>`-style cases).
+- The tree builder (now `builder.blood`) inserts implied `html`/`head`/
+  `body` elements: fragments get html > head + body, top-level head-only
+  elements (base, link, meta, title, style, script, ...) go to head, and
+  other top-level nodes go to body; explicit `<html>` without head/body
+  gets the missing element(s). `innerHTML` uses `parse_fragment` (no
+  implied wrappers). Elements carry an interned namespace id
+  (`HTML_NAMESPACE` by default; `createElementNS` stores the given
+  string, empty means null namespace); `namespace_uri` and `local_name`
+  are host helpers consumed by the bridge. Namespace validation is a
+  subset: no qualified-name/prefix validation, no `prefix` attribute,
+  no general `xmlns` handling. HTML parsing switches namespaces for
+  foreign (`svg`/`math`) content (slice 28), including SVG/MathML
+  adjustments, integration points, breakout tags, and foreign attribute
+  namespaces; fragment parsing uses the target element context (slice 29)
+  but does not copy context attributes and rawtext contexts treat all
+  input as text.
 - Events are implemented at engine level (capture/target/bubble
   dispatch in `engine/dom/events.blood`); M4d slice 2 adds a JavaScript
   `EventTarget`/`Event` binding in `engine/javascript/dom_bridge.blood`

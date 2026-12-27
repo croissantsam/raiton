@@ -1,0 +1,364 @@
+namespace raiton.javascript
+
+// M4d slice 22: legacy event interface state, attribute getters, and
+// member dispatch (split helpers live in dom_bridge_event_ctors.blood
+// and dom_bridge_event_init_methods.blood).
+
+const EV_COMPOSED: str = "__ev_composed"
+const EV_VIEW: str = "__ev_view"
+const EV_DETAIL: str = "__ev_detail"
+const EV_CUSTOM_DETAIL: str = "__ev_custom_detail"
+const EV_SCREEN_X: str = "__ev_screen_x"
+const EV_SCREEN_Y: str = "__ev_screen_y"
+const EV_CLIENT_X: str = "__ev_client_x"
+const EV_CLIENT_Y: str = "__ev_client_y"
+const EV_CTRL: str = "__ev_ctrl"
+const EV_SHIFT: str = "__ev_shift"
+const EV_ALT: str = "__ev_alt"
+const EV_META: str = "__ev_meta"
+const EV_BUTTON: str = "__ev_button"
+const EV_BUTTONS: str = "__ev_buttons"
+const EV_RELATED: str = "__ev_related"
+const EV_MOVEMENT_X: str = "__ev_movement_x"
+const EV_MOVEMENT_Y: str = "__ev_movement_y"
+const EV_KEY: str = "__ev_key"
+const EV_CODE: str = "__ev_code"
+const EV_LOCATION: str = "__ev_location"
+const EV_REPEAT: str = "__ev_repeat"
+const EV_IS_COMPOSING: str = "__ev_is_composing"
+const EV_COMP_DATA: str = "__ev_comp_data"
+const EV_TRANSFER: str = "__ev_transfer"
+const EV_MSG_DATA: str = "__ev_msg_data"
+const EV_ORIGIN: str = "__ev_origin"
+const EV_LAST_ID: str = "__ev_last_id"
+const EV_SOURCE: str = "__ev_source"
+const EV_PORTS: str = "__ev_ports"
+const EV_OLD_URL: str = "__ev_old_url"
+const EV_NEW_URL: str = "__ev_new_url"
+const EV_STORAGE_KEY: str = "__ev_storage_key"
+const EV_OLD_VALUE: str = "__ev_old_value"
+const EV_NEW_VALUE: str = "__ev_new_value"
+const EV_STORAGE_URL: str = "__ev_storage_url"
+const EV_STORAGE_AREA: str = "__ev_storage_area"
+const EV_TEXT_DATA: str = "__ev_text_data"
+const EV_INPUT_METHOD: str = "__ev_input_method"
+const EV_ACCEL: str = "__ev_accel"
+const EV_ACCEL_G: str = "__ev_accel_g"
+const EV_ROTATION: str = "__ev_rotation"
+const EV_INTERVAL: str = "__ev_interval"
+const EV_ALPHA: str = "__ev_alpha"
+const EV_BETA: str = "__ev_beta"
+const EV_GAMMA: str = "__ev_gamma"
+const EV_ABSOLUTE: str = "__ev_absolute"
+
+priv fn dom_event_iface(iface: str) -> bool {
+    iface == "Event" || iface == "UIEvent" || iface == "CustomEvent" || iface == "MouseEvent" || iface == "KeyboardEvent" || iface == "FocusEvent" || iface == "CompositionEvent" || iface == "DragEvent" || iface == "MessageEvent" || iface == "HashChangeEvent" || iface == "StorageEvent" || iface == "BeforeUnloadEvent" || iface == "TextEvent" || iface == "DeviceMotionEvent" || iface == "DeviceOrientationEvent"
+}
+
+priv fn dom_event_has_ui(iface: str) -> bool {
+    iface == "UIEvent" || iface == "MouseEvent" || iface == "KeyboardEvent" || iface == "FocusEvent" || iface == "CompositionEvent" || iface == "DragEvent" || iface == "TextEvent"
+}
+
+priv fn dom_event_has_mouse(iface: str) -> bool {
+    iface == "MouseEvent" || iface == "DragEvent"
+}
+
+priv fn dom_event_read(mut vm: Vm, ev: Value, key: str) -> Value fails { JsError } {
+    if vm.rt.has_own_property(ev, key)? {
+        return vm.rt.get_property(ev, key)?
+    }
+    Value.Undefined
+}
+
+priv fn dom_require_this_event(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
+    if !dom_is_event(mut vm, this_val)? {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    this_val
+}
+
+priv fn dom_event_alloc(mut vm: Vm, iface: str, typ: str) -> Value fails { JsError } {
+    let proto = match dom_proto_lookup(vm, iface) {
+        Option.Some(p) => p,
+        Option.None => match dom_proto_lookup(vm, "Event") {
+            Option.Some(p) => p,
+            Option.None => vm.object_proto,
+        },
+    }
+    let o = vm.rt.alloc_object()?
+    vm.rt.set_prototype(o, proto)?
+    let empty = vm.rt.alloc_string("")?
+    let typev = vm.rt.alloc_string(typ)?
+    let zero = Value.Number(0.0)
+    let no = Value.Boolean(false)
+    let yes = Value.Boolean(true)
+    let nul = Value.Null
+    let ports = vm_new_array(mut vm)?
+    vm_define_hidden_prop(mut vm, o, EV_TYPE, typev)?
+    vm_define_hidden_prop(mut vm, o, EV_BUBBLES, no)?
+    vm_define_hidden_prop(mut vm, o, EV_CANCELABLE, no)?
+    vm_define_hidden_prop(mut vm, o, EV_COMPOSED, no)?
+    vm_define_hidden_prop(mut vm, o, EV_TRUSTED, no)?
+    vm_define_hidden_prop(mut vm, o, EV_TARGET, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_CURRENT, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_PHASE, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_DEFAULT, no)?
+    vm_define_hidden_prop(mut vm, o, EV_STOP, no)?
+    vm_define_hidden_prop(mut vm, o, EV_STOP_IMM, no)?
+    vm_define_hidden_prop(mut vm, o, EV_FLAG, yes)?
+    vm_define_hidden_prop(mut vm, o, EV_VIEW, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_DETAIL, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_CUSTOM_DETAIL, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_SCREEN_X, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_SCREEN_Y, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_CLIENT_X, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_CLIENT_Y, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_CTRL, no)?
+    vm_define_hidden_prop(mut vm, o, EV_SHIFT, no)?
+    vm_define_hidden_prop(mut vm, o, EV_ALT, no)?
+    vm_define_hidden_prop(mut vm, o, EV_META, no)?
+    vm_define_hidden_prop(mut vm, o, EV_BUTTON, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_BUTTONS, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_RELATED, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_MOVEMENT_X, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_MOVEMENT_Y, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_KEY, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_CODE, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_LOCATION, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_REPEAT, no)?
+    vm_define_hidden_prop(mut vm, o, EV_IS_COMPOSING, no)?
+    vm_define_hidden_prop(mut vm, o, EV_COMP_DATA, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_TRANSFER, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_MSG_DATA, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_ORIGIN, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_LAST_ID, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_SOURCE, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_PORTS, ports)?
+    vm_define_hidden_prop(mut vm, o, EV_OLD_URL, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_NEW_URL, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_STORAGE_KEY, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_OLD_VALUE, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_NEW_VALUE, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_STORAGE_URL, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_STORAGE_AREA, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_TEXT_DATA, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_INPUT_METHOD, empty)?
+    vm_define_hidden_prop(mut vm, o, EV_ACCEL, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_ACCEL_G, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_ROTATION, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_INTERVAL, zero)?
+    vm_define_hidden_prop(mut vm, o, EV_ALPHA, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_BETA, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_GAMMA, nul)?
+    vm_define_hidden_prop(mut vm, o, EV_ABSOLUTE, no)?
+    o
+}
+
+priv fn dom_event_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Value fails { JsError } {
+    if iface == "Event" {
+        if name == "type" {
+            return dom_event_read(mut vm, this_val, EV_TYPE)?
+        }
+        if name == "target" {
+            return dom_event_read(mut vm, this_val, EV_TARGET)?
+        }
+        if name == "currentTarget" {
+            return dom_event_read(mut vm, this_val, EV_CURRENT)?
+        }
+        if name == "eventPhase" {
+            return dom_event_read(mut vm, this_val, EV_PHASE)?
+        }
+        if name == "bubbles" {
+            return dom_event_read(mut vm, this_val, EV_BUBBLES)?
+        }
+        if name == "cancelable" {
+            return dom_event_read(mut vm, this_val, EV_CANCELABLE)?
+        }
+        if name == "defaultPrevented" {
+            return dom_event_read(mut vm, this_val, EV_DEFAULT)?
+        }
+        if name == "isTrusted" {
+            return dom_event_read(mut vm, this_val, EV_TRUSTED)?
+        }
+        if name == "composed" {
+            return dom_event_read(mut vm, this_val, EV_COMPOSED)?
+        }
+    }
+    if iface == "UIEvent" {
+        if name == "view" {
+            return dom_event_read(mut vm, this_val, EV_VIEW)?
+        }
+        if name == "detail" {
+            return dom_event_read(mut vm, this_val, EV_DETAIL)?
+        }
+    }
+    if iface == "CustomEvent" && name == "detail" {
+        return dom_event_read(mut vm, this_val, EV_CUSTOM_DETAIL)?
+    }
+    if iface == "MouseEvent" {
+        if name == "screenX" {
+            return dom_event_read(mut vm, this_val, EV_SCREEN_X)?
+        }
+        if name == "screenY" {
+            return dom_event_read(mut vm, this_val, EV_SCREEN_Y)?
+        }
+        if name == "clientX" {
+            return dom_event_read(mut vm, this_val, EV_CLIENT_X)?
+        }
+        if name == "clientY" {
+            return dom_event_read(mut vm, this_val, EV_CLIENT_Y)?
+        }
+        if name == "ctrlKey" {
+            return dom_event_read(mut vm, this_val, EV_CTRL)?
+        }
+        if name == "shiftKey" {
+            return dom_event_read(mut vm, this_val, EV_SHIFT)?
+        }
+        if name == "altKey" {
+            return dom_event_read(mut vm, this_val, EV_ALT)?
+        }
+        if name == "metaKey" {
+            return dom_event_read(mut vm, this_val, EV_META)?
+        }
+        if name == "button" {
+            return dom_event_read(mut vm, this_val, EV_BUTTON)?
+        }
+        if name == "buttons" {
+            return dom_event_read(mut vm, this_val, EV_BUTTONS)?
+        }
+        if name == "relatedTarget" {
+            return dom_event_read(mut vm, this_val, EV_RELATED)?
+        }
+        if name == "movementX" {
+            return dom_event_read(mut vm, this_val, EV_MOVEMENT_X)?
+        }
+        if name == "movementY" {
+            return dom_event_read(mut vm, this_val, EV_MOVEMENT_Y)?
+        }
+    }
+    if iface == "KeyboardEvent" {
+        if name == "key" {
+            return dom_event_read(mut vm, this_val, EV_KEY)?
+        }
+        if name == "code" {
+            return dom_event_read(mut vm, this_val, EV_CODE)?
+        }
+        if name == "location" {
+            return dom_event_read(mut vm, this_val, EV_LOCATION)?
+        }
+        if name == "ctrlKey" {
+            return dom_event_read(mut vm, this_val, EV_CTRL)?
+        }
+        if name == "shiftKey" {
+            return dom_event_read(mut vm, this_val, EV_SHIFT)?
+        }
+        if name == "altKey" {
+            return dom_event_read(mut vm, this_val, EV_ALT)?
+        }
+        if name == "metaKey" {
+            return dom_event_read(mut vm, this_val, EV_META)?
+        }
+        if name == "repeat" {
+            return dom_event_read(mut vm, this_val, EV_REPEAT)?
+        }
+        if name == "isComposing" {
+            return dom_event_read(mut vm, this_val, EV_IS_COMPOSING)?
+        }
+    }
+    if iface == "FocusEvent" && name == "relatedTarget" {
+        return dom_event_read(mut vm, this_val, EV_RELATED)?
+    }
+    if iface == "CompositionEvent" && name == "data" {
+        return dom_event_read(mut vm, this_val, EV_COMP_DATA)?
+    }
+    if iface == "DragEvent" && name == "dataTransfer" {
+        return dom_event_read(mut vm, this_val, EV_TRANSFER)?
+    }
+    if iface == "MessageEvent" {
+        if name == "data" {
+            return dom_event_read(mut vm, this_val, EV_MSG_DATA)?
+        }
+        if name == "origin" {
+            return dom_event_read(mut vm, this_val, EV_ORIGIN)?
+        }
+        if name == "lastEventId" {
+            return dom_event_read(mut vm, this_val, EV_LAST_ID)?
+        }
+        if name == "source" {
+            return dom_event_read(mut vm, this_val, EV_SOURCE)?
+        }
+        if name == "ports" {
+            return dom_event_read(mut vm, this_val, EV_PORTS)?
+        }
+    }
+    if iface == "HashChangeEvent" {
+        if name == "oldURL" {
+            return dom_event_read(mut vm, this_val, EV_OLD_URL)?
+        }
+        if name == "newURL" {
+            return dom_event_read(mut vm, this_val, EV_NEW_URL)?
+        }
+    }
+    if iface == "StorageEvent" {
+        if name == "key" {
+            return dom_event_read(mut vm, this_val, EV_STORAGE_KEY)?
+        }
+        if name == "oldValue" {
+            return dom_event_read(mut vm, this_val, EV_OLD_VALUE)?
+        }
+        if name == "newValue" {
+            return dom_event_read(mut vm, this_val, EV_NEW_VALUE)?
+        }
+        if name == "url" {
+            return dom_event_read(mut vm, this_val, EV_STORAGE_URL)?
+        }
+        if name == "storageArea" {
+            return dom_event_read(mut vm, this_val, EV_STORAGE_AREA)?
+        }
+    }
+    if iface == "TextEvent" {
+        if name == "data" {
+            return dom_event_read(mut vm, this_val, EV_TEXT_DATA)?
+        }
+        if name == "inputMethod" {
+            return dom_event_read(mut vm, this_val, EV_INPUT_METHOD)?
+        }
+    }
+    if iface == "DeviceMotionEvent" {
+        if name == "acceleration" {
+            return dom_event_read(mut vm, this_val, EV_ACCEL)?
+        }
+        if name == "accelerationIncludingGravity" {
+            return dom_event_read(mut vm, this_val, EV_ACCEL_G)?
+        }
+        if name == "rotationRate" {
+            return dom_event_read(mut vm, this_val, EV_ROTATION)?
+        }
+        if name == "interval" {
+            return dom_event_read(mut vm, this_val, EV_INTERVAL)?
+        }
+    }
+    if iface == "DeviceOrientationEvent" {
+        if name == "alpha" {
+            return dom_event_read(mut vm, this_val, EV_ALPHA)?
+        }
+        if name == "beta" {
+            return dom_event_read(mut vm, this_val, EV_BETA)?
+        }
+        if name == "gamma" {
+            return dom_event_read(mut vm, this_val, EV_GAMMA)?
+        }
+        if name == "absolute" {
+            return dom_event_read(mut vm, this_val, EV_ABSOLUTE)?
+        }
+    }
+    Value.Undefined
+}
+
+priv fn dom_event_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    if iface == "Document" && name == "createEvent" {
+        return Option.Some(dom_document_create_event(mut vm, this_val, args)?)
+    }
+    dom_event_legacy_init_method(mut vm, iface, name, this_val, args)?
+}

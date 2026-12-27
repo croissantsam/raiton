@@ -11,7 +11,7 @@ Canonical contracts live with the module (single source of truth, §12.5). This 
 - [fetch](../../engine/fetch/CONTRACT.md) — PLANNED
 - [html](../../engine/html/CONTRACT.md) — IMPLEMENTED
 - [images](../../engine/images/CONTRACT.md) — PLANNED
-- [javascript](../../engine/javascript/CONTRACT.md) — IN PROGRESS (M4a complete; M4b slices 1–12; M4c event loop/Promises/microtasks/virtual timers/checkpoint hook; M4d slices 2–9 DOM↔JS bridge, MutationObserver binding and spec-ordered microtask delivery, selector queries, live NodeList/HTMLCollection, local WPT testharness/idlharness subset runner, inline event handler attributes, upstream `.window.js`/`.any.js` wrapping and `dom/collections` testharness baseline)
+- [javascript](../../engine/javascript/CONTRACT.md) — IN PROGRESS (M4a complete; M4b slices 1–12; M4c event loop/Promises/microtasks/virtual timers/checkpoint hook; M4d slices 2–14 DOM↔JS bridge, MutationObserver binding and spec-ordered microtask delivery, selector queries, live legacy platform object NodeList/HTMLCollection incl. getElementsByClassName, namespaces and indexed/named own properties, DOMStringMap/dataset, NamedNodeMap/attributes and Attr wrappers, partial strict property writes/deletes, local WPT testharness/idlharness subset runner, inline event handler attributes, upstream `.window.js`/`.any.js` wrapping and `dom/collections` testharness baseline 55 PASS)
 - [layout](../../engine/layout/CONTRACT.md) — IMPLEMENTED
 - [memory](../../engine/memory/CONTRACT.md) — IMPLEMENTED
 - [network](../../engine/network/CONTRACT.md) — PLANNED

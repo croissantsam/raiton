@@ -4,29 +4,121 @@ Status: IMPLEMENTED (subset). Milestone: M1/M2.
 Specs: WHATWG DOM Standard; HTML tree construction (subset).
 
 - Inputs: `Vec<raiton.html.Token>` for `build`, or manual
-  create/append/remove operations on a `Document`.
+  create/append/remove operations on a `Document`. `parse_document`
+  tokenizes then builds with implied elements; `parse_fragment` builds
+  without implied wrappers (used for `innerHTML`). The tree builder lives
+  in `builder.blood` (M4d slice 11, split out of `dom.blood`): missing
+  `html`/`head`/`body` are implied, top-level head-only elements go to
+  head and other top-level nodes go to body, and an explicit `<html>`
+  without head/body gets the missing element(s). `NodeKind.Element`
+  carries an interned namespace id; `HTML_NAMESPACE` is the default for
+  parsed/`create_element` nodes, `Document.create_element_ns(ns,
+  qualified)` stores the given namespace (HTML lowercases the tag),
+  `Document.namespace_uri(id) -> Option<str>` (None for empty namespace),
+  and `Document.local_name(id) -> Option<str>` (part after the last `:`)
+  are host helpers consumed by the bridge (M4d slice 12). Slice 23 adds
+  `namespace_lookup.blood`: `Document.lookup_namespace_uri(id, Option<str>)`,
+  `Document.lookup_prefix(id, Option<str>)`, and
+  `Document.is_default_namespace(id, Option<str>)` implement the DOM
+  locate-namespace algorithms over elements/documents/fragments/doctypes/
+  character data and connected/disconnected Attr nodes, with the XML and
+  XMLNS built-ins and `xmlns`/`xmlns:*` attributes. Slice 24 adds
+  `pi_attributes.blood`: `Document.pi_attribute_list`, `pi_get_attribute`,
+  `pi_has_attribute`, `pi_has_attributes`, `pi_set_attribute`,
+  `pi_remove_attribute`, `pi_xml_name_valid`, and `pi_xml_char_valid` parse
+  PI data as XML `PseudoAtts` (all-or-nothing, predefined/numeric
+  references, XML Name/Char validation, duplicate rejection) and replace
+  data through `set_character_data`; `range_from_points` in
+  `range_values.blood` builds Range values for the JS bridge. Slice 25 adds
+  `utf16.blood` (`utf16_len_of_bytes`, `utf16_len_of_str`, `slice_utf16`,
+  `utf16_splice`); CharacterData append/insert/delete/replace/substring and
+  `node_length`/JS `length` count UTF-16 code units. Boundaries inside a
+  non-BMP character emit U+FFFD for each included surrogate half because
+  Blood strings hold valid Unicode scalar values. Slice 26 adds
+  `Document.split_text_node` (UTF-16 `splitText`, inserting the new tail
+  Text sibling and shortening the original) and `Document.whole_text`
+  (concatenates the node and contiguous exclusive Text siblings in
+  document order). Slice 28 adds HTML foreign-content namespaces in
+  `builder.blood`: SVG/MathML element namespaces, SVG tag/attribute
+  adjustments, MathML `definitionURL`, foreign attribute namespaces
+  (`xlink:*`, `xml:*`, `xmlns`, `xmlns:xlink`), MathML text and HTML
+  integration points, breakout tags, self-closing foreign elements, and
+  case-insensitive foreign end tags. Slice 29 adds
+  `parse_fragment_in_context(html, context_ns, context_tag)` for
+  `innerHTML` fragment parsing in HTML/SVG/MathML contexts with
+  namespace-aware element/attribute creation and rawtext context
+  tokenization;   `get_elements_by_tag_name_from` and live tag collections
+  use namespace-aware case rules (HTML elements in HTML documents lowercase
+  the query; other namespaces and XML documents match case-sensitively).
+  Slice 30 adds `MutationRecord.attribute_namespace_text()`,
+  local-name attribute records, overlapping old-value preservation, and
+  combined tree mutation records in `replace_child`/`replace_all`
+  (silent detach with transient observers).
 - Outputs: owned `Document` arena; queries return owned ids/strings.
 - Errors: `DomError.NoSuchNode`/`HasParent`/`WrongNodeKind`/
   `InvalidDispatch` for mutations and dispatch; Range adds
   `IndexSizeError`/`InvalidNodeTypeError`/`WrongDocument` /
   `HierarchyRequest`/`InvalidState` (DOM Standard exception names);
   query APIs are total (unknown ids yield empty/None).
-- `insert_before(parent, child, reference)` implements the §4.2.3
-  pre-insert subset: container parents only (Document/Element/
-  DocumentFragment), reference must be a child or null, no ancestor
-  cycles, Document child limits (one element, one doctype, no Text).
-  DocumentFragment children are inserted in order as one childList
-  record. `append_child` keeps its older permissive kinds contract,
-  but now rejects self/ancestor insertion with `HierarchyRequest`
-  (cycle prevention; DOM §4.2.3 pre-insert subset).
+- `insert_before(parent, child, reference)` and `append_child` implement
+  the §4.2.3 pre-insert algorithm in `tree_ops.blood` (M4d slice 15):
+  container parents only, host-including inclusive ancestor check,
+  reference-child check, node-kind check, doctype placement, Document
+  child limits (one element, one doctype, no Text; fragments checked by
+  content), DocumentFragment insertion in order as one record. A node
+  that already has a parent is moved (`remove` from the old parent then
+  insert), not rejected. `Document.pre_insert`, `replace_child`
+  (childrenToExclude = child), `replace_all` (childrenToExclude = all
+  children) and CharacterData operations `append_data`, `insert_data`,
+  `delete_data`, `replace_data`, `substring_data` are host APIs for the
+  bridge. Offsets are UTF-16 code units (slice 25) and out-of-range
+  offsets fail `IndexSizeError`.
+- Per-node owner document: `Document.create_element_in`/
+  `create_text_node_in`/`create_comment_in`/`create_document_fragment_in`/
+  `create_element_ns_in`/`create_doctype_in` stamp an owner id;
+  `Document.create_document_node` creates a detached Document node in the
+  same arena; `owner_of`, `document_element_of`,
+  `get_element_by_id_from`, `get_elements_by_tag_name_from` and
+  `next_sibling_of` support multi-document trees. `HasParent` stays in the
+  error enum for source compatibility but pre-insert no longer emits it.
 - `clone_node(id, deep)` follows §4.4 clone subset: copies kind and
   attributes, deep copies the subtree; copy has no parent/listeners/
   observers; cloning the Document node fails `WrongNodeKind`.
 - `NodeKind.DocumentFragment` is supported by the arena, serializer
   (serializes its children), Range lengths, and mutation records.
+- `NodeKind.ProcessingInstruction { target, data }` and
+  `NodeKind.CDATASection { data }` (M4d slice 16): created by
+  `create_processing_instruction_in`/`create_processing_instruction` and
+  `create_cdata_section_in`/`create_cdata_section`; `node_kind` returns
+  `"processinginstruction"`/`"cdatasection"`, `character_data` returns PI
+  data, `processing_instruction_target` returns the target, and
+  `set_character_data` replaces data and queues a `characterData`
+  mutation record for Text, Comment, CDATASection and PI.
+  `serialize` writes `<?target?>` / `<?target data?>` and
+  `<![CDATA[data]]>`. Pre-insert validity allows PI and Comment children
+  of a Document; CDATASection is rejected there like Text (DOM §4.2.3).
+  Clone copies both node kinds. Range CharacterData helpers live in
+  `range_data.blood` (`is_char_data_node`, `char_data_of`,
+  `replace_char_data`, `split_text`, `clone_part`); `node_length` and
+  Range text cover CDATASection, and data replacement covers PI too.
+  XML Name validation for `createProcessingInstruction` and the HTML
+  `NotSupportedError` for `createCDATASection` happen at the JS bridge
+  (XML documents allow CDATA sections; `]]>` is rejected); slice 18 adds
+  `Document.content_type`/`set_content_type`, `Document.import_node`,
+  `Document.clone_node` for documents, `Document.normalize_node`, doctype
+  public/system ids, slice 19 per-document interface storage
+  (`Document.set_document_interface`/`document_interface`, copied by
+  document clone; default `HTMLDocument` for HTML documents and
+  `Document` for XML documents), slice 20 `Document.prefix`
+  (first-colon prefix), first-colon `Document.local_name`,
+  `Document.set_owner`, and case-preserving `create_element_ns_in`, and
+  `xml_parser.blood` `parse_xml_into`
+  boundary (host `create_processing_instruction*` assumes validated
+  arguments).
 - Ownership: Document owns all nodes and its `raiton.core.Interner`.
-  Nodes reference each other by `u64` arena index. A child with a
-  parent cannot be re-appended (`HasParent`).
+  Nodes reference each other by `u64` arena index. Pre-insert moves a
+  parented node to the new parent (spec behavior); cloning preserves
+  the source node's owner document.
 - Lifetimes: document lifetime; drop whole.
 - Allocations: one node per token-ish unit; text tokens merge into a
   trailing Text sibling; serializer builds one output buffer.
@@ -36,14 +128,25 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   serialization for the tokenizable subset (comments ending in "-"
   excepted — no round-trip-safe form exists).
 - Known gaps: adoption agency, formatting reconstruction, foster
-  parenting, template contents.
+  parenting, template contents. Namespace support is partial: no
+  qualified-name/prefix validation or full `xmlns` namespace switching.
+  HTML foreign-content parsing implements the slice 28 subset; fragment
+  parsing uses the target element context (slice 29) but does not copy
+  context attributes, and rawtext fragment contexts treat all input as text.
 - Host-bridge query surface (M4d slices 2–3, consumed by
   `engine/javascript/dom_bridge*.blood`, ADR-0005; ids/strings/results
   only): `Document.node_kind(id) -> str` (`"document"`,
   `"documentfragment"`, `"doctype"`, `"element"`, `"text"`,
   `"comment"`, `""` for unknown), `Document.character_data(id) ->
-  Option<str>` (Text/Comment data), `Document.attributes_of(id) ->
-  Vec<(str, str)>` (resolved names in stored order),
+  Option<str>` (Text/Comment data),   `Document.attributes_of(id) ->
+  Vec<(str, str)>` (resolved names in stored order); M4d slice 17 adds
+  `Document.element_attribute_ids`, `get_attribute_node`,
+  `get_attribute_node_ns`, `attribute_node_*`/`attribute_owner_element`,
+  `create_attribute*`, `set_attribute*`, `remove_attribute*`,
+  `set_attribute_node`, `remove_attribute_node`, `has_attributes`
+  (`attrs.blood`, Attr arena nodes with `ownerElement` and namespace/
+  prefix/localName), XML document helpers (`create_document_node_xml`,
+  `is_xml_document`),
   `Document.doctype_name(id) -> Option<str>`,
   `Document.set_comment_data(id, data)` (mirrors `set_text_data` for
   comments and queues a `characterData` mutation record), and
@@ -111,10 +214,11 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   replace-data/split-text helpers (split inserts the new Text tail in
   the tree). `extract_contents`/`delete_contents` collapse the range
   to the spec's `(newNode, newOffset)` target.
-- Not implemented (KNOWN_LIMITATIONS.md): live-range adjustment on
-  DOM tree mutations (ranges are values, not registered with the
-  Document), and full pre-insert validity for exotic cases (see
-  `insert_before` above).
+- Not implemented (KNOWN_LIMITATIONS.md): live-range adjustment on general
+  DOM tree mutations (ranges are values, not registered with the Document);
+  the JavaScript bridge tracks live Range wrappers and collapses PI boundary
+  points to offset 0 when PI pseudo-attribute data is replaced (slice 24).
+  Full pre-insert validity for exotic cases remains (see `insert_before`).
 
 ## NodeList (`nodelist.blood`, implemented subset)
 

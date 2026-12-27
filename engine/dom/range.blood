@@ -125,82 +125,6 @@ priv fn index_of_child(d: Document, parent: u64, child: u64) -> Option<u64> {
     Option.None
 }
 
-priv fn utf16_len_of_bytes(data: [u8]) -> u64 {
-    let i = 0
-    let units: u64 = 0
-    while i < data.len() {
-        let b = data[i]
-        if b < 128 {
-            i = i + 1
-            units = units + 1
-        } else if b >= 240 {
-            i = i + 4
-            units = units + 2
-        } else if b >= 224 {
-            i = i + 3
-            units = units + 1
-        } else if b >= 192 {
-            i = i + 2
-            units = units + 1
-        } else {
-            i = i + 1
-        }
-    }
-    units
-}
-
-priv fn utf16_byte_offset(data: [u8], units: u64) -> u64 {
-    let i = 0
-    let u = 0
-    while i < data.len() && u < units {
-        let b = data[i]
-        if b < 128 {
-            i = i + 1
-            u = u + 1
-        } else if b >= 240 {
-            i = i + 4
-            u = u + 2
-        } else if b >= 224 {
-            i = i + 3
-            u = u + 1
-        } else if b >= 192 {
-            i = i + 2
-            u = u + 1
-        } else {
-            i = i + 1
-        }
-    }
-    if i > data.len() {
-        data.len()
-    } else {
-        i
-    }
-}
-
-priv fn slice_bytes_str(data: [u8], from: u64, to: u64) -> str {
-    let out = std.bytes.Bytes.new()
-    let i = from
-    while i < to && i < data.len() {
-        out.push_byte(data[i])
-        i = i + 1
-    }
-    match try out.to_str() {
-        Result.Ok(s) => s,
-        Result.Err(_) => "",
-    }
-}
-
-priv fn slice_utf16(s: str, from_units: u64, to_units: u64) -> str {
-    let data = std.bytes.of_str(s)
-    let total = utf16_len_of_bytes(data)
-    let a = if from_units > total { total } else { from_units }
-    let b = if to_units > total { total } else { to_units }
-    if b <= a {
-        return ""
-    }
-    slice_bytes_str(data, utf16_byte_offset(data, a), utf16_byte_offset(data, b))
-}
-
 pub fn node_length(d: Document, id: u64) -> Option<u64> {
     if id >= d.nodes.len() {
         return Option.None
@@ -208,9 +132,12 @@ pub fn node_length(d: Document, id: u64) -> Option<u64> {
     match d.nodes[id].kind.clone() {
         NodeKind.Document => Option.Some(d.nodes[id].children.len()),
         NodeKind.DocumentFragment => Option.Some(d.nodes[id].children.len()),
-        NodeKind.Element { tag: _ } => Option.Some(d.nodes[id].children.len()),
+        NodeKind.Element { tag: _, ns: _ } => Option.Some(d.nodes[id].children.len()),
         NodeKind.Text { data } => Option.Some(utf16_len_of_bytes(std.bytes.of_str(data))),
         NodeKind.Comment { data } => Option.Some(utf16_len_of_bytes(std.bytes.of_str(data))),
+        NodeKind.CDATASection { data } => Option.Some(utf16_len_of_bytes(std.bytes.of_str(data))),
+        NodeKind.ProcessingInstruction { target: _, data } => Option.Some(utf16_len_of_bytes(std.bytes.of_str(data))),
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => Option.Some(0),
         NodeKind.Doctype(_) => Option.Some(0),
     }
 }
@@ -535,6 +462,32 @@ pub fn Range.text(r: Range, d: Document) -> str {
     while i < order.len() {
         let id = order[i]
         match d.nodes[id].kind.clone() {
+            NodeKind.CDATASection { data } => {
+                let data_len = utf16_len_of_bytes(std.bytes.of_str(data))
+                let starts_here = id == r.start.node
+                let ends_here = id == r.end.node
+                let s_units: u64 = if starts_here {
+                    let o = r.start.offset
+                    if o > data_len { data_len } else { o }
+                } else {
+                    0
+                }
+                let e_units: u64 = if ends_here {
+                    let o = r.end.offset
+                    if o > data_len { data_len } else { o }
+                } else {
+                    data_len
+                }
+                let fully_inside = !bp_before(d, BoundaryPoint { node: id, offset: 0 }, r.start) && !bp_before(d, r.end, BoundaryPoint { node: id, offset: data_len })
+                if starts_here || ends_here || fully_inside {
+                    if s_units < e_units {
+                        out.push_str(slice_utf16(data, s_units, e_units))
+                    }
+                }
+                if ends_here {
+                    break
+                }
+            }
             NodeKind.Text { data } => {
                 let data_len = utf16_len_of_bytes(std.bytes.of_str(data))
                 let starts_here = id == r.start.node
@@ -572,114 +525,7 @@ pub fn Range.text(r: Range, d: Document) -> str {
 }
 
 // ---- §5.6 mutation helpers and algorithms ----
-
-priv fn is_char_data_node(d: Document, id: u64) -> bool {
-    if id >= d.nodes.len() {
-        return false
-    }
-    match d.nodes[id].kind {
-        NodeKind.Text { data: _ } => true,
-        NodeKind.Comment { data: _ } => true,
-        _ => false,
-    }
-}
-
-priv fn char_data_of(d: Document, id: u64) -> Option<str> {
-    if id >= d.nodes.len() {
-        return Option.None
-    }
-    match d.nodes[id].kind.clone() {
-        NodeKind.Text { data } => Option.Some(data),
-        NodeKind.Comment { data } => Option.Some(data),
-        _ => Option.None,
-    }
-}
-
-// "Replace data" on a CharacterData node: splice `replacement` over
-// `count` UTF-16 code units at `offset` and queue a characterData
-// mutation record with the old value.
-priv fn replace_char_data(mut d: Document, node: u64, offset_units: u64, count_units: u64, replacement: str) -> () fails { DomError } {
-    let old: str = match char_data_of(d, node) {
-        Option.Some(s) => s,
-        Option.None => fail .WrongNodeKind { index: node },
-    }
-    let old_data = std.bytes.of_str(old)
-    let old_units = utf16_len_of_bytes(old_data)
-    let start_u = if offset_units > old_units { old_units } else { offset_units }
-    let end_u_raw = start_u + count_units
-    let end_u = if end_u_raw > old_units { old_units } else { end_u_raw }
-    let b0 = utf16_byte_offset(old_data, start_u)
-    let b1 = utf16_byte_offset(old_data, end_u)
-    let out = std.bytes.Bytes.new()
-    let i = 0
-    while i < b0 && i < old_data.len() {
-        out.push_byte(old_data[i])
-        i = i + 1
-    }
-    out.push_str(replacement)
-    let j = b1
-    while j < old_data.len() {
-        out.push_byte(old_data[j])
-        j = j + 1
-    }
-    let new_data: str = match try out.to_str() {
-        Result.Ok(s) => s,
-        Result.Err(_) => "",
-    }
-    queue_mutation_record(mut d, "characterData", node, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
-    let n = d.nodes[node].clone()
-    match n.kind.clone() {
-        NodeKind.Text { data: _ } => n.kind = NodeKind.Text { data: new_data },
-        NodeKind.Comment { data: _ } => n.kind = NodeKind.Comment { data: new_data },
-        _ => fail .WrongNodeKind { index: node },
-    }
-    d.nodes[node] = move n
-    ()
-}
-
-// Split a Text node at a UTF-16 offset: truncate the original, insert
-// the new tail Text node right after it, and return the new node.
-priv fn split_text(mut d: Document, node: u64, offset_units: u64) -> u64 fails { DomError } {
-    let data: str = match d.text_data(node) {
-        Option.Some(s) => s,
-        Option.None => fail .WrongNodeKind { index: node },
-    }
-    let units = utf16_len_of_bytes(std.bytes.of_str(data))
-    if offset_units > units {
-        fail .IndexSizeError
-    }
-    let tail = slice_utf16(data, offset_units, units)
-    let new_node = d.create_text_node(tail)
-    match d.parent_of(node) {
-        Option.Some(parent) => {
-            let siblings = d.children_of(parent)
-            let idx: u64 = index_of_child(d, parent, node) ?? 0
-            let next_sib: Option<u64> = if idx + 1 < siblings.len() { Option.Some(siblings[idx + 1]) } else { Option.None }
-            d.insert_before(parent, new_node, next_sib)?
-        }
-        Option.None => {}
-    }
-    replace_char_data(mut d, node, offset_units, units - offset_units, "")?
-    new_node
-}
-
-// Clone part of a CharacterData node (DOM §5.6).
-priv fn clone_part(mut d: Document, node: u64, offset_units: u64, count_units: u64) -> u64 fails { DomError } {
-    let data: str = match char_data_of(d, node) {
-        Option.Some(s) => s,
-        Option.None => fail .WrongNodeKind { index: node },
-    }
-    let total = utf16_len_of_bytes(std.bytes.of_str(data))
-    let start_u = if offset_units > total { total } else { offset_units }
-    let end_raw = start_u + count_units
-    let end_u = if end_raw > total { total } else { end_raw }
-    let piece = slice_utf16(data, start_u, end_u)
-    match d.nodes[node].kind.clone() {
-        NodeKind.Text { data: _ } => d.create_text_node(piece),
-        NodeKind.Comment { data: _ } => d.create_comment(piece),
-        _ => fail .WrongNodeKind { index: node },
-    }
-}
+// CharacterData range helpers live in range_data.blood (M4d slice 16).
 
 // A node is contained in a range if it is in the same tree, (node, 0)
 // is after the range's start, and (node, length) is before its end.
@@ -1025,7 +871,7 @@ pub fn Range.insert_node(mut r: Range, mut d: Document, node: u64) -> () fails {
         },
         Option.None => sn,
     }
-    validate_insert_tree(d, node, parent, reference)?
+    ensure_pre_insert_validity(d, node, parent, reference, 0)?
     let ref_after: Option<u64> = if is_text_start {
         let split_node = split_text(mut d, sn, r.start.offset)?
         Option.Some(split_node)
@@ -1575,9 +1421,9 @@ test "Document insert_before validates containers and cycles" {
     d.insert_before(div, p, Option.None)?
     d.insert_before(div, span, Option.Some(p))?
     assert d.serialize(div) == "<div><span></span><p></p></div>"
-    // Inserting a node that already has a parent fails HasParent.
-    let dup: Option<()> = try d.insert_before(div, p, Option.Some(span))
-    assert dup.is_none()
+    // Inserting a node that already has a parent moves it (pre-insert).
+    d.insert_before(div, p, Option.Some(span))?
+    assert d.serialize(div) == "<div><p></p><span></span></div>"
     // Inserting an ancestor into its descendant fails.
     let child = d.create_element("x")
     d.insert_before(span, child, Option.None)?

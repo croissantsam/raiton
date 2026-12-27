@@ -673,9 +673,18 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
         }
         Value.Function(_) => vm_read_chain(mut vm, obj, obj, key)?,
         Value.String(_) => {
+            let s = vm.rt.string_value(obj)?
             if key == "length" {
-                let s = vm.rt.string_value(obj)?
                 return Value.Number(s.len().to_f64())
+            }
+            match vm_array_index(key) {
+                Option.Some(i) => {
+                    let bs = std.bytes.of_str(s)
+                    if i < bs.len() {
+                        return vm.rt.alloc_string(vm_utf8_char_piece(s, i))?
+                    }
+                }
+                Option.None => (),
             }
             vm_read_chain(mut vm, obj, vm.string_proto, key)?
         }
@@ -711,6 +720,9 @@ priv fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails
 
 priv fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
     let key = vm_to_key(vm, key_val)?
+    if vm_collection_try_set(mut vm, obj, key, val, false)? {
+        return ()
+    }
     match obj {
         Value.Null => fail .TypeError,
         Value.Undefined => fail .TypeError,
@@ -5082,6 +5094,9 @@ priv fn vm_object_define_property(mut vm: Vm, target: Value, key: str, desc_obj:
     if !vm_is_object_like(target) {
         fail .TypeError
     }
+    if vm_collection_define_blocked(mut vm, target, key)? {
+        fail .TypeError
+    }
     if vm.rt.is_array(target) {
         match vm_array_index(key) {
             Option.Some(_) => fail .Unsupported { feature: "array index descriptor" },
@@ -5097,6 +5112,9 @@ priv fn vm_object_define_property(mut vm: Vm, target: Value, key: str, desc_obj:
 }
 
 priv fn vm_own_descriptor_for(mut vm: Vm, target: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
+    if vm_key_is_internal(key) {
+        return Option.None
+    }
     if vm.rt.is_array(target) {
         if key == "length" {
             let n = vm.rt.array_length(target)?
@@ -5833,30 +5851,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         return vm.rt.alloc_string(out)?
     }
     if id == NID_ARRAY_MAP {
-        let arr = vm_this_array(vm, this_val)?
-        let cb = if args.len() > 0 { args[0] } else { Value.Undefined }
-        let is_fn = match cb {
-            Value.Function(_) => true,
-            _ => false,
-        }
-        if !is_fn {
-            fail .TypeError
-        }
-        let this_arg = if args.len() > 1 { args[1] } else { Value.Undefined }
-        let len = vm.rt.array_length(arr)?
-        let out = vm_new_array(mut vm)?
-        let i: u64 = 0
-        while i < len {
-            let elem = vm.rt.array_get(arr, i)?
-            let cargs = Vec.new<Value>()
-            cargs.push(elem)
-            cargs.push(Value.Number(i.to_f64()))
-            cargs.push(arr)
-            let r = vm_call_sync(mut vm, cb, this_arg, cargs)?
-            vm.rt.array_set(out, i, r)?
-            i = i + 1
-        }
-        return out
+        return vm_array_map(mut vm, this_val, args)?
     }
     if id == NID_ARRAY_FILTER {
         let arr = vm_this_array(vm, this_val)?
@@ -6453,7 +6448,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
                 _ => (),
             }
         }
-        let keys = vm.rt.own_property_keys(target)?
+        let keys = vm_own_property_keys(mut vm, target)?
         let has_len = false
         for k in keys {
             if k == "length" {
@@ -7405,7 +7400,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         }
         let out = vm.rt.alloc_object()?
         vm.rt.set_prototype(out, vm.object_proto)?
-        let keys = vm.rt.own_property_keys(args[0])?
+        let keys = vm_own_property_keys(mut vm, args[0])?
         for k in keys {
             match vm_own_descriptor_for(mut vm, args[0], k)? {
                 Option.Some(d) => {
@@ -7572,7 +7567,13 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         return Value.Number(-1.0)
     }
     if id == NID_ARRAY_KEYS || id == NID_ARRAY_VALUES || id == NID_ARRAY_ENTRIES {
-        let arr = vm_this_array(vm, this_val)?
+        let arr = if vm.rt.is_array(this_val) {
+            vm_this_array(vm, this_val)?
+        } else if dom_collection_is(mut vm, this_val)? || dom_namedmap_is(mut vm, this_val)? || dom_dataset_is(mut vm, this_val)? {
+            this_val
+        } else {
+            vm_this_array(vm, this_val)?
+        }
         let kind = if id == NID_ARRAY_KEYS { "keys" } else if id == NID_ARRAY_VALUES { "values" } else { "entries" }
         return vm_make_array_iterator(mut vm, arr, kind)?
     }
@@ -7591,17 +7592,34 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let idx_key = vm.rt.alloc_string("__raiton_iter_index")?
         let kind_key = vm.rt.alloc_string("__raiton_iter_kind")?
         let src = vm_get_property(mut vm, this_val, src_key)?
-        if !vm.rt.is_array(src) {
+        if !vm_is_object_like(src) {
             fail .TypeError
         }
+        let src_is_array = vm.rt.is_array(src)
         let idxv = vm_get_property(mut vm, this_val, idx_key)?
         let idxn = vm_to_number(vm, idxv)?
         let idx: u64 = if std.f64.is_nan(idxn) || idxn <= 0.0 { 0 } else { std.f64.trunc(idxn).to_u64() }
-        let len = vm.rt.array_length(src)?
+        let len: u64 = if src_is_array {
+            vm.rt.array_length(src)?
+        } else {
+            let lv = vm_get_property(mut vm, src, vm.rt.alloc_string("length")?)?
+            let ln = vm_to_number(vm, lv)?
+            if std.f64.is_nan(ln) || ln <= 0.0 {
+                0
+            } else if ln > 4294967295.0 {
+                fail .RangeError
+            } else {
+                std.f64.trunc(ln).to_u64()
+            }
+        }
         if idx >= len {
             return vm_iterator_result(mut vm, Value.Undefined, true)?
         }
-        let elem = vm.rt.array_get(src, idx)?
+        let elem: Value = if src_is_array {
+            vm.rt.array_get(src, idx)?
+        } else {
+            vm_get_property(mut vm, src, Value.Number(idx.to_f64()))?
+        }
         let kind = vm_to_key(vm, vm_get_property(mut vm, this_val, kind_key)?)?
         let value = if kind == "keys" {
             Value.Number(idx.to_f64())
@@ -8394,11 +8412,10 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             vm.stack.push(o)
         }
         Instr.SetProperty => {
-            let val = vm_pop(mut vm)
-            let key = vm_pop(mut vm)
-            let obj = vm_pop(mut vm)
-            vm_set_property(mut vm, obj, key, val)?
-            vm.stack.push(val)
+            vm_exec_set_property(mut vm, false)?
+        }
+        Instr.SetPropertyStrict => {
+            vm_exec_set_property(mut vm, true)?
         }
         Instr.GetProperty => {
             let key = vm_pop(mut vm)
@@ -8601,26 +8618,10 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             vm_iter_close(mut vm, it)?
         }
         Instr.DeleteProperty => {
-            let keyv = vm_pop(mut vm)
-            let obj = vm_pop(mut vm)
-            match obj {
-                Value.Null => fail .TypeError,
-                Value.Undefined => fail .TypeError,
-                _ => (),
-            }
-            let key = vm_to_key(vm, keyv)?
-            let ok = if vm.rt.is_array(obj) {
-                match vm_array_index(key) {
-                    Option.Some(idx) => vm.rt.array_delete(obj, idx)?,
-                    Option.None => vm.rt.delete_property(obj, key)?,
-                }
-            } else {
-                match obj {
-                    Value.Object(_) | Value.Function(_) => vm.rt.delete_property(obj, key)?,
-                    _ => true,
-                }
-            }
-            vm.stack.push(Value.Boolean(ok))
+            vm_exec_delete_property(mut vm, false)?
+        }
+        Instr.DeletePropertyStrict => {
+            vm_exec_delete_property(mut vm, true)?
         }
         Instr.DeleteName(name) => {
             let cur = vm_current_env(vm)

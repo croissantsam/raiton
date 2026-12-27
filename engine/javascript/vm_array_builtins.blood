@@ -1,0 +1,46 @@
+namespace raiton.javascript
+
+// Array built-ins split out of oversized vm.blood (M4d slice 18).
+// `Array.prototype.map` follows the generic array-like algorithm.
+
+priv fn vm_array_map(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let cb = if args.len() > 0 { args[0] } else { Value.Undefined }
+    let is_fn = match cb {
+        Value.Function(_) => true,
+        _ => false,
+    }
+    if !is_fn {
+        fail .TypeError
+    }
+    let this_arg = if args.len() > 1 { args[1] } else { Value.Undefined }
+    let is_arr = vm.rt.is_array(this_val)
+    let len: u64 = if is_arr {
+        vm.rt.array_length(this_val)?
+    } else {
+        let lkey = vm.rt.alloc_string("length")?
+        match vm_get_property(mut vm, this_val, lkey)? {
+            Value.Number(n) => {
+                if n < 0.0 { 0 } else { n.to_u64() }
+            }
+            _ => 0,
+        }
+    }
+    let out = vm_new_array(mut vm)?
+    let i: u64 = 0
+    while i < len {
+        let elem = if is_arr {
+            vm.rt.array_get(this_val, i)?
+        } else {
+            let ikey = vm.rt.alloc_string(vm_num_str(i.to_f64()))?
+            vm_get_property(mut vm, this_val, ikey)?
+        }
+        let cargs = Vec.new<Value>()
+        cargs.push(elem)
+        cargs.push(Value.Number(i.to_f64()))
+        cargs.push(this_val)
+        let r = vm_call_sync(mut vm, cb, this_arg, cargs)?
+        vm.rt.array_set(out, i, r)?
+        i = i + 1
+    }
+    out
+}

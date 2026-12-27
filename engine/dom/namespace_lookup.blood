@@ -1,0 +1,252 @@
+namespace raiton.dom
+
+// M4d slice 23: Node namespace lookup algorithms (WHATWG DOM §4.4
+// "locate a namespace" / "locate a namespace prefix" / "is default
+// namespace"). Parent-element traversal uses live arena structure.
+
+const NS_XML_URI: str = "http://www.w3.org/XML/1998/namespace"
+const NS_XMLNS_URI: str = "http://www.w3.org/2000/xmlns/"
+
+priv fn ns_normalize_prefix(arg: Option<str>) -> Option<str> {
+    match arg {
+        Option.Some(s) => {
+            if s.len() == 0 {
+                Option.None
+            } else {
+                Option.Some(s.clone())
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn ns_prefix_matches(p: Option<str>, want: Option<str>) -> bool {
+    match p {
+        Option.Some(a) => match want {
+            Option.Some(b) => a == b,
+            Option.None => false,
+        },
+        Option.None => want.is_none(),
+    }
+}
+
+priv fn ns_parent_element(d: Document, id: u64) -> Option<u64> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => d.nodes[id].owner_element,
+        _ => match d.nodes[id].parent {
+            Option.Some(p) => {
+                if p < d.nodes.len() {
+                    match d.nodes[p].kind.clone() {
+                        NodeKind.Element { tag: _, ns: _ } => Option.Some(p),
+                        _ => Option.None,
+                    }
+                } else {
+                    Option.None
+                }
+            }
+            Option.None => Option.None,
+        },
+    }
+}
+
+pub fn Document.lookup_namespace_uri(d: Document, id: u64, prefix_arg: Option<str>) -> Option<str> {
+    let want = ns_normalize_prefix(prefix_arg)
+    let cur: u64 = id
+    let guard: u64 = 0
+    while guard < 1000000 {
+        if cur >= d.nodes.len() {
+            return Option.None
+        }
+        match d.nodes[cur].kind.clone() {
+            NodeKind.Document => {
+                match d.document_element_of(cur) {
+                    Option.Some(el) => {
+                        match d.lookup_namespace_uri(el, want) {
+                            Option.Some(v) => return Option.Some(v),
+                            Option.None => return Option.None,
+                        }
+                    }
+                    Option.None => return Option.None,
+                }
+            }
+            NodeKind.DocumentFragment => return Option.None,
+            NodeKind.Doctype(_) => return Option.None,
+            NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => {
+                match d.nodes[cur].owner_element {
+                    Option.Some(el) => {
+                        match d.lookup_namespace_uri(el, want) {
+                            Option.Some(v) => return Option.Some(v),
+                            Option.None => return Option.None,
+                        }
+                    }
+                    Option.None => return Option.None,
+                }
+            }
+            NodeKind.Element { tag: _, ns: _ } => {
+                let is_xml = match want {
+                    Option.Some(p) => p == "xml",
+                    Option.None => false,
+                }
+                if is_xml {
+                    return Option.Some(NS_XML_URI)
+                }
+                let is_xmlns = match want {
+                    Option.Some(p) => p == "xmlns",
+                    Option.None => false,
+                }
+                if is_xmlns {
+                    return Option.Some(NS_XMLNS_URI)
+                }
+                let own_ns = d.namespace_uri(cur)
+                let own_prefix = d.prefix(cur)
+                if own_ns.is_some() && ns_prefix_matches(own_prefix, want) {
+                    return own_ns
+                }
+                let attrs = d.nodes[cur].attrs.clone()
+                let ai: u64 = 0
+                while ai < attrs.len() {
+                    let aid = attrs[ai]
+                    if aid < d.nodes.len() {
+                        match d.nodes[aid].kind.clone() {
+                            NodeKind.Attr { name: _, ns, prefix: apre, local, value } => {
+                                if ns == NS_XMLNS_URI {
+                                    let matches = match want {
+                                        Option.None => match apre {
+                                            Option.None => local == "xmlns",
+                                            Option.Some(_) => false,
+                                        },
+                                        Option.Some(p) => match apre {
+                                            Option.Some(ap) => ap == "xmlns" && local == p,
+                                            Option.None => false,
+                                        },
+                                    }
+                                    if matches {
+                                        if value.len() > 0 {
+                                            return Option.Some(value)
+                                        }
+                                        return Option.None
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    ai = ai + 1
+                }
+                match ns_parent_element(d, cur) {
+                    Option.Some(p) => {
+                        return d.lookup_namespace_uri(p, want)
+                    }
+                    Option.None => return Option.None,
+                }
+            }
+            _ => match ns_parent_element(d, cur) {
+                Option.Some(p) => {
+                    return d.lookup_namespace_uri(p, want)
+                }
+                Option.None => return Option.None,
+            },
+        }
+    }
+    Option.None
+}
+
+pub fn Document.lookup_prefix(d: Document, id: u64, namespace_arg: Option<str>) -> Option<str> {
+    let ns_want = match namespace_arg {
+        Option.Some(s) => {
+            if s.len() == 0 {
+                return Option.None
+            }
+            s.clone()
+        }
+        Option.None => return Option.None,
+    }
+    let cur: u64 = id
+    let guard: u64 = 0
+    while guard < 1000000 {
+        if cur >= d.nodes.len() {
+            return Option.None
+        }
+        match d.nodes[cur].kind.clone() {
+            NodeKind.Document => {
+                match d.document_element_of(cur) {
+                    Option.Some(el) => return d.lookup_prefix(el, Option.Some(ns_want.clone())),
+                    Option.None => return Option.None,
+                }
+            }
+            NodeKind.DocumentFragment => return Option.None,
+            NodeKind.Doctype(_) => return Option.None,
+            NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => {
+                match d.nodes[cur].owner_element {
+                    Option.Some(el) => return d.lookup_prefix(el, Option.Some(ns_want.clone())),
+                    Option.None => return Option.None,
+                }
+            }
+            NodeKind.Element { tag: _, ns: _ } => {
+                if ns_want == NS_XML_URI {
+                    return Option.Some("xml")
+                }
+                if ns_want == NS_XMLNS_URI {
+                    return Option.Some("xmlns")
+                }
+                if d.namespace_uri(cur) == Option.Some(ns_want.clone()) {
+                    match d.prefix(cur) {
+                        Option.Some(p) => {
+                            if p.len() > 0 {
+                                return Option.Some(p)
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+                let attrs = d.nodes[cur].attrs.clone()
+                let ai: u64 = 0
+                while ai < attrs.len() {
+                    let aid = attrs[ai]
+                    if aid < d.nodes.len() {
+                        match d.nodes[aid].kind.clone() {
+                            NodeKind.Attr { name: _, ns, prefix: apre, local, value } => {
+                                if ns == NS_XMLNS_URI && value == ns_want {
+                                    match apre {
+                                        Option.Some(ap) => {
+                                            if ap == "xmlns" && local.len() > 0 && local != "xmlns" {
+                                                return Option.Some(local)
+                                            }
+                                        }
+                                        Option.None => {}
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    ai = ai + 1
+                }
+                match ns_parent_element(d, cur) {
+                    Option.Some(p) => return d.lookup_prefix(p, Option.Some(ns_want.clone())),
+                    Option.None => return Option.None,
+                }
+            }
+            _ => match ns_parent_element(d, cur) {
+                Option.Some(p) => return d.lookup_prefix(p, Option.Some(ns_want.clone())),
+                Option.None => return Option.None,
+            },
+        }
+    }
+    Option.None
+}
+
+pub fn Document.is_default_namespace(d: Document, id: u64, namespace_arg: Option<str>) -> bool {
+    let ns_want = ns_normalize_prefix(namespace_arg)
+    let found = d.lookup_namespace_uri(id, Option.None)
+    match found {
+        Option.Some(f) => match ns_want {
+            Option.Some(n) => f == n,
+            Option.None => false,
+        },
+        Option.None => ns_want.is_none(),
+    }
+}

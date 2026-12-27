@@ -26,15 +26,19 @@ pub enum DomError {
     WrongDocument,
     HierarchyRequest,
     InvalidState,
+    InUseAttribute,
 }
 
 pub enum NodeKind {
     Document,
     DocumentFragment,
     Doctype(str),
-    Element { tag: u64 },
+    Element { tag: u64, ns: u64 },
     Text { data: str },
     Comment { data: str },
+    CDATASection { data: str },
+    ProcessingInstruction { target: str, data: str },
+    Attr { name: str, ns: str, prefix: Option<str>, local: str, value: str },
 }
 
 priv fn is_document_node(d: Document, id: u64) -> bool {
@@ -67,6 +71,36 @@ priv fn is_comment_node(d: Document, id: u64) -> bool {
     }
 }
 
+priv fn is_cdata_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.CDATASection { data: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn is_pi_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.ProcessingInstruction { target: _, data: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn is_attr_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => true,
+        _ => false,
+    }
+}
+
 priv fn is_container_node(d: Document, id: u64) -> bool {
     if id >= d.nodes.len() {
         return false
@@ -74,16 +108,18 @@ priv fn is_container_node(d: Document, id: u64) -> bool {
     match d.nodes[id].kind {
         NodeKind.Document => true,
         NodeKind.DocumentFragment => true,
-        NodeKind.Element { tag: _ } => true,
+        NodeKind.Element { tag: _, ns: _ } => true,
         _ => false,
     }
 }
 
 pub struct Node {
     kind: NodeKind,
+    owner: u64,
     parent: Option<u64>,
+    owner_element: Option<u64>,
     children: Vec<u64>,
-    attrs: Vec<(u64, str)>,
+    attrs: Vec<u64>,
     listeners: Vec<ListenerEntry>,
     observers: Vec<RegisteredObserver>,
 }
@@ -94,20 +130,145 @@ pub struct Document {
     root: u64,
     mutation_observers: Vec<ObserverState>,
     pending_observers: Vec<u64>,
+    xml_documents: Vec<u64>,
+    content_types: Vec<(u64, str)>,
+    doctype_public_ids: Vec<(u64, str)>,
+    doctype_system_ids: Vec<(u64, str)>,
+    document_interfaces: Vec<(u64, str)>,
 }
 
 pub fn is_void_element(name: str) -> bool {
     name == "area" || name == "base" || name == "br" || name == "col" || name == "embed" || name == "hr" || name == "img" || name == "input" || name == "link" || name == "meta" || name == "param" || name == "source" || name == "track" || name == "wbr"
 }
 
-priv fn blank_node(move kind: NodeKind) -> Node {
-    Node { kind: kind, parent: Option.None, children: Vec.new<u64>(), attrs: Vec.new<(u64, str)>(), listeners: Vec.new<ListenerEntry>(), observers: Vec.new<RegisteredObserver>() }
+priv fn blank_node(move kind: NodeKind, owner: u64) -> Node {
+    Node { kind: kind, owner: owner, parent: Option.None, owner_element: Option.None, children: Vec.new<u64>(), attrs: Vec.new<u64>(), listeners: Vec.new<ListenerEntry>(), observers: Vec.new<RegisteredObserver>() }
 }
 
 pub fn Document.new() -> Document {
     let nodes = Vec.new<Node>()
-    nodes.push(blank_node(NodeKind.Document))
-    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>() }
+    nodes.push(blank_node(NodeKind.Document, 0))
+    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>() }
+}
+
+// Create a detached Document node in the same arena (DOMImplementation
+// createDocument/createHTMLDocument support, M4d slice 15). Its owner is
+// itself so `ownerDocument` is null while its descendants point at it.
+pub fn Document.create_document_node(mut d: Document) -> u64 {
+    let id = d.nodes.len()
+    d.nodes.push(blank_node(NodeKind.Document, id))
+    id
+}
+
+// Create a detached XML Document node (DOMImplementation.createDocument,
+// M4d slice 17). XML documents keep attribute name case and reject
+// createCDATASection less restrictively than HTML documents.
+pub fn Document.create_document_node_xml(mut d: Document) -> u64 {
+    let id = d.nodes.len()
+    d.nodes.push(blank_node(NodeKind.Document, id))
+    d.xml_documents.push(id)
+    id
+}
+
+pub fn Document.is_xml_document(d: Document, doc: u64) -> bool {
+    d.xml_documents.contains(doc)
+}
+
+pub fn Document.is_html_document(d: Document, doc: u64) -> bool {
+    !d.xml_documents.contains(doc)
+}
+
+pub fn Document.set_content_type(mut d: Document, doc: u64, content_type: str) {
+    let i: u64 = 0
+    while i < d.content_types.len() {
+        if d.content_types[i].0 == doc {
+            d.content_types[i].1 = content_type.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.content_types.push((doc, content_type.clone()))
+}
+
+pub fn Document.set_doctype_ids(mut d: Document, id: u64, public_id: str, system_id: str) {
+    d.doctype_public_ids.push((id, public_id.clone()))
+    d.doctype_system_ids.push((id, system_id.clone()))
+}
+
+pub fn Document.doctype_public_id(d: Document, id: u64) -> str {
+    let i: u64 = 0
+    while i < d.doctype_public_ids.len() {
+        if d.doctype_public_ids[i].0 == id {
+            return d.doctype_public_ids[i].1.clone()
+        }
+        i = i + 1
+    }
+    ""
+}
+
+pub fn Document.doctype_system_id(d: Document, id: u64) -> str {
+    let i: u64 = 0
+    while i < d.doctype_system_ids.len() {
+        if d.doctype_system_ids[i].0 == id {
+            return d.doctype_system_ids[i].1.clone()
+        }
+        i = i + 1
+    }
+    ""
+}
+
+pub fn Document.set_document_interface(mut d: Document, doc: u64, iface: str) {
+    let i: u64 = 0
+    while i < d.document_interfaces.len() {
+        if d.document_interfaces[i].0 == doc {
+            d.document_interfaces[i].1 = iface.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.document_interfaces.push((doc, iface.clone()))
+}
+
+pub fn Document.document_interface(d: Document, doc: u64) -> str {
+    let i: u64 = 0
+    while i < d.document_interfaces.len() {
+        if d.document_interfaces[i].0 == doc {
+            return d.document_interfaces[i].1.clone()
+        }
+        i = i + 1
+    }
+    if d.is_xml_document(doc) {
+        return "Document"
+    }
+    "HTMLDocument"
+}
+
+pub fn Document.content_type(d: Document, doc: u64) -> str {
+    let i: u64 = 0
+    while i < d.content_types.len() {
+        if d.content_types[i].0 == doc {
+            return d.content_types[i].1.clone()
+        }
+        i = i + 1
+    }
+    if d.is_xml_document(doc) {
+        return "application/xml"
+    }
+    "text/html"
+}
+
+pub fn Document.owner_of(d: Document, id: u64) -> Option<u64> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    if is_document_node(d, id) {
+        return Option.None
+    }
+    Option.Some(d.nodes[id].owner)
+}
+
+pub fn Document.create_doctype_in(mut d: Document, doc: u64, name: str) -> u64 {
+    d.push_node(blank_node(NodeKind.Doctype(name.clone()), doc))
 }
 
 pub fn Document.node_count(d: Document) -> u64 {
@@ -133,22 +294,97 @@ priv fn Document.attach(mut d: Document, parent: u64, child: u64) {
     d.nodes[child] = move cnode
 }
 
+pub const HTML_NAMESPACE: str = "http://www.w3.org/1999/xhtml"
+
 pub fn Document.create_element(mut d: Document, tag: str) -> u64 {
-    let lowered = ascii_lower_str(tag)
-    let tag_id = d.interner.intern(lowered)
-    d.push_node(blank_node(NodeKind.Element { tag: tag_id }))
+    let doc = d.root
+    d.create_element_in(doc, tag)
+}
+
+pub fn Document.create_element_in(mut d: Document, doc: u64, tag: str) -> u64 {
+    let ct = d.content_type(doc)
+    let tag_text = if d.is_html_document(doc) { ascii_lower_str(tag) } else { tag }
+    let ns_text = if d.is_html_document(doc) || ct == "application/xhtml+xml" { HTML_NAMESPACE } else { "" }
+    let tag_id = d.interner.intern(tag_text)
+    let ns_id = d.interner.intern(ns_text)
+    d.push_node(blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc))
+}
+
+pub fn Document.create_element_ns(mut d: Document, ns_uri: str, qualified: str) -> u64 {
+    let doc = d.root
+    d.create_element_ns_in(doc, ns_uri, qualified)
+}
+
+pub fn Document.create_element_ns_in(mut d: Document, doc: u64, ns_uri: str, qualified: str) -> u64 {
+    let tag_id = d.interner.intern(qualified)
+    let ns_id = d.interner.intern(ns_uri)
+    d.push_node(blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc))
+}
+
+pub fn Document.namespace_uri(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind {
+        NodeKind.Element { tag: _, ns } => {
+            match try d.interner.get(ns) {
+                Result.Ok(s) => {
+                    if s == "" {
+                        Option.None
+                    } else {
+                        Option.Some(s)
+                    }
+                }
+                Result.Err(_) => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
 }
 
 pub fn Document.create_text_node(mut d: Document, data: str) -> u64 {
-    d.push_node(blank_node(NodeKind.Text { data: data.clone() }))
+    let doc = d.root
+    d.create_text_node_in(doc, data)
+}
+
+pub fn Document.create_text_node_in(mut d: Document, doc: u64, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.Text { data: data.clone() }, doc))
 }
 
 pub fn Document.create_comment(mut d: Document, data: str) -> u64 {
-    d.push_node(blank_node(NodeKind.Comment { data: data.clone() }))
+    let doc = d.root
+    d.create_comment_in(doc, data)
+}
+
+pub fn Document.create_comment_in(mut d: Document, doc: u64, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.Comment { data: data.clone() }, doc))
+}
+
+pub fn Document.create_cdata_section(mut d: Document, data: str) -> u64 {
+    let doc = d.root
+    d.create_cdata_section_in(doc, data)
+}
+
+pub fn Document.create_cdata_section_in(mut d: Document, doc: u64, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.CDATASection { data: data.clone() }, doc))
+}
+
+pub fn Document.create_processing_instruction(mut d: Document, target: str, data: str) -> u64 {
+    let doc = d.root
+    d.create_processing_instruction_in(doc, target, data)
+}
+
+pub fn Document.create_processing_instruction_in(mut d: Document, doc: u64, target: str, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.ProcessingInstruction { target: target.clone(), data: data.clone() }, doc))
 }
 
 pub fn Document.create_document_fragment(mut d: Document) -> u64 {
-    d.push_node(blank_node(NodeKind.DocumentFragment))
+    let doc = d.root
+    d.create_document_fragment_in(doc)
+}
+
+pub fn Document.create_document_fragment_in(mut d: Document, doc: u64) -> u64 {
+    d.push_node(blank_node(NodeKind.DocumentFragment, doc))
 }
 
 priv fn ascii_lower_str(s: str) -> str {
@@ -170,247 +406,115 @@ priv fn ascii_lower_str(s: str) -> str {
     }
 }
 
-pub fn Document.append_child(mut d: Document, parent: u64, child: u64) -> () fails { DomError } {
-    if parent >= d.nodes.len() {
-        fail .NoSuchNode { index: parent }
-    }
-    if child >= d.nodes.len() {
-        fail .NoSuchNode { index: child }
-    }
-    match d.nodes[child].parent {
-        Option.Some(_) => fail .HasParent { index: child },
-        Option.None => {}
-    }
-    if is_inclusive_ancestor(d, child, parent) {
-        fail .HierarchyRequest
-    }
-    let pkids = d.nodes[parent].children.clone()
-    let prev_sib: Option<u64> = if pkids.is_empty() {
-        Option.None
-    } else {
-        Option.Some(pkids[pkids.len() - 1])
-    }
-    d.attach(parent, child)
-    queue_tree_mutation_record(mut d, parent, Vec.filled<u64>(1, child), Vec.new<u64>(), prev_sib, Option.None)
-    ()
-}
-
-// Validates a pre-insert of `node` into `parent` before `reference`
-// (DOM §4.2.3 subset: container parents, no document nodes, Document
-// child limits, no ancestor cycles; DocumentFragment contents are
-// checked as if inserted).
-priv fn validate_single_child_for_parent(d: Document, node: u64, parent: u64) -> () fails { DomError } {
-    if is_document_node(d, node) {
-        fail .HierarchyRequest
-    }
-    if is_doctype_node(d, node) {
-        if parent != d.root {
-            fail .HierarchyRequest
-        }
-        let kids = d.children_of(parent)
-        let i = 0
-        while i < kids.len() {
-            if is_doctype_node(d, kids[i]) {
-                fail .HierarchyRequest
-            }
-            i = i + 1
-        }
-        return ()
-    }
-    if parent == d.root {
-        if d.is_text(node) {
-            fail .HierarchyRequest
-        }
-        if d.is_element(node) {
-            let kids = d.children_of(parent)
-            let i = 0
-            while i < kids.len() {
-                if d.is_element(kids[i]) {
-                    fail .HierarchyRequest
-                }
-                i = i + 1
-            }
-        }
-    }
-    ()
-}
-
-priv fn validate_insert_tree(d: Document, node: u64, parent: u64, reference: Option<u64>) -> () fails { DomError } {
-    if !is_container_node(d, parent) {
-        fail .HierarchyRequest
-    }
-    match reference {
-        Option.Some(ref_id) => {
-            if ref_id >= d.nodes.len() {
-                fail .NoSuchNode { index: ref_id }
-            }
-            match d.parent_of(ref_id) {
-                Option.Some(p) => {
-                    if p != parent {
-                        fail .NoSuchNode { index: ref_id }
-                    }
-                }
-                Option.None => fail .NoSuchNode { index: ref_id },
-            }
-        }
-        Option.None => {}
-    }
-    if is_inclusive_ancestor(d, node, parent) {
-        fail .HierarchyRequest
-    }
-    if is_fragment_node(d, node) {
-        let kids = d.children_of(node)
-        if parent == d.root {
-            let elem_count: u64 = 0
-            let has_text = false
-            let i = 0
-            while i < kids.len() {
-                if d.is_element(kids[i]) {
-                    elem_count = elem_count + 1
-                }
-                if d.is_text(kids[i]) {
-                    has_text = true
-                }
-                i = i + 1
-            }
-            if elem_count > 1 || has_text {
-                fail .HierarchyRequest
-            }
-        }
-        let ki = 0
-        while ki < kids.len() {
-            validate_single_child_for_parent(d, kids[ki], parent)?
-            ki = ki + 1
-        }
-    } else {
-        validate_single_child_for_parent(d, node, parent)?
-    }
-    ()
-}
-
-// Insert `child` into `parent` before `reference` (null = append),
-// queueing the §4.2.3 childList mutation record. DocumentFragment
-// children are inserted in order as one record. Unlike append_child,
-// this validates parent/child kinds and ancestor cycles.
-pub fn Document.insert_before(mut d: Document, parent: u64, child: u64, reference: Option<u64>) -> () fails { DomError } {
-    if parent >= d.nodes.len() {
-        fail .NoSuchNode { index: parent }
-    }
-    if child >= d.nodes.len() {
-        fail .NoSuchNode { index: child }
-    }
-    match d.nodes[child].parent {
-        Option.Some(_) => fail .HasParent { index: child },
-        Option.None => {}
-    }
-    validate_insert_tree(d, child, parent, reference)?
-    let is_frag = is_fragment_node(d, child)
-    let nodes = Vec.new<u64>()
-    if is_frag {
-        let kids = d.children_of(child)
-        let i = 0
-        while i < kids.len() {
-            nodes.push(kids[i])
-            i = i + 1
-        }
-    } else {
-        nodes.push(child)
-    }
-    let pc = d.children_of(parent)
-    let idx: u64 = match reference {
-        Option.Some(ref_id) => index_of_child(d, parent, ref_id) ?? fail .NoSuchNode { index: ref_id },
-        Option.None => pc.len(),
-    }
-    let prev_sib: Option<u64> = if idx > 0 { Option.Some(pc[idx - 1]) } else { Option.None }
-    let next_sib = reference
-    if is_frag {
-        if !nodes.is_empty() {
-            let fnode = d.nodes[child].clone()
-            fnode.children = Vec.new<u64>()
-            d.nodes[child] = move fnode
-            let di = 0
-            while di < nodes.len() {
-                let n = d.nodes[nodes[di]].clone()
-                n.parent = Option.None
-                d.nodes[nodes[di]] = move n
-                di = di + 1
-            }
-            let removed_list = Vec.new<u64>()
-            let rli = 0
-            while rli < nodes.len() {
-                removed_list.push(nodes[rli])
-                rli = rli + 1
-            }
-            queue_tree_mutation_record(mut d, child, Vec.new<u64>(), removed_list, Option.None, Option.None)
-        }
-    }
-    let new_kids = Vec.new<u64>()
-    let i2 = 0
-    while i2 < idx {
-        new_kids.push(pc[i2])
-        i2 = i2 + 1
-    }
-    let ni = 0
-    while ni < nodes.len() {
-        new_kids.push(nodes[ni])
-        ni = ni + 1
-    }
-    while i2 < pc.len() {
-        new_kids.push(pc[i2])
-        i2 = i2 + 1
-    }
-    let pnode = d.nodes[parent].clone()
-    pnode.children = new_kids
-    d.nodes[parent] = move pnode
-    let ai = 0
-    while ai < nodes.len() {
-        let n = d.nodes[nodes[ai]].clone()
-        n.parent = Option.Some(parent)
-        d.nodes[nodes[ai]] = move n
-        ai = ai + 1
-    }
-    if !nodes.is_empty() {
-        queue_tree_mutation_record(mut d, parent, nodes, Vec.new<u64>(), prev_sib, next_sib)
-    }
-    ()
-}
-
 // Clone a node (DOM §4.4 "clone a node" subset): copies kind and
 // attributes; deep clones copy the subtree. The copy has no parent,
 // listeners, or observers. The Document node itself cannot be cloned.
-pub fn Document.clone_node(mut d: Document, id: u64, deep: bool) -> u64 fails { DomError } {
+priv fn clone_node_into(mut d: Document, id: u64, owner: u64, deep: bool) -> u64 fails { DomError } {
     if id >= d.nodes.len() {
         fail .NoSuchNode { index: id }
     }
     let node = d.nodes[id].clone()
     let new_id: u64 = match node.kind.clone() {
         NodeKind.Document => fail .WrongNodeKind { index: id },
-        NodeKind.DocumentFragment => d.create_document_fragment(),
-        NodeKind.Doctype(name) => d.push_node(blank_node(NodeKind.Doctype(name))),
-        NodeKind.Element { tag } => {
+        NodeKind.DocumentFragment => d.create_document_fragment_in(owner),
+        NodeKind.Doctype(name) => d.create_doctype_in(owner, name),
+        NodeKind.Element { tag, ns: _ } => {
             let tag_str: str = match try d.interner.get(tag) {
                 Result.Ok(s) => s,
                 Result.Err(_) => "",
             }
-            let el = d.create_element(tag_str)
+            let ns_uri = match d.namespace_uri(id) {
+                Option.Some(n) => n,
+                Option.None => "",
+            }
+            let el = d.create_element_ns_in(owner, ns_uri, tag_str)
+            let attrs = node.attrs.clone()
+            let cloned_attrs = Vec.new<u64>()
+            let ai = 0
+            while ai < attrs.len() {
+                let src = attrs[ai]
+                if attr_node_is(d, src) {
+                    let aname = d.attribute_node_name(src)
+                    let ans = match d.attribute_node_namespace(src) {
+                        Option.Some(n) => n,
+                        Option.None => "",
+                    }
+                    let apre = d.attribute_node_prefix(src)
+                    let alocal = d.attribute_node_local_name(src)
+                    let aval = d.attribute_node_value(src)
+                    let copy = d.create_attribute_full_in(owner, aname, ans, apre, alocal, aval)
+                    let anode = d.nodes[copy].clone()
+                    anode.owner_element = Option.Some(el)
+                    d.nodes[copy] = move anode
+                    cloned_attrs.push(copy)
+                }
+                ai = ai + 1
+            }
             let copied = d.nodes[el].clone()
-            copied.attrs = node.attrs.clone()
+            copied.attrs = cloned_attrs
             d.nodes[el] = move copied
             el
         }
-        NodeKind.Text { data } => d.create_text_node(data),
-        NodeKind.Comment { data } => d.create_comment(data),
+        NodeKind.Text { data } => d.create_text_node_in(owner, data),
+        NodeKind.Comment { data } => d.create_comment_in(owner, data),
+        NodeKind.CDATASection { data } => d.create_cdata_section_in(owner, data),
+        NodeKind.ProcessingInstruction { target, data } => d.create_processing_instruction_in(owner, target, data),
+        NodeKind.Attr { name, ns, prefix, local, value } => d.create_attribute_full_in(owner, name, ns, prefix, local, value),
+    }
+    if d.node_kind(id) == "doctype" {
+        let pub_id = d.doctype_public_id(id)
+        let sys_id = d.doctype_system_id(id)
+        d.set_doctype_ids(new_id, pub_id, sys_id)
     }
     if deep {
         let kids = node.children.clone()
         let i = 0
         while i < kids.len() {
-            let kid_clone = d.clone_node(kids[i], true)?
+            let kid_clone = clone_node_into(mut d, kids[i], owner, true)?
             d.append_child(new_id, kid_clone)?
             i = i + 1
         }
     }
     new_id
+}
+
+pub fn Document.clone_node(mut d: Document, id: u64, deep: bool) -> u64 fails { DomError } {
+    if id >= d.nodes.len() {
+        fail .NoSuchNode { index: id }
+    }
+    if d.node_kind(id) != "document" {
+        let owner = d.nodes[id].owner
+        return clone_node_into(mut d, id, owner, deep)?
+    }
+    let new_doc = if d.is_xml_document(id) {
+        d.create_document_node_xml()
+    } else {
+        d.create_document_node()
+    }
+    let ct = d.content_type(id)
+    d.set_content_type(new_doc, ct)
+    let iface = d.document_interface(id)
+    d.set_document_interface(new_doc, iface)
+    if deep {
+        let kids = d.nodes[id].children.clone()
+        let i = 0
+        while i < kids.len() {
+            let kid_clone = clone_node_into(mut d, kids[i], new_doc, true)?
+            d.append_child(new_doc, kid_clone)?
+            i = i + 1
+        }
+    }
+    new_doc
+}
+
+pub fn Document.import_node(mut d: Document, doc_id: u64, id: u64, deep: bool) -> u64 fails { DomError } {
+    if id >= d.nodes.len() {
+        fail .NoSuchNode { index: id }
+    }
+    if d.node_kind(id) == "document" {
+        fail .WrongNodeKind { index: id }
+    }
+    clone_node_into(mut d, id, doc_id, deep)?
 }
 
 pub fn Document.remove_child(mut d: Document, parent: u64, child: u64) -> () fails { DomError } {
@@ -467,7 +571,7 @@ pub fn Document.is_element(d: Document, id: u64) -> bool {
         return false
     }
     match d.nodes[id].kind {
-        NodeKind.Element { tag: _ } => true,
+        NodeKind.Element { tag: _, ns: _ } => true,
         _ => false,
     }
 }
@@ -517,9 +621,12 @@ pub fn Document.node_kind(d: Document, id: u64) -> str {
         NodeKind.Document => "document",
         NodeKind.DocumentFragment => "documentfragment",
         NodeKind.Doctype(_) => "doctype",
-        NodeKind.Element { tag: _ } => "element",
+        NodeKind.Element { tag: _, ns: _ } => "element",
         NodeKind.Text { data: _ } => "text",
         NodeKind.Comment { data: _ } => "comment",
+        NodeKind.CDATASection { data: _ } => "cdatasection",
+        NodeKind.ProcessingInstruction { target: _, data: _ } => "processinginstruction",
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => "attr",
     }
 }
 
@@ -530,6 +637,18 @@ pub fn Document.character_data(d: Document, id: u64) -> Option<str> {
     match d.nodes[id].kind.clone() {
         NodeKind.Text { data } => Option.Some(data),
         NodeKind.Comment { data } => Option.Some(data),
+        NodeKind.CDATASection { data } => Option.Some(data),
+        NodeKind.ProcessingInstruction { target: _, data } => Option.Some(data),
+        _ => Option.None,
+    }
+}
+
+pub fn Document.processing_instruction_target(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.ProcessingInstruction { target, data: _ } => Option.Some(target),
         _ => Option.None,
     }
 }
@@ -542,11 +661,8 @@ pub fn Document.attributes_of(d: Document, id: u64) -> Vec<(str, str)> {
     let attrs = d.nodes[id].attrs.clone()
     let i = 0
     while i < attrs.len() {
-        let aname: str = match try d.interner.get(attrs[i].0) {
-            Result.Ok(s) => s,
-            Result.Err(_) => "",
-        }
-        out.push((aname, attrs[i].1.clone()))
+        let aid = attrs[i]
+        out.push((d.attribute_node_name(aid), d.attribute_node_value(aid)))
         i = i + 1
     }
     out
@@ -567,7 +683,7 @@ pub fn Document.tag_name(d: Document, id: u64) -> Option<str> {
         return Option.None
     }
     match d.nodes[id].kind {
-        NodeKind.Element { tag } => {
+        NodeKind.Element { tag, ns: _ } => {
             match try d.interner.get(tag) {
                 Result.Ok(s) => Option.Some(s),
                 Result.Err(_) => Option.None,
@@ -577,34 +693,23 @@ pub fn Document.tag_name(d: Document, id: u64) -> Option<str> {
     }
 }
 
-pub fn Document.get_attribute(d: Document, id: u64, name: str) -> Option<str> {
-    if id >= d.nodes.len() {
-        return Option.None
-    }
-    let lowered = ascii_lower_str(name)
-    match d.interner.lookup(lowered) {
-        Option.None => Option.None,
-        Option.Some(name_id) => {
-            let attrs = d.nodes[id].attrs.clone()
-            let j = 0
-            while j < attrs.len() {
-                if attrs[j].0 == name_id {
-                    return Option.Some(attrs[j].1.clone())
-                }
-                j = j + 1
-            }
-            Option.None
-        }
-    }
-}
+// (get_attribute lives in attrs.blood, M4d slice 17.)
 
 pub fn Document.document_element(d: Document) -> Option<u64> {
-    let kids = d.nodes[d.root].children.clone()
+    let root = d.root
+    d.document_element_of(root)
+}
+
+pub fn Document.document_element_of(d: Document, doc: u64) -> Option<u64> {
+    if doc >= d.nodes.len() {
+        return Option.None
+    }
+    let kids = d.nodes[doc].children.clone()
     let i = 0
     while i < kids.len() {
         let kid = kids[i]
         match d.nodes[kid].kind {
-            NodeKind.Element { tag: _ } => return Option.Some(kid),
+            NodeKind.Element { tag: _, ns: _ } => return Option.Some(kid),
             _ => {}
         }
         i = i + 1
@@ -639,58 +744,80 @@ pub fn Document.preorder(d: Document, from: u64) -> Vec<u64> {
 }
 
 pub fn Document.get_elements_by_tag_name(d: Document, tag: str) -> Vec<u64> {
+    let root = d.root
+    d.get_elements_by_tag_name_from(root, tag)
+}
+
+pub fn Document.get_elements_by_tag_name_from(d: Document, root: u64, tag: str) -> Vec<u64> {
     let out = Vec.new<u64>()
-    let lowered = ascii_lower_str(tag)
-    let want: Option<u64> = d.interner.lookup(lowered)
-    match want {
-        Option.None => out,
-        Option.Some(tag_id) => {
-            let order = d.preorder(d.root)
-            let i = 0
-            while i < order.len() {
-                let id = order[i]
-                match d.nodes[id].kind {
-                    NodeKind.Element { tag: t } => {
-                        if t == tag_id {
-                            out.push(id)
-                        }
-                    }
-                    _ => {}
-                }
-                i = i + 1
-            }
-            out
+    let doc_id = if d.node_kind(root) == "document" {
+        root
+    } else {
+        match d.owner_of(root) {
+            Option.Some(owner) => owner,
+            Option.None => d.root,
         }
     }
+    let html_doc = d.is_html_document(doc_id)
+    let lowered = ascii_lower_str(tag)
+    let wildcard = tag == "*"
+    let order = d.preorder(root)
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        match d.nodes[id].kind {
+            NodeKind.Element { tag: t, ns: _ } => {
+                let hit = if wildcard {
+                    true
+                } else {
+                    let tname: str = match try d.interner.get(t) {
+                        Result.Ok(s) => s,
+                        Result.Err(_) => "",
+                    }
+                    if html_doc && d.namespace_uri(id) == Option.Some(HTML_NAMESPACE) {
+                        tname == lowered
+                    } else {
+                        tname == tag
+                    }
+                }
+                if hit {
+                    out.push(id)
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    out
 }
 
 pub fn Document.get_element_by_id(d: Document, wanted: str) -> Option<u64> {
-    let id_name: Option<u64> = d.interner.lookup("id")
-    match id_name {
-        Option.None => Option.None,
-        Option.Some(name_id) => {
-            let order = d.preorder(d.root)
-            let i = 0
-            while i < order.len() {
-                let id = order[i]
-                match d.nodes[id].kind {
-                    NodeKind.Element { tag: _ } => {
-                        let attrs = d.nodes[id].attrs.clone()
-                        let j = 0
-                        while j < attrs.len() {
-                            if attrs[j].0 == name_id && attrs[j].1 == wanted {
-                                return Option.Some(id)
-                            }
-                            j = j + 1
-                        }
+    let root = d.root
+    d.get_element_by_id_from(root, wanted)
+}
+
+pub fn Document.get_element_by_id_from(d: Document, root: u64, wanted: str) -> Option<u64> {
+    let order = d.preorder(root)
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        match d.nodes[id].kind {
+            NodeKind.Element { tag: _, ns: _ } => {
+                let attrs = d.nodes[id].attrs.clone()
+                let j = 0
+                while j < attrs.len() {
+                    let aid = attrs[j]
+                    if d.attribute_node_name(aid) == "id" && d.attribute_node_value(aid) == wanted {
+                        return Option.Some(id)
                     }
-                    _ => {}
+                    j = j + 1
                 }
-                i = i + 1
             }
-            Option.None
+            _ => {}
         }
+        i = i + 1
     }
+    Option.None
 }
 
 pub fn Document.text_content(d: Document, id: u64) -> str {
@@ -700,7 +827,9 @@ pub fn Document.text_content(d: Document, id: u64) -> str {
     while i < order.len() {
         match d.nodes[order[i]].kind {
             NodeKind.Text { data } => out.push_str(data),
-            // Comments contribute nothing to textContent (DOM spec).
+            NodeKind.CDATASection { data } => out.push_str(data),
+            // Comments and processing instructions contribute nothing to
+            // textContent (DOM spec).
             _ => {}
         }
         i = i + 1
@@ -766,6 +895,20 @@ priv fn serialize_into(d: Document, id: u64, mut out: std.bytes.Bytes, parent_ra
             out.push_str(data)
             out.push_str("-->")
         }
+        NodeKind.CDATASection { data } => {
+            out.push_str("<![CDATA[")
+            out.push_str(data)
+            out.push_str("]]>")
+        }
+        NodeKind.ProcessingInstruction { target, data } => {
+            out.push_str("<?")
+            out.push_str(target)
+            if data.len() > 0 {
+                out.push_byte(32)
+                out.push_str(data)
+            }
+            out.push_str("?>")
+        }
         NodeKind.Text { data } => {
             if parent_raw {
                 out.push_str(data)
@@ -773,7 +916,8 @@ priv fn serialize_into(d: Document, id: u64, mut out: std.bytes.Bytes, parent_ra
                 escape_into(mut out, data, false)
             }
         }
-        NodeKind.Element { tag } => {
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => {}
+        NodeKind.Element { tag, ns: _ } => {
             let tname: str = match try d.interner.get(tag) {
                 Result.Ok(s) => s,
                 Result.Err(_) => "",
@@ -783,14 +927,11 @@ priv fn serialize_into(d: Document, id: u64, mut out: std.bytes.Bytes, parent_ra
             let attrs = d.nodes[id].attrs.clone()
             let j = 0
             while j < attrs.len() {
-                let aname: str = match try d.interner.get(attrs[j].0) {
-                    Result.Ok(s) => s,
-                    Result.Err(_) => "",
-                }
+                let aid = attrs[j]
                 out.push_byte(32)
-                out.push_str(aname)
+                out.push_str(d.attribute_node_name(aid))
                 out.push_str("=\"")
-                escape_into(mut out, attrs[j].1.clone(), true)
+                escape_into(mut out, d.attribute_node_value(aid), true)
                 out.push_byte(34)
                 j = j + 1
             }
@@ -823,208 +964,3 @@ pub fn Document.serialize(d: Document, id: u64) -> str {
     }
 }
 
-// Builds a Document from a token stream (see header for the subset).
-pub fn build(move tokens: Vec<raiton.html.Token>) -> Document {
-    let d = Document.new()
-    let stack = Vec.new<u64>()
-    stack.push(d.root)
-    for tok in move tokens {
-        match tok {
-            raiton.html.Token.Text(data) => {
-                append_text_to(mut d, stack[stack.len() - 1], move data)
-            }
-            raiton.html.Token.StartTag { name, attrs, self_closing: _ } => {
-                let tag_id = d.interner.intern(name)
-                let node = blank_node(NodeKind.Element { tag: tag_id })
-                let id = d.push_node(move node)
-                let pair_list = Vec.new<(u64, str)>()
-                let i = 0
-                while i < attrs.len() {
-                    let aid = d.interner.intern(attrs[i].0)
-                    pair_list.push((aid, attrs[i].1.clone()))
-                    i = i + 1
-                }
-                let enode = d.nodes[id].clone()
-                enode.attrs = move pair_list
-                d.nodes[id] = move enode
-                let parent = stack[stack.len() - 1]
-                d.attach(parent, id)
-                if !is_void_element(name) {
-                    stack.push(id)
-                }
-            }
-            raiton.html.Token.EndTag { name } => {
-                let idx: u64 = stack.len()
-                let found = false
-                while idx > 1 {
-                    idx = idx - 1
-                    match d.tag_name(stack[idx]) {
-                        Option.Some(t) => {
-                            if t == name {
-                                found = true
-                                break
-                            }
-                        }
-                        Option.None => {}
-                    }
-                }
-                if found {
-                    while stack.len() > idx {
-                        let popped: Option<u64> = try stack.pop()
-                        let _ = popped
-                    }
-                }
-            }
-            raiton.html.Token.Comment(data) => {
-                let id = d.push_node(blank_node(NodeKind.Comment { data: data }))
-                let parent = stack[stack.len() - 1]
-                d.attach(parent, id)
-            }
-            raiton.html.Token.Doctype(name) => {
-                let id = d.push_node(blank_node(NodeKind.Doctype(name)))
-                let parent = d.root
-                d.attach(parent, id)
-            }
-            raiton.html.Token.Eof => {}
-        }
-    }
-    d
-}
-
-priv fn append_text_to(mut d: Document, parent: u64, move data: str) {
-    if data == "" {
-        return
-    }
-    let kids = d.nodes[parent].children.clone()
-    if !kids.is_empty() {
-        let last = kids[kids.len() - 1]
-        match d.nodes[last].kind.clone() {
-            NodeKind.Text { data: existing } => {
-                let merged = existing
-                merged.push(data)
-                let tnode = d.nodes[last].clone()
-                tnode.kind = NodeKind.Text { data: merged }
-                d.nodes[last] = move tnode
-                return
-            }
-            _ => {}
-        }
-    }
-    let id = d.push_node(blank_node(NodeKind.Text { data: data }))
-    d.attach(parent, id)
-}
-
-pub fn parse_document(html: str) -> Document fails { raiton.html.TokenizeError } {
-    let tokens = raiton.html.tokenize(html)?
-    build(move tokens)
-}
-
-test "build and query a small document" {
-    let d = parse_document("<!DOCTYPE html><html><head><title>T</title></head><body><p id=\"a\">Hello <b>world</b></p><br><p id=\"b\">Two</p></body></html>")?
-    let root_el: u64 = d.document_element() ?? 9999
-    assert root_el != 9999
-    assert d.tag_name(root_el) == Option.Some("html")
-    assert d.text_content(d.root) == "THello worldTwo"
-    let a: u64 = d.get_element_by_id("a") ?? 9999
-    assert a != 9999
-    assert d.text_content(a) == "Hello world"
-    assert d.get_elements_by_tag_name("p").len() == 2
-    assert d.get_elements_by_tag_name("missing").len() == 0
-    assert d.get_element_by_id("nope") == Option.None
-}
-
-test "serialize round trip canonical form" {
-    let d = parse_document("<!DOCTYPE html><html><body><p class=\"x\">a &amp; b</p><br><img src=\"i.png\"></body></html>")?
-    assert d.serialize(d.root) == "<!DOCTYPE html><html><body><p class=\"x\">a &amp; b</p><br><img src=\"i.png\"></body></html>"
-}
-
-test "misnested end tag pops to match" {
-    let d = parse_document("<div><p>one<b>two</div>three")?
-    assert d.serialize(d.root) == "<div><p>one<b>two</b></p></div>three"
-    assert d.text_content(d.root) == "onetwothree"
-}
-
-test "self closing flag ignored on non-void" {
-    let d = parse_document("<br/><div/>x")?
-    assert d.serialize(d.root) == "<br><div>x</div>"
-}
-
-test "adjacent text tokens merge" {
-    let toks = Vec.new<raiton.html.Token>()
-    toks.push(raiton.html.Token.Text("a"))
-    toks.push(raiton.html.Token.Text("b"))
-    let d = build(move toks)
-    assert d.child_count(d.root) == 1
-    assert d.serialize(d.root) == "ab"
-}
-
-test "manual append and remove child" {
-    let d = Document.new()
-    let div = d.create_element("DIV")
-    assert d.tag_name(div) == Option.Some("div")
-    let txt = d.create_text_node("hi")
-    d.append_child(d.root, div)?
-    d.append_child(div, txt)?
-    assert d.serialize(d.root) == "<div>hi</div>"
-    let again: Option<()> = try d.append_child(d.root, div)
-    assert again.is_none()
-    d.remove_child(div, txt)?
-    assert d.serialize(d.root) == "<div></div>"
-    assert d.parent_of(txt) == Option.None
-}
-
-test "append_child rejects cycles" {
-    let d = Document.new()
-    let div = d.create_element("div")
-    let p = d.create_element("p")
-    d.append_child(d.root(), div)?
-    d.append_child(div, p)?
-    let self_append: Option<()> = try d.append_child(p, p)
-    assert self_append.is_none()
-    let ancestor_append: Option<()> = try d.append_child(p, div)
-    assert ancestor_append.is_none()
-    let root_append: Option<()> = try d.append_child(p, d.root())
-    assert root_append.is_none()
-    assert d.serialize(d.root()) == "<div><p></p></div>"
-}
-
-test "unknown node ids are safe" {
-    let d = Document.new()
-    assert d.tag_name(9999) == Option.None
-    assert d.serialize(9999) == ""
-    assert d.child_count(9999) == 0
-    let r: Option<()> = try d.append_child(9999, 0)
-    assert r.is_none()
-}
-
-test "script and style text serializes raw" {
-    let d = parse_document("<script>a<b &amp;&amp; c</script><style>x>y{}</style>")?
-    assert d.serialize(d.root) == "<script>a<b &amp;&amp; c</script><style>x>y{}</style>"
-    let d2 = parse_document("<title>a<b &amp; c</title>")?
-    assert d2.serialize(d2.root) == "<title>a&lt;b &amp; c</title>"
-}
-
-test "get_attribute by interned name" {
-    let d = parse_document("<p id=\"x\" class=\"y\">t</p>")?
-    let ps = d.get_elements_by_tag_name("p")
-    assert ps.len() == 1
-    assert d.get_attribute(ps[0], "ID") == Option.Some("x")
-    assert d.get_attribute(ps[0], "class") == Option.Some("y")
-    assert d.get_attribute(ps[0], "missing") == Option.None
-    assert d.get_attribute(9999, "id") == Option.None
-}
-
-pub fn bench_dom_build(mut b: std.perf.Bencher) -> u64 {
-    let acc: u64 = 0
-    while b.step() {
-        let toks: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize("<html><body><p>Hello <b>world</b></p><p>Two</p></body></html>")
-        match toks {
-            Option.Some(t) => {
-                let d = build(move t)
-                acc = acc.wrapping_add(d.node_count())
-            }
-            Option.None => acc = acc.wrapping_add(1),
-        }
-    }
-    acc.black_box()
-}

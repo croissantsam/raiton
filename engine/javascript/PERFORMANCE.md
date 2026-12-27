@@ -10,7 +10,7 @@ with `blood bench --samples 3` (release -O3, Darwin arm64, Blood
 | `raiton.javascript.bench_parse_js` | ~36090 (`--samples 3`) | 2.3 MiB | 2026-12-26 |
 | `raiton.javascript.bench_value_ops` | ~178.9 (`--samples 3`) | 2.1 MiB | 2026-12-26 |
 | `raiton.javascript.bench_runtime_gc` | ~3466 (`--samples 3`) | 2.2 MiB | 2026-12-26 |
-| `raiton.javascript.bench_compile_js` | ~24423 (`--samples 3`) | 2.4 MiB | 2026-12-26 |
+| `raiton.javascript.bench_compile_js` | ~17438 (`--samples 3`) | 2.4 MiB | 2026-12-26 |
 | `raiton.javascript.bench_eval_js` | ~95708 (`--samples 3`) | 3.0 MiB | 2026-12-26 |
 | `raiton.javascript.bench_regexp_js` | ~222.9 (`--samples 3`) | 2.1 MiB | 2026-12-26 |
 | `raiton.javascript.bench_auto_gc_js` | ~4580958 (`--samples 3`) | 4.3 MiB | 2026-12-26 |
@@ -20,7 +20,7 @@ with `blood bench --samples 3` (release -O3, Darwin arm64, Blood
 | `raiton.javascript.bench_destructure_js` | ~610359 (`--samples 3`) | 4.3 MiB | 2026-12-26 |
 | `raiton.javascript.bench_promise_js` | ~137333 (`--samples 3`) | 4.0 MiB | 2026-12-26 |
 | `raiton.javascript.bench_weak_js` | ~117530 (`--samples 3`) | 3.6 MiB | 2026-12-26 |
-| `raiton.javascript.bench_dom_bridge` | ~84993 (`--samples 3`) | 69.2 MiB | 2026-12-26 |
+| `raiton.javascript.bench_dom_bridge` | ~101977 (`--samples 3`) | 44.9 MiB | 2026-12-26 |
 
 `bench_dom_bridge` parses the fixed document and compiles one fixed
 script once, then builds a fresh document-attached `Vm` (including
@@ -39,9 +39,18 @@ live-collection refresh; since M4d slice 7 it also assigns an inline
 handler. Since M4d slice 8 the checkpoint also interleaves the
 mutation-observer notify microtask with real microtasks; the bench
 script is unchanged and pays the observer queue flag/ahead bookkeeping
-on mutations and at checkout. The latest `--samples 3` run reports
-roughly 84993 ns/iter (p95 ~94493), peak 69.2 MiB; earlier runs on the
-same machine ranged from ~180815 ns/iter/73.6 MiB to ~272595
+on mutations and at checkout. M4d slice 10 adds live
+`getElementsByClassName` collection code; slice 11 adds implied
+`html`/`head`/`body` elements in the tree builder (the bench document has
+explicit `html`/`body`, so it now gets an implicit `head`). The bench
+script is unchanged; slice 14 adds attribute-map refresh on bridge
+mutations, dataset/NamedNodeMap/Attr binding setup (three more
+interfaces in `DOM_IDL`) and attribute-map code. The latest `--samples 3`
+run reports roughly 101977 ns/iter (p95 ~112755), peak 44.9 MiB; earlier
+runs on the same machine include ~76296 ns/iter/86.6 MiB after slice 13,
+~71857 ns/iter/68.0 MiB after slice 12, ~74532 ns/iter/68.1 MiB after slice 11,
+~66561 ns/iter/68.6 MiB after slice 10, ~84993 ns/iter/69.2 MiB after
+slice 8 and ranged from ~180815 ns/iter/73.6 MiB to ~272595
 ns/iter/45.1 MiB, and 108727 ns/iter/86.7 MiB before slice 4 (high
 variance; no optimization attempted). Bridge startup (IDL generation)
 dominates fresh-VM setup; wrapper cache lookups, string copies, observer
@@ -94,6 +103,10 @@ with `--samples 3`, peak 2.1 MiB. The matcher uses an explicit
 backtracking stack and a 100000-step budget; patterns are recompiled on
 each JS RegExp operation (`test`/`exec`/string methods), so compilation
 cost is not included in this bench.
+
+Slice 13 adds strict-directive detection and strict property
+instruction variants; the latest `--samples 3` run reports ~17438
+ns/iter (peak 2.4 MiB; earlier ~24423 ns/iter).
 
 `bench_compile_js` parses one fixed ~230-byte script once (a recursive
 `fib` function, a template literal with `${}`, a `for` loop, and a regex

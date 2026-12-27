@@ -25,6 +25,7 @@ pub enum Token {
     StartTag { name: str, attrs: Vec<(str, str)>, self_closing: bool },
     EndTag { name: str },
     Comment(str),
+    ProcessingInstruction { target: str, data: str },
     Doctype(str),
     Eof,
 }
@@ -514,6 +515,41 @@ priv fn Scanner.parse_tag(mut s: Scanner, is_end: bool) {
     }
 }
 
+priv fn Scanner.scan_pi(mut s: Scanner) {
+    // HTML processing instruction: starts at "<?" and ends at the first ">".
+    // A trailing "?" before ">" is the PI terminator, not part of the data.
+    let n = s.data.len()
+    let start = s.pos + 2
+    let i = start
+    while i < n && s.data[i] != 62 {
+        i = i + 1
+    }
+    let raw_end = i
+    let content_end = if raw_end > start && s.data[raw_end - 1] == 63 {
+        raw_end - 1
+    } else {
+        raw_end
+    }
+    let content = slice_str(s.data.view_of(), start, content_end)
+    s.pos = if i < n { i + 1 } else { i }
+    let bs = std.bytes.of_str(content)
+    let ti = 0
+    while ti < bs.len() && !is_space_b(bs[ti]) {
+        ti = ti + 1
+    }
+    let target = slice_str(bs.view_of(), 0, ti)
+    let di = ti
+    while di < bs.len() && is_space_b(bs[di]) {
+        di = di + 1
+    }
+    let data = slice_str(bs.view_of(), di, bs.len())
+    if target.len() == 0 {
+        s.tokens.push(Token.Comment(content))
+    } else {
+        s.tokens.push(Token.ProcessingInstruction { target: target, data: data })
+    }
+}
+
 priv fn Scanner.scan_bogus_comment(mut s: Scanner, content_from: u64) {
     let n = s.data.len()
     let i = content_from
@@ -585,6 +621,33 @@ pub fn tokenize(input: str) -> Vec<Token> fails { TokenizeError } {
     tokenize_limited(input, DEFAULT_LIMIT)?
 }
 
+// Fragment parsing tokenizer initial state (HTML §13.2.6): context
+// title/textarea use RCDATA (character references decoded), and
+// style/xmp/iframe/noembed/noframes/script/plaintext treat all input as
+// text. Other contexts use the normal data state.
+pub fn tokenize_fragment(input: str, context_tag: str) -> Vec<Token> fails { TokenizeError } {
+    let data = std.bytes.of_str(input)
+    if data.len() > DEFAULT_LIMIT {
+        fail .TooLarge { limit: DEFAULT_LIMIT, actual: data.len() }
+    }
+    let ts = Vec.new<Token>()
+    if context_tag == "title" || context_tag == "textarea" {
+        let buf = std.bytes.Bytes.new()
+        decode_into(data.view_of(), 0, data.len(), mut buf)
+        if buf.len() > 0 {
+            ts.push(Token.Text(slice_str(buf.view_of(), 0, buf.len())))
+        }
+        return ts
+    }
+    if context_tag == "style" || context_tag == "xmp" || context_tag == "iframe" || context_tag == "noembed" || context_tag == "noframes" || context_tag == "script" || context_tag == "plaintext" {
+        if data.len() > 0 {
+            ts.push(Token.Text(input.clone()))
+        }
+        return ts
+    }
+    tokenize_limited(input, DEFAULT_LIMIT)?
+}
+
 pub fn tokenize_limited(input: str, limit: u64) -> Vec<Token> fails { TokenizeError } {
     let data = std.bytes.of_str(input)
     if data.len() > limit {
@@ -646,7 +709,7 @@ pub fn tokenize_limited(input: str, limit: u64) -> Vec<Token> fails { TokenizeEr
             }
             if has_next && s.data[s.pos + 1] == 63 {
                 s.flush_text()
-                s.scan_bogus_comment(s.pos + 1)
+                s.scan_pi()
                 continue
             }
             s.text.push_byte(60)

@@ -1,0 +1,102 @@
+namespace raiton.javascript
+
+// M4d slice 12: namespace host helpers for the DOM bridge (split from
+// dom_bridge.blood to keep that file under the 1000-line limit).
+// Element namespace ids are interned strings in the Document arena;
+// `HTML_NAMESPACE` is the default for parsed/createElement elements.
+
+priv fn dom_namespace_uri_of(mut vm: Vm, id: u64) -> Option<str> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.namespace_uri(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_local_name_of(mut vm: Vm, id: u64) -> Option<str> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.local_name(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_optional_string_arg(mut vm: Vm, args: Vec<Value>, idx: u64) -> Option<str> fails { JsError } {
+    if idx >= args.len() {
+        return Option.None
+    }
+    match args[idx] {
+        Value.Null => Option.None,
+        Value.Undefined => Option.None,
+        v => Option.Some(vm_to_key(vm, v)?),
+    }
+}
+
+priv fn dom_node_ns_lookup_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    if name == "lookupNamespaceURI" {
+        let prefix = dom_optional_string_arg(mut vm, args, 0)?
+        let result: Option<str> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+            Option.Some(d) => {
+                let v = d.lookup_namespace_uri(id, prefix)
+                let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                v
+            }
+            Option.None => Option.None,
+        }
+        return match result {
+            Option.Some(s) => vm.rt.alloc_string(s)?,
+            Option.None => Value.Null,
+        }
+    }
+    if name == "lookupPrefix" {
+        let ns = dom_optional_string_arg(mut vm, args, 0)?
+        let result2: Option<str> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+            Option.Some(d) => {
+                let v = d.lookup_prefix(id, ns)
+                let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                v
+            }
+            Option.None => Option.None,
+        }
+        return match result2 {
+            Option.Some(s) => vm.rt.alloc_string(s)?,
+            Option.None => Value.Null,
+        }
+    }
+    if name == "isDefaultNamespace" {
+        let ns2 = dom_optional_string_arg(mut vm, args, 0)?
+        let result3: bool = match std.mem.replace(mut vm.dom_doc, Option.None) {
+            Option.Some(d) => {
+                let v = d.is_default_namespace(id, ns2)
+                let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                v
+            }
+            Option.None => false,
+        }
+        return Value.Boolean(result3)
+    }
+    let ex = dom_type_error(mut vm, "Illegal invocation.")?
+    fail .Thrown { value: ex }
+}
+
+priv fn dom_op_create_element_ns(mut vm: Vm, ns_uri: str, qualified: str) -> u64 fails { JsError } {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let id = mut_d.create_element_ns(ns_uri, qualified)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            id
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+}

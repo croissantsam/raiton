@@ -51,10 +51,13 @@ jobs:
           path: wpt
           sparse-checkout: |
             dom/collections
+            dom/nodes
             resources
             common
       - name: WPT testharness (upstream dom/collections) vs baseline floor
         run: python3 tools/wpt/run_testharness.py --wpt-dir wpt --suite dom/collections/ --baseline tools/wpt/testharness-upstream-baseline.json --timeout 20
+      - name: WPT testharness (upstream dom/nodes) vs baseline floor
+        run: python3 tools/wpt/run_testharness.py --wpt-dir wpt --suite dom/nodes/ --baseline tools/wpt/testharness-nodes-baseline.json --timeout 10
 
   wpt-ref:
     runs-on: ubuntu-latest

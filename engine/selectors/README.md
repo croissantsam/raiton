@@ -13,7 +13,11 @@ parse as valid but match false (no browsing context yet). Scoped query
 helpers (`query.blood`: `query_selector_all_scoped`,
 `query_selector_scoped`, plus the document-level `query_selector_all`/
 `query_selector`) serve the JS `querySelector`/`querySelectorAll`
-bindings (M4d slice 4).
+bindings (M4d slice 4). M4d slice 18 preserves identifier case in the AST;
+matching is case-sensitive on local names in XML documents and ASCII
+case-insensitive in HTML documents, supports `*|` namespace attribute
+matching, and `has_specified_namespace` lets the bridge reject named
+namespace prefixes in `querySelector` with SyntaxError.
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
 `selectors.blood` (parsing, An+B microsyntax, namespaces) and

@@ -1673,73 +1673,7 @@ pub fn Runtime.array_pop(mut rt: Runtime, v: Value) -> Value fails { JsError } {
     }
 }
 
-pub fn Runtime.own_property_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
-    let out = Vec.new<str>()
-    match target {
-        Value.Object(h) => {
-            if !rt_object_valid(rt, h) {
-                fail .InvalidHandle
-            }
-            let entries = rt.objects[h.index()].properties.entries()
-            for e in entries {
-                out.push(e.0.clone())
-            }
-        }
-        Value.Function(h) => {
-            if !rt_function_valid(rt, h) {
-                fail .InvalidHandle
-            }
-            let entries = rt.functions[h.index()].properties.entries()
-            for e in entries {
-                out.push(e.0.clone())
-            }
-        }
-        Value.String(h) => {
-            if rt_string_valid(rt, h) {
-                fail .TypeError
-            }
-            fail .InvalidHandle
-        }
-        _ => fail .TypeError,
-    }
-    out
-}
-
-pub fn Runtime.own_enumerable_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
-    let out = Vec.new<str>()
-    match target {
-        Value.Object(h) => {
-            if !rt_object_valid(rt, h) {
-                fail .InvalidHandle
-            }
-            let entries = rt.objects[h.index()].properties.entries()
-            for e in entries {
-                if e.1.enumerable {
-                    out.push(e.0.clone())
-                }
-            }
-        }
-        Value.Function(h) => {
-            if !rt_function_valid(rt, h) {
-                fail .InvalidHandle
-            }
-            let entries = rt.functions[h.index()].properties.entries()
-            for e in entries {
-                if e.1.enumerable {
-                    out.push(e.0.clone())
-                }
-            }
-        }
-        Value.String(h) => {
-            if rt_string_valid(rt, h) {
-                fail .TypeError
-            }
-            fail .InvalidHandle
-        }
-        _ => fail .TypeError,
-    }
-    out
-}
+// Own-property key enumeration lives in runtime_keys.blood (M4d slice 13).
 
 // ---------- properties and prototypes ----------
 

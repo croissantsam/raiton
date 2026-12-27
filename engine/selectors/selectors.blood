@@ -603,7 +603,7 @@ priv fn parse_attr_selector(move contents: Vec<raiton.css.ComponentValue>) -> Op
     }
     cur.skip_ws()
     if cur.at_end() {
-        return Option.Some(AttrSelector { ns: ns, name: sel_lower(name), op: AttrOp.Exists, value: Option.None, case_insensitive: false })
+        return Option.Some(AttrSelector { ns: ns, name: name.clone(), op: AttrOp.Exists, value: Option.None, case_insensitive: false })
     }
     let op: AttrOp = match cur.peek_token() {
         Option.Some(t) => {
@@ -680,7 +680,7 @@ priv fn parse_attr_selector(move contents: Vec<raiton.css.ComponentValue>) -> Op
     if !cur.at_end() {
         return Option.None
     }
-    Option.Some(AttrSelector { ns: ns, name: sel_lower(name), op: op, value: Option.Some(value), case_insensitive: ci })
+    Option.Some(AttrSelector { ns: ns, name: name.clone(), op: op, value: Option.Some(value), case_insensitive: ci })
 }
 
 // ---------- nth argument ----------
@@ -958,7 +958,7 @@ priv fn parse_ns_type(mut cur: Cursor) -> Option<SimpleSelector> {
             match token_ident(t) {
                 Option.Some(n) => {
                     cur.advance()
-                    Option.Some(SimpleSelector.Type { ns: Option.Some(ns), name: sel_lower(n) })
+                    Option.Some(SimpleSelector.Type { ns: Option.Some(ns), name: n.clone() })
                 }
                 Option.None => Option.None,
             }
@@ -976,7 +976,7 @@ priv fn parse_simple(mut cur: Cursor, first: bool) -> Option<SimpleSelector> {
                         return Option.None
                     }
                     cur.advance()
-                    Option.Some(SimpleSelector.Type { ns: Option.None, name: sel_lower(n) })
+                    Option.Some(SimpleSelector.Type { ns: Option.None, name: n.clone() })
                 }
                 raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => {
                     if cp == 42 {

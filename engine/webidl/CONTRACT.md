@@ -113,11 +113,14 @@ Binding layer (`binding.blood`):
   DocumentFragment, Element, Document, DOMException, EventListener
   callback, EventInit/AddEventListenerOptions dictionaries,
   MutationObserverInit, MutationRecord, MutationCallback, MutationObserver,
-  and querySelector/querySelectorAll operations on DocumentFragment,
-  Element and Document) used by the JavaScript host bridge to build
+  DOMStringMap, Attr, NamedNodeMap, Element `attributes`/`dataset`, and
+  querySelector/querySelectorAll operations on DocumentFragment,
+  Element and Document; 18 interfaces total) used by the JavaScript host bridge to build
   prototypes, constructors, constants and member dispatch. Deviations
-  from the full DOM IDL: `outerHTML` is readonly, `Element` omits
-  `getElementsByTagName`/date insertion helpers, and
+  from the full DOM IDL: `outerHTML` is readonly, `getElementsByClassName`,
+  namespace-aware `getElementsByTagNameNS`/`createElementNS` and
+  `namespaceURI` are present (namespace subset), date insertion helpers
+  are omitted, and
   `MutationRecord`/`MutationObserver` are a subset (snapshot arrays for
   node lists, no `attributeFilter` collection validation beyond arrays).
 - `HostKind`: `Void`, `Any`, `Boolean`, `Integer`, `BigInt`, `Number`,
@@ -215,8 +218,9 @@ constructor operation.
 
 - Parser/tokenizer unit tests, binding/merge/validation tests, limits
   tests, fuzz prefix + malformed corpus in `tests/fuzz/fuzz_tests.blood`,
-  the `DOM_IDL` binding-table test, and `bench_webidl_parse`. Total
-  repository tests: 289; benchmarks: 29.
+  the `DOM_IDL` binding-table test (updated for 18 interfaces in slice
+  14), and `bench_webidl_parse`. Total repository tests: 294;
+  benchmarks: 29.
 - WebIDL Standard grammar/definition checks are covered by the local
   tests; upstream WPT `webidl/` + `idlharness` suites remain NOTRUN
   because the local harness shim covers only a subset (interface
@@ -238,4 +242,47 @@ Depends on Blood std only (`std.bytes`, `std.text`). Consumed by
 `engine/javascript/dom_bridge*.blood` (`DOM_IDL` plus the snapshot
 accessors above) to build DOM interface prototypes and dispatch entries;
 `dom` and `webidl` never depend on `javascript` (ADR-0005). Next M4d
-work: upstream WPT suite compatibility and remaining DOM bridge gaps.
+work: upstream WPT suite compatibility (slice 10 added
+`getElementsByClassName` to `DOM_IDL`, slice 12 added namespace members,
+slice 14 added `DOMStringMap`/`Attr`/`NamedNodeMap` and Element
+`attributes`/`dataset`; slice 15 added `Text`/`Comment`/
+`DocumentFragment` constructors, `DOMImplementation`, `Node.isSameNode`,
+`ChildNode`/`ParentNode` methods, `CharacterData` data methods/`remove`,
+`children`/`firstElementChild`/`lastElementChild`/`childElementCount` on
+Document/DocumentFragment, DocumentType `publicId`/`systemId` and
+Element `closest`; slice 14 raised the `dom/collections` baseline to
+55 PASS, 0 FAIL, slice 15 added an upstream `dom/nodes` baseline of
+939 PASS, floor 939; slice 16 adds `ProcessingInstruction : CharacterData`
+(`target`), `CDATASection : Text` and Document
+`createProcessingInstruction`/`createCDATASection`; slice 17 makes
+`Attr : Node` with namespace/prefix/name/value/ownerElement/specified,
+adds NamedNodeMap NS methods, Element attribute-node/namespace methods,
+Document `createAttribute`/`createAttributeNS` and metadata getters
+(21 interfaces, `dom/nodes` baseline 1333 PASS, floor 1333); slice 18
+adds `DOMParser`, Document `importNode`, Node `normalize` and
+MutationRecord `attributeNamespace` (22 interfaces, `dom/nodes`
+baseline 1473 PASS, floor 1473); slice 19 adds `HTMLDocument`,
+`XMLDocument`, `HTMLElement`, `HTMLUnknownElement` and 65 specific HTML
+element interfaces (89 interfaces), `Document.title`; slice 22 adds
+legacy event interfaces/dictionaries (103 interfaces, 16 dictionaries), `dom/nodes`
+baseline 1675 PASS, floor 1675); slice 20 adds modern
+qualified-name validation wiring, `dom/nodes` baseline 1830 PASS, floor
+1830; slice 21 adds `HTMLElement`/`HTMLAnchorElement` attributes,
+`dom/nodes` baseline 1832 PASS, floor 1832; slice 22 adds 14 legacy
+event interfaces and 13 init dictionaries (103 interfaces, 16
+dictionaries), `dom/nodes` baseline 2114 PASS, floor 2114; slice 23 adds `Node.lookupNamespaceURI`,
+`Node.lookupPrefix`, and `Node.isDefaultNamespace` (Node operations 13),
+`dom/nodes` baseline 2189 PASS, floor 2189; slice 24 adds 7
+`ProcessingInstruction` pseudo-attribute operations and the `Range`
+interface (6 attributes, 21 operations, constructor; 104 interfaces),
+`dom/nodes` baseline 2402 PASS, floor 2402; slice 25 keeps the IDL surface
+unchanged and raises `dom/nodes` baseline to 2428 PASS, floor 2428; slice 26 adds
+`Text.wholeText` and `Text.splitText` (104 interfaces), `dom/nodes` baseline
+2548 PASS, floor 2548; slice 27 adds WebIDL required-argument accessors
+`operation_required_args`/`constructor_required_args` and DocumentType
+ChildNode methods, `dom/nodes` baseline 2558 PASS, floor 2558; slice 28 keeps
+DOM_IDL unchanged and raises `dom/nodes` baseline to 2565 PASS, floor 2565; slice 29 keeps
+DOM_IDL unchanged and raises `dom/nodes` baseline to 2592 PASS, floor 2592; slice 30 makes `outerHTML` writable and adds `HTMLInputElement.type`, raising `dom/nodes` baseline to 2645 PASS, floor 2645), with upstream suites beyond
+`dom/collections` and `dom/nodes` (selectors, html) remaining. Variadic operation arguments are declared with a single
+`DOMString` parameter because the IDL subset has no variadics/unions;
+the bridge still accepts any number of node/string arguments.

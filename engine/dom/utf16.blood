@@ -1,0 +1,121 @@
+namespace raiton.dom
+
+// UTF-16 code-unit helpers for DOM strings (M4d slice 25).
+// Blood strings are UTF-8; DOM CharacterData lengths and offsets count
+// UTF-16 code units. Offsets that split a non-BMP character replace each
+// affected surrogate half with U+FFFD, because Blood strings hold valid
+// Unicode scalar values (see KNOWN_LIMITATIONS.md for lone surrogates).
+
+priv fn utf16_step(b: u8) -> u64 {
+    if b < 128 {
+        1
+    } else if b < 224 {
+        2
+    } else if b < 240 {
+        3
+    } else {
+        4
+    }
+}
+
+pub fn utf16_len_of_bytes(data: [u8]) -> u64 {
+    let i: u64 = 0
+    let units: u64 = 0
+    while i < data.len() {
+        let step = utf16_step(data[i])
+        if data[i] >= 240 {
+            units = units + 2
+        } else {
+            units = units + 1
+        }
+        i = i + step
+    }
+    units
+}
+
+pub fn utf16_len_of_str(s: str) -> u64 {
+    utf16_len_of_bytes(std.bytes.of_str(s))
+}
+
+priv fn utf16_push_replacement(mut out: std.bytes.Bytes) {
+    out.push_byte(239)
+    out.push_byte(191)
+    out.push_byte(189)
+}
+
+// Slice `s` by UTF-16 code-unit offsets. A boundary inside a 4-byte
+// character emits one U+FFFD for each included surrogate half.
+pub fn slice_utf16(s: str, from_units: u64, to_units: u64) -> str {
+    let data = std.bytes.of_str(s)
+    let total = utf16_len_of_bytes(data)
+    let a = if from_units > total { total } else { from_units }
+    let b = if to_units > total { total } else { to_units }
+    if b <= a {
+        return ""
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let u: u64 = 0
+    while i < data.len() {
+        let step = utf16_step(data[i])
+        let end = if i + step > data.len() { data.len() } else { i + step }
+        let units: u64 = if step == 4 { 2 } else { 1 }
+        let u_end = u + units
+        if u_end <= a {
+            i = end
+            u = u_end
+            continue
+        }
+        if u >= b {
+            break
+        }
+        if a <= u && u_end <= b {
+            let k = i
+            while k < end {
+                out.push_byte(data[k])
+                k = k + 1
+            }
+        } else {
+            let inc_start = if u < a { a } else { u }
+            let inc_end = if u_end < b { u_end } else { b }
+            let n = if inc_end > inc_start { inc_end - inc_start } else { 0 }
+            let k: u64 = 0
+            while k < n {
+                utf16_push_replacement(mut out)
+                k = k + 1
+            }
+        }
+        i = end
+        u = u_end
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Replace `count` UTF-16 code units at `offset` with `replacement`.
+pub fn utf16_splice(s: str, offset: u64, count: u64, replacement: str) -> str {
+    let total = utf16_len_of_str(s)
+    let start = if offset > total { total } else { offset }
+    let end_raw = start + count
+    let end = if end_raw > total { total } else { end_raw }
+    let out = std.bytes.Bytes.new()
+    out.push_str(slice_utf16(s, 0, start))
+    out.push_str(replacement)
+    out.push_str(slice_utf16(s, end, total))
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+test "utf16 length and slicing count code units" {
+    let s = "資料"
+    assert utf16_len_of_str(s) == 2
+    assert slice_utf16(s, 1, 2) == "料"
+    let emoji = "🌠 test"
+    assert utf16_len_of_str(emoji) == 7
+    assert slice_utf16(emoji, 2, 7) == " test"
+    assert slice_utf16(emoji, 1, 2) == "�"
+}
