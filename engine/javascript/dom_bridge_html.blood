@@ -239,6 +239,16 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
+    if name == "form" && dom_form_iface(iface) {
+        return Option.Some(dom_form_owner_value(mut vm, this_val, id)?)
+    }
+    if iface == "HTMLImageElement" {
+        if name == "name" {
+            let s = dom_html_attr_string(mut vm, id, "name")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        return Option.None
+    }
     if iface == "HTMLInputElement" {
         if name == "type" {
             let s = dom_html_attr_string(mut vm, id, "type")
@@ -504,6 +514,14 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "hidden" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
             dom_html_set_bool(mut vm, id, "hidden", v)?
+            return true
+        }
+        return false
+    }
+    if iface == "HTMLImageElement" {
+        if name == "name" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "name", s)?
             return true
         }
         return false

@@ -1,0 +1,66 @@
+namespace raiton.javascript
+
+// DOM bridge: form owner (`form` IDL attribute on form-associated HTML
+// elements) and HTMLFormElement named getter (M4d slice 35).
+
+priv fn dom_form_iface(iface: str) -> bool {
+    iface == "HTMLButtonElement" || iface == "HTMLFieldSetElement" || iface == "HTMLImageElement" || iface == "HTMLInputElement" || iface == "HTMLObjectElement" || iface == "HTMLOutputElement" || iface == "HTMLSelectElement" || iface == "HTMLTextAreaElement"
+}
+
+priv fn dom_form_owner_of(mut vm: Vm, el: u64) -> Option<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.form_owner(el)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_form_owner_value(mut vm: Vm, this_val: Value, el: u64) -> Value fails { JsError } {
+    let _ = this_val
+    match dom_form_owner_of(mut vm, el) {
+        Option.Some(fid) => dom_wrap_node(mut vm, fid)?,
+        Option.None => Value.Null,
+    }
+}
+
+priv fn dom_form_named_lookup(mut vm: Vm, obj: Value, key: str) -> Option<Value> fails { JsError } {
+    let id = match dom_node_id(mut vm, obj)? {
+        Option.Some(i) => i,
+        Option.None => return Option.None,
+    }
+    let found: Option<u64> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let is_form = d.is_form_element(id)
+            let v: Option<u64> = if is_form {
+                d.form_named_element(id, key)
+            } else {
+                Option.None
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => Option.None,
+    }
+    match found {
+        Option.Some(eid) => Option.Some(dom_wrap_node(mut vm, eid)?),
+        Option.None => Option.None,
+    }
+}
+
+// Property read helper used by vm_get_property for DOM wrappers: normal
+// lookup first, then the HTMLFormElement named getter. Keeps vm.blood the
+// same size (slice 34/35 rule for oversized files).
+priv fn dom_legacy_read_chain(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError } {
+    let val = vm_read_chain(mut vm, obj, obj, key)?
+    match val {
+        Value.Undefined => {}
+        _ => return val,
+    }
+    match dom_form_named_lookup(mut vm, obj, key)? {
+        Option.Some(v) => v,
+        Option.None => Value.Undefined,
+    }
+}

@@ -388,8 +388,8 @@ Missing, documented simplifications:
   `ParentNode-querySelectorAll-removed-elements.html`,
   `ParentNode-querySelectors-exclusive.html`, and
   `ParentNode-querySelectors-namespaces.html` now pass.
-  Upstream `dom/nodes` baseline: 451 files, 2802 PASS,
-  228 FAIL, 715 TIMEOUT, floor 2802
+  Upstream `dom/nodes` baseline: 451 files, 2828 PASS,
+  202 FAIL, 715 TIMEOUT, floor 2828
   (`tools/wpt/testharness-nodes-baseline.json`, CI job
   `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
   are not implemented beyond basic reflected properties/anchor URLs.
@@ -457,6 +457,20 @@ Missing, documented simplifications:
   element scope in inline handlers, and full `dom/nodes` runs at a 10s
   per-file timeout still classify `Element-classlist.html` as TIMEOUT
   (it needs about 16s).
+  M4d slice 35 adds form owner association: the HTML parser records the
+  form pointer for in-table `<form>` start tags (element inserted and
+  popped, pointer kept until `</form>`), the `form` IDL attribute on
+  form-associated HTML elements resolves parser association, `form`
+  content attribute first-ID match, or nearest ancestor form, and
+  `HTMLFormElement` exposes the named getter (`form.pic`). Normal
+  removal/re-parenting resets parser associations crossing the subtree;
+  state-preserving `moveBefore` preserves them only when element and form
+  move together. `form-owner-after-move.html` passes 24 of 28 tests and
+  `listed-form-element-reset.html` passes 2 of 6; the remaining 8 tests
+  need shadow roots, which are not implemented. Limits: no
+  `form.elements` or named collection methods, no submission or form data,
+  and no reset hook when the `form` content attribute changes after
+  parsing.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

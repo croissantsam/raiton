@@ -279,3 +279,13 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   mutation is not expressible through the closure API (handler
   receives the event by borrow and cannot reach the Document);
   `fire_event` convenience wrapper included.
+
+- Form owners (slice 35, `form_owner.blood`): `Document.is_form_element`,
+  `Document.is_form_associated`, `Document.form_owner`,
+  `Document.parser_associate_form`, `Document.reset_form_owners_on_remove`,
+  `Document.reset_form_owners_on_move`, `Document.form_named_element`.
+  The parser records associations from the HTML form pointer (including
+  in-table forms that are inserted and popped); removal clears parser
+  associations crossing the removed subtree; `moveBefore` preserves an
+  association only when element and form move in the same subtree. No
+  shadow trees or form attribute mutation reset hook.

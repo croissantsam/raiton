@@ -432,6 +432,7 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
     } else {
         stack.push(doc_id)
     }
+    let form_ptr: Option<u64> = Option.None
     for tok in move tokens {
         match tok {
             raiton.html.Token.Text(data) => {
@@ -471,24 +472,48 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                         elem_ns = HTML_NAMESPACE
                     }
                 }
-                let stored_name = if elem_ns == BUILDER_SVG_NS { builder_svg_tag_adjust(name) } else { name.clone() }
-                let tag_id = d.interner.intern(stored_name)
-                let ns_id = d.interner.intern(elem_ns)
-                let node = builder_blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc_id)
-                let id = builder_push_node(mut d, move node)
-                builder_add_element_attrs(mut d, id, elem_ns, attrs)
-                let parent = stack[stack.len() - 1]
-                builder_attach(mut d, parent, id)
-                let foreign_element = elem_ns == BUILDER_SVG_NS || elem_ns == BUILDER_MATHML_NS
-                if foreign_element {
-                    if !self_closing {
+                let is_html_form = elem_ns == HTML_NAMESPACE && name == "form"
+                if is_html_form && form_ptr.is_some() {
+                    // Nested form start tags are ignored.
+                } else {
+                    let stored_name = if elem_ns == BUILDER_SVG_NS { builder_svg_tag_adjust(name) } else { name.clone() }
+                    let tag_id = d.interner.intern(stored_name)
+                    let ns_id = d.interner.intern(elem_ns)
+                    let node = builder_blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc_id)
+                    let id = builder_push_node(mut d, move node)
+                    builder_add_element_attrs(mut d, id, elem_ns, attrs)
+                    let parent = stack[stack.len() - 1]
+                    let parent_tag = match d.tag_name(parent) {
+                        Option.Some(t) => t,
+                        Option.None => "",
+                    }
+                    builder_attach(mut d, parent, id)
+                    let form_in_table = is_html_form && (parent_tag == "table" || parent_tag == "tbody" || parent_tag == "thead" || parent_tag == "tfoot" || parent_tag == "tr")
+                    if is_html_form {
+                        form_ptr = Option.Some(id)
+                    }
+                    if elem_ns == HTML_NAMESPACE && d.is_form_associated(id) {
+                        match form_ptr {
+                            Option.Some(fp) => d.parser_associate_form(id, fp),
+                            Option.None => {}
+                        }
+                    }
+                    let foreign_element = elem_ns == BUILDER_SVG_NS || elem_ns == BUILDER_MATHML_NS
+                    if form_in_table {
+                        // In-table form start tag: inserted and popped, pointer kept.
+                    } else if foreign_element {
+                        if !self_closing {
+                            stack.push(id)
+                        }
+                    } else if !is_void_element(name) {
                         stack.push(id)
                     }
-                } else if !is_void_element(name) {
-                    stack.push(id)
                 }
             }
             raiton.html.Token.EndTag { name } => {
+                if name == "form" {
+                    form_ptr = Option.None
+                }
                 let idx: u64 = stack.len()
                 let found = false
                 while idx > 1 {

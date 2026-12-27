@@ -533,6 +533,13 @@ circularly.
     CR/FF whitespace fixes; baseline is 2802 PASS, 228 FAIL, 715 TIMEOUT
     (floor 2802). Limits: no `DOMTokenList.supports`, no element scope in
     inline handlers, lone-surrogate selector cases remain U+FFFD-limited.
+    Slice 35 adds form owner resolution (`engine/dom/form_owner.blood`),
+    the parser form pointer with in-table forms, `form` attributes on
+    form-associated HTML interfaces, `HTMLFormElement` named getter
+    (`dom_bridge_form.blood`), and removal/moveBefore parser-association
+    resets; baseline is 2828 PASS, 202 FAIL, 715 TIMEOUT (floor 2828).
+    Limits: no shadow trees (8 remaining tests in the two form move files
+    need them), no `form.elements`, no form submission.
 
 ## Consequences
 

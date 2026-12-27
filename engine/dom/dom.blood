@@ -137,6 +137,8 @@ pub struct Document {
     document_interfaces: Vec<(u64, str)>,
     urls: Vec<(u64, str)>,
     base_url_copies: Vec<(u64, str)>,
+    parser_form_owners: Vec<(u64, u64)>,
+    form_reset_suppressed: bool,
 }
 
 pub fn is_void_element(name: str) -> bool {
@@ -150,7 +152,7 @@ priv fn blank_node(move kind: NodeKind, owner: u64) -> Node {
 pub fn Document.new() -> Document {
     let nodes = Vec.new<Node>()
     nodes.push(blank_node(NodeKind.Document, 0))
-    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>() }
+    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false }
 }
 
 // Create a detached Document node in the same arena (DOMImplementation
@@ -561,6 +563,9 @@ pub fn Document.remove_child(mut d: Document, parent: u64, child: u64) -> () fai
     cnode.parent = Option.None
     d.nodes[child] = move cnode
     add_transient_observers(mut d, child, parent)
+    if !d.form_reset_suppressed {
+        d.reset_form_owners_on_remove(child)
+    }
     queue_tree_mutation_record(mut d, parent, Vec.new<u64>(), Vec.filled<u64>(1, child), prev_sib, next_sib)
     ()
 }

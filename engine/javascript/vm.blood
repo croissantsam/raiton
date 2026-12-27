@@ -668,7 +668,7 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
                     _ => (),
                 }
             }
-            vm_read_chain(mut vm, obj, obj, key)?
+            dom_legacy_read_chain(mut vm, obj, key)?
         }
         Value.Function(_) => vm_read_chain(mut vm, obj, obj, key)?,
         Value.String(_) => {

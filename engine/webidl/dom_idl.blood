@@ -567,7 +567,9 @@ interface HTMLAudioElement : HTMLElement {};
 interface HTMLBaseElement : HTMLElement {};
 interface HTMLBodyElement : HTMLElement {};
 interface HTMLBRElement : HTMLElement {};
-interface HTMLButtonElement : HTMLElement {};
+interface HTMLButtonElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
 interface HTMLCanvasElement : HTMLElement {};
 interface HTMLDataElement : HTMLElement {};
 interface HTMLDataListElement : HTMLElement {};
@@ -576,7 +578,9 @@ interface HTMLDirectoryElement : HTMLElement {};
 interface HTMLDivElement : HTMLElement {};
 interface HTMLDListElement : HTMLElement {};
 interface HTMLEmbedElement : HTMLElement {};
-interface HTMLFieldSetElement : HTMLElement {};
+interface HTMLFieldSetElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
 interface HTMLFontElement : HTMLElement {};
 interface HTMLFormElement : HTMLElement {};
 interface HTMLFrameElement : HTMLElement {};
@@ -588,9 +592,13 @@ interface HTMLHtmlElement : HTMLElement {};
 interface HTMLIFrameElement : HTMLElement {
   readonly attribute Document? contentDocument;
 };
-interface HTMLImageElement : HTMLElement {};
+interface HTMLImageElement : HTMLElement {
+  attribute DOMString name;
+  readonly attribute HTMLFormElement? form;
+};
 interface HTMLInputElement : HTMLElement {
   attribute DOMString type;
+  readonly attribute HTMLFormElement? form;
 };
 interface HTMLLabelElement : HTMLElement {};
 interface HTMLLegendElement : HTMLElement {};
@@ -600,18 +608,24 @@ interface HTMLMapElement : HTMLElement {};
 interface HTMLMetaElement : HTMLElement {};
 interface HTMLMeterElement : HTMLElement {};
 interface HTMLModElement : HTMLElement {};
-interface HTMLObjectElement : HTMLElement {};
+interface HTMLObjectElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
 interface HTMLOListElement : HTMLElement {};
 interface HTMLOptGroupElement : HTMLElement {};
 interface HTMLOptionElement : HTMLElement {};
-interface HTMLOutputElement : HTMLElement {};
+interface HTMLOutputElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
 interface HTMLParagraphElement : HTMLElement {};
 interface HTMLParamElement : HTMLElement {};
 interface HTMLPreElement : HTMLElement {};
 interface HTMLProgressElement : HTMLElement {};
 interface HTMLQuoteElement : HTMLElement {};
 interface HTMLScriptElement : HTMLElement {};
-interface HTMLSelectElement : HTMLElement {};
+interface HTMLSelectElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
 interface HTMLSourceElement : HTMLElement {};
 interface HTMLSpanElement : HTMLElement {};
 interface HTMLStyleElement : HTMLElement {};
@@ -622,7 +636,9 @@ interface HTMLTableElement : HTMLElement {};
 interface HTMLTableRowElement : HTMLElement {};
 interface HTMLTableSectionElement : HTMLElement {};
 interface HTMLTemplateElement : HTMLElement {};
-interface HTMLTextAreaElement : HTMLElement {};
+interface HTMLTextAreaElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
 interface HTMLTimeElement : HTMLElement {};
 interface HTMLTitleElement : HTMLElement {};
 interface HTMLTrackElement : HTMLElement {};

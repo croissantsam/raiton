@@ -1535,6 +1535,27 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   715 TIMEOUT, floor 2802; total tests 336. Limits: no
   `DOMTokenList.supports`; inline handlers do not introduce element scopes;
   lone-surrogate selector escape cases still map to U+FFFD.
+- Form owner association (slice 35, `engine/dom/form_owner.blood`,
+  `dom_bridge_form.blood`, `dom_bridge_form_tests.blood`,
+  `dom_bridge_html.blood`, `dom_idl.blood`): `Document.form_owner`
+  resolves parser association, `form` content attribute first-ID match
+  in the same document tree (non-form first match returns null), then
+  nearest ancestor form; parser association table lives in the arena
+  document and is populated by `builder.blood` for table-mode forms
+  (inserted and popped, pointer kept until `</form>`) and
+  form-associated elements. Removal/re-parenting clears associations
+  crossing the removed subtree; `moveBefore` preserves them only when
+  element and form move in the same subtree. `form` IDL attribute is on
+  `HTMLButtonElement`/`HTMLFieldSetElement`/`HTMLImageElement`/
+  `HTMLInputElement`/`HTMLObjectElement`/`HTMLOutputElement`/
+  `HTMLSelectElement`/`HTMLTextAreaElement`; `HTMLFormElement` named
+  getter returns the first associated listed/img element matching name
+  or id (`dom_legacy_read_chain` replaces the Object property-read line
+  in vm.blood so the oversized file does not grow). Upstream `dom/nodes`
+  baseline 2828 PASS, 202 FAIL, 715 TIMEOUT, floor 2828; total tests
+  338. Limits: no shadow trees (8 shadow-root tests in the two moveBefore
+  form files still fail), no `form.elements`/named collection methods,
+  no reset hook on `form` attribute mutation.
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer

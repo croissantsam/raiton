@@ -13,8 +13,10 @@ testharness/idlharness subset runner (13 local fixture tests pass across
 DOM/IDL; 7 idlharness interface checks), slice 7 adds the inline
 `on*` event handler attributes to the DOM IDL subset, slice 10 adds
 `getElementsByClassName` on Element/Document, and slice 12 adds
-`createElementNS`/`getElementsByTagNameNS`/`namespaceURI`, and slice 34 adds
-`DOMTokenList` with Element `classList`; upstream WPT
+`createElementNS`/`getElementsByTagNameNS`/`namespaceURI`, slice 34 adds
+`DOMTokenList` with Element `classList`, and slice 35 adds the `form`
+attribute on form-associated HTML element interfaces plus
+`HTMLImageElement.name`; upstream WPT
 `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,

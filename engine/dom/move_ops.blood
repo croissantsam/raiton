@@ -130,7 +130,12 @@ pub fn Document.move_before(mut d: Document, node: u64, parent: u64, child: Opti
         }
         Option.None => {}
     }
-    tree_insert_validated(mut d, node, parent, reference)?
+    let prev_suppress = d.form_reset_suppressed
+    d.form_reset_suppressed = true
+    let r: Result<(), DomError> = try tree_insert_validated(mut d, node, parent, reference)
+    d.form_reset_suppressed = prev_suppress
+    r?
+    d.reset_form_owners_on_move(node)
 }
 
 test "move_before validates roots, node kinds and document rules" {

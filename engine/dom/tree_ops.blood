@@ -478,6 +478,7 @@ pub fn Document.replace_child(mut d: Document, parent: u64, node: u64, child: u6
     if child_attached {
         removed.push(child)
         tree_detach_silent(mut d, parent, child)
+        d.reset_form_owners_on_remove(child)
     }
     let idx: u64 = match reference {
         Option.Some(r) => {
@@ -555,6 +556,7 @@ pub fn Document.replace_all(mut d: Document, parent: u64, node: Option<u64>) -> 
         }
         if still_child {
             tree_detach_silent(mut d, parent, old_kids[i])
+            d.reset_form_owners_on_remove(old_kids[i])
         }
         i = i + 1
     }
