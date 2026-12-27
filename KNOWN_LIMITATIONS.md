@@ -690,6 +690,13 @@ Missing, documented simplifications:
   tests 372. Limits: pre-remove steps cover only moveBefore/removeChild,
   detach leaves the iterator registered, and other tree mutations do not
   run iterator pre-remove steps.
+  M4d slice 50 adds minimal `window.open()` in
+  `dom_bridge_window_open.blood`: each call returns a popup window with a
+  blank HTMLDocument in the same DOM arena, so adoption into
+  `popup.document.body` works. Baseline 2994 PASS, 36 FAIL, 715 TIMEOUT,
+  floor 2994; total tests 374. Limits: URL, target, and features are
+  ignored; no opener, no close(), no navigation, and popup windows share
+  the top-level JS global as prototype.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

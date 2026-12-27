@@ -1804,6 +1804,13 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   `dom/nodes` baseline 2993 PASS, 37 FAIL, 715 TIMEOUT, floor 2993; total
   tests 372. Limits: pre-remove only for moveBefore/removeChild, detach is
   a no-op and leaves registration, no NodeIterator on other DOM mutations.
+- window.open (slice 50, new `dom_bridge_window_open.blood`,
+  `dom_bridge_s50_tests.blood`): global `open()` and `Window.open()` return a
+  popup window with a blank HTMLDocument (`html`/`head`/`body`) in the same
+  DOM arena; moving nodes into `popup.document.body` adopts them. Upstream
+  `dom/nodes` baseline 2994 PASS, 36 FAIL, 715 TIMEOUT, floor 2994; total
+  tests 374. Limits: URL/target/features ignored, no opener, no close(),
+  popup windows inherit the top-level JS global.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

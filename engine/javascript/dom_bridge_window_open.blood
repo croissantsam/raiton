@@ -1,0 +1,33 @@
+namespace raiton.javascript
+
+// DOM bridge: minimal window.open() popup documents (M4d slice 50).
+// Each popup gets a fresh HTML document with html/head/body in the same DOM
+// arena, so moving nodes into popup.document adopts them normally.
+
+priv fn dom_popup_create_document(mut vm: Vm) -> Value fails { JsError } {
+    let doc_id = dom_op_create_html_doc(mut vm)?
+    let html = dom_op_create_element_for(mut vm, doc_id, "html")?
+    let head = dom_op_create_element_for(mut vm, doc_id, "head")?
+    let body = dom_op_create_element_for(mut vm, doc_id, "body")?
+    dom_op_append_raw(mut vm, doc_id, html)?
+    dom_op_append_raw(mut vm, html, head)?
+    dom_op_append_raw(mut vm, html, body)?
+    let doc = dom_wrap_node(mut vm, doc_id)?
+    vm_define_hidden_prop(mut vm, doc, "__raiton_browsing_doc", Value.Boolean(true))?
+    let win = dom_make_window_obj(mut vm, doc)?
+    vm_define_hidden_prop(mut vm, doc, "__raiton_window", win)?
+    win
+}
+
+priv fn dom_window_open_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let _ = args
+    dom_popup_create_document(mut vm)?
+}
+
+priv fn dom_init_window_open_globals(mut vm: Vm) -> () fails { JsError } {
+    let idx = dom_add_member(mut vm, "Window", "open")
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, f, "length", Value.Number(0.0))?
+    vm_define_hidden_prop(mut vm, vm.global, "open", f)?
+    ()
+}

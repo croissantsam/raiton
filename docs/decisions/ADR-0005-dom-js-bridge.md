@@ -681,6 +681,10 @@ circularly.
     baseline 2993 PASS, 37 FAIL, 715 TIMEOUT (floor 2993), total tests 372.
     Limits: pre-remove only for moveBefore/removeChild, detach no-op, no
     iterator adjustments for other mutations.
+    Slice 50 adds minimal `window.open()` popup windows with blank
+    HTMLDocuments in the same DOM arena, enabling cross-document adoption.
+    Baseline 2994 PASS, 36 FAIL, 715 TIMEOUT (floor 2994), total tests 374.
+    Limits: URL/target/features ignored, no opener/close/navigation.
 
 ## Consequences
 

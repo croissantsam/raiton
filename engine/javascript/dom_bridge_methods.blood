@@ -172,6 +172,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         if name == "getComputedStyle" {
             return dom_get_computed_style_method(mut vm, args)?
         }
+        if name == "open" {
+            return dom_window_open_method(mut vm, args)?
+        }
     }
     match dom_table_method_call(mut vm, iface, name, this_val, args)? {
         Option.Some(v) => return v,

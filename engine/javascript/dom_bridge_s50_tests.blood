@@ -1,0 +1,16 @@
+namespace raiton.javascript
+
+// M4d slice 50 inline tests: minimal window.open() popup documents and
+// cross-document adoption into a popup body.
+
+test "dom bridge window open popup document adoption" {
+    let js = "let out = []; let d1 = document.getElementById('d1'); let d2 = document.getElementById('d2'); d1.appendChild(document.createElement('iframe')); d2.remove(); let popup = window.open(); out.push(popup !== window); out.push(popup.document !== document); out.push(popup.document.documentElement.tagName); out.push(popup.document.body !== null); out.push(d1.ownerDocument === document); let mainBody = document.body; let adopted = popup.document.body.appendChild(mainBody); out.push(adopted === mainBody); out.push(d1.ownerDocument === popup.document); let popup2 = window.open(); out.push(popup2 !== popup); out.push(popup2.document !== popup.document); out.push(popup2.document.body.childNodes.length); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body><div id=\"d1\"></div><div id=\"d2\"></div></body></html>", js)?
+    assert r == "true|true|HTML|true|true|true|true|true|true|0"
+}
+
+test "dom bridge window open popup defaults and repeated document" {
+    let js = "let out = []; let w = open(); out.push(typeof w); out.push(w.document === w.document); out.push(w.window === w); out.push(w.self === w); out.push(w.document.defaultView === null); let el = w.document.createElement('p'); w.document.body.appendChild(el); out.push(el.ownerDocument === w.document); out.push(w.length); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "object|true|true|true|true|true|0"
+}
