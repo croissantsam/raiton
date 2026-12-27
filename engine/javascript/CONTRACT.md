@@ -1760,6 +1760,17 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   715 TIMEOUT, floor 2978; total tests 363. Limits: CSS rule list is
   count-only, external stylesheet loading is data: only, default-style
   state is global, media is minimal, script execution remains shared-realm.
+- Minimal focus state and removal behavior (slice 46, new
+  `dom_bridge_focus.blood`, `dom_bridge_s46_tests.blood`):
+  `HTMLElement.focus()`/`blur()` and `Document.activeElement` track the
+  focused connected element on the document wrapper (fallback `body` or
+  null). focus() on a disconnected element is ignored; removal or
+  moveBefore does not fire blur/focusout/focus, and focus()/blur() dispatch
+  no focus events. Upstream `dom/nodes` baseline 2982 PASS, 48 FAIL, 715
+  TIMEOUT, floor 2982; total tests 365. Limits: no focus events or
+  focus-visible/focus-within state, no disabled-fieldset focusability
+  rules, focus is not copied on document clone, shadow-root activeElement
+  stays null.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

@@ -1,0 +1,60 @@
+namespace raiton.javascript
+
+// DOM bridge: minimal focus state (M4d slice 46).
+// HTMLElement.focus()/blur() update document.activeElement for connected
+// elements. No focus/blur/focusin/focusout events are dispatched, and DOM
+// removal or moveBefore does not fire blur/focusout/focus events.
+
+priv const FOCUS_KEY: str = "__raiton_focused_element"
+
+priv fn dom_focus_document_wrapper(mut vm: Vm, node: u64) -> Value fails { JsError } {
+    let doc = dom_node_document_id(mut vm, node)
+    dom_wrap_node(mut vm, doc)?
+}
+
+priv fn dom_focus_method(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+    let doc = dom_node_document_id(mut vm, id)
+    let wrapper = dom_focus_document_wrapper(mut vm, id)?
+    if name == "focus" {
+        let connected = dom_shadow_including_root_id(mut vm, id) == doc
+        if connected {
+            vm_hidden_set(mut vm, wrapper, FOCUS_KEY, Value.Number(id.to_f64()))?
+        }
+        return Value.Undefined
+    }
+    // blur: clear only when this element is the stored focused element.
+    let current = dom_hidden_or(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
+    let same = match current {
+        Value.Number(n) => n.to_u64() == id,
+        _ => false,
+    }
+    if same {
+        vm_hidden_set(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
+    }
+    Value.Undefined
+}
+
+priv fn dom_focus_active_element(mut vm: Vm, doc: u64) -> Value fails { JsError } {
+    let wrapper = dom_wrap_node(mut vm, doc)?
+    let stored = dom_hidden_or(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
+    let focused = match stored {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+    if focused != 0 && dom_node_kind_of(mut vm, focused) == "element" {
+        if dom_shadow_including_root_id(mut vm, focused) == doc {
+            return dom_wrap_node(mut vm, focused)?
+        }
+        // A removed focused element loses focus without firing events.
+        vm_hidden_set(mut vm, wrapper, FOCUS_KEY, Value.Number(0.0))?
+    }
+    match dom_document_element_of_id(mut vm, doc) {
+        Option.Some(html) => match dom_element_child_by_tag(mut vm, html, "body") {
+            Option.Some(body) => return dom_wrap_node(mut vm, body)?,
+            Option.None => return Value.Null,
+        },
+        Option.None => Value.Null,
+    }
+}

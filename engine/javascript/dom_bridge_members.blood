@@ -179,6 +179,10 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     }
     let id = dom_require_this_node(mut vm, this_val)?
     let kind = dom_node_kind_of(mut vm, id)
+    if (iface == "Document" || iface == "HTMLDocument") && name == "activeElement" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        return dom_focus_active_element(mut vm, id)?
+    }
     if name == "implementation" {
         dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
         return dom_implementation_object(mut vm, this_val, id)?

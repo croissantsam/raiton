@@ -135,6 +135,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         Option.Some(v) => return v,
         Option.None => {}
     }
+    if iface == "HTMLElement" && (name == "focus" || name == "blur") {
+        return dom_focus_method(mut vm, name, this_val)?
+    }
     if iface == "TreeWalker" {
         return dom_tw_method_call(mut vm, name, this_val, args)?
     }

@@ -651,6 +651,15 @@ Missing, documented simplifications:
   data: only, default-style preferred title state is a single global value,
   media support is minimal, and script execution remains shared-realm and
   bridge-insertion-only.
+  M4d slice 46 adds minimal focus state in `dom_bridge_focus.blood`:
+  `HTMLElement.focus()`/`blur()` and `Document.activeElement` track the
+  focused connected element per document wrapper (fallback body/null).
+  DOM removal and `moveBefore` re-parenting do not fire blur/focusout/focus
+  events, and focus()/blur() dispatch no focus events. Interfaces remain
+  110; upstream `dom/nodes` baseline 2982 PASS, 48 FAIL, 715 TIMEOUT, floor
+  2982; total tests 365. Limits: no focus event dispatch, disabled-fieldset
+  focusability, focus-visible/focus-within state, focus copy on document
+  clone, or shadow-root activeElement tracking.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

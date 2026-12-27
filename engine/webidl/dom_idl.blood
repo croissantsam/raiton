@@ -549,6 +549,8 @@ interface HTMLElement : Element {
   attribute DOMString lang;
   attribute DOMString dir;
   attribute boolean hidden;
+  undefined focus();
+  undefined blur();
 };
 
 interface HTMLUnknownElement : HTMLElement {
@@ -734,6 +736,7 @@ interface Document : Node {
   readonly attribute DOMString contentType;
   readonly attribute DOMString title;
   readonly attribute any location;
+  readonly attribute Element? activeElement;
   readonly attribute DocumentType? doctype;
   readonly attribute Element? documentElement;
   readonly attribute Element? head;

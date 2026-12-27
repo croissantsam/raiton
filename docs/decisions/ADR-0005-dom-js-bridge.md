@@ -651,6 +651,14 @@ circularly.
     52 FAIL, 715 TIMEOUT (floor 2978), total tests 363. Limits: CSS rule list
     is count-only, external CSS loading is data: only, default-style state is
     global, media is minimal, and script execution remains shared-realm.
+    Slice 46 adds minimal focus state (`dom_bridge_focus.blood`):
+    `HTMLElement.focus()`/`blur()` and `Document.activeElement` track the
+    connected focused element on the document wrapper, with body/null
+    fallback. Removal and moveBefore fire no blur/focusout/focus events, and
+    focus()/blur() dispatch no events. Interfaces remain 110; baseline 2982
+    PASS, 48 FAIL, 715 TIMEOUT (floor 2982), total tests 365. Limits: no
+    focus events, disabled-fieldset focusability, shadow-root activeElement,
+    or focus copy on document clone.
 
 ## Consequences
 
