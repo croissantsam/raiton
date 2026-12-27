@@ -38,6 +38,13 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   @media parenthesized conditions treated as true; @supports
   treated as true; @layer ordering ignored; relative font-size/%
   units not resolved (specified values are computed values here).
+- Stylesheet discovery: `document_stylesheets(doc, medium)` collects
+  inline `<style>` text and stylesheet `<link>` hrefs;
+  `document_stylesheets_with_preferred(doc, medium, preferred)`
+  (`default_stylesheets.blood`) additionally filters
+  `rel="alternate stylesheet"` links to those whose `title` equals a
+  non-empty preferred style sheet set title. External targets are
+  returned as hrefs for the caller.
 - Required tests: specificity/order/importance battles, keyword
   resolution, inheritance, UA defaults, custom property storage,
   media filtering, nesting, full-set coverage, seeded property

@@ -640,6 +640,17 @@ circularly.
     realms, top-level window frame indexing is absent, external script
     loading/navigation/error reporting are absent, and only bridge DOM
     insertions execute scripts.
+    Slice 45 adds script preparation when children are inserted into a
+    connected unstarted script (direct text children, outer before inner),
+    `HTMLStyleElement.sheet.cssRules.length`, default-style meta
+    post-connection selecting titled alternate stylesheets (data: CSS parsed
+    for getComputedStyle via `engine/style/default_stylesheets.blood`), and
+    empty `<source>` insertion setting `HTMLMediaElement.networkState`.
+    `HTMLMediaElement`, `HTMLMetaElement.httpEquiv`/`content`, and
+    `HTMLStyleElement.sheet` are added (110 interfaces); baseline 2978 PASS,
+    52 FAIL, 715 TIMEOUT (floor 2978), total tests 363. Limits: CSS rule list
+    is count-only, external CSS loading is data: only, default-style state is
+    global, media is minimal, and script execution remains shared-realm.
 
 ## Consequences
 

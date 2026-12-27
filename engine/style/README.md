@@ -11,6 +11,9 @@ fallbacks and cycle detection, `all` shorthand expansion for
 CSS-wide keywords, custom properties (stored + inherited),
 @media medium filtering, CSS nesting
 flattened via :is(parent) substitution, and a built-in UA stylesheet.
+Slice 45 adds `default_stylesheets.blood` with
+`document_stylesheets_with_preferred`, which activates titled alternate
+stylesheet links for a preferred style sheet set title.
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in `style.blood`
 (cascade battles, importance tiers, keywords, custom properties,

@@ -1747,6 +1747,19 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   separate realms), top-level window frame indexing is not populated,
   external scripts/navigation/script error reporting are absent, and only
   bridge DOM insertions execute scripts.
+- Script child-change preparation and style/source post-connection (slice
+  45, new `dom_bridge_s45_tests.blood`): inserting children into a connected
+  unstarted script prepares it (direct text children only; outer before
+  nested inner scripts), `HTMLStyleElement.sheet.cssRules.length` reports
+  parsed rule count, `<meta http-equiv=default-style>` post-connection
+  selects a titled alternate stylesheet (data: CSS parsed for
+  getComputedStyle), and empty `<source>` insertion sets minimal
+  `HTMLMediaElement.networkState`. `HTMLMediaElement`,
+  `HTMLMetaElement.httpEquiv`/`content`, and `HTMLStyleElement.sheet` are
+  added (110 interfaces). Upstream `dom/nodes` baseline 2978 PASS, 52 FAIL,
+  715 TIMEOUT, floor 2978; total tests 363. Limits: CSS rule list is
+  count-only, external stylesheet loading is data: only, default-style
+  state is global, media is minimal, script execution remains shared-realm.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

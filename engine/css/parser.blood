@@ -715,6 +715,10 @@ pub fn serialize_rule(r: Rule) -> str {
     }
 }
 
+pub fn stylesheet_rule_count(sheet: Stylesheet) -> u64 {
+    sheet.rules.len()
+}
+
 pub fn serialize_stylesheet(sheet: Stylesheet) -> str {
     let out = std.bytes.Bytes.new()
     let i = 0
@@ -733,6 +737,7 @@ pub fn serialize_stylesheet(sheet: Stylesheet) -> str {
 test "stylesheet at-rule and qualified rule" {
     let sheet = parse_stylesheet("@media screen { a:hover { color: #f00; margin: 0 auto } } p { display: none }")?
     assert sheet.rules.len() == 2
+    assert stylesheet_rule_count(sheet) == 2
     match sheet.rules[0].clone() {
         Rule.At { name, block, .. } => {
             assert name == "media"

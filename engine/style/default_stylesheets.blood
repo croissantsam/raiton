@@ -1,0 +1,112 @@
+namespace raiton.style
+
+// Alternate stylesheet collection for a preferred style sheet set title
+// (HTML default-style meta post-connection behavior, slice 45).
+
+priv fn ds_lower(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn ds_media_ok(doc: raiton.dom.Document, el: u64, medium: str) -> bool {
+    match doc.get_attribute(el, "media") {
+        Option.None => true,
+        Option.Some(m) => {
+            let low = ds_lower(m)
+            low == "" || low == "all" || low == medium
+        }
+    }
+}
+
+// Same collection as document_stylesheets, except an alternate stylesheet
+// link is included only when its title matches `preferred` (a non-empty
+// preferred style sheet set title).
+pub fn document_stylesheets_with_preferred(doc: raiton.dom.Document, medium: str, preferred: str) -> Vec<SheetSource> {
+    let out = Vec.new<SheetSource>()
+    let order = doc.preorder(doc.root())
+    let i = 0
+    while i < order.len() {
+        let el = order[i]
+        if doc.is_element(el) {
+            match doc.tag_name(el) {
+                Option.Some(tag) => {
+                    if tag == "style" && ds_media_ok(doc, el, medium) {
+                        let text = doc.text_content(el)
+                        if text != "" {
+                            out.push(SheetSource.Inline(text))
+                        }
+                    } else if tag == "link" {
+                        let has_stylesheet = false
+                        let has_alternate = false
+                        match doc.get_attribute(el, "rel") {
+                            Option.Some(rel) => {
+                                let low = ds_lower(rel)
+                                let parts = low.split(" ")
+                                let pi = 0
+                                while pi < parts.len() {
+                                    if parts[pi] == "stylesheet" {
+                                        has_stylesheet = true
+                                    }
+                                    if parts[pi] == "alternate" {
+                                        has_alternate = true
+                                    }
+                                    pi = pi + 1
+                                }
+                            }
+                            Option.None => {}
+                        }
+                        if has_stylesheet {
+                            let include = if has_alternate {
+                                preferred != "" && match doc.get_attribute(el, "title") {
+                                    Option.Some(t) => t == preferred,
+                                    Option.None => false,
+                                }
+                            } else {
+                                true
+                            }
+                            if include && ds_media_ok(doc, el, medium) {
+                                match doc.get_attribute(el, "href") {
+                                    Option.Some(href) => {
+                                        if href != "" {
+                                            out.push(SheetSource.External(href))
+                                        }
+                                    }
+                                    Option.None => {}
+                                }
+                            }
+                        }
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+test "document stylesheets include alternate links only for matching preferred title" {
+    let d = raiton.dom.parse_document("<html><head><link rel=stylesheet href=base.css><link rel=\"alternate stylesheet\" title=alt href=alt.css></head><body></body></html>")?
+    let none = document_stylesheets_with_preferred(d, "screen", "")
+    assert none.len() == 1
+    let alt = document_stylesheets_with_preferred(d, "screen", "alt")
+    assert alt.len() == 2
+    match alt[1].clone() {
+        SheetSource.External(h) => assert h == "alt.css",
+        _ => assert false,
+    }
+}

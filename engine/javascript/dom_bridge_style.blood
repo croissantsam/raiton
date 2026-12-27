@@ -596,6 +596,96 @@ priv fn dom_css_style_method_call(mut vm: Vm, name: str, this_val: Value, args: 
     fail .Unsupported { feature: "cssstyledeclaration method" }
 }
 
+priv fn dom_css_sheet_count(mut vm: Vm, id: u64) -> u64 {
+    let text = dom_direct_text_content_of(mut vm, id)
+    let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+    match parsed {
+        Option.Some(sheet) => raiton.css.stylesheet_rule_count(sheet),
+        Option.None => 0,
+    }
+}
+
+priv fn dom_style_sheet_object(mut vm: Vm, this_val: Value, id: u64) -> Value fails { JsError } {
+    if !(dom_iframe_connected(mut vm, id)?) {
+        return Value.Null
+    }
+    let sheet = if vm.rt.has_own_property(this_val, "__raiton_style_sheet")? {
+        vm.rt.get_property(this_val, "__raiton_style_sheet")?
+    } else {
+        let s = vm.rt.alloc_object()?
+        vm.rt.set_prototype(s, vm.object_proto)?
+        let rules = vm.rt.alloc_object()?
+        vm.rt.set_prototype(rules, vm.object_proto)?
+        vm_define_hidden_prop(mut vm, s, "cssRules", rules)?
+        vm_define_hidden_prop(mut vm, this_val, "__raiton_style_sheet", s)?
+        s
+    }
+    let rules = vm.rt.get_property(sheet, "cssRules")?
+    let count = dom_css_sheet_count(mut vm, id)
+    vm_define_hidden_prop(mut vm, rules, "length", Value.Number(count.to_f64()))?
+    sheet
+}
+
+priv fn dom_data_hex_val(b: u8) -> u64 {
+    if b >= 48 && b <= 57 { return (b - 48).to_u64() }
+    if b >= 65 && b <= 70 { return (b - 55).to_u64() }
+    if b >= 97 && b <= 102 { return (b - 87).to_u64() }
+    99
+}
+
+priv fn dom_percent_decode(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == 37 && i + 2 < bs.len() {
+            let hi = dom_data_hex_val(bs[i + 1])
+            let lo = dom_data_hex_val(bs[i + 2])
+            if hi < 16 && lo < 16 {
+                out.push_byte((hi * 16 + lo).to_u8())
+                i = i + 3
+            } else {
+                out.push_byte(bs[i])
+                i = i + 1
+            }
+        } else {
+            out.push_byte(bs[i])
+            i = i + 1
+        }
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_data_css_text(href: str) -> Option<str> {
+    if !href.starts_with("data:") {
+        return Option.None
+    }
+    let bs = std.bytes.of_str(href)
+    let comma: Option<u64> = Option.None
+    let i: u64 = 5
+    while i < bs.len() {
+        if bs[i] == 44 {
+            comma = Option.Some(i)
+            break
+        }
+        i = i + 1
+    }
+    let pos = match comma {
+        Option.Some(c) => c,
+        Option.None => return Option.None,
+    }
+    let header = dom_str_slice(href, 5, pos)
+    let low = dom_style_lower(header)
+    if !low.contains("text/css") {
+        return Option.None
+    }
+    let body = dom_str_slice(href, pos + 1, href.len())
+    Option.Some(dom_percent_decode(body))
+}
+
 priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     dom_require_argc(mut vm, args, 1)?
     let v = dom_arg(args, 0)
@@ -610,9 +700,15 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
         let ex = dom_type_error(mut vm, "Argument 1 is not an Element.")?
         fail .Thrown { value: ex }
     }
+    let pref_val = dom_hidden_or(mut vm, vm.global, "__raiton_default_style_title", Value.Undefined)?
+    let preferred = match pref_val {
+        Value.Undefined => "",
+        Value.Null => "",
+        _ => vm_to_key(vm, pref_val)?,
+    }
     let pairs = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
-            let sources = raiton.style.document_stylesheets(d, "screen")
+            let sources = raiton.style.document_stylesheets_with_preferred(d, "screen", preferred)
             let sheets = Vec.new<raiton.css.Stylesheet>()
             let si: u64 = 0
             while si < sources.len() {
@@ -624,7 +720,18 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                             Option.None => {}
                         }
                     }
-                    raiton.style.SheetSource.External(_href) => {}
+                    raiton.style.SheetSource.External(href) => {
+                        match dom_data_css_text(href) {
+                            Option.Some(text) => {
+                                let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                                match parsed {
+                                    Option.Some(sheet) => sheets.push(sheet),
+                                    Option.None => {}
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
                 }
                 si = si + 1
             }

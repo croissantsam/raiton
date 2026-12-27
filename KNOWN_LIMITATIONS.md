@@ -639,6 +639,18 @@ Missing, documented simplifications:
   indexing is not populated, external scripts/navigation/script error
   reporting are absent, and only scripts inserted through DOM bridge
   mutations execute.
+  M4d slice 45 adds script preparation on child insertion (outer before
+  nested scripts, direct text children only), style sheet rule counts
+  (`CSSStyleSheet.cssRules.length` from direct style text), alternate
+  stylesheet selection via `<meta http-equiv=default-style>` post-connection
+  (data: CSS loaded for computed style), and minimal media `<source>`
+  insertion setting `HTMLMediaElement.networkState` to `NETWORK_NO_SOURCE`.
+  Interfaces 110; upstream `dom/nodes` baseline 2978 PASS, 52 FAIL, 715
+  TIMEOUT, floor 2978; total tests 363. Limits: CSS rule list has only
+  `length` (no rule objects or CSSOM mutation), external CSS loading is
+  data: only, default-style preferred title state is a single global value,
+  media support is minimal, and script execution remains shared-realm and
+  bridge-insertion-only.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

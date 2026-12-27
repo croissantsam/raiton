@@ -1,6 +1,7 @@
 # Testing — raiton.style
 
 Inline tests in `style.blood`: cascade specificity/inheritance,
+(and `default_stylesheets.blood`: alternate stylesheet preferred-title filtering),
 !important tiers vs inline, source-order ties, unset/initial/revert,
 custom properties + unsubstituted var(), @media medium filtering,
 invalid-rule dropping, nested-rule flattening, and full supported

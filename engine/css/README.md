@@ -7,7 +7,8 @@ Status: Implemented (tokenizer + parser subset). Tokenizer covers all
 spec token types including unicode-range (behind the descriptor-only
 flag). Parser implements the unified consume-block-contents model
 (§5.5.5) with declarations, nested rules, and at-rules. Serialization
-is a documented subset (see CONTRACT.md).
+is a documented subset (see CONTRACT.md). Slice 45 adds
+`stylesheet_rule_count` for rule-list consumers.
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline `test` blocks in
 `tokenizer.blood` / `parser.blood` (spec-derived cases), plus

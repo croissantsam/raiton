@@ -30,7 +30,10 @@ HTMLBodyElement proxied handler names (107 interfaces), and slice 40 adds
 `Document.getElementsByName`, HTMLSelectElement `options`/`length`/
 `selectedIndex`, and HTMLOptionElement `selected`/`label` (109 interfaces);
 slice 44 adds `HTMLFrameElement.contentWindow` and `HTMLScriptElement`
-`text`/`type` attributes (109 interfaces); upstream WPT `webidl/` +
+`text`/`type` attributes (109 interfaces); slice 45 adds `HTMLMediaElement`
+with network constants and `networkState` (with `HTMLAudioElement` and
+`HTMLVideoElement` inheriting it), `HTMLMetaElement.httpEquiv`/`content`,
+and `HTMLStyleElement.sheet` (110 interfaces); upstream WPT `webidl/` +
 `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,

@@ -7,6 +7,7 @@ Spec: CSS Syntax Module Level 3 (§3 preprocessing, §4 tokenization,
 - Inputs: stylesheet/declaration/component-value `str` (bounded by
   `tokenize_limited`/`parse_stylesheet_limited`, default 16 MiB).
 - Outputs: `Vec<Token>` ending in `Eof`; `Stylesheet { rules }` with
+  `stylesheet_rule_count(sheet) -> u64` returning the top-level rule count;
   `Rule::Qualified` (prelude/declarations/children),
   `Rule::At` (name/prelude/block items), `Rule::NestedDeclarations`;
   `Declaration { name, value, important }` values are component-value

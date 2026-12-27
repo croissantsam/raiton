@@ -576,7 +576,14 @@ interface HTMLAnchorElement : HTMLElement {
   attribute DOMString hash;
 };
 interface HTMLAreaElement : HTMLElement {};
-interface HTMLAudioElement : HTMLElement {};
+interface HTMLMediaElement : HTMLElement {
+  const unsigned short NETWORK_EMPTY = 0;
+  const unsigned short NETWORK_IDLE = 1;
+  const unsigned short NETWORK_LOADING = 2;
+  const unsigned short NETWORK_NO_SOURCE = 3;
+  readonly attribute unsigned short networkState;
+};
+interface HTMLAudioElement : HTMLMediaElement {};
 interface HTMLBaseElement : HTMLElement {};
 interface HTMLBodyElement : HTMLElement {
   attribute any onafterprint;
@@ -645,7 +652,10 @@ interface HTMLLegendElement : HTMLElement {};
 interface HTMLLIElement : HTMLElement {};
 interface HTMLLinkElement : HTMLElement {};
 interface HTMLMapElement : HTMLElement {};
-interface HTMLMetaElement : HTMLElement {};
+interface HTMLMetaElement : HTMLElement {
+  attribute DOMString httpEquiv;
+  attribute DOMString content;
+};
 interface HTMLMeterElement : HTMLElement {};
 interface HTMLModElement : HTMLElement {};
 interface HTMLObjectElement : HTMLElement {
@@ -684,7 +694,9 @@ interface HTMLSlotElement : HTMLElement {
 };
 interface HTMLSourceElement : HTMLElement {};
 interface HTMLSpanElement : HTMLElement {};
-interface HTMLStyleElement : HTMLElement {};
+interface HTMLStyleElement : HTMLElement {
+  readonly attribute any sheet;
+};
 interface HTMLTableCaptionElement : HTMLElement {};
 interface HTMLTableCellElement : HTMLElement {};
 interface HTMLTableColElement : HTMLElement {};
@@ -709,7 +721,7 @@ interface HTMLTimeElement : HTMLElement {};
 interface HTMLTitleElement : HTMLElement {};
 interface HTMLTrackElement : HTMLElement {};
 interface HTMLUListElement : HTMLElement {};
-interface HTMLVideoElement : HTMLElement {};
+interface HTMLVideoElement : HTMLMediaElement {};
 
 interface Document : Node {
   constructor();
@@ -854,12 +866,12 @@ interface DOMParser {
 
 test "dom idl subset generates binding table" {
     let t = generate(DOM_IDL)?
-    assert t.interface_count() == 109
+    assert t.interface_count() == 110
     assert t.callback_count() == 2
     assert t.dictionary_count() == 16
     let names = t.interface_names()
     assert names[0] == "Event"
-    assert names.len() == 109
+    assert names.len() == 110
     assert names.contains("MouseEvent")
     assert names.contains("CustomEvent")
     assert names.contains("DOMParser")

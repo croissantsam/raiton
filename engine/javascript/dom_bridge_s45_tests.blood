@@ -1,0 +1,16 @@
+namespace raiton.javascript
+
+// M4d slice 45 inline tests: script preparation on child changes, style sheet
+// rules, default-style meta post-connection, and media source networkState.
+
+test "dom bridge script child preparation and style sheet rules" {
+    let js = "let out = []; document.body.innerHTML = '<script id=\"s1\"></script><style id=\"st\"></style>'; let s = document.getElementById('s1'); s.appendChild(document.createTextNode('window.ran = 1')); out.push(window.ran); s.appendChild(document.createTextNode('window.ran = 2')); out.push(window.ran); let st = document.getElementById('st'); let sc = document.createElement('script'); sc.textContent = 'window.rules = document.getElementById(\"st\").sheet.cssRules.length'; let frag = document.createDocumentFragment(); frag.append(document.createTextNode('p{}'), sc, document.createTextNode('a{}')); st.appendChild(frag); out.push(window.rules); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "1|1|2"
+}
+
+test "dom bridge default style meta and media source network state" {
+    let js = "let out = []; let link = document.createElement('link'); link.setAttribute('rel', 'alternate stylesheet'); link.setAttribute('title', 'alt'); link.setAttribute('href', 'data:text/css,%23d{display:none}'); let d = document.createElement('div'); d.id = 'd'; d.textContent = 'x'; document.body.append(link, d); out.push(getComputedStyle(d).display); let pre = document.createElement('script'); pre.textContent = 'window.preDisplay = getComputedStyle(document.getElementById(\"d\")).display'; let meta = document.createElement('meta'); meta.httpEquiv = 'default-style'; meta.content = 'alt'; let post = document.createElement('script'); post.textContent = 'window.postDisplay = getComputedStyle(document.getElementById(\"d\")).display'; let frag = document.createDocumentFragment(); frag.append(pre, meta, post); document.body.appendChild(frag); out.push(window.preDisplay); out.push(window.postDisplay); let v = document.createElement('video'); v.id = 'v'; document.body.appendChild(v); let source = document.createElement('source'); let srcScript = document.createElement('script'); srcScript.textContent = 'window.mediaState = document.getElementById(\"v\").networkState'; let sf = document.createDocumentFragment(); sf.append(srcScript, source); v.appendChild(sf); out.push(HTMLMediaElement.NETWORK_NO_SOURCE); out.push(window.mediaState); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "block|block|none|3|3"
+}

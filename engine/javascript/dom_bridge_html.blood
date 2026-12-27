@@ -364,6 +364,29 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
+    if iface == "HTMLStyleElement" {
+        if name == "sheet" {
+            return Option.Some(dom_style_sheet_object(mut vm, this_val, id)?)
+        }
+        return Option.None
+    }
+    if iface == "HTMLMetaElement" {
+        if name == "httpEquiv" {
+            let s = dom_html_attr_string(mut vm, id, "http-equiv")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        if name == "content" {
+            let s = dom_html_attr_string(mut vm, id, "content")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        return Option.None
+    }
+    if iface == "HTMLMediaElement" {
+        if name == "networkState" {
+            return Option.Some(dom_hidden_or(mut vm, this_val, "__raiton_media_network_state", Value.Number(0.0))?)
+        }
+        return Option.None
+    }
     if iface == "HTMLAnchorElement" {
         if name == "target" || name == "download" || name == "ping" || name == "rel" || name == "hreflang" || name == "type" {
             let s = dom_html_attr_string(mut vm, id, name)
@@ -697,6 +720,19 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "required" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
             dom_html_set_bool(mut vm, id, "required", v)?
+            return true
+        }
+        return false
+    }
+    if iface == "HTMLMetaElement" {
+        if name == "httpEquiv" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "http-equiv", s)?
+            return true
+        }
+        if name == "content" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "content", s)?
             return true
         }
         return false
