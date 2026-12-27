@@ -743,6 +743,25 @@ Missing, documented simplifications:
   not loaded, no network iframe navigation, and `load` fires only for
   blob URLs; `revokeObjectURL` only prevents future loads of that URL;
   object URL entries are kept in memory on the global object.
+  M4d slice 55 adds iframe `srcdoc` and `about:blank` loading with the
+  inherited parent base URL (`dom_bridge_frame_load.blood`, new
+  `fallback_base_urls` document table, base URL resolution against the
+  fallback base URL and `data:` base rejection for about:blank/about:srcdoc
+  documents) plus synchronous lowering of `async` arrow functions and
+  `await` (new `Expr.AsyncArrow`/`Expr.AsyncArrowPattern`/`Expr.Await`,
+  `Instr.Await`/`Instr.PromiseResolve`, new
+  `dom_bridge_s55_tests.blood`). `Document-cloneNode-srcdoc-base-url` and
+  `Document-cloneNode-about-base-url-relative` now pass 4/4 each (targeted
+  run); full `dom/nodes` suite rerun: baseline 3032 PASS, 119 FAIL,
+  712 TIMEOUT (floor 3032 — async arrows unblocked 118 more tests, 34
+  of them passing); total tests 398. Limits: `async`/`await` is synchronous only —
+  `await` on a pending Promise throws a TypeError (no suspension), no
+  `async function` declarations/expressions, no async generators or
+  `for await`; throws inside an async arrow propagate synchronously
+  instead of rejecting the returned Promise; `await` is lexed as an
+  operator everywhere; iframe `load`
+  is synchronous and still fires only for `srcdoc`, `about:blank` and blob
+  URLs, with no network navigation.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

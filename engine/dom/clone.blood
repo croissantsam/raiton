@@ -110,6 +110,10 @@ pub fn Document.clone_node(mut d: Document, id: u64, deep: bool) -> u64 fails { 
     let src_base = d.base_url(id)
     d.set_url(new_doc, src_url)
     d.copy_base_url_to(new_doc, src_base)
+    match d.fallback_base_url(id) {
+        Option.Some(fb) => d.set_fallback_base_url(new_doc, fb),
+        Option.None => (),
+    }
     if deep {
         let kids = d.nodes[id].children.clone()
         let i = 0

@@ -1,0 +1,110 @@
+namespace raiton.javascript
+
+// DOM bridge: iframe document loading for srcdoc and about:blank
+// (M4d slice 55). Blob URL loading lives in dom_bridge_blob.blood.
+// Each navigation records a marker on the element wrapper so re-inserting
+// an unchanged iframe does not reload or re-fire load. No network loading.
+
+priv const FRAME_LOADED: str = "__raiton_iframe_loaded"
+
+priv fn dom_frame_owner_base(mut vm: Vm, elem_id: u64) -> str {
+    let owner = dom_node_document_id(mut vm, elem_id)
+    dom_base_url_of(mut vm, owner)
+}
+
+priv fn dom_frame_copy_base(mut vm: Vm, doc_id: u64, base: str) -> () {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            mut_d.set_fallback_base_url(doc_id, base)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+        }
+        Option.None => {}
+    }
+}
+
+priv fn dom_frame_write_doc(mut vm: Vm, doc_id: u64, html: str, url: str, base: Option<str>, ct: str) -> () {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let wr: Result<(), raiton.html.TokenizeError> = try mut_d.write_html(doc_id, html)
+            match wr {
+                Result.Ok(_) => {}
+                Result.Err(_) => {}
+            }
+            mut_d.set_url(doc_id, url)
+            mut_d.set_content_type(doc_id, ct)
+            match base {
+                Option.Some(b) => mut_d.set_fallback_base_url(doc_id, b),
+                Option.None => {}
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+        }
+        Option.None => {}
+    }
+}
+
+priv fn dom_frame_same_mark(mut vm: Vm, ew: Value, mark: str) -> bool fails { JsError } {
+    if !vm.rt.has_own_property(ew, FRAME_LOADED)? {
+        return false
+    }
+    match vm.rt.get_property(ew, FRAME_LOADED)? {
+        Value.String(_) => vm_to_key(vm, vm.rt.get_property(ew, FRAME_LOADED)?)? == mark,
+        _ => false,
+    }
+}
+
+priv fn dom_frame_fire_load(mut vm: Vm, ew: Value, mark: str) -> () fails { JsError } {
+    vm_define_hidden_prop(mut vm, ew, FRAME_LOADED, vm.rt.alloc_string(mark)?)?
+    let ev = dom_event_alloc(mut vm, "Event", "load")?
+    let _ = dom_dispatch_event(mut vm, ew, ev)?
+    ()
+}
+
+// Navigate an iframe/frame element according to its attributes.
+priv fn dom_frame_load(mut vm: Vm, elem_id: u64) -> () fails { JsError } {
+    let ew = dom_wrap_node(mut vm, elem_id)?
+    let srcdoc_opt = dom_get_attribute_of(mut vm, elem_id, "srcdoc")
+    let src_opt = dom_get_attribute_of(mut vm, elem_id, "src")
+    match srcdoc_opt {
+        Option.Some(data) => {
+            let mark = "srcdoc:${data}"
+            if dom_frame_same_mark(mut vm, ew, mark)? {
+                return ()
+            }
+            let doc_w = dom_frame_ensure_doc(mut vm, ew, elem_id)?
+            let doc_id = match dom_node_id(mut vm, doc_w)? {
+                Option.Some(d) => d,
+                Option.None => return (),
+            }
+            let pbase = dom_frame_owner_base(mut vm, elem_id)
+            dom_frame_write_doc(mut vm, doc_id, data, "about:srcdoc", Option.Some(pbase), "text/html")
+            dom_frame_fire_load(mut vm, ew, mark)?
+        }
+        Option.None => {
+            let src = match src_opt {
+                Option.Some(s) => s,
+                Option.None => "",
+            }
+            if src.starts_with("blob:") {
+                dom_blob_load_iframe(mut vm, elem_id)?
+                return ()
+            }
+            if src == "" || src == "about:blank" {
+                let mark = "about:blank"
+                if dom_frame_same_mark(mut vm, ew, mark)? {
+                    return ()
+                }
+                let doc_w = dom_frame_ensure_doc(mut vm, ew, elem_id)?
+                let doc_id = match dom_node_id(mut vm, doc_w)? {
+                    Option.Some(d) => d,
+                    Option.None => return (),
+                }
+                let pbase = dom_frame_owner_base(mut vm, elem_id)
+                dom_frame_copy_base(mut vm, doc_id, pbase)
+                dom_frame_fire_load(mut vm, ew, mark)?
+            }
+        }
+    }
+    ()
+}

@@ -44,6 +44,29 @@ pub fn Document.copied_base_url(d: Document, doc: u64) -> Option<str> {
     Option.None
 }
 
+pub fn Document.fallback_base_url(d: Document, doc: u64) -> Option<str> {
+    let i: u64 = 0
+    while i < d.fallback_base_urls.len() {
+        if d.fallback_base_urls[i].0 == doc {
+            return Option.Some(d.fallback_base_urls[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn Document.set_fallback_base_url(mut d: Document, doc: u64, url: str) {
+    let i: u64 = 0
+    while i < d.fallback_base_urls.len() {
+        if d.fallback_base_urls[i].0 == doc {
+            d.fallback_base_urls[i].1 = url.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.fallback_base_urls.push((doc, url.clone()))
+}
+
 pub fn Document.copy_base_url_to(mut d: Document, doc: u64, url: str) {
     let i: u64 = 0
     while i < d.base_url_copies.len() {
@@ -108,20 +131,31 @@ pub fn Document.base_url(d: Document, id: u64) -> str {
         }
     }
     let doc_url = d.url_of(doc_id)
+    let fallback = match d.fallback_base_url(doc_id) {
+        Option.Some(u) => u,
+        Option.None => doc_url.clone(),
+    }
     match base_element_href(d, doc_id) {
         Option.Some(href) => {
-            match base_resolve_url(doc_url, href) {
-                Option.Some(u) => return u,
-                Option.None => return doc_url,
+            match base_resolve_url(fallback, href) {
+                Option.Some(u) => {
+                    // HTML §4.2.3: about:blank/about:srcdoc documents treat a
+                    // data: base URL as the fallback base URL.
+                    if (doc_url == "about:blank" || doc_url == "about:srcdoc") && u.starts_with("data:") {
+                        return fallback
+                    }
+                    return u
+                }
+                Option.None => return fallback,
             }
-            doc_url
+            fallback
         }
         Option.None => {
             match d.copied_base_url(doc_id) {
                 Option.Some(u) => return u,
-                Option.None => return doc_url,
+                Option.None => return fallback,
             }
-            doc_url
+            fallback
         }
     }
 }

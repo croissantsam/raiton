@@ -98,6 +98,8 @@ pub enum Instr {
     NewSpread,                           // [callee, argsArray] -> [object]
     ForInKeys,                           // [value] -> [array of keys]
     CheckObjectCoercible,                // [value] -> [value]; TypeError on nullish
+    Await,                               // [value] -> [awaited value]
+    PromiseResolve,                      // [value] -> [resolved Promise]
 }
 
 pub struct Chunk {
@@ -1461,6 +1463,9 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
             }
             comp_close_loops_to(mut c, 0)?
             let _ = comp_emit_finalizers(mut c, 0)?
+            if comp_current_kind(c) == "async-arrow" {
+                comp_emit(mut c, Instr.PromiseResolve)?
+            }
             comp_emit(mut c, Instr.Return)?
         }
         Stmt.Break { label } => comp_add_break_jump_labeled(mut c, label)?,
@@ -1729,6 +1734,15 @@ priv fn comp_current_strict(c: Compiler) -> bool {
     }
 }
 
+priv fn comp_current_kind(c: Compiler) -> str {
+    let n = c.builders.len()
+    if n == 0 {
+        ""
+    } else {
+        c.builders[n - 1].kind.clone()
+    }
+}
+
 priv fn comp_has_use_strict(stmts: Vec<Stmt>) -> bool {
     let i: u64 = 0
     while i < stmts.len() {
@@ -1856,6 +1870,77 @@ priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: Arrow
         ArrowBody.Block(stmts) => {
             compile_stmts(mut c, stmts)?
             comp_emit(mut c, Instr.PushUndefined)?
+            comp_emit(mut c, Instr.Return)?
+        }
+    }
+    comp_finish_chunk(mut c)?
+}
+
+priv fn comp_async_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> u64 fails { JsError } {
+    let ps = Vec.new<Param>()
+    for p in params {
+        ps.push(Param { pattern: Pattern.Identifier(p.clone()), rest: false })
+    }
+    comp_async_arrow_chunk_params(mut c, ps, body)?
+}
+
+priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+    let outer_strict = comp_current_strict(c)
+    let raw = Vec.new<str>()
+    let binds = Vec.new<(str, Pattern)>()
+    let rest_name: Option<str> = Option.None
+    let pi: u64 = 0
+    for p in params {
+        if p.rest {
+            match p.pattern.clone() {
+                Pattern.Identifier(n) => rest_name = Option.Some(n.clone()),
+                _ => fail .Unsupported { feature: "rest parameter pattern" },
+            }
+        } else {
+            match p.pattern.clone() {
+                Pattern.Identifier(n) => raw.push(n.clone()),
+                other => {
+                    let hidden = "__raiton_param_${pi}"
+                    raw.push(hidden.clone())
+                    binds.push((hidden.clone(), other.clone()))
+                }
+            }
+        }
+        pi = pi + 1
+    }
+    comp_push_builder(mut c, "", raw, "async-arrow")
+    let bn = c.builders.len()
+    match body.clone() {
+        ArrowBody.Block(stmts) => {
+            if outer_strict || comp_has_use_strict(stmts) {
+                c.builders[bn - 1].strict = true
+            }
+        }
+        ArrowBody.Expression(_) => {
+            if outer_strict {
+                c.builders[bn - 1].strict = true
+            }
+        }
+    }
+    match rest_name.clone() {
+        Option.Some(rn) => c.builders[bn - 1].rest_param = Option.Some(rn),
+        Option.None => (),
+    }
+    for b in binds {
+        let hidden = b.0.clone()
+        comp_emit(mut c, Instr.GetName(hidden))?
+        comp_bind_pattern_value(mut c, b.1, Option.Some("let"))?
+    }
+    match body {
+        ArrowBody.Expression(e) => {
+            compile_expr(mut c, e)?
+            comp_emit(mut c, Instr.PromiseResolve)?
+            comp_emit(mut c, Instr.Return)?
+        }
+        ArrowBody.Block(stmts) => {
+            compile_stmts(mut c, stmts)?
+            comp_emit(mut c, Instr.PushUndefined)?
+            comp_emit(mut c, Instr.PromiseResolve)?
             comp_emit(mut c, Instr.Return)?
         }
     }
@@ -2027,6 +2112,20 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
             let chunk = comp_arrow_chunk_params(mut c, params, body)?
             let k = comp_add_constant(mut c, Constant.Function(chunk))?
             comp_emit(mut c, Instr.PushConstant(k))?
+        }
+        Expr.AsyncArrow { params, body } => {
+            let chunk = comp_async_arrow_chunk(mut c, params, body)?
+            let k = comp_add_constant(mut c, Constant.Function(chunk))?
+            comp_emit(mut c, Instr.PushConstant(k))?
+        }
+        Expr.AsyncArrowPattern { params, body } => {
+            let chunk = comp_async_arrow_chunk_params(mut c, params, body)?
+            let k = comp_add_constant(mut c, Constant.Function(chunk))?
+            comp_emit(mut c, Instr.PushConstant(k))?
+        }
+        Expr.Await(argument) => {
+            compile_expr(mut c, argument)?
+            comp_emit(mut c, Instr.Await)?
         }
         Expr.Template { quasis, expressions } => comp_template(mut c, quasis, expressions)?,
         Expr.Member { object, property, optional } => {

@@ -759,11 +759,6 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "src" || name == "srcdoc" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, name, s)?
-            if name == "src" {
-                if dom_iframe_connected(mut vm, id)? {
-                    dom_blob_load_iframe(mut vm, id)?
-                }
-            }
             return true
         }
         return false

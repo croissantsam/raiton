@@ -868,7 +868,8 @@ priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } 
     let kind = vm.bc.chunks[chunk_idx].kind.clone()
     let env = vm_current_env(vm)
     let this_now = vm_current_this(vm)
-    let captured = if kind == "arrow" {
+    let is_arrow_fn = kind == "arrow" || kind == "async-arrow"
+    let captured = if is_arrow_fn {
         this_now
     } else {
         Value.Undefined
@@ -876,7 +877,7 @@ priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } 
     let f = vm.rt.alloc_function()?
     vm.rt.install_function(f, chunk_idx, env, captured)?
     vm.rt.set_prototype(f, vm.function_proto)?
-    if kind != "arrow" {
+    if !is_arrow_fn {
         let proto = vm.rt.alloc_object()?
         vm.rt.set_prototype(proto, vm.object_proto)?
         vm.rt.set_property(f, "prototype", proto)?
@@ -943,7 +944,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         Option.None => (),
     }
     let kind = vm.bc.chunks[chunk_idx].kind.clone()
-    let frame_this = if kind == "arrow" {
+    let frame_this = if kind == "arrow" || kind == "async-arrow" {
         vm.rt.function_captured_this(callee)?
     } else {
         this_val
@@ -5665,7 +5666,7 @@ priv fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () f
             fail .Unsupported { feature: "bad function chunk" }
         }
         let kind = vm.bc.chunks[code_idx].kind.clone()
-        if kind == "arrow" {
+        if kind == "arrow" || kind == "async-arrow" {
             fail .TypeError
         }
     }
@@ -8492,7 +8493,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                     fail .Unsupported { feature: "bad function chunk" }
                 }
                 let kind = vm.bc.chunks[code_idx].kind.clone()
-                if kind == "arrow" {
+                if kind == "arrow" || kind == "async-arrow" {
                     fail .TypeError
                 }
             }
@@ -8728,6 +8729,27 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                 Value.Undefined => fail .TypeError,
                 _ => vm.stack.push(v),
             }
+        }
+        Instr.Await => {
+            let v = vm_pop(mut vm)
+            if vm_is_promise(mut vm, v)? {
+                let st = vm_promise_state(mut vm, v)?
+                if st == 1 {
+                    vm.stack.push(vm_promise_value(mut vm, v)?)
+                } else if st == 2 {
+                    fail .Thrown { value: vm_promise_value(mut vm, v)? }
+                } else {
+                    let err = vm_make_error(mut vm, "TypeError", "await on pending Promise is not supported.")?
+                    fail .Thrown { value: err }
+                }
+            } else {
+                vm.stack.push(v)
+            }
+        }
+        Instr.PromiseResolve => {
+            let v = vm_pop(mut vm)
+            let p = vm_promise_resolve_value(mut vm, v)?
+            vm.stack.push(p)
         }
         Instr.Return => {
             let v = vm_pop(mut vm)

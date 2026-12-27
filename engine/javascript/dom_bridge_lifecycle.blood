@@ -177,7 +177,7 @@ priv fn dom_frame_post_connect(mut vm: Vm, id: u64) -> () fails { JsError } {
     let _ = dom_frame_ensure_window(mut vm, ew, id)?
     let owner_doc = dom_node_document_id(mut vm, id)
     dom_refresh_doc_window(mut vm, owner_doc)?
-    dom_blob_load_iframe(mut vm, id)?
+    dom_frame_load(mut vm, id)?
 }
 
 priv fn dom_script_is_js_type(low: str) -> bool {

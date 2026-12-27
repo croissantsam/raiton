@@ -304,6 +304,7 @@ priv fn dom_blob_load_iframe(mut vm: Vm, id: u64) -> () fails { JsError } {
             }
             mut_d.set_url(doc_id, raw)
             mut_d.set_content_type(doc_id, ct)
+            mut_d.set_fallback_base_url(doc_id, raw)
             let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
         }
         Option.None => {}

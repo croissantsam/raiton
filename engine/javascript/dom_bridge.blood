@@ -355,13 +355,14 @@ priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () f
     match outcome {
         Result.Ok(_) => {
             dom_done_mutate(mut vm)?
-            if dom_ascii_lower_str(name) == "src" {
+            let lname = dom_ascii_lower_str(name)
+            if lname == "src" || lname == "srcdoc" {
                 match dom_tag_name_of(mut vm, el) {
                     Option.Some(t) => {
                         let low = dom_ascii_lower_str(t)
                         if low == "iframe" || low == "frame" {
                             if dom_iframe_connected(mut vm, el)? {
-                                dom_blob_load_iframe(mut vm, el)?
+                                dom_frame_load(mut vm, el)?
                             }
                         }
                     }

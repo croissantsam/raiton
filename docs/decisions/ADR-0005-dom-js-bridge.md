@@ -710,6 +710,20 @@ circularly.
     (full suite not rerun); total tests 393. Limits: text-only Blob (no
     File/BufferSource/arrayBuffer), no srcdoc loading or network iframe
     navigation, revoke only stops future loads.
+- M4d slice 55 (iframe srcdoc/about:blank loading and async arrows):
+    iframe `srcdoc` writes its HTML into the child document with URL
+    `about:srcdoc`; `about:blank` and `srcdoc` child documents get the
+    parent document base URL as `fallback_base_urls` entry, and base URL
+    resolution uses that fallback and ignores `data:` base hrefs for those
+    documents (`dom_bridge_frame_load.blood`, `engine/dom/base_url.blood`,
+    `engine/dom/dom.blood`, `engine/dom/clone.blood`). Parser/compiler/VM
+    add `async` arrows and `await` lowered synchronously:
+    `Instr.PromiseResolve` wraps returns, `Instr.Await` unwraps settled
+    promises and rejects pending ones (no suspension).
+    Document-cloneNode-srcdoc-base-url and
+    Document-cloneNode-about-base-url-relative pass 4/4 each (targeted).
+    Limits: pending-promise await throws, no async function declarations,
+    no network iframe navigation.
 
 ## Consequences
 

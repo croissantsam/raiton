@@ -4,9 +4,10 @@ namespace raiton.javascript
 // clauses 13-15). Operator, variable-kind and directive tags are stored
 // as their source spelling ("+", "===", "var", "let", "const"); this
 // keeps M4b bytecode compilation direct. Destructuring, classes,
-// generators, async/await, yield, spread/rest, and modules are not in
-// this subset (see KNOWN_LIMITATIONS.md). Pattern nodes cover
-// destructuring/rest; chain nodes cover optional chaining.
+// generators, yield, and modules are not in this subset (see
+// KNOWN_LIMITATIONS.md). Pattern nodes cover destructuring/rest; chain
+// nodes cover optional chaining; async arrow functions and await are
+// lowered synchronously (slice 55).
 
 pub struct Script {
     body: Vec<Stmt>,
@@ -146,6 +147,9 @@ pub enum Expr {
     FunctionPattern { name: Option<str>, params: Vec<Param>, body: Vec<Stmt> },
     Arrow { params: Vec<str>, body: ArrowBody },
     ArrowPattern { params: Vec<Param>, body: ArrowBody },
+    AsyncArrow { params: Vec<str>, body: ArrowBody },
+    AsyncArrowPattern { params: Vec<Param>, body: ArrowBody },
+    Await(Expr),
     Spread(Expr),
     Chain { base: Expr, steps: Vec<ChainStep> },
     Template { quasis: Vec<TemplateElement>, expressions: Vec<Expr> },

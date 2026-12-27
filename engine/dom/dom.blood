@@ -137,6 +137,7 @@ pub struct Document {
     document_interfaces: Vec<(u64, str)>,
     urls: Vec<(u64, str)>,
     base_url_copies: Vec<(u64, str)>,
+    fallback_base_urls: Vec<(u64, str)>,
     parser_form_owners: Vec<(u64, u64)>,
     form_reset_suppressed: bool,
     shadow_hosts: Vec<(u64, u64)>,
@@ -157,7 +158,7 @@ priv fn blank_node(move kind: NodeKind, owner: u64) -> Node {
 pub fn Document.new() -> Document {
     let nodes = Vec.new<Node>()
     nodes.push(blank_node(NodeKind.Document, 0))
-    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false, shadow_hosts: Vec.new<(u64, u64)>(), shadow_modes: Vec.new<(u64, str)>(), template_contents: Vec.new<(u64, u64)>(), template_owner_docs: Vec.new<(u64, u64)>(), focused_elements: Vec.new<(u64, u64)>() }
+    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), fallback_base_urls: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false, shadow_hosts: Vec.new<(u64, u64)>(), shadow_modes: Vec.new<(u64, str)>(), template_contents: Vec.new<(u64, u64)>(), template_owner_docs: Vec.new<(u64, u64)>(), focused_elements: Vec.new<(u64, u64)>() }
 }
 
 // Create a detached Document node in the same arena (DOMImplementation

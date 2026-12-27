@@ -1849,6 +1849,37 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 55 — iframe srcdoc/about:blank loading and async arrows (2026-12-27):
+- DOM host (`engine/dom/base_url.blood`, `dom.blood`, `clone.blood`):
+  `Document.fallback_base_url`/`set_fallback_base_url` store a document's
+  inherited fallback base URL (used for iframe `about:blank`/`about:srcdoc`
+  documents and copied by `cloneNode`); `Document.base_url` resolves base
+  elements against the fallback base URL and ignores `data:` base hrefs
+  for about:blank/about:srcdoc documents; when no base element exists the
+  clone copied base URL wins, then the fallback, then the document URL.
+- Bridge (`engine/javascript/dom_bridge_frame_load.blood`,
+  `dom_bridge_lifecycle.blood`, `dom_bridge.blood`, `dom_bridge_blob.blood`):
+  `dom_frame_load` handles iframe/frame navigation on insertion and on
+  `src`/`srcdoc` attribute sets: `srcdoc` writes its HTML into the child
+  document with URL `about:srcdoc` and parent base URL fallback,
+  `about:blank`/missing `src` keeps the child document URL `about:blank`
+  with parent base URL fallback, blob URLs keep `dom_blob_load_iframe`.
+  All three record `__raiton_iframe_loaded` on the element wrapper and
+  dispatch a synchronous `load` event; the blob document fallback base
+  URL is its blob URL.
+- JavaScript core (`ast.blood`, `parser.blood`, `bytecode.blood`, `vm.blood`):
+  new `Expr.Await(Expr)`, `Expr.AsyncArrow`, `Expr.AsyncArrowPattern`;
+  `await` unary operator; `async` arrow forms; `Instr.Await` and
+  `Instr.PromiseResolve`; async arrow chunks use kind `async-arrow`
+  (lexical `this`, non-constructible) and wrap every return value with
+  `PromiseResolve`; VM `Await` unwraps fulfilled promises, throws rejected
+  ones, and throws TypeError on pending promises (no suspension);
+  throws inside an async arrow propagate synchronously rather than
+  rejecting the returned Promise.
+- Tests: new `dom_bridge_s55_tests.blood`; total tests 398; full
+  `dom/nodes` baseline 3032 PASS/119 FAIL/712 TIMEOUT, floor 3032
+  (async arrows unblocked 118 more tests).
+
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer
