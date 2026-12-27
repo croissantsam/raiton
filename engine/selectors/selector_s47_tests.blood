@@ -1,0 +1,26 @@
+namespace raiton.selectors
+
+// M4d slice 47 inline tests: selector parsing after attribute blocks,
+// :scope in :not, and :root for detached XML documents.
+
+test "s47 selector attribute after descendant and scope in not" {
+    let d = raiton.dom.parse_document("<div id=\"fixture\"><div data-main id=\"m1\"><div data-item><div data-side id=\"s1\"><div data-main id=\"m2\"><div data-item><div data-side id=\"s2\"></div></div></div></div></div></div></div>")?
+    let m1 = d.get_element_by_id("m1") ?? 99999
+    let list = parse_selector_list_str(":scope [data-side]:not(:scope [data-item] [data-item] [data-side])") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    assert list.selectors.len() == 1
+    assert list.selectors[0].compounds.len() == 2
+    let hits = query_selector_all_scoped(d, m1, list)
+    assert hits.len() == 1
+    let only_scope = parse_selector_list_str(":scope [data-side]") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    assert only_scope.selectors[0].compounds.len() == 2
+    assert query_selector_all_scoped(d, m1, only_scope).len() == 2
+}
+
+test "s47 root pseudo matches detached xml document element" {
+    let d = raiton.dom.Document.new()
+    let xdoc = d.create_document_node_xml()
+    let root = d.create_element_in(xdoc, "plist")
+    d.append_child(xdoc, root)?
+    let list = parse_selector_list_str(":root") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    assert query_selector_scoped(d, xdoc, list) == Option.Some(root)
+}

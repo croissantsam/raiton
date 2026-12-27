@@ -1771,6 +1771,17 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   focus-visible/focus-within state, no disabled-fieldset focusability
   rules, focus is not copied on document clone, shadow-root activeElement
   stays null.
+- Selector scoping and paragraph parsing fixes (slice 47, selectors
+  `selector_s47_tests.blood`, DOM `builder_s47_tests.blood`): selector
+  lists no longer truncate when an attribute SimpleBlock starts a compound
+  after whitespace; `:root` matches any document-parented element, including
+  detached XML documents; `:scope` inside `:not()` and complex `:not()`
+  descendant matching use the query scope; the HTML builder closes `<p>`
+  before block start tags and synthesizes an empty `<p>` for unmatched
+  `</p>`. Interfaces remain 110; upstream `dom/nodes` baseline 2985 PASS,
+  45 FAIL, 715 TIMEOUT, floor 2985; total tests 368. Limits: lone-surrogate
+  escapes remain U+FFFD-limited, button scope is simplified, and foster
+  parenting/adoption-agency parsing remain absent.
 
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends

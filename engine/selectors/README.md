@@ -10,7 +10,12 @@ pseudo-classes `:not`/`:is`/`:where`/`:has`, `:lang`/`:dir`,
 :link-family, basic form-state pseudo-classes, and pseudo-elements
 (parsed; element matching false). Dynamic-state pseudo-classes
 parse as valid but match false (no browsing context yet). Scoped query
-helpers (`query.blood`: `query_selector_all_scoped`,
+Slice 47 fixes selector-list parsing when a compound after whitespace starts
+with a non-token component such as an attribute SimpleBlock, and makes
+`:root` match any element whose parent is a document node (including
+detached XML documents).
+
+The matching helpers (`query.blood`: `query_selector_all_scoped`,
 `query_selector_scoped`, plus the document-level `query_selector_all`/
 `query_selector`) serve the JS `querySelector`/`querySelectorAll`
 bindings (M4d slice 4). M4d slice 18 preserves identifier case in the AST;
@@ -24,6 +29,7 @@ fieldsets (first `<legend>` subtree excluded), disabled `<optgroup>`
 parents for options, and moves the form-state helpers to `pseudo_form.blood`.
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
+`selector_s47_tests.blood` (slice 47 parser scoping and XML `:root` tests),
 `selectors.blood` (parsing, An+B microsyntax, namespaces) and
 `match.blood` (query counts, structural/logical pseudos,
 specificity spec examples), `pseudo_form.blood` (`:disabled` fieldset

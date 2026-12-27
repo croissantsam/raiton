@@ -285,7 +285,10 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   `Document.parser_associate_form`, `Document.reset_form_owners_on_remove`,
   `Document.reset_form_owners_on_move`, `Document.form_named_element`.
   The parser records associations from the HTML form pointer (including
-  in-table forms that are inserted and popped); removal clears parser
+  in-table forms that are inserted and popped); block start tags (including
+  `p`, `div`, `table`, headings and lists) close an open `p` in simplified
+  button scope (boundaries: table, cell, template, html), and an unmatched
+  `</p>` inserts an empty `p` element; removal clears parser
   associations crossing the removed subtree; `moveBefore` preserves an
   association only when element and form move in the same subtree. No
   shadow trees or form attribute mutation reset hook.

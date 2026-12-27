@@ -659,6 +659,14 @@ circularly.
     PASS, 48 FAIL, 715 TIMEOUT (floor 2982), total tests 365. Limits: no
     focus events, disabled-fieldset focusability, shadow-root activeElement,
     or focus copy on document clone.
+    Slice 47 fixes selector scoping and paragraph parsing: selector lists
+    parse compounds starting with non-token components after whitespace,
+    `:root` checks for a document parent (detached XML too), `:scope` in
+    `:not()` uses query scope, and the HTML builder closes `<p>` before block
+    tags and synthesizes empty `<p>` for unmatched `</p>`. Interfaces remain
+    110; baseline 2985 PASS, 45 FAIL, 715 TIMEOUT (floor 2985), total tests
+    368. Limits: lone-surrogate escapes, simplified button scope, and no
+    foster parenting/adoption agency.
 
 ## Consequences
 

@@ -411,6 +411,42 @@ priv fn builder_add_element_attrs(mut d: Document, el: u64, elem_ns: str, attrs:
     }
 }
 
+priv fn builder_p_closing_start(name: str) -> bool {
+    name == "address" || name == "article" || name == "aside" || name == "blockquote" || name == "center" || name == "details" || name == "dialog" || name == "dir" || name == "div" || name == "dl" || name == "fieldset" || name == "figcaption" || name == "figure" || name == "footer" || name == "form" || name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "h5" || name == "h6" || name == "header" || name == "hgroup" || name == "hr" || name == "main" || name == "menu" || name == "nav" || name == "ol" || name == "p" || name == "pre" || name == "search" || name == "section" || name == "summary" || name == "table" || name == "ul"
+}
+
+// Close a p element in button scope (simplified scope boundary: table,
+// cell, template and html). Returns true when a p element was popped.
+priv fn builder_close_p_in_scope(mut d: Document, mut stack: Vec<u64>) -> bool {
+    let i: u64 = stack.len()
+    let idx: u64 = 0
+    let found = false
+    while i > 1 {
+        i = i - 1
+        match d.tag_name(stack[i]) {
+            Option.Some(t) => {
+                let low = ascii_lower_str(t)
+                if low == "p" {
+                    found = true
+                    idx = i
+                    break
+                }
+                if low == "table" || low == "td" || low == "th" || low == "template" || low == "html" {
+                    break
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if found {
+        while stack.len() > idx {
+            let popped: Option<u64> = try stack.pop()
+            let _ = popped
+        }
+    }
+    found
+}
+
 priv fn builder_decl_mode(attrs: Vec<(str, str)>) -> str {
     let i = 0
     while i < attrs.len() {
@@ -505,6 +541,9 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                         elem_ns = HTML_NAMESPACE
                     }
                 }
+                if elem_ns == HTML_NAMESPACE && builder_p_closing_start(name) {
+                    let _ = builder_close_p_in_scope(mut d, mut stack)
+                }
                 let is_html_form = elem_ns == HTML_NAMESPACE && name == "form"
                 if is_html_form && form_ptr.is_some() {
                     // Nested form start tags are ignored.
@@ -559,24 +598,40 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                 if name == "form" {
                     form_ptr = Option.None
                 }
-                let idx: u64 = stack.len()
-                let found = false
-                while idx > 1 {
-                    idx = idx - 1
-                    match d.tag_name(stack[idx]) {
-                        Option.Some(t) => {
-                            if ascii_lower_str(t) == name {
-                                found = true
-                                break
-                            }
-                        }
-                        Option.None => {}
+                let handled_p = name == "p"
+                if handled_p {
+                    let closed = builder_close_p_in_scope(mut d, mut stack)
+                    if !closed {
+                        // An unmatched </p> insert an empty p element.
+                        let top = stack[stack.len() - 1]
+                        let parent = builder_content_parent(mut d, top, decls)
+                        let tag_id = d.interner.intern("p")
+                        let ns_id = d.interner.intern(HTML_NAMESPACE)
+                        let node = builder_blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc_id)
+                        let id = builder_push_node(mut d, move node)
+                        builder_attach(mut d, parent, id)
                     }
                 }
-                if found {
-                    while stack.len() > idx {
-                        let popped: Option<u64> = try stack.pop()
-                        let _ = popped
+                if !handled_p {
+                    let idx: u64 = stack.len()
+                    let found = false
+                    while idx > 1 {
+                        idx = idx - 1
+                        match d.tag_name(stack[idx]) {
+                            Option.Some(t) => {
+                                if ascii_lower_str(t) == name {
+                                    found = true
+                                    break
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
+                    if found {
+                        while stack.len() > idx {
+                            let popped: Option<u64> = try stack.pop()
+                            let _ = popped
+                        }
                     }
                 }
             }

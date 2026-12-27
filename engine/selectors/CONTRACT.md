@@ -14,7 +14,12 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   `query_selector_all_scoped(d, root, selector) -> Vec<u64>` and
   `query_selector_scoped(d, root, selector) -> Option<u64>` return
   matching descendants of `root` in tree order (the root itself is
-  excluded for Element roots). `:scope` matches the element root for
+  excluded for Element roots). Selector lists keep parsing compounds
+  that start with non-token components (for example `[attr]` SimpleBlocks)
+  after whitespace or a combinator, and reject leftover non-token
+  components after the list. `:root` matches any element whose parent is a
+  document node, including detached XML documents. `:scope` matches the
+  element root for
   Element roots, the document element for Document roots, and nothing
   for other roots (e.g. DocumentFragment). `query_selector_all(d, selector)`
   and `query_selector(d, selector)` delegate with the document root.
@@ -56,5 +61,6 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
 - Required tests: grammar/whitespace validity cases, An+B forms,
   attribute operators/modifiers, structural/logical/:has counts,
   spec specificity examples, scoped query/`:scope` test in `query.blood`,
-  seeded determinism property.
+  `selector_s47_tests.blood` (attribute-block parsing, `:scope` in `:not`,
+  detached XML `:root`), seeded determinism property.
   WPT selectors/ browser suite NOTRUN (full runner pending).

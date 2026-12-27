@@ -660,6 +660,15 @@ Missing, documented simplifications:
   2982; total tests 365. Limits: no focus event dispatch, disabled-fieldset
   focusability, focus-visible/focus-within state, focus copy on document
   clone, or shadow-root activeElement tracking.
+  M4d slice 47 fixes selector-list parsing of compounds that start with a
+  non-token component after whitespace, `:root` matching detached XML
+  documents through a document parent check, `:scope` and complex
+  descendant selectors inside `:not()`, and HTML paragraph closing before
+  block tags with synthetic empty `<p>` for unmatched `</p>` in
+  `builder.blood`. Interfaces remain 110; upstream `dom/nodes` baseline 2985
+  PASS, 45 FAIL, 715 TIMEOUT, floor 2985; total tests 368. Limits:
+  lone-surrogate selector escapes remain U+FFFD-limited, paragraph button
+  scope is simplified, and foster parenting/adoption agency remain absent.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

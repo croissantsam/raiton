@@ -385,7 +385,7 @@ priv fn ns_matches(ns: Option<Namespace>) -> bool {
 priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<PseudoArg>, scope: Option<u64>) -> bool {
     if name == "root" {
         match d.parent_of(el) {
-            Option.Some(p) => return p == d.root(),
+            Option.Some(p) => return d.node_kind(p) == "document",
             Option.None => return false,
         }
     }

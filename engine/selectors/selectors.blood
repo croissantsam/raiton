@@ -1161,10 +1161,18 @@ priv fn parse_complex(mut cur: Cursor, allow_pseudo_elements: bool) -> Option<Co
                             return Option.None
                         }
                     }
-                    Option.None => return Option.None,
+                    Option.None => {}
                 }
             }
-            Option.None => break,
+            // A non-token component (for example an attribute selector
+            // SimpleBlock) can start the next compound after whitespace.
+            Option.None => {
+                if saw_ws {
+                    combinators.push(Combinator.Descendant)
+                } else {
+                    return Option.None
+                }
+            }
         }
     }
     if !validate_pseudo_placement(compounds, allow_pseudo_elements) {
@@ -1200,7 +1208,7 @@ priv fn parse_selector_list_from(mut cur: Cursor, allow_pseudo_elements: bool) -
                 }
                 return Option.None
             }
-            Option.None => break,
+            Option.None => return Option.None,
         }
     }
     if selectors.is_empty() {
@@ -1254,7 +1262,7 @@ priv fn parse_relative_list_from(mut cur: Cursor) -> Option<Vec<RelativeSelector
                 }
                 return Option.None
             }
-            Option.None => break,
+            Option.None => return Option.None,
         }
     }
     if items.is_empty() {
