@@ -135,6 +135,8 @@ pub struct Document {
     doctype_public_ids: Vec<(u64, str)>,
     doctype_system_ids: Vec<(u64, str)>,
     document_interfaces: Vec<(u64, str)>,
+    urls: Vec<(u64, str)>,
+    base_url_copies: Vec<(u64, str)>,
 }
 
 pub fn is_void_element(name: str) -> bool {
@@ -148,7 +150,7 @@ priv fn blank_node(move kind: NodeKind, owner: u64) -> Node {
 pub fn Document.new() -> Document {
     let nodes = Vec.new<Node>()
     nodes.push(blank_node(NodeKind.Document, 0))
-    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>() }
+    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>() }
 }
 
 // Create a detached Document node in the same arena (DOMImplementation
@@ -495,6 +497,10 @@ pub fn Document.clone_node(mut d: Document, id: u64, deep: bool) -> u64 fails { 
     d.set_content_type(new_doc, ct)
     let iface = d.document_interface(id)
     d.set_document_interface(new_doc, iface)
+    let src_url = d.url_of(id)
+    let src_base = d.base_url(id)
+    d.set_url(new_doc, src_url)
+    d.copy_base_url_to(new_doc, src_base)
     if deep {
         let kids = d.nodes[id].children.clone()
         let i = 0

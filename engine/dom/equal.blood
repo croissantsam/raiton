@@ -1,0 +1,143 @@
+namespace raiton.dom
+
+// Node equality (WHATWG DOM §4.4 "equals", Node.isEqualNode; M4d slice 33).
+// Split from dom.blood to keep files under the size limit.
+
+priv fn eq_opt_str(a: Option<str>, b: Option<str>) -> bool {
+    match a {
+        Option.Some(x) => {
+            match b {
+                Option.Some(y) => x == y,
+                Option.None => false,
+            }
+        }
+        Option.None => match b {
+            Option.Some(_) => false,
+            Option.None => true,
+        },
+    }
+}
+
+priv fn eq_attr_in(d: Document, attr: u64, others: Vec<u64>) -> bool {
+    let an = match d.attribute_node_namespace(attr) {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+    let al = d.attribute_node_local_name(attr)
+    let av = d.attribute_node_value(attr)
+    let i: u64 = 0
+    while i < others.len() {
+        let b = others[i]
+        let bn = match d.attribute_node_namespace(b) {
+            Option.Some(v) => v,
+            Option.None => "",
+        }
+        if an == bn && al == d.attribute_node_local_name(b) && av == d.attribute_node_value(b) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn Document.nodes_equal(d: Document, a: u64, b: u64) -> bool {
+    if a >= d.nodes.len() || b >= d.nodes.len() {
+        return false
+    }
+    let kind = d.node_kind(a)
+    if kind != d.node_kind(b) {
+        return false
+    }
+    if kind == "doctype" {
+        if d.doctype_name(a) != d.doctype_name(b) {
+            return false
+        }
+        if d.doctype_public_id(a) != d.doctype_public_id(b) {
+            return false
+        }
+        if d.doctype_system_id(a) != d.doctype_system_id(b) {
+            return false
+        }
+    } else if kind == "element" {
+        if !eq_opt_str(d.namespace_uri(a), d.namespace_uri(b)) {
+            return false
+        }
+        if !eq_opt_str(d.prefix(a), d.prefix(b)) {
+            return false
+        }
+        if !eq_opt_str(d.local_name(a), d.local_name(b)) {
+            return false
+        }
+        let aa = d.nodes[a].attrs.clone()
+        let ba = d.nodes[b].attrs.clone()
+        if aa.len() != ba.len() {
+            return false
+        }
+        let i: u64 = 0
+        while i < aa.len() {
+            if !eq_attr_in(d, aa[i], ba) {
+                return false
+            }
+            i = i + 1
+        }
+    } else if kind == "attr" {
+        if !eq_opt_str(d.attribute_node_namespace(a), d.attribute_node_namespace(b)) {
+            return false
+        }
+        if d.attribute_node_local_name(a) != d.attribute_node_local_name(b) {
+            return false
+        }
+        if d.attribute_node_value(a) != d.attribute_node_value(b) {
+            return false
+        }
+    } else if kind == "processinginstruction" {
+        if d.processing_instruction_target(a) != d.processing_instruction_target(b) {
+            return false
+        }
+        if d.character_data(a) != d.character_data(b) {
+            return false
+        }
+    } else if kind == "text" || kind == "comment" || kind == "cdatasection" {
+        if d.character_data(a) != d.character_data(b) {
+            return false
+        }
+    }
+    let ac = d.children_of(a)
+    let bc = d.children_of(b)
+    if ac.len() != bc.len() {
+        return false
+    }
+    let j: u64 = 0
+    while j < ac.len() {
+        if !d.nodes_equal(ac[j], bc[j]) {
+            return false
+        }
+        j = j + 1
+    }
+    true
+}
+
+test "nodes_equal compares node kinds, properties and descendants" {
+    let d = Document.new()
+    let a = d.create_element_ns("urn:n", "p:x")
+    let b = d.create_element_ns("urn:n", "p:x")
+    let c = d.create_element_ns("urn:n", "q:x")
+    let e = d.create_element_ns("urn:m", "p:x")
+    assert d.nodes_equal(a, b)
+    assert !d.nodes_equal(a, c)
+    assert !d.nodes_equal(a, e)
+    let t1 = d.create_text_node("data")
+    let t2 = d.create_text_node("data")
+    let t3 = d.create_text_node("data2")
+    assert d.nodes_equal(t1, t2)
+    assert !d.nodes_equal(t1, t3)
+    let d1 = d.create_element("div")
+    let d2 = d.create_element("div")
+    d.append_child(d1, d.create_comment("c"))?
+    assert !d.nodes_equal(d1, d2)
+    d.append_child(d2, d.create_comment("c"))?
+    assert d.nodes_equal(d1, d2)
+    let dt1 = d.create_doctype_in(d.root(), "html")
+    let dt2 = d.create_doctype_in(d.root(), "html")
+    assert d.nodes_equal(dt1, dt2)
+}

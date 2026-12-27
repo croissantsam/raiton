@@ -60,6 +60,23 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   `IndexSizeError`/`InvalidNodeTypeError`/`WrongDocument` /
   `HierarchyRequest`/`InvalidState` (DOM Standard exception names);
   query APIs are total (unknown ids yield empty/None).
+- Document URL and base URL (slice 33, `base_url.blood`): `url_of(d, doc)`
+  defaults to `"about:blank"`; `set_url` stores a URL per document node.
+  `base_url(d, id)` resolves the first HTML-namespace `<base>` element with
+  an `href` attribute (document preorder) against the document URL; when
+  there is none it returns the copied base URL from a clone, otherwise the
+  document URL. Non-HTML-namespace base elements are ignored. Nodes use
+  their owner document (`owner_of`); document nodes use themselves.
+  `copy_base_url_to` stores the computed base URL when `clone_node` clones
+  a Document node, so shallow clones keep it and a later inserted `<base>`
+  overrides it. URL setters, history, blob URLs and navigation are absent.
+- Node equality (slice 33, `equal.blood`): `nodes_equal(d, a, b)` implements
+  the DOM "equals" algorithm: same node kind, doctype name/public/system
+  id, element namespace/prefix/local name and attribute multiset by
+  namespace/local name/value (attribute prefixes ignored), Attr
+  namespace/local name/value, PI target/data, CharacterData data, then
+  recursive same-length child comparison; Document/DocumentFragment
+  compare children only.
 - `move_before(node, parent, child)` (slice 32, `move_ops.blood`) implements
   the DOM §4.2.6 "move" algorithm: same-root check, ancestor check,
   child-parent check (`NoSuchNode`), node must be Element or CharacterData,

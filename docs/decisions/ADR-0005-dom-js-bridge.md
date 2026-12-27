@@ -521,7 +521,12 @@ circularly.
     `HTMLIFrameElement.contentDocument` (`dom_bridge_iframe.blood`), and
     disabled-fieldset/optgroup inheritance for `:disabled`/`:enabled`
     (`engine/selectors/pseudo_form.blood`); baseline is 2753 PASS, 277
-    FAIL, 715 TIMEOUT (floor 2753).
+    FAIL, 715 TIMEOUT (floor 2753). Slice 33 adds per-document URLs and
+    base URL resolution (`engine/dom/base_url.blood`), base URL copying on
+    document clones, `Node.baseURI` and `Node.isEqualNode`
+    (`engine/dom/equal.blood`); baseline is 2782 PASS, 248 FAIL, 715
+    TIMEOUT (floor 2782). Limits: no JS `URL`/`Blob` globals and no
+    iframe navigation/blob loading.
 
 ## Consequences
 

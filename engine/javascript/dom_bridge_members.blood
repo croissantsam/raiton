@@ -163,7 +163,12 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     }
     if name == "URL" || name == "documentURI" {
         dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
-        return vm.rt.alloc_string("about:blank")?
+        let u = dom_document_url_of(mut vm, id)
+        return vm.rt.alloc_string(u)?
+    }
+    if name == "baseURI" {
+        let b = dom_base_url_of(mut vm, id)
+        return vm.rt.alloc_string(b)?
     }
     if name == "compatMode" {
         dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?

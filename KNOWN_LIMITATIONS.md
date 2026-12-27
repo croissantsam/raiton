@@ -388,8 +388,8 @@ Missing, documented simplifications:
   `ParentNode-querySelectorAll-removed-elements.html`,
   `ParentNode-querySelectors-exclusive.html`, and
   `ParentNode-querySelectors-namespaces.html` now pass.
-  Upstream `dom/nodes` baseline: 451 files, 2753 PASS,
-  277 FAIL, 715 TIMEOUT, floor 2753
+  Upstream `dom/nodes` baseline: 451 files, 2782 PASS,
+  248 FAIL, 715 TIMEOUT, floor 2782
   (`tools/wpt/testharness-nodes-baseline.json`, CI job
   `wpt-testharness`). Remaining `dom/nodes` gaps: most HTML element APIs
   are not implemented beyond basic reflected properties/anchor URLs.
@@ -435,6 +435,17 @@ Missing, documented simplifications:
   has no state-preserving moving hooks or shadow trees; `moveBefore`
   factory/form-owner/name-map reset tests and WPT files using shadow
   roots, `class`/`async` syntax or parser-time forms still fail.
+  M4d slice 33 adds `Node.baseURI` and per-document URLs (`Document.URL`/
+  `documentURI` default `about:blank`); a document base URL resolves the
+  first HTML-namespace `<base href>` in tree order against the document
+  URL (non-HTML `<base>` ignored), and `Document.cloneNode` copies the
+  computed base URL so shallow clones keep it until a `<base>` is
+  inserted; `Node.isEqualNode` implements the DOM equality algorithm
+  (doctypes, elements with attribute multiset ignoring attribute
+  prefixes, Attr, PI, CharacterData, descendants). Limits: there is no
+  JavaScript `URL` or `Blob` global, no iframe navigation/blob URL
+  loading (`Document-cloneNode-base-url.window.js` relative-base and blob
+  cases still fail), and DOMParser documents use URL `about:blank`.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

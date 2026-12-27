@@ -1492,6 +1492,26 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   Limits: no state-preserving moving hooks or shadow trees, no iframe
   `contentWindow`/navigation/loading, and JS `class`/`async` syntax is
   still missing.
+
+- Base URL and Node.isEqualNode (slice 33, `engine/dom/base_url.blood`,
+  `engine/dom/equal.blood`, `dom_bridge_base_url.blood`,
+  `dom_bridge_equal.blood`, `dom_bridge_members.blood`,
+  `dom_bridge_methods.blood`, `webidl/dom_idl.blood`): `Node.baseURI`
+  returns the owner document's base URL (the node document for
+  documents); `Document.URL`/`documentURI` return the per-document URL
+  (default `about:blank`). A document base URL resolves the first
+  HTML-namespace `<base>` with `href` in tree order against the document
+  URL; without one it uses the base URL copied by `Document.cloneNode`,
+  otherwise the document URL. `cloneNode` copies URL and computed base
+  URL, so shallow clones keep the base URL and a later inserted `<base>`
+  overrides it. `Node.isEqualNode(other)` compares node kinds, doctype
+  IDs, element namespace/prefix/local name and attribute multiset
+  (attribute prefixes ignored), Attr namespace/local name/value, PI
+  target/data, CharacterData data, and equal-length children recursively.
+  Upstream `dom/nodes` baseline 2782 PASS, 248 FAIL, 715 TIMEOUT, floor
+  2782; total tests 335. Limits: no JS `URL`/`Blob` globals, no iframe
+  navigation or blob loading, DOMParser documents use `about:blank`.
+  Node attribute count is 14, operation count 14.
 M4d slice 8 — MutationObserver microtask ordering (2026-12-26):
 - DOM host (`engine/dom/mutations.blood`): `Document.observe` now appends
   the observer id to `pending_observers` (spec pending mutation observer

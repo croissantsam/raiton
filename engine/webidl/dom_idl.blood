@@ -320,6 +320,7 @@ interface Node : EventTarget {
   readonly attribute any nextSibling;
   readonly attribute any ownerDocument;
   readonly attribute boolean isConnected;
+  readonly attribute DOMString baseURI;
   Node appendChild(Node node);
   Node insertBefore(Node node, Node? child);
   Node removeChild(Node child);
@@ -329,6 +330,7 @@ interface Node : EventTarget {
   boolean hasChildNodes();
   boolean contains(Node? other);
   boolean isSameNode(Node? other);
+  boolean isEqualNode(Node? other);
   Node getRootNode();
   DOMString? lookupNamespaceURI(DOMString? prefix);
   DOMString? lookupPrefix(DOMString? namespace);
@@ -743,12 +745,13 @@ test "dom idl subset generates binding table" {
     assert node.parent_name() == Option.Some("EventTarget")
     assert node.operation("appendChild").is_some()
     let ops = node.operation_names()
-    assert ops.len() == 13
+    assert ops.len() == 14
+    assert ops.contains("isEqualNode")
     assert ops.contains("lookupNamespaceURI")
     assert ops.contains("lookupPrefix")
     assert ops.contains("isDefaultNamespace")
     let attrs = node.attribute_entries()
-    assert attrs.len() == 13
+    assert attrs.len() == 14
     assert attrs[0].0 == "nodeType"
     assert attrs[0].1 == true
     let consts = node.constant_entries()

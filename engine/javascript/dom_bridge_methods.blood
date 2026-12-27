@@ -321,6 +321,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
             Option.None => return Value.Boolean(false),
         }
     }
+    if name == "isEqualNode" {
+        return dom_is_equal_node_method(mut vm, this_val, args)?
+    }
 
     // Element.
     if name == "getAttribute" {
