@@ -922,6 +922,15 @@ circularly.
     floor 3127, total tests 440. Limits: no shadow scoping for document
     stylesheets and no shadow-root `<style>` collection.
 
+- M4d slice 74 (hidden assigned-slot geometry): `dom_bridge_geometry.blood`
+    checks `Document.assigned_slot_of` and walks the assigned slot's
+    shadow-tree ancestors via computed styles; `display: none` or
+    `content-visibility: hidden` returns a zero rect from
+    `getBoundingClientRect()`. `moveBefore-from-light-to-shadow.html` passes;
+    full `dom/nodes` baseline 3128 PASS/16 FAIL/737 TIMEOUT, floor 3128, total
+    tests 441. Limits: only assigned-slot hiding; no shadow-tree box layout,
+    slot geometry or absolute positioning.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

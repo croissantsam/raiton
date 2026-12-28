@@ -1849,6 +1849,18 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 74 — hidden assigned-slot geometry (2026-12-28):
+- `dom_bridge_geometry.blood` checks `Document.assigned_slot_of` for a light
+  DOM element before layout and walks the assigned slot and its shadow-tree
+  ancestors using `ComputedStyles`. If any has `display: none` or
+  `content-visibility: hidden`, `getBoundingClientRect()` returns a zero
+  `DOMRect`.
+- `moveBefore-from-light-to-shadow.html` passes; full `dom/nodes` baseline
+  3128 PASS/16 FAIL/737 TIMEOUT, floor 3128; total tests 441
+  (`dom_bridge_s74_tests.blood`). Limits: only assigned-slot hiding is
+  modeled; general shadow-tree layout, slot geometry and absolute
+  positioning are not implemented.
+
 M4d slice 72 — dialog modal and popover open state (2026-12-28):
 - `DOM_IDL` gains `HTMLDialogElement.showModal()` and `HTMLElement`
   `showPopover()`, `hidePopover()`, `togglePopover(optional boolean force)`

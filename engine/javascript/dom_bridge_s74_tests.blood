@@ -1,0 +1,10 @@
+namespace raiton.javascript
+
+// M4d slice 74 inline tests: light DOM assigned to a hidden slot has zero rect.
+
+test "assigned slot hidden ancestors give zero geometry" {
+    let html = "<html><body><div id=h1><template shadowrootmode=open><div style=\"display: none\"><slot></slot></div></template></div><div id=h2><template shadowrootmode=open><div><slot></slot></div></template></div><div id=h3><template shadowrootmode=open><div style=\"content-visibility: hidden\"><slot></slot></div></template></div><span id=s1>One</span><span id=s2>Two</span><span id=s3>Three</span></body></html>"
+    let js = "let out = []; let s1 = document.getElementById('s1'); let s2 = document.getElementById('s2'); let s3 = document.getElementById('s3'); out.push(String(s1.getBoundingClientRect().width > 0)); document.getElementById('h1').moveBefore(s1, null); out.push(String(s1.getBoundingClientRect().width === 0)); out.push(String(s2.getBoundingClientRect().width > 0)); document.getElementById('h2').moveBefore(s2, null); out.push(String(s2.getBoundingClientRect().width > 0)); document.getElementById('h3').moveBefore(s3, null); out.push(String(s3.getBoundingClientRect().width === 0)); return out.join('|');"
+    let (r, _vm) = dom_eval(html, js)?
+    assert r == "true|true|true|true|true"
+}

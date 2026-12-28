@@ -82,6 +82,75 @@ priv fn dom_rect_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value fails
     Value.Undefined
 }
 
+priv fn dom_geometry_norm(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        let c = b[i]
+        if c >= 65 && c <= 90 {
+            out.push_byte(c + 32)
+        } else {
+            out.push_byte(c)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_geometry_style_hides(styles: raiton.style.ComputedStyles, id: u64) -> bool {
+    match styles.get_text(id, "display") {
+        Option.Some(v) => {
+            if dom_geometry_norm(v) == "none" {
+                return true
+            }
+        }
+        Option.None => {}
+    }
+    match styles.get_text(id, "content-visibility") {
+        Option.Some(v) => {
+            if dom_geometry_norm(v) == "hidden" {
+                return true
+            }
+        }
+        Option.None => {}
+    }
+    false
+}
+
+priv fn dom_geometry_hidden_by_slot(d: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let slot = match d.assigned_slot_of(el) {
+        Option.Some(s) => s,
+        Option.None => return false,
+    }
+    let cur: Option<u64> = Option.Some(slot)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if dom_geometry_style_hides(styles, id) {
+                    return true
+                }
+                cur = d.parent_of(id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
 priv fn dom_geometry_preferred_style(mut vm: Vm) -> str fails { JsError } {
     let pref_val = dom_hidden_or(mut vm, vm.global, "__raiton_default_style_title", Value.Undefined)?
     match pref_val {
@@ -123,6 +192,10 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
                 si = si + 1
             }
             let styles = raiton.style.compute_styles(d, sheets, "screen")
+            if dom_geometry_hidden_by_slot(d, styles, el) {
+                let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                return (0.0, 0.0, 0.0, 0.0)
+            }
             let tree = raiton.layout.layout_document(d, styles, 800)
             let boxes = raiton.layout.LayoutTree.find_by_element(tree, el)
             let found = false

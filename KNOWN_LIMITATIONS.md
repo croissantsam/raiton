@@ -996,6 +996,13 @@ Missing, documented simplifications:
   total tests 440. Limits: document author stylesheets still apply to shadow
   elements without shadow scoping, and `<style>` elements inside shadow roots
   are not collected yet.
+  M4d slice 74 makes `getBoundingClientRect()` check whether a light DOM
+  element's assigned slot has a `display: none` or `content-visibility:
+  hidden` shadow-tree ancestor and return a zero rect in that case.
+  `moveBefore-from-light-to-shadow.html` passes; full `dom/nodes` baseline
+  3128 PASS, 16 FAIL, 737 TIMEOUT (floor 3128); total tests 441. Limits: only
+  assigned-slot hiding is modeled; general shadow-tree box layout, slot
+  geometry and absolute positioning are not implemented.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
