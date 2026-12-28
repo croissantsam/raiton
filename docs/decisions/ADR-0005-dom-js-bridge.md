@@ -958,6 +958,14 @@ circularly.
     tests 447. Limits: object state only; no timeline, effects, events or
     CSS animations.
 
+- M4d slice 78 (absolute inset fill and shadow layout): `style_shorthand.blood`
+    expands `inset`; stylesheet collection walks shadow roots;
+    `layout_abs.blood` lays out shadow-root children and absolute `inset: 0`
+    boxes against the nearest positioned ancestor. `moveBefore-shadow-inside.html`
+    passes; full `dom/nodes` baseline 3132 PASS/12 FAIL/737 TIMEOUT, floor
+    3132, total tests 450. Limits: only `inset: 0`, no fixed positioning or
+    stacking, and slot hosts use a light-children layout fallback.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

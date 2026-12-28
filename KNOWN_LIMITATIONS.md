@@ -1030,6 +1030,16 @@ Missing, documented simplifications:
   animation timeline, keyframe interpolation, style effect, events or
   `finished` promise; keyframes and duration are accepted but ignored, and
   CSS animations/transitions remain unimplemented.
+  M4d slice 78 adds `inset` shorthand expansion (1-4 values) into
+  top/right/bottom/left, collects `<style>`/`<link>` sheets inside shadow
+  roots (still applied globally, not shadow-scoped), lays out shadow-root
+  children for hosts, and places absolute elements with `inset: 0` filling
+  the nearest positioned ancestor's padding box. `moveBefore-shadow-inside.html`
+  passes; full `dom/nodes` baseline 3132 PASS, 12 FAIL, 737 TIMEOUT
+  (floor 3132); total tests 450. Limits: only direct absolute children of
+  positioned ancestors are placed, only `inset: 0` fill is modeled, no
+  fixed positioning or stacking order; shadow slot hosts fall back to
+  laying out light children directly without slot box geometry.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

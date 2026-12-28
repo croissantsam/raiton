@@ -11,7 +11,7 @@ priv enum Item {
 priv fn container_items(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> Vec<Item> {
     let items = Vec.new<Item>()
     let run = Vec.new<u64>()
-    let kids = doc.children_of(el)
+    let kids = layout_children_of(doc, el)
     let i = 0
     while i < kids.len() {
         let child = kids[i]
@@ -19,7 +19,7 @@ priv fn container_items(doc: raiton.dom.Document, styles: raiton.style.ComputedS
             run.push(child)
         } else if doc.is_element(child) {
             let disp = display_of(styles, child)
-            if disp == "none" {
+            if disp == "none" || layout_is_absolute(styles, child) {
             } else if disp == "contents" {
                 let sub = container_items(doc, styles, child)
                 let k = 0

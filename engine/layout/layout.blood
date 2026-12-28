@@ -711,6 +711,7 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
         b.add_child(box_id, child_ids[ci])
         ci = ci + 1
     }
+    b.place_absolute_children(doc, styles, el, box_id)
     box_id
 }
 

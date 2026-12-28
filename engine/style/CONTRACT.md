@@ -47,6 +47,12 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   @media parenthesized conditions treated as true; @supports
   treated as true; @layer ordering ignored; relative font-size/%
   units not resolved (specified values are computed values here).
+  Slice 78 expands the `inset` shorthand (1-4 values) into
+  top/right/bottom/left in the same cascade slot (`style_shorthand.blood`).
+- Stylesheet discovery walks shadow trees (`shadow_including_preorder`), so
+  `<style>` and `<link>` elements inside shadow roots are collected in
+  shadow-including tree order (slice 78). They are still applied globally,
+  not scoped to the shadow tree.
 - Container conditions (slice 76, `style_container.blood`): `@container`
   rules are collected by `style_rules.blood` with their prelude stack and
   evaluated per element. Supported conditions are `(width = <px>)`,
@@ -65,7 +71,7 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   resolution, inheritance, UA defaults, custom property storage,
   media filtering, nesting, full-set coverage, pseudo-element styles
   (`style_pseudo_tests.blood`), container query width matching
-  (`style_container_tests.blood`), seeded property
+  (`style_container_tests.blood`), inset shorthand expansion, seeded property
   (totality + determinism over random stylesheets).
 - Pseudo-element limits (slice 75): no pseudo-element box generation,
   layout or painting; pseudo custom properties and animations are not
@@ -75,3 +81,6 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   are evaluated; no layout-based container size, no `height`, `aspect-ratio`,
   `style()` or scroll queries, no named container selection, and auto or
   non-px widths make the condition false.
+- Shorthand limits (slice 78): only `all` (CSS-wide keywords) and `inset`
+  are expanded; other shorthands remain unexpanded, and shadow stylesheets
+  are not shadow-scoped.

@@ -24,11 +24,15 @@ for pseudo-element style values (`::first-letter`, `::first-line`,
 `::before`, `::after`). Slice 76 moves rule collection to `style_rules.blood`
 (shrinking `style.blood`) and adds `style_container.blood`: `@container` width
 conditions match against the nearest ancestor with a non-`normal`
-`container-type`, using that ancestor's computed `width` value.
+`container-type`, using that ancestor's computed `width` value. Slice 78
+moves `ComputedStyles.get`/`get_text` to `style_computed.blood`, expands the
+`inset` shorthand in `style_shorthand.blood`, and collects `<style>`/`<link>`
+sheets through shadow roots (`shadow_including_preorder`).
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in `style.blood`
 (cascade battles, importance tiers, keywords, custom properties,
 media filtering, nesting, full property-set coverage), `style_shadow_tests.blood`,
 `style_pseudo_tests.blood` (pseudo style matching and inheritance),
-`style_container_tests.blood` (`@container` width matching), plus seeded
+`style_container_tests.blood` (`@container` width matching),
+`layout_abs_tests.blood` (inset expansion cross-check), plus seeded
 property test over random stylesheets.

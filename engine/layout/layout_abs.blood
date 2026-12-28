@@ -1,0 +1,138 @@
+namespace raiton.layout
+
+// Absolute positioning subset (M4d slice 78): `position: absolute` boxes
+// with `inset: 0` fill the padding box of the nearest positioned ancestor.
+// Shadow-root children are used for hosts in layout order.
+
+priv fn layout_position_of(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    lower_text(trim_ws_text(style_text(styles, el, "position")))
+}
+
+priv fn layout_is_absolute(styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    layout_position_of(styles, el) == "absolute"
+}
+
+priv fn layout_shadow_has_slot(doc: raiton.dom.Document, root: u64) -> bool {
+    let order = doc.preorder(root)
+    let i = 0
+    while i < order.len() {
+        let n = order[i]
+        if doc.is_element(n) {
+            match doc.tag_name(n) {
+                Option.Some(t) => {
+                    if lower_text(t) == "slot" {
+                        return true
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn layout_children_of(doc: raiton.dom.Document, el: u64) -> Vec<u64> {
+    match doc.shadow_root_of(el) {
+        Option.Some(root) => {
+            if layout_shadow_has_slot(doc, root) {
+                doc.children_of(el)
+            } else {
+                doc.children_of(root)
+            }
+        }
+        Option.None => doc.children_of(el),
+    }
+}
+
+priv fn layout_side_px(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, prop: str, cb_dim: i64) -> (i64, bool) {
+    match prop_len(styles, doc, el, prop) {
+        Len.Auto => (0, false),
+        Len.Length(v) => (v, true),
+        Len.Percent(p) => (cb_dim * p / 10000, true),
+    }
+}
+
+pub fn Builder.place_absolute_children(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, parent_id: u64) {
+    if layout_position_of(styles, el) == "static" {
+        return
+    }
+    let p = b.boxes[parent_id].rect
+    let bl = border_width_px(styles, doc, el, "border-left-width")
+    let br = border_width_px(styles, doc, el, "border-right-width")
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let cb_x = p.x + bl
+    let cb_y = p.y + bt
+    let cb_w = p.width - bl - br
+    let cb_h = p.height - bt - bb
+    let kids = layout_children_of(doc, el)
+    let i = 0
+    while i < kids.len() {
+        let child = kids[i]
+        if doc.is_element(child) && display_of(styles, child) != "none" && layout_is_absolute(styles, child) {
+            let _ = layout_abs_box(mut b, doc, styles, child, cb_x, cb_y, cb_w, cb_h)
+        }
+        i = i + 1
+    }
+}
+
+priv fn layout_abs_box(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_x: i64, cb_y: i64, cb_w: i64, cb_h: i64) -> u64 {
+    let hz = resolve_horizontal(styles, doc, el, cb_w)
+    let (left, _) = layout_side_px(styles, doc, el, "left", cb_w)
+    let (top, top_set) = layout_side_px(styles, doc, el, "top", cb_h)
+    let (bottom, bottom_set) = layout_side_px(styles, doc, el, "bottom", cb_h)
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_w)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_w)
+    let mt = v_margin_px(styles, doc, el, "margin-top", cb_w)
+    let mb = v_margin_px(styles, doc, el, "margin-bottom", cb_w)
+    let content_h: i64 = match specified_height(styles, doc, el) {
+        Option.Some(h) => h,
+        Option.None => {
+            if top_set && bottom_set {
+                let fill = cb_h - top - bottom - mt - mb - bt - bb - pt - pb
+                if fill < 0 { 0 } else { fill }
+            } else {
+                0
+            }
+        }
+    }
+    let box_x = cb_x + left + hz.margin_left
+    let box_y = cb_y + top + mt
+    let box_w = hz.border_l + hz.pad_l + hz.content_width + hz.pad_r + hz.border_r
+    let box_h = bt + pt + content_h + pb + bb
+    let tag: str = doc.tag_name(el) ?? ""
+    let box_id = b.new_box(BoxKind.Block, Option.Some(el), tag, "")
+    b.set_rect(box_id, Rect { x: box_x, y: box_y, width: box_w, height: box_h })
+    let content_x = box_x + hz.border_l + hz.pad_l
+    let content_top = box_y + bt + pt
+    let items = if content_visibility_of(styles, el) == "hidden" {
+        Vec.new<Item>()
+    } else {
+        container_items(doc, styles, el)
+    }
+    let cursor = content_top
+    let ii = 0
+    while ii < items.len() {
+        match items[ii].clone() {
+            Item.Block(child) => {
+                let mt_child = eff_top_margin(doc, styles, child, hz.content_width, false)
+                let cid = layout_block_element(mut b, doc, styles, child, content_x, cursor + mt_child, hz.content_width, false)
+                let h = b.boxes[cid].rect.height
+                let mb_child = eff_bottom_margin(doc, styles, child, hz.content_width, false)
+                cursor = cursor + mt_child + h + mb_child
+                b.add_child(box_id, cid)
+            }
+            Item.InlineRun(nodes) => {
+                let (aid, h) = layout_inline_run(mut b, doc, styles, nodes, el, content_x, cursor, hz.content_width)
+                cursor = cursor + h
+                b.add_child(box_id, aid)
+            }
+        }
+        ii = ii + 1
+    }
+    b.place_absolute_children(doc, styles, el, box_id)
+    box_id
+}

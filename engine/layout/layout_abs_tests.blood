@@ -1,0 +1,43 @@
+namespace raiton.layout
+
+// M4d slice 78 inline tests: inset shorthand, absolute fill, shadow layout.
+
+test "inset shorthand expands to side properties" {
+    let pair = layout_pair("<html><body><div id=a></div></body></html>", "body{margin:0} #a{inset: 0}", 200)
+    let d = pair.0
+    let sheets = Vec.new<raiton.css.Stylesheet>()
+    match try raiton.css.parse_stylesheet("#a{inset: 0}") {
+        Result.Ok(s) => sheets.push(s),
+        Result.Err(_) => {}
+    }
+    let styles = raiton.style.compute_styles(d, sheets, "screen")
+    let a = d.get_element_by_id("a") ?? 9999
+    assert styles.get_text(a, "top") == Option.Some("0")
+    assert styles.get_text(a, "right") == Option.Some("0")
+    assert styles.get_text(a, "bottom") == Option.Some("0")
+    assert styles.get_text(a, "left") == Option.Some("0")
+}
+
+test "absolute inset zero fills positioned ancestor" {
+    let pair = layout_pair("<html><body><section id=s><div id=a></div></section></body></html>", "body{margin:0} #s{position: relative; width: 300px; height: 300px} #a{position: absolute; inset: 0}", 800)
+    let d = pair.0
+    let t = pair.1
+    let r = rect_for(t, d, "a")
+    assert r.width == 300 && r.height == 300
+}
+
+test "shadow child is laid out inside host" {
+    let pair = layout_pair("<html><body><section id=s><div id=host><template shadowrootmode=open><div id=inner></div></template></div></section></body></html>", "body{margin:0} #s{position: relative; width: 300px; height: 300px} #host{position: absolute; inset: 0} div{position: absolute; inset: 0}", 800)
+    let d = pair.0
+    let t = pair.1
+    let host = d.get_element_by_id("host") ?? 9999
+    let root = match d.shadow_root_of(host) {
+        Option.Some(r) => r,
+        Option.None => 9999,
+    }
+    let inner = d.get_element_by_id_from(root, "inner") ?? 9999
+    let ids = t.find_by_element(inner)
+    assert !ids.is_empty()
+    let r = t.boxes[ids[0]].rect
+    assert r.width == 300 && r.height == 300
+}

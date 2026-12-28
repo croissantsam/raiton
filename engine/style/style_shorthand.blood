@@ -1,0 +1,60 @@
+namespace raiton.style
+
+// Shorthand expansion (M4d slice 78): `inset` with 1-4 values expands to
+// top/right/bottom/left declarations in the same cascade slot.
+
+priv fn inset_side_decl(name: str, value: Vec<raiton.css.ComponentValue>, important: bool) -> raiton.css.Declaration {
+    raiton.css.Declaration { name: name.clone(), value: value.clone(), important: important }
+}
+
+priv fn apply_inset_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    let groups = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let cur = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < decl.value.len() {
+        if comp_is_ws(decl.value[i].clone()) {
+            if !cur.is_empty() {
+                groups.push(move cur)
+                cur = Vec.new<raiton.css.ComponentValue>()
+            }
+        } else {
+            cur.push(decl.value[i].clone())
+        }
+        i = i + 1
+    }
+    if !cur.is_empty() {
+        groups.push(move cur)
+    }
+    if groups.len() < 1 || groups.len() > 4 {
+        return
+    }
+    let top = groups[0].clone()
+    let right = if groups.len() == 1 {
+        top.clone()
+    } else if groups.len() == 2 || groups.len() == 3 {
+        groups[1].clone()
+    } else {
+        groups[1].clone()
+    }
+    let bottom = if groups.len() == 1 || groups.len() == 2 {
+        top.clone()
+    } else if groups.len() == 3 {
+        groups[2].clone()
+    } else {
+        groups[2].clone()
+    }
+    let left = if groups.len() == 1 {
+        top.clone()
+    } else if groups.len() == 2 {
+        groups[1].clone()
+    } else if groups.len() == 3 {
+        groups[1].clone()
+    } else {
+        groups[3].clone()
+    }
+    let sink = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
+    apply_candidate(inset_side_decl("top", top, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+    apply_candidate(inset_side_decl("right", right, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+    apply_candidate(inset_side_decl("bottom", bottom, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+    apply_candidate(inset_side_decl("left", left, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+}

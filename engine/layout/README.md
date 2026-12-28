@@ -10,14 +10,17 @@ clamps), vertical margin collapsing (§8.3.1 incl. parent/child and
 empty-box self-collapse, root margins excepted), anonymous block
 boxes for inline runs, greedy line breaking over a deterministic
 text-measurement stub, inline box fragmentation, `display: contents`
-flattening of children into the parent item stream, and
-`content-visibility: hidden` child layout suppression. Floats,
-positioning, tables (treated as blocks), flex/grid, fragmentation,
-and incremental layout are not implemented (documented).
+flattening of children into the parent item stream,
+`content-visibility: hidden` child layout suppression, `position: absolute`
+with `inset: 0` filling the nearest positioned ancestor's padding box, and
+shadow-root child layout (`layout_abs.blood`). Floats, other positioning,
+tables (treated as blocks), flex/grid, fragmentation, and incremental
+layout are not implemented (documented).
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
-`layout.blood`, `layout_contents_tests.blood` and
-`layout_visibility_tests.blood` (hand-computed rects: stacking, collapsing,
-centering, wrapping, display:none, inline fragments, display:contents,
-content-visibility) plus seeded property test (sane rects + determinism
-over random documents).
+`layout.blood`, `layout_contents_tests.blood`,
+`layout_visibility_tests.blood` and `layout_abs_tests.blood` (hand-computed
+rects: stacking, collapsing, centering, wrapping, display:none, inline
+fragments, display:contents, content-visibility, absolute fill, shadow
+children) plus seeded property test (sane rects + determinism over random
+documents).

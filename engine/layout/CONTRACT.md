@@ -38,8 +38,17 @@ CSS Display Box Generation basics.
     indefinite in this model); percent margins/padding resolve
     against containing-block width per spec.
   - Inline margins/padding/borders ignored for inline boxes.
-  - position/float/overflow/clear properties do not affect layout;
+  - `position: absolute` children are out of normal flow and, with
+    `inset: 0`, fill the padding box of the nearest positioned ancestor
+    (`position` not `static`); nested absolute boxes recurse. Only direct
+    absolute children of positioned ancestors are placed. Other
+    position/float/overflow/clear values do not affect layout except
+    `position: relative`/`absolute` establishing a containing block;
     table-internal displays are laid out as plain blocks.
+  - Shadow hosts lay out their shadow-root children instead of light
+    children when the shadow root has no `<slot>`; if it has a `<slot>`,
+    light children are laid out directly as a simplified fallback (no slot
+    box or distribution geometry).
   - Used border width is 0 when the style is none/hidden; invalid
     length keywords fall back to 0 rather than dropping the
     declaration (cascade-level invalidity is not revisited here).

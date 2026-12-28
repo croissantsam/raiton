@@ -43,7 +43,7 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             return
         }
         path.push(node)
-        let kids = doc.children_of(node)
+        let kids = layout_children_of(doc, node)
         let i = 0
         while i < kids.len() {
             collect_atoms(doc, styles, kids[i], mut path, container_el, mut atoms)

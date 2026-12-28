@@ -653,6 +653,10 @@ priv fn apply_candidate(decl: raiton.css.Declaration, move key: CandidateKey, or
         return
     }
     let name = sel_lower(raw_name)
+    if name == "inset" {
+        apply_inset_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return
+    }
     if name == "all" {
         match css_wide_keyword(decl.value) {
             Option.Some(_) => {
@@ -813,39 +817,6 @@ priv fn resolve_property(idx: u64, def: PropDef, initial: Vec<raiton.css.Compone
     }
 }
 
-pub fn ComputedStyles.get(styles: ComputedStyles, el: u64, property: str) -> Option<Vec<raiton.css.ComponentValue>> {
-    if el >= styles.by_node.len() {
-        return Option.None
-    }
-    let key_name = if property.starts_with("--") {
-        property.clone()
-    } else {
-        sel_lower(property)
-    }
-    match styles.interner.lookup(key_name) {
-        Option.None => Option.None,
-        Option.Some(pid) => {
-            let props = styles.by_node[el].clone()
-            let i = 0
-            while i < props.len() {
-                if props[i].0 == pid {
-                    return Option.Some(props[i].1.clone())
-                }
-                i = i + 1
-            }
-            Option.None
-        }
-    }
-}
-
-pub fn ComputedStyles.get_text(styles: ComputedStyles, el: u64, property: str) -> Option<str> {
-    match styles.get(el, property) {
-        Option.Some(v) => Option.Some(raiton.css.serialize_components(v)),
-        Option.None => Option.None,
-    }
-}
-
-
 pub enum SheetSource {
     Inline(str),
     External(str),
@@ -867,7 +838,7 @@ priv fn media_attr_ok(doc: raiton.dom.Document, el: u64, medium: str) -> bool {
 // returned as hrefs for the caller to load.
 pub fn document_stylesheets(doc: raiton.dom.Document, medium: str) -> Vec<SheetSource> {
     let out = Vec.new<SheetSource>()
-    let order = doc.preorder(doc.root())
+    let order = doc.shadow_including_preorder(doc.root())
     let i = 0
     while i < order.len() {
         let el = order[i]

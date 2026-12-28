@@ -37,7 +37,7 @@ priv fn ds_media_ok(doc: raiton.dom.Document, el: u64, medium: str) -> bool {
 // preferred style sheet set title).
 pub fn document_stylesheets_with_preferred(doc: raiton.dom.Document, medium: str, preferred: str) -> Vec<SheetSource> {
     let out = Vec.new<SheetSource>()
-    let order = doc.preorder(doc.root())
+    let order = doc.shadow_including_preorder(doc.root())
     let i = 0
     while i < order.len() {
         let el = order[i]
