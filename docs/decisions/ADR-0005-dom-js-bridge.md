@@ -913,6 +913,15 @@ circularly.
     backdrop, focus trap, inert siblings, light dismiss, state cloning or
     removal cleanup; popover attribute validation omitted.
 
+- M4d slice 73 (computed styles in shadow trees): `compute_styles` walks
+    `Document.shadow_including_preorder` and inherits direct shadow children
+    from the shadow host, so `getComputedStyle()` works for shadow
+    descendants (inline styles and inheritance). New
+    `style_shadow_tests.blood`; `moveBefore-parent-slot-changed-detach.html`
+    passes 3/3; full `dom/nodes` baseline 3127 PASS/17 FAIL/737 TIMEOUT,
+    floor 3127, total tests 440. Limits: no shadow scoping for document
+    stylesheets and no shadow-root `<style>` collection.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

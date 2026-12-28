@@ -989,6 +989,13 @@ Missing, documented simplifications:
   trapping, inert siblings or light-dismiss behavior; state is not copied by
   clone or cleared on tree removal; `showPopover()` does not validate the
   `popover` attribute.
+  M4d slice 73 makes `compute_styles` walk shadow trees via
+  `Document.shadow_including_preorder` and lets direct shadow children inherit
+  from the shadow host. `moveBefore-parent-slot-changed-detach.html` passes
+  3/3; full `dom/nodes` baseline 3127 PASS, 17 FAIL, 737 TIMEOUT (floor 3127);
+  total tests 440. Limits: document author stylesheets still apply to shadow
+  elements without shadow scoping, and `<style>` elements inside shadow roots
+  are not collected yet.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

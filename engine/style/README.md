@@ -15,7 +15,9 @@ flattened via :is(parent) substitution, and a built-in UA stylesheet.
 Slice 45 adds `default_stylesheets.blood` with
 `document_stylesheets_with_preferred`, which activates titled alternate
 stylesheet links for a preferred style sheet set title. Slice 71 moves the
-property table to `style_props.blood` and adds `content-visibility`.
+property table to `style_props.blood` and adds `content-visibility`. Slice 73
+walks shadow trees in `compute_styles` (`shadow_including_preorder`) and
+inherits directly from the shadow host for direct shadow children.
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in `style.blood`
 (cascade battles, importance tiers, keywords, custom properties,

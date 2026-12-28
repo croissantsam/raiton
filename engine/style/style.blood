@@ -396,7 +396,7 @@ pub fn compute_styles(doc: raiton.dom.Document, author_sheets: Vec<raiton.css.St
         ni = ni + 1
     }
 
-    let order = doc.preorder(doc.root())
+    let order = doc.shadow_including_preorder(doc.root())
     let oi = 0
     while oi < order.len() {
         let el = order[oi]
@@ -437,8 +437,16 @@ pub fn compute_styles(doc: raiton.dom.Document, author_sheets: Vec<raiton.css.St
             let computed = Vec.new<(u64, Vec<raiton.css.ComponentValue>)>()
             let parent_el: Option<u64> = match doc.parent_of(el) {
                 Option.Some(p) => {
-                    if doc.is_element(p) {
-                        Option.Some(p)
+                    let p2 = if doc.is_shadow_root(p) {
+                        match doc.shadow_host_of(p) {
+                            Option.Some(h) => h,
+                            Option.None => p,
+                        }
+                    } else {
+                        p
+                    }
+                    if doc.is_element(p2) {
+                        Option.Some(p2)
                     } else {
                         Option.None
                     }
