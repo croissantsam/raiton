@@ -176,7 +176,8 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   `set_attribute_node`, `remove_attribute_node`, `has_attributes`
   (`attrs.blood`, Attr arena nodes with `ownerElement` and namespace/
   prefix/localName), XML document helpers (`create_document_node_xml`,
-  `is_xml_document`),
+  `is_xml_document`, and slice 85 `mark_xml_document` to mark an existing
+  document node as XML, used by XML iframe navigations),
   `Document.doctype_name(id) -> Option<str>`,
   `Document.set_comment_data(id, data)` (mirrors `set_text_data` for
   comments and queues a `characterData` mutation record), and
@@ -342,3 +343,8 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   Document arena for bridge methods and `:modal`/`:popover-open` matching.
   State survives `moveBefore`; it is not copied by clone and is not cleared
   on removal from the tree.
+
+M4d slice 92 (2026-12-28): `encoding_labels.blood` adds
+`canonical_encoding_label(str) -> Option<str>` with the WHATWG encoding label
+table (ASCII whitespace trim, lowercase, 218 labels, 37 canonical names).
+Actual byte decoding is not included.

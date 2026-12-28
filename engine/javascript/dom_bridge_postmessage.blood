@@ -1,0 +1,36 @@
+namespace raiton.javascript
+
+// DOM bridge: minimal Window.postMessage (M4d slice 91). Calls onmessage
+// and message listeners on the target window synchronously.
+
+priv fn dom_init_post_message_globals(mut vm: Vm) -> () fails { JsError } {
+    let idx = dom_add_member(mut vm, "Window", "postMessage")
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
+    vm_define_hidden_prop(mut vm, vm.global, "postMessage", f)?
+    ()
+}
+
+priv fn dom_post_message_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let target = if dom_is_window_object(mut vm, this_val)? {
+        this_val
+    } else {
+        vm.global
+    }
+    let data_val = dom_arg(args, 0)
+    let origin_s = dom_arg_str(mut vm, args, 1)?
+    let ev = dom_event_alloc(mut vm, "MessageEvent", "message")?
+    vm_hidden_set(mut vm, ev, EV_MSG_DATA, data_val)?
+    let origin_v = vm.rt.alloc_string(origin_s)?
+    vm_hidden_set(mut vm, ev, EV_ORIGIN, origin_v)?
+    let _ = dom_dispatch_window_event_value(mut vm, target, ev)?
+    if vm.rt.has_own_property(target, "onmessage")? {
+        let h = vm.rt.get_property(target, "onmessage")?
+        if vm_is_callable(h) {
+            let a = Vec.new<Value>()
+            a.push(ev)
+            let _r = vm_call_sync(mut vm, h, target, a)?
+        }
+    }
+    Value.Undefined
+}

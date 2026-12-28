@@ -10,7 +10,7 @@ test "dom bridge window open popup document adoption" {
 }
 
 test "dom bridge window open popup defaults and repeated document" {
-    let js = "let out = []; let w = open(); out.push(typeof w); out.push(w.document === w.document); out.push(w.window === w); out.push(w.self === w); out.push(w.document.defaultView === null); let el = w.document.createElement('p'); w.document.body.appendChild(el); out.push(el.ownerDocument === w.document); out.push(w.length); return out.join('|');"
+    let js = "let out = []; let w = open(); out.push(typeof w); out.push(w.document === w.document); out.push(w.window === w); out.push(w.self === w); out.push(w.document.defaultView === w); let el = w.document.createElement('p'); w.document.body.appendChild(el); out.push(el.ownerDocument === w.document); out.push(w.length); return out.join('|');"
     let (r, _vm) = dom_eval("<html><body></body></html>", js)?
     assert r == "object|true|true|true|true|true|0"
 }

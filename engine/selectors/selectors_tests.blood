@@ -1,0 +1,138 @@
+namespace raiton.selectors
+
+priv fn sel_ok(s: str) -> bool {
+    parse_selector_list_str(s).is_some()
+}
+
+priv fn nth_of(arg: str) -> Option<(i64, i64)> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(":nth-child(")
+    out.push_str(arg)
+    out.push_byte(41)
+    let text = match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+    match parse_selector_list_str(text) {
+        Option.Some(list) => {
+            if list.selectors.is_empty() {
+                return Option.None
+            }
+            let sel = list.selectors[0].clone()
+            if sel.compounds.is_empty() {
+                return Option.None
+            }
+            let comp = sel.compounds[0].clone()
+            if comp.simples.is_empty() {
+                return Option.None
+            }
+            match comp.simples[0].clone() {
+                SimpleSelector.PseudoClass { arg: parg, .. } => {
+                    match parg {
+                        Option.Some(PseudoArg.AnPlusB(ab)) => Option.Some((ab.a, ab.b)),
+                        _ => Option.None,
+                    }
+                }
+                _ => Option.None,
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+test "complex selector structure and combinators" {
+    let list = parse_selector_list_str("div.item > a[href^='https' i]:first-child") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    assert list.selectors.len() == 1
+    let c = list.selectors[0].clone()
+    assert c.compounds.len() == 2
+    assert c.combinators[0] == Combinator.Child
+    assert c.compounds[0].simples.len() == 2
+    match c.compounds[0].simples[0].clone() {
+        SimpleSelector.Type { name, .. } => assert name == "div",
+        _ => assert false,
+    }
+    match c.compounds[0].simples[1].clone() {
+        SimpleSelector.Class(n) => assert n == "item",
+        _ => assert false,
+    }
+    assert c.compounds[1].simples.len() == 3
+    match c.compounds[1].simples[1].clone() {
+        SimpleSelector.Attr(a) => {
+            assert a.name == "href"
+            assert a.op == AttrOp.Prefix
+            assert a.value == Option.Some("https")
+            assert a.case_insensitive == true
+        }
+        _ => assert false,
+    }
+}
+
+test "valid and invalid selector forms" {
+    assert sel_ok("div > p")
+    assert sel_ok("*|div")
+    assert sel_ok("|div")
+    assert sel_ok("svg|div")
+    assert sel_ok("p:before")
+    assert sel_ok("p::before:hover")
+    assert sel_ok("div .a")
+    assert sel_ok("#id123")
+    assert !sel_ok("div >")
+    assert !sel_ok("> div")
+    assert !sel_ok("div..a")
+    assert !sel_ok(":unknownpseudo")
+    assert !sel_ok("div::before span")
+    assert !sel_ok("[a~=]")
+    assert !sel_ok("div,")
+    assert !sel_ok(",div")
+    assert !sel_ok(":nth-child(2x+1)")
+    assert !sel_ok("#123")
+    assert !sel_ok("div. a")
+    assert !sel_ok("div: hover")
+    assert !sel_ok(":not()")
+    assert !sel_ok("div p::before span")
+    assert sel_ok("[svg|id|='main']")
+    assert sel_ok("[id|='main']")
+}
+
+test "nth microsyntax forms" {
+    assert nth_of("odd") == Option.Some((2, 1))
+    assert nth_of("even") == Option.Some((2, 0))
+    assert nth_of("3") == Option.Some((0, 3))
+    assert nth_of("-n+3") == Option.Some((-1, 3))
+    assert nth_of("2n-1") == Option.Some((2, -1))
+    assert nth_of("n") == Option.Some((1, 0))
+    assert nth_of("+n") == Option.Some((1, 0))
+    assert nth_of("2n + 1") == Option.Some((2, 1))
+    assert nth_of("-2n+5") == Option.Some((-2, 5))
+    assert nth_of("n-2") == Option.Some((1, -2))
+    assert nth_of("2n-") == Option.None
+    assert nth_of("nonsense") == Option.None
+}
+
+test "nth of-list and namespaces parse" {
+    let list = parse_selector_list_str(":nth-child(2n of .x, span)") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    match list.selectors[0].compounds[0].simples[0].clone() {
+        SimpleSelector.PseudoClass { arg: Option.Some(PseudoArg.AnPlusB(ab)), .. } => {
+            assert ab.a == 2
+            match ab.of {
+                Option.Some(of_list) => assert of_list.len() == 2,
+                Option.None => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    let ns = parse_selector_list_str("*|div") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    match ns.selectors[0].compounds[0].simples[0].clone() {
+        SimpleSelector.Type { ns: Option.Some(Namespace.Any), name } => assert name == "div",
+        _ => assert false,
+    }
+    let rel = parse_selector_list_str("div:has(> .x)") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
+    match rel.selectors[0].compounds[0].simples[1].clone() {
+        SimpleSelector.PseudoClass { name, arg: Option.Some(PseudoArg.RelativeList(rels)) } => {
+            assert name == "has"
+            assert rels.len() == 1
+            assert rels[0].leading == Option.Some(Combinator.Child)
+        }
+        _ => assert false,
+    }
+}

@@ -1,0 +1,48 @@
+namespace raiton.javascript
+
+// M4d slice 88: nested GC scope helpers. The VM keeps outer native-call roots
+// and temporary roots while nested JS callbacks run, and drops only the
+// nested roots and temporary allocations after each nested instruction.
+
+pub fn Runtime.gc_temp_mark(rt: Runtime) -> u64 {
+    rt.temp_roots.len()
+}
+
+pub fn Runtime.gc_host_mark(rt: Runtime) -> u64 {
+    rt.host_roots.len()
+}
+
+pub fn Runtime.gc_scope_reset(mut rt: Runtime, temp_base: u64, host_base: u64) {
+    while rt.temp_roots.len() > temp_base {
+        match try rt.temp_roots.pop() {
+            Result.Ok(_) => (),
+            Result.Err(_) => break,
+        }
+    }
+    while rt.host_roots.len() > host_base {
+        match try rt.host_roots.pop() {
+            Result.Ok(_) => (),
+            Result.Err(_) => break,
+        }
+    }
+    rt.gc_scope = true
+}
+
+pub fn Runtime.gc_host_truncate(mut rt: Runtime, host_base: u64) {
+    while rt.host_roots.len() > host_base {
+        match try rt.host_roots.pop() {
+            Result.Ok(_) => (),
+            Result.Err(_) => break,
+        }
+    }
+}
+
+pub fn Runtime.gc_temp_truncate(mut rt: Runtime, temp_base: u64) {
+    while rt.temp_roots.len() > temp_base {
+        match try rt.temp_roots.pop() {
+            Result.Ok(_) => (),
+            Result.Err(_) => break,
+        }
+    }
+    rt.gc_scope = true
+}

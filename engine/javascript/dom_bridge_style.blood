@@ -491,6 +491,39 @@ priv fn dom_css_style_read(mut vm: Vm, obj: Value, key: str) -> Option<Value> fa
     Option.None
 }
 
+// Property existence (`in`) for CSSStyleDeclaration objects: supported
+// inline CSS property names exist even before they are set, matching
+// browser CSSStyleDeclaration prototype accessors.
+pub fn dom_css_style_has(mut vm: Vm, obj: Value, key: str) -> Option<bool> fails { JsError } {
+    if !vm_is_object_like(obj) {
+        return Option.None
+    }
+    if vm.rt.has_own_property(obj, ST_VALUES)? {
+        if key == "cssText" {
+            return Option.Some(true)
+        }
+        let vals = vm.rt.get_property(obj, ST_VALUES)?
+        let css_name = dom_css_camel_to_kebab(key)
+        if vm.rt.has_own_property(vals, css_name)? {
+            return Option.Some(true)
+        }
+        if vm.rt.has_own_property(vals, key)? {
+            return Option.Some(true)
+        }
+        return Option.None
+    }
+    if vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
+        if key == "cssText" {
+            return Option.Some(true)
+        }
+        let css_name = dom_css_camel_to_kebab(key)
+        if dom_css_style_known(css_name) {
+            return Option.Some(true)
+        }
+    }
+    Option.None
+}
+
 priv fn dom_css_style_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> Option<bool> fails { JsError } {
     if !vm_is_object_like(obj) || !vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
         return Option.None
@@ -609,7 +642,19 @@ priv fn dom_style_sheet_object(mut vm: Vm, this_val: Value, id: u64) -> Value fa
     if !(dom_iframe_connected(mut vm, id)?) {
         return Value.Null
     }
-    let sheet = if vm.rt.has_own_property(this_val, "__raiton_style_sheet")? {
+    let text = dom_direct_text_content_of(mut vm, id)
+    let reuse = false
+    if vm.rt.has_own_property(this_val, "__raiton_style_sheet")? && vm.rt.has_own_property(this_val, "__raiton_style_sheet_text")? {
+        let prev = vm.rt.get_property(this_val, "__raiton_style_sheet_text")?
+        let prev_s = match prev {
+            Value.String(_) => vm_to_key(vm, prev)?,
+            _ => "",
+        }
+        if prev_s == text {
+            reuse = true
+        }
+    }
+    let sheet = if reuse {
         vm.rt.get_property(this_val, "__raiton_style_sheet")?
     } else {
         let s = vm.rt.alloc_object()?
@@ -617,7 +662,17 @@ priv fn dom_style_sheet_object(mut vm: Vm, this_val: Value, id: u64) -> Value fa
         let rules = vm.rt.alloc_object()?
         vm.rt.set_prototype(rules, vm.object_proto)?
         vm_define_hidden_prop(mut vm, s, "cssRules", rules)?
-        vm_define_hidden_prop(mut vm, this_val, "__raiton_style_sheet", s)?
+        if vm.rt.has_own_property(this_val, "__raiton_style_sheet")? {
+            vm_hidden_set(mut vm, this_val, "__raiton_style_sheet", s)?
+        } else {
+            vm_define_hidden_prop(mut vm, this_val, "__raiton_style_sheet", s)?
+        }
+        let tv = vm.rt.alloc_string(text)?
+        if vm.rt.has_own_property(this_val, "__raiton_style_sheet_text")? {
+            vm_hidden_set(mut vm, this_val, "__raiton_style_sheet_text", tv)?
+        } else {
+            vm_define_hidden_prop(mut vm, this_val, "__raiton_style_sheet_text", tv)?
+        }
         s
     }
     let rules = vm.rt.get_property(sheet, "cssRules")?
@@ -686,6 +741,44 @@ priv fn dom_data_css_text(href: str) -> Option<str> {
     Option.Some(dom_percent_decode(body))
 }
 
+priv fn dom_css_url_strip(u: str) -> str {
+    let bs = std.bytes.of_str(u)
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == 63 || bs[i] == 35 {
+            return dom_str_slice(u, 0, i)
+        }
+        i = i + 1
+    }
+    u.clone()
+}
+
+// Linked stylesheet text: data: URLs inline, otherwise resolve against the
+// document base URL and look up a host-provided local resource.
+priv fn dom_css_external_text(mut vm: Vm, base: str, href: str) -> Option<str> {
+    match dom_data_css_text(href) {
+        Option.Some(t) => return Option.Some(t),
+        Option.None => {}
+    }
+    let base_opt: Option<raiton.url.Url> = try raiton.url.parse(base)
+    let resolved_opt: Option<raiton.url.Url> = match base_opt {
+        Option.Some(b) => try raiton.url.resolve(b, href),
+        Option.None => Option.None,
+    }
+    let key = match resolved_opt {
+        Option.Some(u) => dom_css_url_strip(u.serialize()),
+        Option.None => dom_css_url_strip(href),
+    }
+    let i: u64 = 0
+    while i < vm.resources.len() {
+        if vm.resources[i].0 == key {
+            return Option.Some(vm.resources[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
 priv fn dom_pseudo_name(raw: str) -> str {
     let low = dom_style_lower(dom_style_trim(raw))
     let bs = std.bytes.of_str(low)
@@ -728,6 +821,7 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
     }
     let pairs = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
+            let base = d.base_url(d.root())
             let sources = raiton.style.document_stylesheets_with_preferred(d, "screen", preferred)
             let sheets = Vec.new<raiton.css.Stylesheet>()
             let si: u64 = 0
@@ -741,7 +835,7 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                         }
                     }
                     raiton.style.SheetSource.External(href) => {
-                        match dom_data_css_text(href) {
+                        match dom_css_external_text(mut vm, base, href) {
                             Option.Some(text) => {
                                 let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
                                 match parsed {
@@ -762,12 +856,20 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                 while pi < props.len() {
                     let prop = props[pi].0.clone()
                     let raw = props[pi].1.clone()
-                    out.push((prop.clone(), dom_style_serialize_value(prop, raw)))
+                    let pval = dom_style_serialize_value(prop, raw)
+                    if prop == "left" || prop == "transform" {
+                        match dom_transition_value(mut vm, el, pseudo_name, prop)? {
+                            Option.Some(tv) => { pval = tv }
+                            Option.None => {}
+                        }
+                    }
+                    out.push((prop.clone(), pval))
                     pi = pi + 1
                 }
             } else {
                 let styles = raiton.style.compute_styles(d, sheets, "screen")
                 let props = raiton.style.supported_properties()
+                let anim_spec = raiton.style.animation_spec(styles, el, sheets)
                 let pi: u64 = 0
                 while pi < props.len() {
                     let prop = props[pi].clone()
@@ -775,7 +877,28 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                         Option.Some(t) => t,
                         Option.None => "",
                     }
-                    out.push((prop.clone(), dom_style_serialize_value(prop, raw)))
+                    let val = dom_style_serialize_value(prop, raw)
+                    if prop == "left" || prop == "transform" {
+                        match dom_transition_value(mut vm, el, "", prop)? {
+                            Option.Some(tv) => { val = tv }
+                            Option.None => {
+                                match anim_spec {
+                                    Option.Some(spec) => {
+                                        let now = vm.now_ms
+                                        let elapsed: u64 = if now > spec.delay_ms { now - spec.delay_ms } else { 0 }
+                                        match raiton.style.animation_value_at(sheets, spec, prop, elapsed) {
+                                            Option.Some(v) => {
+                                                val = v
+                                            }
+                                            Option.None => {}
+                                        }
+                                    }
+                                    Option.None => {}
+                                }
+                            }
+                        }
+                    }
+                    out.push((prop.clone(), val))
                     pi = pi + 1
                 }
             }

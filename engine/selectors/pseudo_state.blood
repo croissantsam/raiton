@@ -16,5 +16,65 @@ priv fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option
     if name == "defined" {
         return Option.Some(true)
     }
+    if name == "link" || name == "any-link" || name == "local-link" {
+        let istag = tag_is(d, el, "a") || tag_is(d, el, "area")
+        if !istag {
+            return Option.Some(false)
+        }
+        match d.get_attribute_null_ns(el, "href") {
+            Option.Some(href) => {
+                if name == "local-link" {
+                    return Option.Some(href.starts_with("#"))
+                }
+                return Option.Some(true)
+            }
+            Option.None => return Option.Some(false),
+        }
+    }
+    if name == "target" {
+        let doc = match d.owner_of(el) {
+            Option.Some(o) => o,
+            Option.None => d.root(),
+        }
+        let url = d.url_of(doc)
+        let b = std.bytes.of_str(url)
+        let hash: i64 = -1
+        let ui = 0
+        while ui < b.len() {
+            if b[ui] == 35 {
+                hash = ui.to_i64()
+            }
+            ui = ui + 1
+        }
+        if hash < 0 {
+            return Option.Some(false)
+        }
+        let frag = std.bytes.Bytes.new()
+        let fi = hash.to_u64() + 1
+        while fi < b.len() {
+            frag.push_byte(b[fi])
+            fi = fi + 1
+        }
+        let wanted = match try frag.to_str() {
+            Result.Ok(v) => v,
+            Result.Err(_) => return Option.Some(false),
+        }
+        let mut_top = el
+        let mut_guard: u64 = 0
+        while mut_guard < 1000000 {
+            match d.parent_of(mut_top) {
+                Option.Some(p) => mut_top = p,
+                Option.None => break,
+            }
+            mut_guard = mut_guard + 1
+        }
+        if d.node_kind(mut_top) != "document" {
+            return Option.Some(false)
+        }
+        match d.get_attribute_null_ns(el, "id") {
+            Option.Some(idv) => return Option.Some(idv == wanted),
+            Option.None => return Option.Some(false),
+        }
+    }
     Option.None
 }

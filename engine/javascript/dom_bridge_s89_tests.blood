@@ -1,0 +1,9 @@
+namespace raiton.javascript
+
+// M4d slice 89 inline tests: Node.compareDocumentPosition() flags and errors.
+
+test "dom bridge compareDocumentPosition returns position flags" {
+    let js = "let d = document.createElement('div'); d.innerHTML = '<i id=\"a\"></i><b id=\"b\"></b>'; document.body.appendChild(d); let a = document.getElementById('a'); let b = document.getElementById('b'); let u = document.createElement('u'); let out = []; out.push(a.compareDocumentPosition(a)); out.push(a.compareDocumentPosition(b)); out.push(b.compareDocumentPosition(a)); out.push(d.compareDocumentPosition(a)); out.push(a.compareDocumentPosition(d)); out.push(a.compareDocumentPosition(document.body)); out.push(a.compareDocumentPosition(u)); out.push(u.compareDocumentPosition(a)); let errs = []; try { a.compareDocumentPosition(null); errs.push('none'); } catch (e) { errs.push(e.name); } try { a.compareDocumentPosition('x'); errs.push('none'); } catch (e) { errs.push(e.name); } out.push(errs.join(',')); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "0|4|2|20|10|10|37|35|TypeError,TypeError"
+}

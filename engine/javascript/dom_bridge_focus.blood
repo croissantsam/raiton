@@ -95,13 +95,14 @@ priv fn dom_focus_display_none(mut vm: Vm, chain: Vec<u64>) -> bool {
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
+            let base = mut_d.base_url(mut_d.root())
             let sources = raiton.style.document_stylesheets_with_preferred(mut_d, "screen", "")
             let sheets = Vec.new<raiton.css.Stylesheet>()
             let si: u64 = 0
             while si < sources.len() {
                 let text: Option<str> = match sources[si].clone() {
                     raiton.style.SheetSource.Inline(t) => Option.Some(t),
-                    raiton.style.SheetSource.External(href) => dom_data_css_text(href),
+                    raiton.style.SheetSource.External(href) => dom_css_external_text(mut vm, base, href),
                 }
                 match text {
                     Option.Some(css) => {

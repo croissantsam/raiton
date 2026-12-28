@@ -164,6 +164,7 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
     let preferred = dom_geometry_preferred_style(mut vm)?
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
+            let base = d.base_url(d.root())
             let sources = raiton.style.document_stylesheets_with_preferred(d, "screen", preferred)
             let sheets = Vec.new<raiton.css.Stylesheet>()
             let si: u64 = 0
@@ -177,7 +178,7 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
                         }
                     }
                     raiton.style.SheetSource.External(href) => {
-                        match dom_data_css_text(href) {
+                        match dom_css_external_text(mut vm, base, href) {
                             Option.Some(text) => {
                                 let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
                                 match parsed {
@@ -192,6 +193,14 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
                 si = si + 1
             }
             let styles = raiton.style.compute_styles(d, sheets, "screen")
+            match dom_transition_value(mut vm, el, "", "left")? {
+                Option.Some(v) => styles.set_text(el, "left", v),
+                Option.None => {}
+            }
+            match dom_transition_value(mut vm, el, "", "transform")? {
+                Option.Some(v) => styles.set_text(el, "transform", v),
+                Option.None => {}
+            }
             if dom_geometry_hidden_by_slot(d, styles, el) {
                 let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
                 return (0.0, 0.0, 0.0, 0.0)
@@ -226,15 +235,53 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
                 }
                 i = i + 1
             }
+            let tr_raw = trans_opt_text(styles.get_text(el, "transform"))
+            let tx = dom_geometry_translate_x(tr_raw)
             let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
             if !found {
                 (0.0, 0.0, 0.0, 0.0)
             } else {
-                (min_x.to_f64(), min_y.to_f64(), (max_r - min_x).to_f64(), (max_b - min_y).to_f64())
+                (min_x.to_f64() + tx, min_y.to_f64(), (max_r - min_x).to_f64(), (max_b - min_y).to_f64())
             }
         }
         Option.None => (0.0, 0.0, 0.0, 0.0),
     }
+}
+
+priv fn dom_geometry_translate_x(raw: str) -> f64 {
+    let low = dom_geometry_norm(raw)
+    if !low.starts_with("translatex(") {
+        return 0.0
+    }
+    let bs = std.bytes.of_str(low)
+    let i: u64 = 11
+    let sign: f64 = 1.0
+    if i < bs.len() && bs[i] == 45 {
+        sign = -1.0
+        i = i + 1
+    }
+    let whole: f64 = 0.0
+    let frac: f64 = 0.0
+    let scale: f64 = 0.1
+    let dot = false
+    while i < bs.len() {
+        let b = bs[i]
+        if b == 46 {
+            dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = (b - 48).to_f64()
+            if dot {
+                frac = frac + d * scale
+                scale = scale * 0.1
+            } else {
+                whole = whole * 10.0 + d
+            }
+        } else {
+            break
+        }
+        i = i + 1
+    }
+    sign * (whole + frac)
 }
 
 priv fn dom_element_bounding_client_rect(mut vm: Vm, this_val: Value) -> Value fails { JsError } {

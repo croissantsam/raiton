@@ -194,337 +194,14 @@ priv fn token_ident(t: raiton.css.Token) -> Option<str> {
     }
 }
 
-// ---------- An+B microsyntax (CSS Syntax §6.2) ----------
-
-priv struct AnBItem {
-    token: raiton.css.Token,
-    ws_before: bool,
-}
-
-priv fn anb_items(tokens: Vec<raiton.css.Token>) -> Vec<AnBItem> {
-    let items = Vec.new<AnBItem>()
-    let saw_ws = false
-    let i = 0
-    while i < tokens.len() {
-        match tokens[i].clone() {
-            raiton.css.Token.Whitespace => saw_ws = true,
-            t => {
-                items.push(AnBItem { token: t, ws_before: saw_ws })
-                saw_ws = false
-            }
-        }
-        i = i + 1
-    }
-    items
-}
-
-priv fn anb_item(items: Vec<AnBItem>, idx: u64) -> Option<raiton.css.Token> {
-    if idx < items.len() {
-        Option.Some(items[idx].token.clone())
-    } else {
-        Option.None
-    }
-}
-
-priv fn anb_number_int(t: raiton.css.Token) -> Option<i64> {
-    match t {
-        raiton.css.Token.Number { value, integer, .. } => {
-            if integer {
-                Option.Some(value.to_i64())
-            } else {
-                Option.None
-            }
-        }
-        _ => Option.None,
-    }
-}
-
-priv fn anb_signed(t: raiton.css.Token) -> bool {
-    match t {
-        raiton.css.Token.Number { repr, .. } => {
-            let b = std.bytes.of_str(repr)
-            !b.is_empty() && (b[0] == 43 || b[0] == 45)
-        }
-        _ => false,
-    }
-}
-
-priv fn anb_signless_int(t: raiton.css.Token) -> Option<i64> {
-    match anb_number_int(t) {
-        Option.Some(v) => {
-            if anb_signed(t) {
-                Option.None
-            } else {
-                Option.Some(v)
-            }
-        }
-        Option.None => Option.None,
-    }
-}
-
-priv fn anb_dim_int(t: raiton.css.Token) -> Option<(i64, str)> {
-    match t {
-        raiton.css.Token.Dimension { value, integer, unit, .. } => {
-            if integer {
-                Option.Some((value.to_i64(), unit.clone()))
-            } else {
-                Option.None
-            }
-        }
-        _ => Option.None,
-    }
-}
-
-priv fn parse_uint_str(s: str) -> Option<i64> {
-    let b = std.bytes.of_str(s)
-    if b.is_empty() {
-        return Option.None
-    }
-    let v: i64 = 0
-    let i = 0
-    while i < b.len() {
-        let c = b[i]
-        if c < 48 || c > 57 {
-            return Option.None
-        }
-        v = v * 10 + (c - 48).to_i64()
-        i = i + 1
-    }
-    Option.Some(v)
-}
-
-// "n-<digits>" -> digits value; "n-" -> empty marker handled by callers.
-priv fn ndash_digits(s: str) -> Option<i64> {
-    let low = sel_lower(s)
-    let b = std.bytes.of_str(low)
-    if b.len() < 3 || b[0] != 110 || b[1] != 45 {
-        return Option.None
-    }
-    let rest = match try std.text.from_utf8_slice(b.slice(2, b.len()).view_of()) {
-        Result.Ok(v) => v,
-        Result.Err(_) => return Option.None,
-    }
-    parse_uint_str(rest)
-}
-
-priv fn dash_ndash_digits(s: str) -> Option<i64> {
-    let low = sel_lower(s)
-    let b = std.bytes.of_str(low)
-    if b.len() < 4 || b[0] != 45 || b[1] != 110 || b[2] != 45 {
-        return Option.None
-    }
-    let rest = match try std.text.from_utf8_slice(b.slice(3, b.len()).view_of()) {
-        Result.Ok(v) => v,
-        Result.Err(_) => return Option.None,
-    }
-    parse_uint_str(rest)
-}
-
-// Base A value from one item: <n-dimension> | n | -n.
-priv fn anb_base_a(t: raiton.css.Token) -> Option<i64> {
-    match anb_dim_int(t) {
-        Option.Some((v, unit)) => {
-            if sel_eq_ci(unit, "n") {
-                return Option.Some(v)
-            }
-        }
-        Option.None => {}
-    }
-    match token_ident(t) {
-        Option.Some(v) => {
-            if sel_eq_ci(v, "n") {
-                return Option.Some(1)
-            }
-            if sel_eq_ci(v, "-n") {
-                return Option.Some(-1)
-            }
-            Option.None
-        }
-        Option.None => Option.None,
-    }
-}
-
-priv fn parse_an_plus_b_tokens(tokens: Vec<raiton.css.Token>) -> Option<(i64, i64)> {
-    let items = anb_items(tokens)
-    let n = items.len()
-    if n == 1 {
-        let t = anb_item(items, 0) ?? raiton.css.Token.Eof
-        match token_ident(t) {
-            Option.Some(v) => {
-                if sel_eq_ci(v, "odd") {
-                    return Option.Some((2, 1))
-                }
-                if sel_eq_ci(v, "even") {
-                    return Option.Some((2, 0))
-                }
-                if sel_eq_ci(v, "n") {
-                    return Option.Some((1, 0))
-                }
-                if sel_eq_ci(v, "-n") {
-                    return Option.Some((-1, 0))
-                }
-                match ndash_digits(v) {
-                    Option.Some(d) => return Option.Some((1, -d)),
-                    Option.None => {}
-                }
-                match dash_ndash_digits(v) {
-                    Option.Some(d) => return Option.Some((-1, -d)),
-                    Option.None => {}
-                }
-                return Option.None
-            }
-            Option.None => {}
-        }
-        match anb_number_int(t) {
-            Option.Some(v) => return Option.Some((0, v)),
-            Option.None => {}
-        }
-        match anb_dim_int(t) {
-            Option.Some((v, unit)) => {
-                if sel_eq_ci(unit, "n") {
-                    return Option.Some((v, 0))
-                }
-                match ndash_digits(unit) {
-                    Option.Some(d) => return Option.Some((v, -d)),
-                    Option.None => {}
-                }
-                Option.None
-            }
-            Option.None => Option.None,
-        }
-    } else if n == 2 {
-        let t0 = anb_item(items, 0) ?? raiton.css.Token.Eof
-        let t1 = anb_item(items, 1) ?? raiton.css.Token.Eof
-        if token_delim(t0, 43) {
-            match token_ident(t1) {
-                Option.Some(v) => {
-                    if items[1].ws_before {
-                        return Option.None
-                    }
-                    if sel_eq_ci(v, "n") {
-                        return Option.Some((1, 0))
-                    }
-                    match ndash_digits(v) {
-                        Option.Some(d) => return Option.Some((1, -d)),
-                        Option.None => return Option.None,
-                    }
-                }
-                Option.None => return Option.None,
-            }
-        }
-        match anb_number_int(t1) {
-            Option.Some(signed_v) => {
-                if anb_signed(t1) {
-                    match anb_base_a(t0) {
-                        Option.Some(a) => return Option.Some((a, signed_v)),
-                        Option.None => {}
-                    }
-                } else {
-                    // <ndash-dimension> / "n-" ident followed by signless.
-                    match anb_dim_int(t0) {
-                        Option.Some((v, unit)) => {
-                            if sel_eq_ci(unit, "n-") {
-                                return Option.Some((v, -signed_v))
-                            }
-                        }
-                        Option.None => {}
-                    }
-                    match token_ident(t0) {
-                        Option.Some(v) => {
-                            if sel_eq_ci(v, "n-") {
-                                return Option.Some((1, -signed_v))
-                            }
-                        }
-                        Option.None => {}
-                    }
-                }
-                Option.None
-            }
-            Option.None => Option.None,
-        }
-    } else if n == 3 {
-        let t0 = anb_item(items, 0) ?? raiton.css.Token.Eof
-        let t1 = anb_item(items, 1) ?? raiton.css.Token.Eof
-        let t2 = anb_item(items, 2) ?? raiton.css.Token.Eof
-        // [Delim('+'), n-ident (adjacent), signed-number]
-        if token_delim(t0, 43) && !items[1].ws_before {
-            match token_ident(t1) {
-                Option.Some(v) => {
-                    if sel_eq_ci(v, "n") {
-                        match anb_number_int(t2) {
-                            Option.Some(sv) => {
-                                if anb_signed(t2) {
-                                    return Option.Some((1, sv))
-                                }
-                            }
-                            Option.None => {}
-                        }
-                    }
-                    if sel_eq_ci(v, "n-") {
-                        match anb_signless_int(t2) {
-                            Option.Some(sv) => return Option.Some((1, -sv)),
-                            Option.None => {}
-                        }
-                    }
-                    return Option.None
-                }
-                Option.None => {}
-            }
-        }
-        // [base, Delim('+'|'-'), signless-number]
-        let sign: i64 = if token_delim(t1, 43) {
-            1
-        } else if token_delim(t1, 45) {
-            -1
-        } else {
-            return Option.None
-        }
-        match anb_base_a(t0) {
-            Option.Some(a) => {
-                match anb_signless_int(t2) {
-                    Option.Some(sv) => Option.Some((a, sign * sv)),
-                    Option.None => Option.None,
-                }
-            }
-            Option.None => Option.None,
-        }
-    } else if n == 4 {
-        let t0 = anb_item(items, 0) ?? raiton.css.Token.Eof
-        let t1 = anb_item(items, 1) ?? raiton.css.Token.Eof
-        let t2 = anb_item(items, 2) ?? raiton.css.Token.Eof
-        let t3 = anb_item(items, 3) ?? raiton.css.Token.Eof
-        if token_delim(t0, 43) && !items[1].ws_before {
-            match token_ident(t1) {
-                Option.Some(v) => {
-                    if sel_eq_ci(v, "n") {
-                        let sign: i64 = if token_delim(t2, 43) {
-                            1
-                        } else if token_delim(t2, 45) {
-                            -1
-                        } else {
-                            return Option.None
-                        }
-                        match anb_signless_int(t3) {
-                            Option.Some(sv) => return Option.Some((1, sign * sv)),
-                            Option.None => {}
-                        }
-                    }
-                    Option.None
-                }
-                Option.None => Option.None,
-            }
-        } else {
-            Option.None
-        }
-    } else {
-        Option.None
-    }
-}
-
 // ---------- pseudo-class classification ----------
 
 priv fn is_legacy_pseudo_element(name: str) -> bool {
     name == "before" || name == "after" || name == "first-line" || name == "first-letter"
+}
+
+priv fn is_known_pseudo_element(name: str) -> bool {
+    name == "before" || name == "after" || name == "first-line" || name == "first-letter" || name == "selection" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "file-selector-button" || name == "cue" || name == "cue-region" || name == "part" || name == "slotted" || name == "highlight" || name == "target-text" || name == "spelling-error" || name == "grammar-error" || name == "details-content"
 }
 
 priv fn is_simple_pseudo_class(name: str) -> bool {
@@ -754,6 +431,27 @@ priv fn parse_nth_arg(contents: Vec<raiton.css.ComponentValue>) -> Option<AnPlus
 
 // ---------- pseudo parsing ----------
 
+// ---------- compound / complex / list parsing ----------
+
+priv fn Cursor.is_ns_type_start(c: Cursor) -> bool {
+    match c.peek_token() {
+        Option.Some(t) => {
+            if token_delim(t, 124) {
+                return true
+            }
+            if token_delim(t, 42) {
+                return c.raw_next_is_delim(124)
+            }
+            match token_ident(t) {
+                Option.Some(_) => c.raw_next_is_delim(124),
+                Option.None => false,
+            }
+        }
+        Option.None => false,
+    }
+}
+
+
 priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
     // cur.pos at ':' component.
     cur.advance()
@@ -767,11 +465,19 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                             match c2 {
                                 raiton.css.ComponentValue.Token(raiton.css.Token.Ident(n)) => {
                                     cur.advance()
-                                    Option.Some(SimpleSelector.PseudoElement { name: n, arg: Option.None })
+                                    let lower = sel_lower(n)
+                                    if is_known_pseudo_element(lower) {
+                                        return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.None })
+                                    }
+                                    Option.None
                                 }
                                 raiton.css.ComponentValue.Function { name, contents } => {
                                     cur.advance()
-                                    Option.Some(SimpleSelector.PseudoElement { name: name, arg: Option.Some(contents) })
+                                    let lower = sel_lower(name)
+                                    if is_known_pseudo_element(lower) {
+                                        return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.Some(contents) })
+                                    }
+                                    Option.None
                                 }
                                 _ => Option.None,
                             }
@@ -903,26 +609,6 @@ priv fn parse_dir_arg(move contents: Vec<raiton.css.ComponentValue>) -> Option<s
         Option.Some(v)
     } else {
         Option.None
-    }
-}
-
-// ---------- compound / complex / list parsing ----------
-
-priv fn Cursor.is_ns_type_start(c: Cursor) -> bool {
-    match c.peek_token() {
-        Option.Some(t) => {
-            if token_delim(t, 124) {
-                return true
-            }
-            if token_delim(t, 42) {
-                return c.raw_next_is_delim(124)
-            }
-            match token_ident(t) {
-                Option.Some(_) => c.raw_next_is_delim(124),
-                Option.None => false,
-            }
-        }
-        Option.None => false,
     }
 }
 
@@ -1281,142 +967,5 @@ pub fn parse_selector_list_str(input: str) -> Option<SelectorList> {
     match try raiton.css.parse_component_values(input) {
         Result.Ok(comps) => parse_selector_list(move comps),
         Result.Err(_) => Option.None,
-    }
-}
-
-priv fn sel_ok(s: str) -> bool {
-    parse_selector_list_str(s).is_some()
-}
-
-priv fn nth_of(arg: str) -> Option<(i64, i64)> {
-    let out = std.bytes.Bytes.new()
-    out.push_str(":nth-child(")
-    out.push_str(arg)
-    out.push_byte(41)
-    let text = match try out.to_str() {
-        Result.Ok(s) => s,
-        Result.Err(_) => "",
-    }
-    match parse_selector_list_str(text) {
-        Option.Some(list) => {
-            if list.selectors.is_empty() {
-                return Option.None
-            }
-            let sel = list.selectors[0].clone()
-            if sel.compounds.is_empty() {
-                return Option.None
-            }
-            let comp = sel.compounds[0].clone()
-            if comp.simples.is_empty() {
-                return Option.None
-            }
-            match comp.simples[0].clone() {
-                SimpleSelector.PseudoClass { arg: parg, .. } => {
-                    match parg {
-                        Option.Some(PseudoArg.AnPlusB(ab)) => Option.Some((ab.a, ab.b)),
-                        _ => Option.None,
-                    }
-                }
-                _ => Option.None,
-            }
-        }
-        Option.None => Option.None,
-    }
-}
-
-test "complex selector structure and combinators" {
-    let list = parse_selector_list_str("div.item > a[href^='https' i]:first-child") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
-    assert list.selectors.len() == 1
-    let c = list.selectors[0].clone()
-    assert c.compounds.len() == 2
-    assert c.combinators[0] == Combinator.Child
-    assert c.compounds[0].simples.len() == 2
-    match c.compounds[0].simples[0].clone() {
-        SimpleSelector.Type { name, .. } => assert name == "div",
-        _ => assert false,
-    }
-    match c.compounds[0].simples[1].clone() {
-        SimpleSelector.Class(n) => assert n == "item",
-        _ => assert false,
-    }
-    assert c.compounds[1].simples.len() == 3
-    match c.compounds[1].simples[1].clone() {
-        SimpleSelector.Attr(a) => {
-            assert a.name == "href"
-            assert a.op == AttrOp.Prefix
-            assert a.value == Option.Some("https")
-            assert a.case_insensitive == true
-        }
-        _ => assert false,
-    }
-}
-
-test "valid and invalid selector forms" {
-    assert sel_ok("div > p")
-    assert sel_ok("*|div")
-    assert sel_ok("|div")
-    assert sel_ok("svg|div")
-    assert sel_ok("p:before")
-    assert sel_ok("p::before:hover")
-    assert sel_ok("div .a")
-    assert sel_ok("#id123")
-    assert !sel_ok("div >")
-    assert !sel_ok("> div")
-    assert !sel_ok("div..a")
-    assert !sel_ok(":unknownpseudo")
-    assert !sel_ok("div::before span")
-    assert !sel_ok("[a~=]")
-    assert !sel_ok("div,")
-    assert !sel_ok(",div")
-    assert !sel_ok(":nth-child(2x+1)")
-    assert !sel_ok("#123")
-    assert !sel_ok("div. a")
-    assert !sel_ok("div: hover")
-    assert !sel_ok(":not()")
-    assert !sel_ok("div p::before span")
-    assert sel_ok("[svg|id|='main']")
-    assert sel_ok("[id|='main']")
-}
-
-test "nth microsyntax forms" {
-    assert nth_of("odd") == Option.Some((2, 1))
-    assert nth_of("even") == Option.Some((2, 0))
-    assert nth_of("3") == Option.Some((0, 3))
-    assert nth_of("-n+3") == Option.Some((-1, 3))
-    assert nth_of("2n-1") == Option.Some((2, -1))
-    assert nth_of("n") == Option.Some((1, 0))
-    assert nth_of("+n") == Option.Some((1, 0))
-    assert nth_of("2n + 1") == Option.Some((2, 1))
-    assert nth_of("-2n+5") == Option.Some((-2, 5))
-    assert nth_of("n-2") == Option.Some((1, -2))
-    assert nth_of("2n-") == Option.None
-    assert nth_of("nonsense") == Option.None
-}
-
-test "nth of-list and namespaces parse" {
-    let list = parse_selector_list_str(":nth-child(2n of .x, span)") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
-    match list.selectors[0].compounds[0].simples[0].clone() {
-        SimpleSelector.PseudoClass { arg: Option.Some(PseudoArg.AnPlusB(ab)), .. } => {
-            assert ab.a == 2
-            match ab.of {
-                Option.Some(of_list) => assert of_list.len() == 2,
-                Option.None => assert false,
-            }
-        }
-        _ => assert false,
-    }
-    let ns = parse_selector_list_str("*|div") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
-    match ns.selectors[0].compounds[0].simples[0].clone() {
-        SimpleSelector.Type { ns: Option.Some(Namespace.Any), name } => assert name == "div",
-        _ => assert false,
-    }
-    let rel = parse_selector_list_str("div:has(> .x)") ?? SelectorList { selectors: Vec.new<ComplexSelector>() }
-    match rel.selectors[0].compounds[0].simples[1].clone() {
-        SimpleSelector.PseudoClass { name, arg: Option.Some(PseudoArg.RelativeList(rels)) } => {
-            assert name == "has"
-            assert rels.len() == 1
-            assert rels[0].leading == Option.Some(Combinator.Child)
-        }
-        _ => assert false,
     }
 }

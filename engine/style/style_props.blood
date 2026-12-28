@@ -82,5 +82,9 @@ priv fn property_defs() -> Vec<PropDef> {
     defs.push(PropDef { name: "right", inherited: false, initial: "auto" })
     defs.push(PropDef { name: "bottom", inherited: false, initial: "auto" })
     defs.push(PropDef { name: "left", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "transform", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "animation", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "animation-delay", inherited: false, initial: "0s" })
+    defs.push(PropDef { name: "transition", inherited: false, initial: "none" })
     defs
 }

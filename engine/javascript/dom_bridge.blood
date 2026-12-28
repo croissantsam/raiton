@@ -743,9 +743,12 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     dom_init_style_globals(mut vm)?
     dom_init_focus_globals(mut vm)?
     dom_init_window_open_globals(mut vm)?
+    dom_init_post_message_globals(mut vm)?
     dom_init_url_globals(mut vm)?
     dom_init_blob_globals(mut vm)?
+    dom_init_xhr_globals(mut vm)?
     dom_init_unscopables(mut vm)?
+    dom_init_performance_globals(mut vm)?
 
     let root = dom_root_id(mut vm)
     let document_val = dom_wrap_node(mut vm, root)?
@@ -758,9 +761,19 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     vm_define_hidden_prop(mut vm, frames_obj, "__raiton_frame_count", Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, global, "__raiton_frames", frames_obj)?
     vm_define_hidden_prop(mut vm, global, "frames", frames_obj)?
+    let location_obj = dom_location_for(mut vm, root)?
+    vm_define_hidden_prop(mut vm, global, "location", location_obj)?
+    let root_url = dom_document_url_of(mut vm, root)
+    let root_url_parsed: Option<raiton.url.Url> = try raiton.url.parse(root_url)
+    let root_origin = match root_url_parsed {
+        Option.Some(u) => u.origin(),
+        Option.None => "null",
+    }
+    vm_define_hidden_prop(mut vm, global, "origin", vm.rt.alloc_string(root_origin)?)?
     vm_define_hidden_prop(mut vm, global, "length", Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, global, "__raiton_window_target", Value.Boolean(true))?
     dom_define_window_event_methods(mut vm, global)?
+    dom_anim_schedule_start_events(mut vm)?
     ()
 }
 

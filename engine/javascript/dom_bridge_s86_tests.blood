@@ -1,0 +1,18 @@
+namespace raiton.javascript
+
+// M4d slice 86 inline tests: iframe documents from absolute paths and inline
+// scripts in loaded iframe HTML.
+
+test "dom bridge iframe absolute path loads preloaded html resource" {
+    let html = "<!DOCTYPE html><html><body></body></html>"
+    let js = "var log = []; var f = document.createElement('iframe'); f.onload = function() { var d = f.contentDocument; log.push(d.getElementById('x').textContent); log.push(d.body.getAttribute('data-ran')); __result = log.join('|'); }; f.src = '/dom/nodes/page.html'; document.body.appendChild(f); return 0;"
+    let doc = raiton.dom.parse_document(html)?
+    let script = parse_script(js)?
+    let bc = compile_script(script)?
+    let vm = Vm.with_document(bc, move doc)?
+    let part1 = "<!doctype html><p id=x>hi</p><script>document.body.setAttribute('data-ran','1');<"
+    let part2 = "/script>"
+    vm.add_resource("file:///wpt/dom/nodes/page.html", "${part1}${part2}")
+    let _ = vm.run()?
+    assert vm.string_value(vm.global_get("__result")?)? == "hi|1"
+}

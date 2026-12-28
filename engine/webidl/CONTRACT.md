@@ -317,3 +317,15 @@ M4d slice 77 additions (115 interfaces; `dom/nodes` baseline 3131 PASS,
 13 FAIL, 737 TIMEOUT, floor 3131): `enum AnimationPlayState`, `Animation`
 (`currentTime`, readonly `playState`, `cancel()`), and
 `Element.animate(any keyframes, optional any options = null)`.
+
+M4d slice 79 additions (115 interfaces; `dom/nodes` baseline 3138 PASS,
+7 FAIL, 736 TIMEOUT, floor 3138): `HTMLLinkElement.href`, `rel` and
+readonly `sheet`.
+
+M4d slice 81 additions (115 interfaces; `dom/nodes` baseline 3141 PASS,
+5 FAIL, 735 TIMEOUT, floor 3141): `Animation.commitStyles()` and
+`Element.getAnimations()` returning `sequence<Animation>`.
+
+M4d slice 91 (2026-12-28): added reflected `attribute DOMString name;` to
+`HTMLFrameElement` and `HTMLIFrameElement` in `dom_idl.blood` for iframe/frame
+name reflection in the DOM-JS bridge.

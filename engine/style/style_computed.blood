@@ -33,3 +33,37 @@ pub fn ComputedStyles.get_text(styles: ComputedStyles, el: u64, property: str) -
         Option.None => Option.None,
     }
 }
+
+// Replace one computed property value (used for transition values, slice 83).
+pub fn ComputedStyles.set_text(mut styles: ComputedStyles, el: u64, property: str, text: str) -> () {
+    if el >= styles.by_node.len() {
+        return ()
+    }
+    let key_name = if property.starts_with("--") {
+        property.clone()
+    } else {
+        sel_lower(property)
+    }
+    let pid = styles.interner.intern(key_name)
+    let comps: Vec<raiton.css.ComponentValue> = match try raiton.css.parse_component_values(text) {
+        Result.Ok(v) => v,
+        Result.Err(_) => Vec.new<raiton.css.ComponentValue>(),
+    }
+    let props = styles.by_node[el].clone()
+    let out = Vec.new<(u64, Vec<raiton.css.ComponentValue>)>()
+    let replaced = false
+    let i = 0
+    while i < props.len() {
+        if props[i].0 == pid {
+            out.push((pid, comps.clone()))
+            replaced = true
+        } else {
+            out.push(props[i].clone())
+        }
+        i = i + 1
+    }
+    if !replaced {
+        out.push((pid, comps.clone()))
+    }
+    styles.by_node[el] = out
+}

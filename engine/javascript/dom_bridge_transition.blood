@@ -1,0 +1,332 @@
+namespace raiton.javascript
+
+// DOM bridge: CSS transitions subset (M4d slice 83).
+// Style mutations snapshot computed `left`/`transform` before and after the
+// change; a changed value with a matching `transition` shorthand starts a
+// virtual-clock transition, schedules `transitionstart` at the delay, and
+// supplies interpolated values to getComputedStyle, layout and getAnimations.
+
+const TRANS_PRE: str = "__raiton_trans_pre"
+const TRANS_LIST: str = "__raiton_trans_list"
+const TRANS_FN: str = "__raiton_trans_start_fn"
+
+priv struct TransRec {
+    el: u64,
+    pseudo: str,
+    prop: str,
+    start_v: str,
+    end_v: str,
+    start_ms: u64,
+    duration: u64,
+    delay: u64,
+    steps1: bool,
+}
+
+priv fn trans_slice(s: str, a: u64, b: u64) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = a
+    while i < b && i < bs.len() {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn trans_split(s: str, sep: u8) -> Vec<str> {
+    let bs = std.bytes.of_str(s)
+    let out = Vec.new<str>()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == sep {
+            out.push(trans_slice(s, start, i))
+            start = i + 1
+        }
+        i = i + 1
+    }
+    out.push(trans_slice(s, start, bs.len()))
+    out
+}
+
+priv fn trans_num(s: str) -> u64 {
+    let bs = std.bytes.of_str(s)
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 48 && b <= 57 {
+            v = v * 10 + (b - 48).to_u64()
+        }
+        i = i + 1
+    }
+    v
+}
+
+priv fn trans_u_str(n: u64) -> str {
+    "${n}"
+}
+
+priv fn trans_opt_text(v: Option<str>) -> str {
+    match v {
+        Option.Some(t) => t.clone(),
+        Option.None => "",
+    }
+}
+
+priv fn dom_transition_snapshot(mut vm: Vm, el: u64) -> str {
+    let payload = ""
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let sheets = dom_anim_collect_sheets(mut vm, d)
+            let pseudo_sheets = sheets.clone()
+            let styles = raiton.style.compute_styles(d, sheets, "screen")
+            let ts = trans_opt_text(styles.get_text(el, "transition"))
+            let left = trans_opt_text(styles.get_text(el, "left"))
+            let tr = trans_opt_text(styles.get_text(el, "transform"))
+            payload = "left@|${left}|${ts};transform@|${tr}|${ts}"
+            if raiton.style.pseudo_element_supported("before") {
+                let props = raiton.style.compute_pseudo_style(d, pseudo_sheets, "screen", el, "before")
+                let pl = ""
+                let pt = ""
+                let ps = ""
+                let pi: u64 = 0
+                while pi < props.len() {
+                    let pn = props[pi].0.clone()
+                    if pn == "left" {
+                        pl = props[pi].1.clone()
+                    } else if pn == "transform" {
+                        pt = props[pi].1.clone()
+                    } else if pn == "transition" {
+                        ps = props[pi].1.clone()
+                    }
+                    pi = pi + 1
+                }
+                if pl != left || pt != tr || ps != ts {
+                    payload = "${payload};left@before|${pl}|${ps};transform@before|${pt}|${ps}"
+                }
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+        }
+        Option.None => {}
+    }
+    payload
+}
+
+priv fn dom_transition_prepare(mut vm: Vm, el: u64) -> () fails { JsError } {
+    let payload = dom_transition_snapshot(mut vm, el)
+    if !vm.rt.has_own_property(vm.global, TRANS_PRE)? {
+        let a = vm_new_array(mut vm)?
+        vm_hidden_set(mut vm, vm.global, TRANS_PRE, a)?
+    }
+    let arr = vm.rt.get_property(vm.global, TRANS_PRE)?
+    let n = vm.rt.array_length(arr)?
+    let sv = vm.rt.alloc_string(payload)?
+    vm.rt.array_set(arr, n, sv)?
+    ()
+}
+
+priv fn dom_transition_triples(payload: str) -> Vec<(str, str, str)> {
+    let out = Vec.new<(str, str, str)>()
+    let recs = trans_split(payload, 59)
+    let i: u64 = 0
+    while i < recs.len() {
+        let f = trans_split(recs[i].clone(), 124)
+        if f.len() >= 3 {
+            out.push((f[0].clone(), f[1].clone(), f[2].clone()))
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn dom_transition_list(mut vm: Vm) -> Value fails { JsError } {
+    if !vm.rt.has_own_property(vm.global, TRANS_LIST)? {
+        let a = vm_new_array(mut vm)?
+        vm_hidden_set(mut vm, vm.global, TRANS_LIST, a)?
+    }
+    vm.rt.get_property(vm.global, TRANS_LIST)?
+}
+
+priv fn dom_transition_records(mut vm: Vm) -> Vec<TransRec> fails { JsError } {
+    let out = Vec.new<TransRec>()
+    if !vm.rt.has_own_property(vm.global, TRANS_LIST)? {
+        return out
+    }
+    let list = vm.rt.get_property(vm.global, TRANS_LIST)?
+    let n = vm.rt.array_length(list)?
+    let i: u64 = 0
+    while i < n {
+        let sv = match try vm.rt.array_get(list, i) {
+            Result.Ok(v) => match try vm_to_key(vm, v) {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            },
+            Result.Err(_) => "",
+        }
+        let f = trans_split(sv, 124)
+        if f.len() >= 9 {
+            out.push(TransRec {
+                el: trans_num(f[0].clone()),
+                pseudo: f[1].clone(),
+                prop: f[2].clone(),
+                start_v: f[3].clone(),
+                end_v: f[4].clone(),
+                start_ms: trans_num(f[5].clone()),
+                duration: trans_num(f[6].clone()),
+                delay: trans_num(f[7].clone()),
+                steps1: f[8].clone() == "1",
+            })
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn dom_transition_is_active(r: TransRec, now: u64) -> bool {
+    let begin = r.start_ms + r.delay
+    now >= begin && now < begin + r.duration
+}
+
+priv fn dom_transition_start(mut vm: Vm, el: u64, key: str, old_v: str, new_v: str, spec: raiton.style.TransitionSpec) -> () fails { JsError } {
+    let key_parts = trans_split(key, 64)
+    let prop = key_parts[0].clone()
+    let pseudo = if key_parts.len() > 1 { key_parts[1].clone() } else { "" }
+    let existing = dom_transition_records(mut vm)?
+    let now = vm.now_ms
+    let i: u64 = 0
+    while i < existing.len() {
+        if existing[i].el == el && existing[i].pseudo == pseudo && existing[i].prop == prop && dom_transition_is_active(existing[i].clone(), now) {
+            return ()
+        }
+        i = i + 1
+    }
+    let list = dom_transition_list(mut vm)?
+    let n = vm.rt.array_length(list)?
+    let flag = if spec.steps1 { "1" } else { "0" }
+    let rec = "${trans_u_str(el)}|${pseudo}|${prop}|${old_v}|${new_v}|${trans_u_str(now)}|${trans_u_str(spec.duration_ms)}|${trans_u_str(spec.delay_ms)}|${flag}"
+    let rv = vm.rt.alloc_string(rec)?
+    vm.rt.array_set(list, n, rv)?
+    let cb = dom_transition_callback(mut vm)?
+    let targs = Vec.new<Value>()
+    targs.push(cb)
+    targs.push(Value.Number(0.0))
+    targs.push(Value.Number(el.to_f64()))
+    let _ = vm_schedule_timer(mut vm, targs, false)?
+    ()
+}
+
+priv fn dom_transition_after(mut vm: Vm, el: u64) -> () fails { JsError } {
+    if !vm.rt.has_own_property(vm.global, TRANS_PRE)? {
+        return ()
+    }
+    let arr = vm.rt.get_property(vm.global, TRANS_PRE)?
+    let n = vm.rt.array_length(arr)?
+    if n == 0 {
+        return ()
+    }
+    let last = match try vm.rt.array_get(arr, n - 1) {
+        Result.Ok(v) => match try vm_to_key(vm, v) {
+            Result.Ok(s) => s,
+            Result.Err(_) => "",
+        },
+        Result.Err(_) => "",
+    }
+    let pre_t = dom_transition_triples(last)
+    let post = dom_transition_snapshot(mut vm, el)
+    let post_t = dom_transition_triples(post)
+    let i: u64 = 0
+    while i < pre_t.len() {
+        let key = pre_t[i].0.clone()
+        let old_v = pre_t[i].1.clone()
+        let j: u64 = 0
+        while j < post_t.len() {
+            if post_t[j].0 == key {
+                let new_v = post_t[j].1.clone()
+                if new_v != old_v {
+                    let spec_text = if post_t[j].2 != "" && post_t[j].2 != "none" { post_t[j].2.clone() } else { pre_t[i].2.clone() }
+                    match raiton.style.transition_spec(spec_text) {
+                        Option.Some(spec) => {
+                            if key.starts_with(spec.property) {
+                                dom_transition_start(mut vm, el, key, old_v, new_v, spec)?
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    ()
+}
+
+// Value of a transitioning property at the current virtual time, if any.
+priv fn dom_transition_value(mut vm: Vm, el: u64, pseudo: str, prop: str) -> Option<str> fails { JsError } {
+    let recs = dom_transition_records(mut vm)?
+    let now = vm.now_ms
+    let found: Option<str> = Option.None
+    let i: u64 = 0
+    while i < recs.len() {
+        let r = recs[i].clone()
+        if r.el == el && r.pseudo == pseudo && r.prop == prop {
+            let begin = r.start_ms + r.delay
+            if now < begin {
+                found = Option.Some(r.start_v.clone())
+            } else if now < begin + r.duration {
+                let t_raw = (now - begin).to_f64() / r.duration.to_f64()
+                let t = if r.steps1 { 0.5 } else { t_raw }
+                found = Option.Some(raiton.style.transition_interpolate(r.start_v, r.end_v, t))
+            } else {
+                found = Option.None
+            }
+        }
+        i = i + 1
+    }
+    found
+}
+
+priv fn dom_transition_has_active(mut vm: Vm, el: u64) -> bool fails { JsError } {
+    let recs = dom_transition_records(mut vm)?
+    let now = vm.now_ms
+    let i: u64 = 0
+    while i < recs.len() {
+        if recs[i].el == el && dom_transition_is_active(recs[i].clone(), now) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn dom_transition_callback(mut vm: Vm) -> Value fails { JsError } {
+    if vm.rt.has_own_property(vm.global, TRANS_FN)? {
+        let f = vm.rt.get_property(vm.global, TRANS_FN)?
+        if vm_is_callable(f) {
+            return f
+        }
+    }
+    let idx = dom_add_member(mut vm, "__transition_start", "fire")
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, vm.global, TRANS_FN, f)?
+    f
+}
+
+priv fn dom_transition_fire_start(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let el = match dom_arg(args, 0) {
+        Value.Number(n) => n.to_u64(),
+        _ => return Value.Undefined,
+    }
+    let w = dom_wrap_node(mut vm, el)?
+    let ev = dom_event_alloc(mut vm, "Event", "transitionstart")?
+    vm_hidden_set(mut vm, ev, EV_BUBBLES, Value.Boolean(true))?
+    vm_hidden_set(mut vm, ev, EV_TRUSTED, Value.Boolean(true))?
+    let _ = dom_dispatch_event(mut vm, w, ev)?
+    let global = vm.global
+    let _ = dom_dispatch_window_event_value(mut vm, global, ev)?
+    Value.Undefined
+}

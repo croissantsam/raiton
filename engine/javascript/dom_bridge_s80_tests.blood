@@ -1,0 +1,20 @@
+namespace raiton.javascript
+
+// M4d slice 80 inline tests: CSS animationstart event, animated computed
+// left/transform values, and bare addEventListener binding to window.
+
+test "dom bridge css animation fires animationstart and animates computed values" {
+    let html = "<!DOCTYPE html><html><head><style>@keyframes anim { from { left: 100px; transform: translateX(100px); } to { left: 400px; transform: translateX(400px); } } #item { position: relative; animation: 1s linear infinite alternate anim; animation-delay: 100ms; }</style></head><body><div id=item>x</div></body></html>"
+    let js = "var events = 0; addEventListener('animationstart', function() { events++; }); var item = document.getElementById('item'); setTimeout(function() { __result = [events, getComputedStyle(item).left, getComputedStyle(item).transform].join('|'); }, 200); return 0;"
+    let vm = dom_eval_vm(html, js)?
+    let _ = vm.advance_time(200)?
+    assert vm.string_value(vm.global_get("__result")?)? == "1|130px|translateX(130px)"
+}
+
+test "dom bridge animationstart fires once and bubbling reaches window listener" {
+    let html = "<!DOCTYPE html><html><head><style>@keyframes k { from { left: 0px; } to { left: 50px; } } #a { animation: 2s k; animation-delay: 0s; }</style></head><body><div id=a>x</div></body></html>"
+    let js = "var log = []; var el = document.getElementById('a'); el.addEventListener('animationstart', function(e) { log.push('el:' + e.type + ':' + (e.target === el)); }); window.addEventListener('animationstart', function() { log.push('win'); }); setTimeout(function() { log.push(getComputedStyle(el).left); __result = log.join('|'); }, 500); return 0;"
+    let vm = dom_eval_vm(html, js)?
+    let _ = vm.advance_time(500)?
+    assert vm.string_value(vm.global_get("__result")?)? == "el:animationstart:true|win|12.5px"
+}

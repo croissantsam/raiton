@@ -341,6 +341,7 @@ interface Node : EventTarget {
   undefined normalize();
   boolean hasChildNodes();
   boolean contains(Node? other);
+  unsigned short compareDocumentPosition(Node other);
   boolean isSameNode(Node? other);
   boolean isEqualNode(Node? other);
   Node getRootNode();
@@ -469,6 +470,7 @@ interface Animation {
   attribute double? currentTime;
   readonly attribute AnimationPlayState playState;
   undefined cancel();
+  undefined commitStyles();
 };
 
 interface DOMRect {
@@ -563,6 +565,7 @@ interface Element : Node {
   ShadowRoot attachShadow(any init);
   DOMRect getBoundingClientRect();
   Animation animate(any keyframes, optional any options = null);
+  sequence<Animation> getAnimations();
 };
 
 interface HTMLElement : Element {
@@ -662,6 +665,7 @@ interface HTMLFormElement : HTMLElement {
   boolean checkValidity();
 };
 interface HTMLFrameElement : HTMLElement {
+  attribute DOMString name;
   readonly attribute any contentWindow;
 };
 interface HTMLFrameSetElement : HTMLElement {};
@@ -670,6 +674,7 @@ interface HTMLHeadElement : HTMLElement {};
 interface HTMLHRElement : HTMLElement {};
 interface HTMLHtmlElement : HTMLElement {};
 interface HTMLIFrameElement : HTMLElement {
+  attribute DOMString name;
   attribute DOMString src;
   attribute DOMString srcdoc;
   attribute DOMString allow;
@@ -694,7 +699,11 @@ interface HTMLInputElement : HTMLElement {
 interface HTMLLabelElement : HTMLElement {};
 interface HTMLLegendElement : HTMLElement {};
 interface HTMLLIElement : HTMLElement {};
-interface HTMLLinkElement : HTMLElement {};
+interface HTMLLinkElement : HTMLElement {
+  attribute DOMString href;
+  attribute DOMString rel;
+  readonly attribute any sheet;
+};
 interface HTMLMapElement : HTMLElement {};
 interface HTMLMetaElement : HTMLElement {
   attribute DOMString httpEquiv;

@@ -1,0 +1,29 @@
+namespace raiton.javascript
+
+// M4d slice 83 inline tests: CSS transitions subset (transitionstart,
+// interpolated left/transform in computed styles, layout and getAnimations).
+
+test "dom bridge css transition fires transitionstart and animates left" {
+    let html = "<!DOCTYPE html><html><head><style>#item { position: relative; left: 0px; transition: left 10s; }</style></head><body><div id=item>x</div></body></html>"
+    let js = "var log = []; var item = document.getElementById('item'); item.addEventListener('transitionstart', function(e) { log.push(e.type + ':' + (e.target === item)); log.push(getComputedStyle(item).left); }); item.style.left = '400px'; setTimeout(function() { log.push(getComputedStyle(item).left); __result = log.join('|'); }, 100); return 0;"
+    let vm = dom_eval_vm(html, js)?
+    let _ = vm.advance_time(0)?
+    let _ = vm.advance_time(100)?
+    assert vm.string_value(vm.global_get("__result")?)? == "transitionstart:true|0px|4px"
+}
+
+test "dom bridge css transition transform none and getAnimations" {
+    let html = "<!DOCTYPE html><html><head><style>#item { width: 100px; height: 100px; transition: transform 60s steps(1, jump-both); }</style></head><body><div id=item>x</div></body></html>"
+    let js = "var item = document.getElementById('item'); var log = []; item.addEventListener('transitionstart', function() { log.push(item.getAnimations().length); log.push(getComputedStyle(item).transform); __result = log.join('|'); }); item.style.transform = 'translateX(400px)'; return 0;"
+    let vm = dom_eval_vm(html, js)?
+    let _ = vm.advance_time(0)?
+    assert vm.string_value(vm.global_get("__result")?)? == "1|translateX(200px)"
+}
+
+test "dom bridge css transition pseudo left after class change" {
+    let html = "<!DOCTYPE html><html><head><style>#item::before { content: 'Foo'; left: 0px; transition: left 60s steps(1, jump-both); } #item.big::before { left: 400px; }</style></head><body><div id=item>x</div></body></html>"
+    let js = "var item = document.getElementById('item'); item.addEventListener('transitionstart', function() { __result = getComputedStyle(item, '::before').left; }); item.classList.add('big'); return 0;"
+    let vm = dom_eval_vm(html, js)?
+    let _ = vm.advance_time(0)?
+    assert vm.string_value(vm.global_get("__result")?)? == "200px"
+}

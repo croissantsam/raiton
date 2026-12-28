@@ -95,6 +95,9 @@ priv fn dom_animation_method_call(mut vm: Vm, name: str, this_val: Value, args: 
         vm_hidden_set(mut vm, this_val, ANIM_TIME, Value.Null)?
         return Value.Undefined
     }
+    if name == "commitStyles" {
+        return dom_animation_commit_styles(mut vm, this_val)?
+    }
     let ex = dom_type_error(mut vm, "Unsupported Animation method.")?
     fail .Thrown { value: ex }
 }

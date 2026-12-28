@@ -22,7 +22,8 @@ test "dom idl subset generates binding table" {
     assert node.parent_name() == Option.Some("EventTarget")
     assert node.operation("appendChild").is_some()
     let ops = node.operation_names()
-    assert ops.len() == 14
+    assert ops.len() == 15
+    assert ops.contains("compareDocumentPosition")
     assert ops.contains("isEqualNode")
     assert ops.contains("lookupNamespaceURI")
     assert ops.contains("lookupPrefix")

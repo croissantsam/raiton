@@ -1,0 +1,117 @@
+namespace raiton.javascript
+
+// Root snapshot for the VM. Top-level instructions reset the host roots and
+// sync them; nested callback instructions append nested roots so outer native
+// call values stay rooted (slice 88).
+
+priv fn vm_roots_push(mut vm: Vm) {
+    vm.rt.push_host_root(vm.global)
+    vm.rt.push_host_root(vm.object_proto)
+    vm.rt.push_host_root(vm.function_proto)
+    vm.rt.push_host_root(vm.array_proto)
+    vm.rt.push_host_root(vm.string_proto)
+    vm.rt.push_host_root(vm.number_proto)
+    vm.rt.push_host_root(vm.boolean_proto)
+    vm.rt.push_host_root(vm.regexp_proto)
+    vm.rt.push_host_root(vm.error_proto)
+    vm.rt.push_host_root(vm.type_error_proto)
+    vm.rt.push_host_root(vm.ref_error_proto)
+    vm.rt.push_host_root(vm.range_error_proto)
+    vm.rt.push_host_root(vm.syntax_error_proto)
+    vm.rt.push_host_root(vm.map_proto)
+    vm.rt.push_host_root(vm.set_proto)
+    vm.rt.push_host_root(vm.iterator_proto)
+    vm.rt.push_host_root(vm.date_proto)
+    vm.rt.push_host_root(vm.promise_proto)
+    vm.rt.push_host_root(vm.aggregate_error_proto)
+    vm.rt.push_host_root(vm.weak_map_proto)
+    vm.rt.push_host_root(vm.weak_set_proto)
+    vm.rt.push_host_root(vm.dom_wrappers)
+    let dpi: u64 = 0
+    while dpi < vm.dom_protos.len() {
+        vm.rt.push_host_root(vm.dom_protos[dpi].1)
+        dpi = dpi + 1
+    }
+    vm_async_sync_roots(mut vm)
+    match vm.suspended_result {
+        Option.Some(sv) => vm.rt.push_host_root(sv),
+        Option.None => {}
+    }
+    let mqi: u64 = 0
+    while mqi < vm.microtasks.len() {
+        let j = vm.microtasks[mqi]
+        vm.rt.push_host_root(j.callee)
+        vm.rt.push_host_root(j.this_val)
+        vm.rt.push_host_root(j.handler)
+        vm.rt.push_host_root(j.child)
+        vm.rt.push_host_root(j.value)
+        vm.rt.push_host_root(j.original_value)
+        let ai: u64 = 0
+        while ai < j.args.len() {
+            vm.rt.push_host_root(j.args[ai])
+            ai = ai + 1
+        }
+        mqi = mqi + 1
+    }
+    let tqi: u64 = 0
+    while tqi < vm.tasks.len() {
+        let j = vm.tasks[tqi]
+        vm.rt.push_host_root(j.callee)
+        vm.rt.push_host_root(j.this_val)
+        vm.rt.push_host_root(j.handler)
+        vm.rt.push_host_root(j.child)
+        vm.rt.push_host_root(j.value)
+        vm.rt.push_host_root(j.original_value)
+        let ai2: u64 = 0
+        while ai2 < j.args.len() {
+            vm.rt.push_host_root(j.args[ai2])
+            ai2 = ai2 + 1
+        }
+        tqi = tqi + 1
+    }
+    let tmi: u64 = 0
+    while tmi < vm.timers.len() {
+        let tm = vm.timers[tmi]
+        vm.rt.push_host_root(tm.callback)
+        let ai3: u64 = 0
+        while ai3 < tm.args.len() {
+            vm.rt.push_host_root(tm.args[ai3])
+            ai3 = ai3 + 1
+        }
+        tmi = tmi + 1
+    }
+    let jri: u64 = 0
+    while jri < vm.job_roots.len() {
+        vm.rt.push_host_root(vm.job_roots[jri])
+        jri = jri + 1
+    }
+    let si: u64 = 0
+    while si < vm.stack.len() {
+        vm.rt.push_host_root(vm.stack[si])
+        si = si + 1
+    }
+    let fi: u64 = 0
+    while fi < vm.frames.len() {
+        let f = vm.frames[fi]
+        vm.rt.push_host_root(f.env)
+        vm.rt.push_host_root(f.var_env)
+        vm.rt.push_host_root(f.this_val)
+        vm.rt.push_host_root(f.new_obj)
+        let hi: u64 = 0
+        while hi < f.handlers.len() {
+            vm.rt.push_host_root(f.handlers[hi].env)
+            hi = hi + 1
+        }
+        fi = fi + 1
+    }
+}
+
+
+priv fn vm_sync_roots(mut vm: Vm) {
+    vm.rt.begin_host_roots()
+    vm_roots_push(mut vm)
+}
+
+priv fn vm_sync_roots_nested(mut vm: Vm) {
+    vm_roots_push(mut vm)
+}

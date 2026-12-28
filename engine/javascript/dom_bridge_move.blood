@@ -4,6 +4,7 @@ namespace raiton.javascript
 // Split from dom_bridge_nodes.blood to keep files under the size limit.
 
 priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64>) -> () fails { JsError } {
+    dom_transition_prepare(mut vm, node)?
     let old_parent = dom_parent_of(mut vm, node)
     match old_parent {
         Option.Some(_) => dom_ni_pre_remove(mut vm, node)?,
@@ -36,6 +37,7 @@ priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64
                 Option.None => {}
             }
             dom_select_after_move(mut vm, node)?
+            dom_transition_after(mut vm, node)?
             dom_refresh_and_schedule(mut vm)?
         }
         Result.Err(e) => {

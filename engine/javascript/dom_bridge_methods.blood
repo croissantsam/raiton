@@ -125,8 +125,34 @@ priv fn dom_query_one_id(mut vm: Vm, root: u64, selector: raiton.selectors.Selec
 }
 
 priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    if iface == "__location" {
+        if name == "toString" {
+            if vm_is_object_like(this_val) && (vm.rt.has_own_property(this_val, "href")?) {
+                return vm.rt.get_property(this_val, "href")?
+            }
+        }
+        return Value.Undefined
+    }
+    if iface == "__frame_load_defer" {
+        return dom_frame_fire_deferred(mut vm, args)?
+    }
     if iface == "__details_toggle" {
         return dom_details_fire_task(mut vm, args)?
+    }
+    if iface == "__link_load" {
+        return dom_link_fire_task(mut vm, args)?
+    }
+    if iface == "__performance" {
+        return dom_perf_get_entries_by_name_method(mut vm, args)?
+    }
+    if iface == "__anim_start" {
+        return dom_anim_fire_start(mut vm, args)?
+    }
+    if iface == "__transition_start" {
+        return dom_transition_fire_start(mut vm, args)?
+    }
+    if iface == "__xhr_finish" {
+        return dom_xhr_finish(mut vm, args)?
     }
     if iface == "MutationObserver" {
         return dom_mo_method_call(mut vm, name, this_val, args)?
@@ -187,6 +213,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "Blob" {
         return dom_blob_method_call(mut vm, name, this_val, args)?
     }
+    if iface == "XMLHttpRequest" {
+        return dom_xhr_method_call(mut vm, name, this_val, args)?
+    }
     if iface == "Window" {
         if name == "getComputedStyle" {
             return dom_get_computed_style_method(mut vm, args)?
@@ -194,12 +223,18 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         if name == "open" {
             return dom_window_open_method(mut vm, args)?
         }
+        if name == "postMessage" {
+            return dom_post_message_method(mut vm, this_val, args)?
+        }
         if name == "requestAnimationFrame" || name == "cancelAnimationFrame" || name == "__raiton_raf_tick" {
             return dom_raf_method(mut vm, name, args)?
         }
     }
     if iface == "Element" && name == "animate" {
         return dom_element_animate(mut vm, this_val, args)?
+    }
+    if iface == "Element" && name == "getAnimations" {
+        return dom_element_get_animations(mut vm, this_val)?
     }
     if iface == "Animation" {
         return dom_animation_method_call(mut vm, name, this_val, args)?
@@ -235,35 +270,51 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         dom_refresh_and_schedule(mut vm)?
         return Value.Undefined
     }
-    // EventTarget (DOM nodes and Window objects).
+    // EventTarget (DOM nodes and Window objects). A bare call (undefined
+    // receiver) binds to the global window target.
     if name == "addEventListener" {
-        if !dom_is_event_target_value(mut vm, this_val)? {
+        let target = match this_val {
+            Value.Undefined => vm.global,
+            Value.Null => vm.global,
+            _ => this_val,
+        }
+        if !dom_is_event_target_value(mut vm, target)? {
             let ex = dom_type_error(mut vm, "Illegal invocation.")?
             fail .Thrown { value: ex }
         }
         let ltype = dom_arg_str(mut vm, args, 0)?
         let cb = dom_arg(args, 1)
         let opts = dom_capture_option(mut vm, args, 2)?
-        dom_add_listener(mut vm, this_val, ltype, cb, opts.0, opts.1)?
+        dom_add_listener(mut vm, target, ltype, cb, opts.0, opts.1)?
         return Value.Undefined
     }
     if name == "removeEventListener" {
-        if !dom_is_event_target_value(mut vm, this_val)? {
+        let target = match this_val {
+            Value.Undefined => vm.global,
+            Value.Null => vm.global,
+            _ => this_val,
+        }
+        if !dom_is_event_target_value(mut vm, target)? {
             let ex = dom_type_error(mut vm, "Illegal invocation.")?
             fail .Thrown { value: ex }
         }
         let ltype = dom_arg_str(mut vm, args, 0)?
         let cb = dom_arg(args, 1)
         let opts = dom_capture_option(mut vm, args, 2)?
-        dom_remove_listener(mut vm, this_val, ltype, cb, opts.0)?
+        dom_remove_listener(mut vm, target, ltype, cb, opts.0)?
         return Value.Undefined
     }
     if name == "dispatchEvent" {
-        let ev = dom_require_event(mut vm, args, 0)?
-        if dom_is_window_object(mut vm, this_val)? {
-            return dom_dispatch_window_event_value(mut vm, this_val, ev)?
+        let target = match this_val {
+            Value.Undefined => vm.global,
+            Value.Null => vm.global,
+            _ => this_val,
         }
-        return dom_dispatch_event(mut vm, this_val, ev)?
+        let ev = dom_require_event(mut vm, args, 0)?
+        if dom_is_window_object(mut vm, target)? {
+            return dom_dispatch_window_event_value(mut vm, target, ev)?
+        }
+        return dom_dispatch_event(mut vm, target, ev)?
     }
 
     // Event.
@@ -350,6 +401,93 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if name == "hasChildNodes" {
         let id = dom_require_this_node(mut vm, this_val)?
         return Value.Boolean(!dom_children_of(mut vm, id).is_empty())
+    }
+    if name == "compareDocumentPosition" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        let other = dom_arg(args, 0)
+        let other_id = match dom_node_id(mut vm, other)? {
+            Option.Some(oid) => oid,
+            Option.None => {
+                let ex = dom_type_error(mut vm, "Argument is not a Node.")?
+                fail .Thrown { value: ex }
+            }
+        }
+        if other_id == id {
+            return Value.Number(0.0)
+        }
+        let r_other = other_id
+        let g1: u64 = 0
+        while g1 < 1000000 {
+            match dom_parent_of(mut vm, r_other) {
+                Option.Some(p) => r_other = p,
+                Option.None => break,
+            }
+            g1 = g1 + 1
+        }
+        let r_ref = id
+        let g2: u64 = 0
+        while g2 < 1000000 {
+            match dom_parent_of(mut vm, r_ref) {
+                Option.Some(p) => r_ref = p,
+                Option.None => break,
+            }
+            g2 = g2 + 1
+        }
+        if r_other != r_ref {
+            // DISCONNECTED (1) + IMPLEMENTATION_SPECIFIC (32), with a
+            // deterministic id order for PRECEDING (2) or FOLLOWING (4).
+            if other_id < id {
+                return Value.Number(35.0)
+            }
+            return Value.Number(37.0)
+        }
+        // other is an ancestor of reference: CONTAINS (8) + PRECEDING (2).
+        let a_ref = dom_parent_of(mut vm, id)
+        let g3: u64 = 0
+        while g3 < 1000000 {
+            match a_ref {
+                Option.Some(c) => {
+                    if c == other_id {
+                        return Value.Number(10.0)
+                    }
+                    a_ref = dom_parent_of(mut vm, c)
+                }
+                Option.None => break,
+            }
+            g3 = g3 + 1
+        }
+        // other is a descendant of reference: CONTAINED_BY (16) + FOLLOWING (4).
+        let a_other = dom_parent_of(mut vm, other_id)
+        let g4: u64 = 0
+        while g4 < 1000000 {
+            match a_other {
+                Option.Some(c) => {
+                    if c == id {
+                        return Value.Number(20.0)
+                    }
+                    a_other = dom_parent_of(mut vm, c)
+                }
+                Option.None => break,
+            }
+            g4 = g4 + 1
+        }
+        let order = dom_shadow_preorder_ids(mut vm, r_ref)
+        let i_other: i64 = -1
+        let i_ref: i64 = -1
+        let oi: u64 = 0
+        while oi < order.len() {
+            if order[oi] == other_id {
+                i_other = oi.to_i64()
+            }
+            if order[oi] == id {
+                i_ref = oi.to_i64()
+            }
+            oi = oi + 1
+        }
+        if i_other >= 0 && i_ref >= 0 && i_other < i_ref {
+            return Value.Number(2.0)
+        }
+        return Value.Number(4.0)
     }
     if name == "contains" {
         let id = dom_require_this_node(mut vm, this_val)?

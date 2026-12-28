@@ -48,3 +48,12 @@ Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
 specificity spec examples), `pseudo_form.blood` (`:disabled` fieldset
 rules), `query.blood` (scoped queries and `:scope`), plus seeded property test.
 Pseudo-element matching is tested from `style_pseudo_tests.blood`.
+
+M4d slice 90: `selector_anb.blood` holds the An+B microsyntax helpers and
+`selectors_tests.blood` holds parser tests plus `sel_ok`/`nth_of` test
+helpers (moved out of `selectors.blood` to keep it under 1000 lines).
+Pseudo-element names are validated; `:target` and `:link`/`:any-link`
+matching live in `pseudo_state.blood`; `|` selectors match only
+no-namespace elements; `has_specified_namespace` scans nested selector
+arguments except forgiving `:is`/`:where`/`:has`. Limits: selector-heavy
+WPT files take about 20s.

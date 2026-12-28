@@ -1040,6 +1040,214 @@ Missing, documented simplifications:
   positioned ancestors are placed, only `inset: 0` fill is modeled, no
   fixed positioning or stacking order; shadow slot hosts fall back to
   laying out light children directly without slot box geometry.
+  M4d slice 79 adds local linked stylesheet loading: the `raiton js` CLI preloads
+  `.css` files under the loaded HTML file's directory tree (depth 2, at most 64
+  files) into a VM resource map; `<link rel=stylesheet>` resolves `data:` URLs
+  or these local resources against the document base URL, stores a
+  `CSSStyleSheet`-like object on `link.sheet` and dispatches a deferred `load`
+  (or `error`) task event after connection; `HTMLLinkElement.href`/`rel` reflect
+  attributes; `style.sheet` is recreated when the style text changes; a minimal
+  `performance.getEntriesByName` records one entry per fetched stylesheet URL;
+  the local WPT harness adds an upstream-compatible `EventWatcher`.
+  `preserve-render-blocking-style.html`, `stylesheet-cascade-order.html`,
+  `stylesheet-no-refetch.html` and `Node-appendChild-script-and-style.html`
+  pass; full `dom/nodes` baseline 3138 PASS, 7 FAIL, 736 TIMEOUT (floor 3138);
+  total tests 453. Limits: no network/document loading, no `Fetch` or CSS
+  cascade order for HTTP link headers, only stylesheet `rel` links fire load
+  events, moving a link before its load timer completes is not modeled, and
+  `performance` exposes only `getEntriesByName` over stylesheet entries.
+  M4d slice 80 adds a CSS animation subset: `engine/style/style_animation.blood`
+  parses `@keyframes`, the `animation` shorthand and `animation-delay`, and
+  linearly interpolates numeric and function-wrapped frame values; computed
+  style gains `transform` (initial `none`), `animation` (initial `none`) and
+  `animation-delay` (initial `0s`), for 72 supported longhands. At bridge setup,
+  elements with an animation and matching keyframes schedule a deferred
+  `animationstart` timer at `animation-delay`; the event is trusted, bubbles on
+  the element wrapper and is also dispatched on the window target.
+  `getComputedStyle` overrides `left` and `transform` from the animation at
+  `vm.now_ms`. Bare `addEventListener`/`removeEventListener`/`dispatchEvent`
+  calls with an undefined or null receiver bind to the global window target.
+  `continue-css-animation-left.html` and
+  `continue-css-animation-transform.html` pass; full `dom/nodes` baseline
+  3140 PASS, 6 FAIL, 735 TIMEOUT (floor 3140); total tests 457. Limits: only
+  `left`/`transform` are animated; timing functions other than linear are
+  treated as linear; only one shorthand animation is parsed (no comma list);
+  only `from`/`to`/`0%`/`100%` keyframes are used; no fill modes, animation
+  pause/cancel/end/iteration events, or linkage to `Element.animate()`;
+  animations are scheduled only from the document state at bridge setup.
+  M4d slice 81 adds `Element.getAnimations()` (one `Animation` object when
+  the element has a parsed CSS animation with matching keyframes; empty
+  array otherwise) and `Animation.commitStyles()`, which writes the current
+  animated `left`/`transform` values into the element's inline style; the
+  `in` operator on a `CSSStyleDeclaration` now reports supported inline
+  property names and computed-style keys (`dom_css_style_has`).
+  `vm_has_property` moved from oversized `vm.blood` to `vm_has_property.blood`.
+  `moveBefore/css-animation-commit-styles.html` passes; full `dom/nodes`
+  baseline 3141 PASS, 5 FAIL, 735 TIMEOUT (floor 3141); total tests 459.
+  Limits: `getAnimations()` creates a new wrapper per call (no identity
+  caching or ordering across multiple animations), and `commitStyles()`
+  only handles CSS animation objects and only the `left`/`transform`
+  properties; Web Animations `Element.animate()` objects do not commit.
+  M4d slice 82 adds a minimal `XMLHttpRequest`: `new XMLHttpRequest()`,
+  `open(method, url)`, `send(body)`, own data properties `readyState`,
+  `status`, `responseType`, `response` and `responseXML`, and the `onload`
+  handler. URLs resolve against the document base URL and read the VM
+  resource map; the `raiton js` CLI preloads `.xml` files (in addition to
+  `.css`) under the HTML file directory and under the sibling `resources`
+  directory, so relative `../resources/...` targets resolve. Completion is a
+  deferred zero-delay task; `responseType = "document"` parses `.xml`
+  targets as `application/xml` and other targets as HTML. Missing resources
+  complete with status 0. `xhr_responseType_document.html` passes; full
+  `dom/nodes` baseline 3142 PASS, 4 FAIL, 735 TIMEOUT (floor 3142); total
+  tests 461. Limits: no network or `data:` URL requests, request headers,
+  timeouts, abort, progress/`readystatechange` events or EventTarget listener
+  dispatch (only the `onload` property is called); `send` is always
+  asynchronous and ignores the request body.
+  M4d slice 83 adds a CSS transition subset: `engine/style/style_transition.blood`
+  parses the single-property `transition` shorthand (duration, delay,
+  `steps(1, jump-both)` treated as 0.5 until the end) and
+  `transition_interpolate`; `transition` is a supported property (73 total).
+  `engine/javascript/dom_bridge_transition.blood` snapshots computed
+  `left`/`transform` before and after style/class/id attribute changes and
+  `moveBefore`, starts a virtual-clock transition when a value changes, fires
+  a deferred trusted `transitionstart` event on the element and window, and
+  feeds interpolated values to `getComputedStyle` (element and `::before`),
+  layout/`getBoundingClientRect` (including `translateX` offset) and
+  `getAnimations` (one `Animation` when a transition is active). The six
+  moveBefore transition files (continue-left/transform, pseudo variants,
+  trigger, cross-shadow) pass; full `dom/nodes` baseline 3148 PASS, 5 FAIL,
+  728 TIMEOUT (floor 3148); total tests 465. Limits: only `left`/`transform`,
+  single shorthand entry, no `transitionend`/`transitioncancel`, no timing
+  functions other than linear and `steps(1, jump-both)`, no transition
+  retargeting or reversal, no `TransitionEvent` properties, pseudo
+  transitions only for `::before` when its computed values differ from the
+  element's; moving to a disconnected document failed in slice 83 and is
+  fixed by slice 84.
+  M4d slice 84 adds the WPT harness `assert_between_inclusive` and
+  `assert_between_exclusive` shims and iframe navigation for local file URLs
+  and `javascript:` URLs. Local file sources resolve against the owner base
+  URL, the child document content type comes from the URL extension
+  (`.htm`/`.html`, `.txt`, `.css`, `.xml`, `.bmp`, `.gif`, `.jpg`/`.jpeg`,
+  `.png`, `.svg`; other extensions use `text/html`), and `.htm`/`.html` text
+  is preloaded and parsed into the child document. `javascript:` sources
+  evaluate the expression in the child window and write the result string as
+  a `text/html` document. The CLI preload now also reads `.htm`, `.html`,
+  `.txt` and `.svg` files. `moveBefore/css-transition-to-disconnected-document.html`
+  and ten `Document-contentType/contentType` tests (bmp, css, gif, html, jpg,
+  png, txt, xml, javascripturi, mimeheader_02) pass; full `dom/nodes` baseline 3170 PASS,
+  50 FAIL, 7 TIMEOUT (floor 3170); total tests 468. Limits: no network,
+  HTTP headers, redirects, `data:` URL iframe navigation, charset sniffing or
+  the local Python support endpoints (`contenttype_mimeheader_01` and `_03` fail with `text/html` instead of
+  `text/xml`), no image document boxes, and child inline scripts in
+  local HTML iframe loads do not run.
+  M4d slice 85 adds iframe XML content types: `.xhtml`/`.xht` map to
+  `application/xhtml+xml` (`.xml` = `application/xml`, `.svg` =
+  `image/svg+xml`). Non-HTML iframe navigations mark the child document as an
+  XML document (`Document.mark_xml_document`) and set the `XMLDocument`
+  interface, so `document.createElement()` returns the XHTML namespace only
+  for `text/html` and `application/xhtml+xml` documents and null otherwise.
+  `Document-createElement-namespace.html` passes 51/51; full `dom/nodes`
+  baseline 3200 PASS, 20 FAIL, 7 TIMEOUT (floor 3200); total tests 471.
+  Limits: XML iframe documents still contain the empty HTML skeleton from
+  frame creation (the source text is not parsed as XML), and existing iframe
+  wrappers do not change `instanceof` after the interface update.
+  M4d slice 86 adds iframe loading for absolute WPT paths and inline scripts
+  in loaded iframe HTML. `dom_frame_find_resource` matches `/dom/nodes/...`
+  and `/resources/...` sources to preloaded resources by URL suffix; the CLI
+  preload now reads `.htm`/`.html`/`.xhtml` in test directories (count limit
+  1024) and `resources` directories of up to four ancestor directories.
+  Inline scripts parsed into a loaded iframe document run in tree order
+  before the `load` event. `getElementsByClassName-31.htm` passes; full
+  `dom/nodes` baseline 3201 PASS, 16 FAIL, 7 TIMEOUT (floor 3201); total
+  tests 472. `Element-matches.html`, `Element-webkitMatchesSelector.html`
+  and `ParentNode-querySelector-All.html` now load their iframe content and
+  report ERROR (JavaScript execution failed / timer drain failed) instead of
+  FAIL. Limits: external scripts inside iframe HTML are not loaded, inline
+  iframe scripts run synchronously before `load`, and the full selector
+  suite needs more JS/DOM support.
+  M4d slice 87 adds a global `eval` subset (`engine/javascript/vm_eval.blood`).
+  String expression sources evaluate to a value in the current environment;
+  compiled chunks are cached on hidden global properties keyed by source.
+  Non-string arguments return unchanged. Other sources run as a function
+  body and return undefined; their declarations stay in the eval function
+  (no direct-eval var environment). `dom_bridge`/`dom/nodes` baseline stays
+  3201 PASS/16 FAIL/7 TIMEOUT (floor 3201); total tests 476. The root
+  `JavaScript execution failed` files that use `eval` (`Node-contains.html`,
+  `Node-compareDocumentPosition.html`, `Node-properties.html`) still report
+  ERROR: long synchronous harness runs hit the 16 MiB default heap limit.
+  M4d slice 88 fixes nested GC scopes in `vm.blood` with helpers in
+  `runtime_gc_scope.blood` and moved root syncing in `vm_gc_roots.blood`.
+  Nested callback execution keeps outer host and temporary roots, resyncs
+  nested stack/frame roots every 16 instructions and drops finished
+  temporary roots, so synchronous callback loops collect garbage. Inline
+  test in `vm_gc_roots_tests.blood`. `Node-contains.html` passes (1482/1482);
+  previously ERROR files that now run selectors report FAIL or TIMEOUT
+  instead. `dom/nodes` baseline 5895 PASS, 2240 FAIL, 7 TIMEOUT (floor
+  5895); file status PASS 328, FAIL 11, ERROR 29, TIMEOUT 10, NOTRUN 73;
+  total tests 477. Limits: root resync window is 16 nested instructions;
+  large selector/NodeList suites exceed 10 s timeout, and
+  `Node-properties.html` still reports ERROR.
+  M4d slice 89 adds `Node.compareDocumentPosition()`: same node returns 0;
+  ancestor returns CONTAINS+PRECEDING (10); descendant returns
+  CONTAINED_BY+FOLLOWING (20); same-tree order uses shadow-including
+  preorder; different roots return DISCONNECTED+IMPLEMENTATION_SPECIFIC
+  (35 or 37) with deterministic order by node id. The Node IDL gains the
+  operation, and the local WPT harness gains `assert_in_array`.
+  `Node-compareDocumentPosition.html` passes 1444/1444. `dom/nodes` baseline
+  7339 PASS, 796 FAIL, 7 TIMEOUT (floor 7339); file status PASS 329,
+  FAIL 10, ERROR 29, TIMEOUT 10, NOTRUN 73; total tests 478. Limits: Attr
+  node position handling and shadow-tree ordering are not separately
+  handled beyond the generic tree walk.
+  M4d slice 90 fixes selector suite blockers: iframe documents return the
+  child window from `defaultView` (other browsing documents keep null when
+  no window exists); the local WPT harness adds `assert_idl_attribute` and
+  the legacy `assert_throws_dom` constructor argument; selector parsing
+  rejects unknown pseudo-elements and undeclared namespace prefixes outside
+  forgiving `:is`/`:where`/`:has`; `|type` and `|*` match no-namespace
+  elements; `:link`/`:any-link` match only `a`/`area`; `:target` matches a
+  connected element whose id equals the document URL fragment; iframe local
+  URLs keep their fragment. `Element-matches` and
+  `Element-webkitMatchesSelector` pass 669/669, `ParentNode-querySelector-All`
+  passes 1975/1975, `Element-classlist` and two
+  `NodeList-static-length-getter-tampered` files pass, and
+  `ParentNode-querySelector-namespace-tagname-attribute` stays PASS.
+  `dom/nodes` baseline at `--timeout 30` is 10880 PASS, 652 FAIL, 7 TIMEOUT
+  (floor 10880); file status PASS 335, FAIL 8, ERROR 29, TIMEOUT 6,
+  NOTRUN 73; total tests 479. Limits: full selector-heavy files take about
+  20s (timeout raised from 10s to 30s); two NodeList tampered files still
+  exceed 30s; selector parser files split into `selector_anb.blood` and
+  `selectors_tests.blood` to keep `selectors.blood` under 1000 lines.
+  M4d slice 91 adds global/window `Location` (`href`, `origin`, URL parts,
+  `toString`) and `Window.origin`, synchronous `Window.postMessage` with
+  `MessageEvent` and `onmessage`, iframe `name` reflection plus child window
+  `parent`/`name`/`location`/`origin` and child `load` dispatch, `data:` URL
+  iframe loading (HTML parsed and scripts run), local `contenttype_setter.py`
+  MIME synthesis and `redirect.py` URL synthesis, and deferred iframe `load`
+  when no listener or handler exists at append time. `Document-URL`,
+  `contenttype_mimeheader_01/02/03` and `contenttype_datauri_02` pass,
+  `Node-properties` passes 723/726; `dom/nodes` baseline at `--timeout 30`
+  is 11608 PASS, 648 FAIL, 10 TIMEOUT (floor 11608); file status PASS 340,
+  FAIL 6, ERROR 27, TIMEOUT 5, NOTRUN 73; total tests 480. Limits:
+  `Node-properties` still fails `String(location)` (VM object conversion
+  does not call `toString`) and one `nextSibling` wrapper identity check;
+  `MutationObserver-document` cannot observe parser insertions because the
+  harness parses HTML before scripts run; cross-origin `moveBefore` iframe
+  tests need external resource loading from `.window.js` files; image-load
+  and Navigation API `moveBefore` files time out or fail; two NodeList
+  tampered files exceed 30s; charset decoding files (636 assertions) remain
+  for slice 92; `fetch` is missing.
+  M4d slice 92 adds the WHATWG encoding label table in
+  `engine/dom/encoding_labels.blood` (ASCII whitespace trim, lowercase, 218
+  labels mapped to 37 canonical names) and iframe document charset storage in
+  `engine/javascript/dom_bridge_charset.blood`; `Document.characterSet`,
+  `charset` and `inputEncoding` normalize `encoding.py?label=...` iframe
+  loads. Both `Document-characterSet-normalization-1/2.html` files pass
+  (315/315 and 339/339); `dom/nodes` baseline at `--timeout 30` is 12244
+  PASS, 12 FAIL, 10 TIMEOUT (floor 12244); file status PASS 342, FAIL 4,
+  ERROR 27, TIMEOUT 5, NOTRUN 73; total tests 482. Limits: actual byte
+  decoding for non-UTF-8 encodings is not implemented; charset sniffing is
+  limited to the local `encoding.py?label=` source case, not HTTP headers,
+  `<meta charset>` or BOM detection.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

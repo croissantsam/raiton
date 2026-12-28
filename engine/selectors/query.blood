@@ -6,10 +6,10 @@ namespace raiton.selectors
 // document element for Document queries, and matches nothing for a
 // non-element scoping root such as DocumentFragment.
 
-pub fn has_specified_namespace(list: SelectorList) -> bool {
+priv fn has_ns_complex_list(list: Vec<ComplexSelector>) -> bool {
     let si = 0
-    while si < list.selectors.len() {
-        let sel = list.selectors[si].clone()
+    while si < list.len() {
+        let sel = list[si].clone()
         let ci = 0
         while ci < sel.compounds.len() {
             let comp = sel.compounds[ci].clone()
@@ -28,6 +28,37 @@ pub fn has_specified_namespace(list: SelectorList) -> bool {
                         Option.Some(Namespace.Named(_)) => return true,
                         _ => {}
                     },
+                    SimpleSelector.PseudoClass { name, arg } => {
+                        if name != "is" && name != "where" && name != "has" {
+                            match arg {
+                                Option.Some(PseudoArg.SelectorList(sub)) => {
+                                    if has_ns_complex_list(sub) {
+                                        return true
+                                    }
+                                }
+                                Option.Some(PseudoArg.RelativeList(rels)) => {
+                                    let ri = 0
+                                    while ri < rels.len() {
+                                        let one = Vec.new<ComplexSelector>()
+                                        one.push(rels[ri].complex.clone())
+                                        if has_ns_complex_list(one) {
+                                            return true
+                                        }
+                                        ri = ri + 1
+                                    }
+                                }
+                                Option.Some(PseudoArg.AnPlusB(ab)) => match ab.of {
+                                    Option.Some(sub) => {
+                                        if has_ns_complex_list(sub) {
+                                            return true
+                                        }
+                                    }
+                                    Option.None => {}
+                                },
+                                _ => {}
+                            }
+                        }
+                    },
                     _ => {}
                 }
                 pi = pi + 1
@@ -37,6 +68,10 @@ pub fn has_specified_namespace(list: SelectorList) -> bool {
         si = si + 1
     }
     false
+}
+
+pub fn has_specified_namespace(list: SelectorList) -> bool {
+    has_ns_complex_list(list.selectors)
 }
 
 pub fn query_selector_all_scoped(d: raiton.dom.Document, root: u64, selector: SelectorList) -> Vec<u64> {

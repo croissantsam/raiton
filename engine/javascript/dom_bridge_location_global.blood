@@ -1,0 +1,38 @@
+namespace raiton.javascript
+
+// DOM bridge: minimal global/window Location object (M4d slice 91).
+// Exposes href, origin, protocol, host, hostname, port, pathname, search
+// and hash from the document URL.
+
+priv fn dom_location_for(mut vm: Vm, doc: u64) -> Value fails { JsError } {
+    let url = dom_document_url_of(mut vm, doc)
+    let parsed: Option<raiton.url.Url> = try raiton.url.parse(url)
+    let origin = match parsed {
+        Option.Some(u) => u.origin(),
+        Option.None => "null",
+    }
+    let o = vm.rt.alloc_object()?
+    vm_define_hidden_prop(mut vm, o, "href", vm.rt.alloc_string(url)?)?
+    vm_define_hidden_prop(mut vm, o, "origin", vm.rt.alloc_string(origin)?)?
+    match parsed {
+        Option.Some(u) => {
+            let p = dom_url_protocol_string(u.serialize())
+            vm_define_hidden_prop(mut vm, o, "protocol", vm.rt.alloc_string(p)?)?
+            vm_define_hidden_prop(mut vm, o, "host", vm.rt.alloc_string(u.host())?)?
+            vm_define_hidden_prop(mut vm, o, "hostname", vm.rt.alloc_string(u.hostname())?)?
+            vm_define_hidden_prop(mut vm, o, "pathname", vm.rt.alloc_string(u.pathname())?)?
+            vm_define_hidden_prop(mut vm, o, "search", vm.rt.alloc_string(u.search())?)?
+            vm_define_hidden_prop(mut vm, o, "hash", vm.rt.alloc_string(u.hash())?)?
+            vm_define_hidden_prop(mut vm, o, "port", Value.Undefined)?
+            match u.port_value() {
+                Option.Some(pv) => vm_define_hidden_prop(mut vm, o, "port", Value.Number(pv.to_f64()))?,
+                Option.None => {}
+            }
+        }
+        Option.None => {}
+    }
+    let tidx = dom_add_member(mut vm, "__location", "toString")
+    let tf = vm_make_native(mut vm, dom_member_nid(tidx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, o, "toString", tf)?
+    o
+}

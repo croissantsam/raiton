@@ -9,9 +9,10 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
 - Outputs: `ComputedStyles` — per-node property values addressable
   by interned ids; `get(el, prop)` / `get_text(el, prop)` (serialized
   component list). Every element node receives the full supported
-  property set (69 longhands, `supported_properties()`; slice 71 adds
+  property set (72 longhands, `supported_properties()`; slice 71 adds
   `content-visibility` with initial `visible`, slice 76 adds `container-type`
-  with initial `normal`); slice 73 computes styles for
+  with initial `normal`, slice 80 adds `transform` initial `none`,
+  `animation` initial `none`, `animation-delay` initial `0s`); slice 73 computes styles for
   shadow-tree elements via `Document.shadow_including_preorder` and inherits
   direct shadow children from the shadow host; plus any
   custom properties declared on it or inherited. Slice 75 adds
@@ -84,3 +85,32 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
 - Shorthand limits (slice 78): only `all` (CSS-wide keywords) and `inset`
   are expanded; other shorthands remain unexpanded, and shadow stylesheets
   are not shadow-scoped.
+- Animation subset (slice 80, `style_animation.blood`):
+  `animation_spec(styles, el, sheets)` parses the single `animation`
+  shorthand (first time value is duration; `infinite`, iteration count,
+  `alternate`/`alternate-reverse`/`reverse`; last non-keyword ident is the
+  keyframes name) and `animation-delay` (first time value, `s`/`ms`).
+  `has_keyframes(sheets, name)` checks for a top-level `@keyframes` rule.
+  `animation_value_at(sheets, spec, prop, elapsed_ms)` linearly interpolates
+  the `from`/`to` (or `0%`/`100%`) frame values for one property, handling
+  iteration cycles, `alternate`, `reverse`, infinite and finite iteration
+  counts. Numeric and function-wrapped values interpolate the first number
+  (`100px` to `400px`, `translateX(100px)` to `translateX(400px)`); other
+  values step at the midpoint. Limits: only single `animation` shorthand
+  entries (no comma list), linear timing only (other timing functions are
+  treated as linear), only `from`/`to`/percentage frame endpoints at 0 and
+  1 are used for interpolation, no fill modes, no `animationend`/iteration
+  events or `Animation` object linkage, and `animation`/`animation-delay`
+  are not expanded into longhands.
+- Transition subset (slice 83, `style_transition.blood`):
+  `transition_spec(text)` parses a single `transition` shorthand entry
+  (property ident, first time value duration, second time value delay,
+  `steps(1, ...)` or `step-start` timing flag; returns none when the
+  shorthand is empty, `none`, or duration is 0).
+  `transition_interpolate(a, b, t)` interpolates the first number in
+  numeric or function-wrapped values, treats `none` as 0 with the other
+  side's wrapper for `transform`, and formats numbers without trailing
+  zeros. `ComputedStyles.set_text` replaces one computed property value.
+  Limits: only single shorthand entries, no comma lists, no longhand
+  expansion, timing is linear or 0.5 (`steps(1, jump-both)`) only, no
+  initial/start values from keyframes or transitions events.

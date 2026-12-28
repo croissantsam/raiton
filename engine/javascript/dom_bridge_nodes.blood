@@ -766,6 +766,10 @@ priv fn dom_closest_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Val
             fail .Thrown { value: ex }
         }
     }
+    if raiton.selectors.has_specified_namespace(selector) {
+        let ex = dom_make_exception(mut vm, "SyntaxError", "Specified namespace prefix is not supported.")?
+        fail .Thrown { value: ex }
+    }
     let cur: Option<u64> = Option.Some(id)
     let guard: u64 = 0
     while guard < 1000000 {
@@ -797,6 +801,10 @@ priv fn dom_matches_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Val
             let ex = dom_make_exception(mut vm, "SyntaxError", "Invalid selector.")?
             fail .Thrown { value: ex }
         }
+    }
+    if raiton.selectors.has_specified_namespace(selector) {
+        let ex = dom_make_exception(mut vm, "SyntaxError", "Specified namespace prefix is not supported.")?
+        fail .Thrown { value: ex }
     }
     Value.Boolean(dom_matches_element(mut vm, id, selector))
 }

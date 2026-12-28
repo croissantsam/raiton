@@ -7,6 +7,10 @@ namespace raiton.javascript
 priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () fails { JsError } {
     let lname = dom_ascii_lower_str(name)
     let was_open = lname == "open" && dom_details_open_present(mut vm, el)
+    let transition_attr = lname == "style" || lname == "class" || lname == "id"
+    if transition_attr {
+        dom_transition_prepare(mut vm, el)?
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -22,6 +26,9 @@ priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () f
     match outcome {
         Result.Ok(_) => {
             dom_done_mutate(mut vm)?
+            if transition_attr {
+                dom_transition_after(mut vm, el)?
+            }
             if lname == "open" {
                 dom_details_note_open(mut vm, el, was_open)?
             }
@@ -49,6 +56,10 @@ priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () f
 priv fn dom_op_remove_attribute(mut vm: Vm, el: u64, name: str) -> () fails { JsError } {
     let lname = dom_ascii_lower_str(name)
     let was_open = lname == "open" && dom_details_open_present(mut vm, el)
+    let transition_attr = lname == "style" || lname == "class" || lname == "id"
+    if transition_attr {
+        dom_transition_prepare(mut vm, el)?
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -64,6 +75,9 @@ priv fn dom_op_remove_attribute(mut vm: Vm, el: u64, name: str) -> () fails { Js
     match outcome {
         Result.Ok(_) => {
             dom_done_mutate(mut vm)?
+            if transition_attr {
+                dom_transition_after(mut vm, el)?
+            }
             if lname == "open" {
                 dom_details_note_open(mut vm, el, was_open)?
             }

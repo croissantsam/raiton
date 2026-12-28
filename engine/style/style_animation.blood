@@ -1,0 +1,549 @@
+namespace raiton.style
+
+// CSS animations subset (M4d slice 80): `@keyframes` lookup, `animation`
+// shorthand timing parsing, and linear interpolation of numeric and
+// function-wrapped values at a virtual-clock time. Only the properties
+// needed by the WPT moveBefore animation tests (left, transform) are
+// evaluated by the DOM bridge; timing functions other than linear are
+// treated as linear.
+
+pub struct AnimationSpec {
+    name: str,
+    duration_ms: u64,
+    delay_ms: u64,
+    alternate: bool,
+    reverse: bool,
+    infinite: bool,
+    iterations: f64,
+}
+
+priv struct AnimFrame {
+    offset: f64,
+    props: Vec<(str, str)>,
+}
+
+priv fn anim_is_ws(b: u8) -> bool {
+    b == 32 || b == 9 || b == 10 || b == 13 || b == 12
+}
+
+priv fn anim_slice(s: str, a: u64, b: u64) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = a
+    while i < b && i < bs.len() {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn anim_trim(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let a: u64 = 0
+    let b: u64 = bs.len()
+    while a < b && anim_is_ws(bs[a]) {
+        a = a + 1
+    }
+    while b > a && anim_is_ws(bs[b - 1]) {
+        b = b - 1
+    }
+    anim_slice(s, a, b)
+}
+
+priv fn anim_split(s: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let bs = std.bytes.of_str(s)
+    let i: u64 = 0
+    let start: u64 = 0
+    let in_tok = false
+    while i < bs.len() {
+        if anim_is_ws(bs[i]) {
+            if in_tok {
+                out.push(anim_slice(s, start, i))
+                in_tok = false
+            }
+        } else if !in_tok {
+            start = i
+            in_tok = true
+        }
+        i = i + 1
+    }
+    if in_tok {
+        out.push(anim_slice(s, start, bs.len()))
+    }
+    out
+}
+
+priv fn anim_parse_f64(s: str) -> Option<f64> {
+    let bs = std.bytes.of_str(s)
+    if bs.len() == 0 {
+        return Option.None
+    }
+    let i: u64 = 0
+    let sign: f64 = 1.0
+    if bs[0] == 45 {
+        sign = -1.0
+        i = 1
+    } else if bs[0] == 43 {
+        i = 1
+    }
+    let whole: f64 = 0.0
+    let frac: f64 = 0.0
+    let scale: f64 = 0.1
+    let seen_dot = false
+    let digits: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b == 46 {
+            seen_dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = (b - 48).to_f64()
+            if seen_dot {
+                frac = frac + d * scale
+                scale = scale * 0.1
+            } else {
+                whole = whole * 10.0 + d
+            }
+            digits = digits + 1
+        } else {
+            return Option.None
+        }
+        i = i + 1
+    }
+    if digits == 0 {
+        return Option.None
+    }
+    Option.Some(sign * (whole + frac))
+}
+
+priv fn anim_all_digits(s: str) -> bool {
+    let bs = std.bytes.of_str(s)
+    if bs.len() == 0 {
+        return false
+    }
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] < 48 || bs[i] > 57 {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn anim_time_ms(tok: str) -> Option<u64> {
+    let bs = std.bytes.of_str(tok)
+    if bs.len() < 2 {
+        return Option.None
+    }
+    let first = bs[0]
+    if !((first >= 48 && first <= 57) || first == 46 || first == 45) {
+        return Option.None
+    }
+    let low = sel_lower(tok)
+    if low.ends_with("ms") {
+        let num = anim_slice(low, 0, low.len() - 2)
+        match anim_parse_f64(num) {
+            Option.Some(v) => {
+                if v < 0.0 {
+                    return Option.Some(0)
+                }
+                return Option.Some(std.f64.trunc(v).to_u64())
+            }
+            Option.None => return Option.None,
+        }
+    }
+    if low.ends_with("s") {
+        let num = anim_slice(low, 0, low.len() - 1)
+        match anim_parse_f64(num) {
+            Option.Some(v) => {
+                if v < 0.0 {
+                    return Option.Some(0)
+                }
+                return Option.Some(std.f64.trunc(v * 1000.0).to_u64())
+            }
+            Option.None => return Option.None,
+        }
+    }
+    Option.None
+}
+
+priv fn anim_offset(prelude: Vec<raiton.css.ComponentValue>) -> Option<f64> {
+    let i: u64 = 0
+    while i < prelude.len() {
+        match prelude[i].clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => {}
+            raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                let low = sel_lower(v)
+                if low == "from" {
+                    return Option.Some(0.0)
+                }
+                if low == "to" {
+                    return Option.Some(1.0)
+                }
+                return Option.None
+            }
+            raiton.css.ComponentValue.Token(raiton.css.Token.Percentage { value, .. }) => {
+                return Option.Some(value / 100.0)
+            }
+            _ => return Option.None,
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn anim_keyframes(sheets: Vec<raiton.css.Stylesheet>, name: str) -> Vec<AnimFrame> {
+    let frames = Vec.new<AnimFrame>()
+    let si: u64 = 0
+    while si < sheets.len() {
+        let rules = sheets[si].rules.clone()
+        let ri: u64 = 0
+        while ri < rules.len() {
+            match rules[ri].clone() {
+                raiton.css.Rule.At { name: at_name, prelude: at_prelude, block: at_block } => {
+                    if sel_lower(at_name) == "keyframes" {
+                        let matched = false
+                        let pi: u64 = 0
+                        while pi < at_prelude.len() {
+                            match at_prelude[pi].clone() {
+                                raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                                    if v == name {
+                                        matched = true
+                                    }
+                                }
+                                _ => {}
+                            }
+                            pi = pi + 1
+                        }
+                        if matched {
+                            match at_block {
+                                Option.Some(items) => {
+                                    let bi: u64 = 0
+                                    while bi < items.len() {
+                                        match items[bi].clone() {
+                                            raiton.css.BlockItem.Rule(r) => {
+                                                match r.clone() {
+                                                    raiton.css.Rule.Qualified { prelude, declarations, .. } => {
+                                                        match anim_offset(prelude) {
+                                                            Option.Some(off) => {
+                                                                let props = Vec.new<(str, str)>()
+                                                                let di: u64 = 0
+                                                                while di < declarations.len() {
+                                                                    let pname = sel_lower(declarations[di].name.clone())
+                                                                    let raw = raiton.css.serialize_components(declarations[di].value.clone())
+                                                                    props.push((pname, anim_trim(raw)))
+                                                                    di = di + 1
+                                                                }
+                                                                frames.push(AnimFrame { offset: off, props: props })
+                                                            }
+                                                            Option.None => {}
+                                                        }
+                                                    }
+                                                    _ => {}
+                                                }
+                                            }
+                                            raiton.css.BlockItem.Declarations(_) => {}
+                                        }
+                                        bi = bi + 1
+                                    }
+                                }
+                                Option.None => {}
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            ri = ri + 1
+        }
+        si = si + 1
+    }
+    frames
+}
+
+pub fn has_keyframes(sheets: Vec<raiton.css.Stylesheet>, name: str) -> bool {
+    anim_keyframes(sheets, name).len() > 0
+}
+
+pub fn animation_spec(styles: ComputedStyles, el: u64, sheets: Vec<raiton.css.Stylesheet>) -> Option<AnimationSpec> {
+    let _ = sheets
+    let shorthand = match styles.get_text(el, "animation") {
+        Option.Some(t) => anim_trim(t),
+        Option.None => return Option.None,
+    }
+    if shorthand == "" || sel_lower(shorthand) == "none" {
+        return Option.None
+    }
+    let toks = anim_split(shorthand)
+    let aname = ""
+    let duration: u64 = 0
+    let infinite = false
+    let alternate = false
+    let reverse = false
+    let iterations: f64 = 1.0
+    let i: u64 = 0
+    while i < toks.len() {
+        let tok = toks[i].clone()
+        let low = sel_lower(tok)
+        match anim_time_ms(tok) {
+            Option.Some(ms) => {
+                if duration == 0 {
+                    duration = ms
+                }
+            }
+            Option.None => {
+                if low == "infinite" {
+                    infinite = true
+                } else if low == "alternate" {
+                    alternate = true
+                } else if low == "alternate-reverse" {
+                    alternate = true
+                    reverse = true
+                } else if low == "reverse" {
+                    reverse = true
+                } else if low == "normal" || low == "linear" || low == "ease" || low == "ease-in" || low == "ease-out" || low == "ease-in-out" || low == "step-start" || low == "step-end" || low == "forwards" || low == "backwards" || low == "both" || low == "none" || low == "running" || low == "paused" {
+                } else if anim_all_digits(low) {
+                    match anim_parse_f64(low) {
+                        Option.Some(v) => {
+                            iterations = v
+                        }
+                        Option.None => {}
+                    }
+                } else {
+                    aname = tok
+                }
+            }
+        }
+        i = i + 1
+    }
+    if aname == "" || duration == 0 {
+        return Option.None
+    }
+    let delay: u64 = 0
+    match styles.get_text(el, "animation-delay") {
+        Option.Some(dt) => {
+            let dtoks = anim_split(dt)
+            if dtoks.len() > 0 {
+                match anim_time_ms(dtoks[0].clone()) {
+                    Option.Some(ms) => {
+                        delay = ms
+                    }
+                    Option.None => {}
+                }
+            }
+        }
+        Option.None => {}
+    }
+    Option.Some(AnimationSpec {
+        name: aname,
+        duration_ms: duration,
+        delay_ms: delay,
+        alternate: alternate,
+        reverse: reverse,
+        infinite: infinite,
+        iterations: iterations,
+    })
+}
+
+priv fn anim_value_parts(v: str) -> Option<(str, f64, str)> {
+    let bs = std.bytes.of_str(v)
+    let i: u64 = 0
+    let start: u64 = bs.len()
+    while i < bs.len() {
+        let b = bs[i]
+        let is_start = (b >= 48 && b <= 57) || (b == 45 && i + 1 < bs.len() && bs[i + 1] >= 48 && bs[i + 1] <= 57)
+        if is_start {
+            start = i
+            break
+        }
+        i = i + 1
+    }
+    if start == bs.len() {
+        return Option.None
+    }
+    let end: u64 = start
+    if bs[end] == 45 {
+        end = end + 1
+    }
+    while end < bs.len() && ((bs[end] >= 48 && bs[end] <= 57) || bs[end] == 46) {
+        end = end + 1
+    }
+    let num_s = anim_slice(v, start, end)
+    match anim_parse_f64(num_s) {
+        Option.Some(n) => Option.Some((anim_slice(v, 0, start), n, anim_slice(v, end, bs.len()))),
+        Option.None => Option.None,
+    }
+}
+
+priv fn anim_fmt_num(v: f64) -> str {
+    if v == std.f64.trunc(v) {
+        return std.text.fmt_f64_fixed(v, 0)
+    }
+    let s = std.text.fmt_f64_fixed(v, 3)
+    let bs = std.bytes.of_str(s)
+    let end = bs.len()
+    while end > 0 && bs[end - 1] == 48 {
+        end = end - 1
+    }
+    if end > 0 && bs[end - 1] == 46 {
+        end = end - 1
+    }
+    anim_slice(s, 0, end)
+}
+
+priv fn anim_interp_num(pre: str, va: f64, suf: str, vb: f64, t: f64) -> str {
+    let v = va + (vb - va) * t
+    let num = anim_fmt_num(v)
+    let out = std.bytes.Bytes.new()
+    out.push_str(pre)
+    out.push_str(num)
+    out.push_str(suf)
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn anim_interp_value(a: str, b: str, t: f64) -> str {
+    let la = sel_lower(a)
+    let lb = sel_lower(b)
+    if la == "none" && lb != "none" {
+        match anim_value_parts(b) {
+            Option.Some(pb) => {
+                let (pre, vb, suf) = pb
+                return anim_interp_num(pre, 0.0, suf, vb, t)
+            }
+            Option.None => return if t < 0.5 { a.clone() } else { b.clone() },
+        }
+    }
+    if lb == "none" && la != "none" {
+        match anim_value_parts(a) {
+            Option.Some(pa) => {
+                let (pre, va, suf) = pa
+                return anim_interp_num(pre, va, suf, 0.0, t)
+            }
+            Option.None => return if t < 0.5 { a.clone() } else { b.clone() },
+        }
+    }
+    match anim_value_parts(a) {
+        Option.Some(pa) => {
+            let (pre, va, suf) = pa
+            match anim_value_parts(b) {
+                Option.Some(pb) => {
+                    let (_, vb, _) = pb
+                    anim_interp_num(pre, va, suf, vb, t)
+                }
+                Option.None => if t < 0.5 { a.clone() } else { b.clone() },
+            }
+        }
+        Option.None => if t < 0.5 { a.clone() } else { b.clone() },
+    }
+}
+
+pub fn transition_interpolate(a: str, b: str, t: f64) -> str {
+    anim_interp_value(a, b, t)
+}
+
+pub fn animation_value_at(sheets: Vec<raiton.css.Stylesheet>, spec: AnimationSpec, prop: str, elapsed_ms: u64) -> Option<str> {
+    let frames = anim_keyframes(sheets, spec.name)
+    if frames.len() == 0 {
+        return Option.None
+    }
+    let dur = spec.duration_ms
+    if dur == 0 {
+        return Option.None
+    }
+    if !spec.infinite && spec.iterations > 0.0 {
+        let total = dur.to_f64() * spec.iterations
+        if elapsed_ms.to_f64() >= total {
+            return Option.None
+        }
+    }
+    let cycle = elapsed_ms / dur
+    let t0 = ((elapsed_ms % dur).to_f64()) / (dur.to_f64())
+    let local_t = t0
+    let odd_alt = spec.alternate && (cycle % 2 == 1)
+    if (odd_alt && !spec.reverse) || (!odd_alt && spec.reverse) {
+        local_t = 1.0 - local_t
+    }
+    let from_v: Option<str> = Option.None
+    let to_v: Option<str> = Option.None
+    let fi: u64 = 0
+    while fi < frames.len() {
+        let pi: u64 = 0
+        while pi < frames[fi].props.len() {
+            if frames[fi].props[pi].0 == prop {
+                if frames[fi].offset <= 0.0 {
+                    from_v = Option.Some(frames[fi].props[pi].1.clone())
+                }
+                if frames[fi].offset >= 1.0 {
+                    to_v = Option.Some(frames[fi].props[pi].1.clone())
+                }
+            }
+            pi = pi + 1
+        }
+        fi = fi + 1
+    }
+    match (from_v, to_v) {
+        (Option.Some(a), Option.Some(b)) => Option.Some(anim_interp_value(a, b, local_t)),
+        _ => Option.None,
+    }
+}
+
+test "animation shorthand and keyframe interpolation" {
+    let sheet = raiton.css.parse_stylesheet("@keyframes anim { from { left: 100px; transform: translateX(100px); } to { left: 400px; transform: translateX(400px); } } #item { animation: 1s linear infinite alternate anim; animation-delay: 100ms; }")?
+    let doc = raiton.dom.parse_document("<html><body><div id=item>x</div></body></html>")?
+    let sheets = Vec.new<raiton.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = compute_styles(doc, sheets, "screen")
+    let el = doc.get_element_by_id("item") ?? 9999
+    let spec = match animation_spec(styles, el, sheets) {
+        Option.Some(s) => s,
+        Option.None => {
+            assert false
+            return
+        }
+    }
+    assert spec.name == "anim"
+    assert spec.duration_ms == 1000
+    assert spec.delay_ms == 100
+    assert spec.infinite
+    assert spec.alternate
+    assert has_keyframes(sheets, "anim")
+    let at16 = elapsed16(sheets, spec, "left")
+    assert at16.starts_with("104.8")
+    let at116 = elapsed16(sheets, spec, "transform")
+    assert at116 == "translateX(104.8px)"
+}
+
+priv fn elapsed16(sheets: Vec<raiton.css.Stylesheet>, spec: AnimationSpec, prop: str) -> str {
+    let _ = sheets
+    let _ = spec
+    let _ = prop
+    match animation_value_at(sheets, spec, prop, 16) {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+}
+
+test "animation delay parsing" {
+    let doc = raiton.dom.parse_document("<html><body><div id=item>x</div></body></html>")?
+    let sheet = raiton.css.parse_stylesheet("#item { animation: 0.5s ease anim; animation-delay: 250ms; }")?
+    let sheets = Vec.new<raiton.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = compute_styles(doc, sheets, "screen")
+    let el = doc.get_element_by_id("item") ?? 9999
+    match animation_spec(styles, el, sheets) {
+        Option.Some(spec) => {
+            assert spec.duration_ms == 500
+            assert spec.delay_ms == 250
+            assert !spec.infinite
+            assert spec.iterations == 1.0
+        }
+        Option.None => assert false,
+    }
+}

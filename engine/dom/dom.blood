@@ -207,6 +207,12 @@ pub fn Document.focused_element(d: Document, doc: u64) -> u64 {
     0
 }
 
+pub fn Document.mark_xml_document(mut d: Document, doc: u64) {
+    if !d.xml_documents.contains(doc) {
+        d.xml_documents.push(doc)
+    }
+}
+
 pub fn Document.is_xml_document(d: Document, doc: u64) -> bool {
     d.xml_documents.contains(doc)
 }

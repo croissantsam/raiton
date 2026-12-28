@@ -46,8 +46,11 @@ and `HTMLStyleElement.sheet` (110 interfaces); slice 46 adds
 interfaces); M4d slice 69 adds `DOMRect` and `Element.getBoundingClientRect()`
 (114 interfaces); M4d slice 72 adds `HTMLDialogElement.showModal()` and
 `HTMLElement` popover methods (114 interfaces); M4d slice 77 adds
-`Animation`, `AnimationPlayState`, and `Element.animate()` (115 interfaces); upstream WPT
-`webidl/` + `idlharness` remain NOTRUN.
+`Animation`, `AnimationPlayState`, and `Element.animate()` (115 interfaces);
+M4d slice 79 adds `HTMLLinkElement.href`, `rel` and readonly `sheet` (115
+interfaces); M4d slice 81 adds `Element.getAnimations()` and
+`Animation.commitStyles()` (115 interfaces); upstream WPT `webidl/` +
+`idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,
 tests, bench), `binding.blood` (binding table, validation, type mapping,

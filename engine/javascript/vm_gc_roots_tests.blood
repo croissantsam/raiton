@@ -1,0 +1,15 @@
+namespace raiton.javascript
+
+// M4d slice 88 inline tests: nested GC scopes drop garbage from JS callbacks
+// while outer native-call roots remain valid.
+
+test "nested callbacks collect garbage under a small heap limit" {
+    let cfg = RuntimeConfig.default()
+    cfg.heap_limit_bytes = 400000
+    let source = "var n = 0; var a = [1, 2, 3]; for (var k = 0; k < 300; k++) { a.forEach(function(x) { var o = {a: x, b: [1, 2, 3, 4, 5, 6, 7, 8], c: 'abcdefghij'}; n += o.a; }); } return n;"
+    let v = evaluate_with_config(source, cfg)?
+    match v {
+        Value.Number(n) => assert n == 1800.0,
+        _ => assert false,
+    }
+}

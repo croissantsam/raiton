@@ -375,9 +375,10 @@ priv fn dir_value(d: raiton.dom.Document, el: u64) -> str {
     "ltr"
 }
 
-priv fn ns_matches(ns: Option<Namespace>) -> bool {
+priv fn ns_matches(d: raiton.dom.Document, el: u64, ns: Option<Namespace>) -> bool {
     match ns {
         Option.Some(Namespace.Named(_)) => false,
+        Option.Some(Namespace.Empty) => d.namespace_uri(el).is_none(),
         _ => true,
     }
 }
@@ -508,21 +509,6 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
             _ => return false,
         }
     }
-    if name == "link" || name == "any-link" || name == "local-link" {
-        let istag = tag_is(d, el, "a") || tag_is(d, el, "area") || tag_is(d, el, "link")
-        if !istag {
-            return false
-        }
-        match d.get_attribute_null_ns(el, "href") {
-            Option.Some(href) => {
-                if name == "local-link" {
-                    return href.starts_with("#")
-                }
-                return true
-            }
-            Option.None => return false,
-        }
-    }
     if name == "invalid" {
         if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
             return sel_control_invalid(d, el)
@@ -572,12 +558,12 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
 priv fn match_simple(d: raiton.dom.Document, el: u64, s: SimpleSelector, scope: Option<u64>) -> bool {
     match s {
         SimpleSelector.Type { ns, name } => {
-            if !ns_matches(ns) {
+            if !ns_matches(d, el, ns) {
                 return false
             }
             tag_is(d, el, name)
         }
-        SimpleSelector.Universal { ns } => ns_matches(ns),
+        SimpleSelector.Universal { ns } => ns_matches(d, el, ns),
         SimpleSelector.Class(name) => {
             match d.get_attribute_null_ns(el, "class") {
                 Option.Some(v) => class_contains(v, name),

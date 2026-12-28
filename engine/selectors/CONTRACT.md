@@ -78,3 +78,13 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   `selector_s47_tests.blood` (attribute-block parsing, `:scope` in `:not`,
   detached XML `:root`), seeded determinism property.
   WPT selectors/ browser suite NOTRUN (full runner pending).
+
+M4d slice 90 — selector fixes (2026-12-28):
+  `parse_selector_list_str` rejects unknown pseudo-elements and validates
+  namespace prefixes via recursive `has_specified_namespace` (skipping
+  forgiving `:is`/`:where`/`:has`). `ns_matches` treats `Namespace.Empty`
+  as no-namespace elements. `match_state_pseudo` handles `:link`,
+  `:any-link`, `:local-link` (only `a`/`area`) and `:target` (connected
+  element id equals document URL fragment, using `Document.url_of`).
+  Limits: parser matching remains generic; two NodeList tampered suites
+  exceed 30s and selector-heavy files take ~20s.
