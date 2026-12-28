@@ -9,19 +9,26 @@ pub fn pseudo_element_supported(name: str) -> bool {
     low == "first-letter" || low == "first-line" || low == "before" || low == "after"
 }
 
-priv fn apply_pseudo_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, pseudo_name: str, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
+priv fn apply_pseudo_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, pseudo_name: str, base_styles: ComputedStyles, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
     let fi = 0
     while fi < flats.len() {
-        match raiton.selectors.match_specificity_pseudo(doc, el, flats[fi].selectors, pseudo_name) {
-            Option.Some(spec) => {
-                let dj = 0
-                while dj < flats[fi].decls.len() {
-                    let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
-                    apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
-                    dj = dj + 1
+        let cond_ok = if flats[fi].container.len() == 0 {
+            true
+        } else {
+            container_conditions_match_styles(doc, el, flats[fi].container.clone(), base_styles)
+        }
+        if cond_ok {
+            match raiton.selectors.match_specificity_pseudo(doc, el, flats[fi].selectors, pseudo_name) {
+                Option.Some(spec) => {
+                    let dj = 0
+                    while dj < flats[fi].decls.len() {
+                        let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
+                        apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                        dj = dj + 1
+                    }
                 }
+                Option.None => {}
             }
-            Option.None => {}
         }
         fi = fi + 1
     }
@@ -36,12 +43,12 @@ pub fn compute_pseudo_style(doc: raiton.dom.Document, author_sheets: Vec<raiton.
     }
     let ua_flats = Vec.new<FlatRule>()
     let ua_counter: u64 = 0
-    collect_rules(rule_items(ua_sheet), Option.None, medium, mut ua_flats, mut ua_counter)
+    collect_rules(rule_items(ua_sheet), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), mut ua_flats, mut ua_counter)
     let author_flats = Vec.new<FlatRule>()
     let author_counter: u64 = 0
     let si = 0
     while si < author_sheets.len() {
-        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, mut author_flats, mut author_counter)
+        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), mut author_flats, mut author_counter)
         si = si + 1
     }
 
@@ -57,8 +64,8 @@ pub fn compute_pseudo_style(doc: raiton.dom.Document, author_sheets: Vec<raiton.
     }
     let custom_winners = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
 
-    apply_pseudo_flats(doc, el, ua_flats, 0, pseudo_name, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
-    apply_pseudo_flats(doc, el, author_flats, 1, pseudo_name, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+    apply_pseudo_flats(doc, el, ua_flats, 0, pseudo_name, base_styles, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+    apply_pseudo_flats(doc, el, author_flats, 1, pseudo_name, base_styles, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
 
     let out = Vec.new<(str, str)>()
     let pi = 0

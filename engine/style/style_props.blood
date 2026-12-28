@@ -39,6 +39,7 @@ priv fn property_defs() -> Vec<PropDef> {
     // Non-inherited properties.
     defs.push(PropDef { name: "display", inherited: false, initial: "inline" })
     defs.push(PropDef { name: "content-visibility", inherited: false, initial: "visible" })
+    defs.push(PropDef { name: "container-type", inherited: false, initial: "normal" })
     defs.push(PropDef { name: "position", inherited: false, initial: "static" })
     defs.push(PropDef { name: "float", inherited: false, initial: "none" })
     defs.push(PropDef { name: "clear", inherited: false, initial: "none" })

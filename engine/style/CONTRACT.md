@@ -9,8 +9,9 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
 - Outputs: `ComputedStyles` — per-node property values addressable
   by interned ids; `get(el, prop)` / `get_text(el, prop)` (serialized
   component list). Every element node receives the full supported
-  property set (68 longhands, `supported_properties()`; slice 71 adds
-  `content-visibility` with initial `visible`); slice 73 computes styles for
+  property set (69 longhands, `supported_properties()`; slice 71 adds
+  `content-visibility` with initial `visible`, slice 76 adds `container-type`
+  with initial `normal`); slice 73 computes styles for
   shadow-tree elements via `Document.shadow_including_preorder` and inherits
   direct shadow children from the shadow host; plus any
   custom properties declared on it or inherited. Slice 75 adds
@@ -46,6 +47,13 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   @media parenthesized conditions treated as true; @supports
   treated as true; @layer ordering ignored; relative font-size/%
   units not resolved (specified values are computed values here).
+- Container conditions (slice 76, `style_container.blood`): `@container`
+  rules are collected by `style_rules.blood` with their prelude stack and
+  evaluated per element. Supported conditions are `(width = <px>)`,
+  `(width < <px>)`, `(width <= <px>)`, `(width > <px>)` and
+  `(width >= <px>)`. The nearest ancestor with `container-type` other than
+  `normal` supplies the width, read from its computed `width` value; no
+  layout measurement or invalidation cache is used.
 - Stylesheet discovery: `document_stylesheets(doc, medium)` collects
   inline `<style>` text and stylesheet `<link>` hrefs;
   `document_stylesheets_with_preferred(doc, medium, preferred)`
@@ -56,9 +64,14 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
 - Required tests: specificity/order/importance battles, keyword
   resolution, inheritance, UA defaults, custom property storage,
   media filtering, nesting, full-set coverage, pseudo-element styles
-  (`style_pseudo_tests.blood`), seeded property
+  (`style_pseudo_tests.blood`), container query width matching
+  (`style_container_tests.blood`), seeded property
   (totality + determinism over random stylesheets).
 - Pseudo-element limits (slice 75): no pseudo-element box generation,
   layout or painting; pseudo custom properties and animations are not
   applied; unsupported pseudo-elements fall back to element style in the
   bridge.
+- Container query limits (slice 76): only integer px `width` conditions
+  are evaluated; no layout-based container size, no `height`, `aspect-ratio`,
+  `style()` or scroll queries, no named container selection, and auto or
+  non-px widths make the condition false.

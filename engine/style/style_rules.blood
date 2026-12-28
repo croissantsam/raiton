@@ -1,0 +1,227 @@
+namespace raiton.style
+
+// Stylesheet rule collection (split from style.blood, M4d slice 76).
+// Flattens qualified rules after @media/@supports/@layer filtering and keeps
+// nested @container preludes on each flat rule for per-element evaluation.
+
+priv struct FlatDecl {
+    decl: raiton.css.Declaration,
+    order: u64,
+}
+
+priv struct FlatRule {
+    selectors: raiton.selectors.SelectorList,
+    decls: Vec<FlatDecl>,
+    container: Vec<Vec<raiton.css.ComponentValue>>,
+}
+
+priv fn comp_is_ws(c: raiton.css.ComponentValue) -> bool {
+    match c {
+        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => true,
+        _ => false,
+    }
+}
+
+// @media evaluation: comma alternatives of [not]? [only]? <type>
+// with parenthesized conditions treated as true (documented).
+priv fn media_matches(prelude: Vec<raiton.css.ComponentValue>, medium: str) -> bool {
+    // Split on top-level comma components.
+    let alternatives = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let cur = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < prelude.len() {
+        match prelude[i].clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Comma) => {
+                alternatives.push(move cur)
+                cur = Vec.new<raiton.css.ComponentValue>()
+            }
+            c => cur.push(c),
+        }
+        i = i + 1
+    }
+    alternatives.push(move cur)
+    let want = sel_lower(medium)
+    let a = 0
+    while a < alternatives.len() {
+        let alt = alternatives[a].clone()
+        let neg = false
+        let word = ""
+        let seen_type = false
+        let j = 0
+        while j < alt.len() {
+            match alt[j].clone() {
+                raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                    let low = sel_lower(v)
+                    if low == "not" && !seen_type {
+                        neg = true
+                    } else if low == "only" && !seen_type {
+                    } else if !seen_type {
+                        word = low
+                        seen_type = true
+                    }
+                }
+                _ => {}
+            }
+            j = j + 1
+        }
+        let matched = false
+        if seen_type {
+            matched = word == "all" || word == want
+        } else {
+            // No type word (e.g. only conditions): behaves as "all".
+            matched = true
+        }
+        if neg {
+            matched = !matched
+        }
+        if matched {
+            return true
+        }
+        a = a + 1
+    }
+    false
+}
+
+priv fn nest_transform(parent: Option<Vec<raiton.css.ComponentValue>>, child: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    match parent {
+        Option.None => child,
+        Option.Some(pcomps) => {
+            let out = Vec.new<raiton.css.ComponentValue>()
+            let is_func = raiton.css.ComponentValue.Function { name: "is", contents: pcomps.clone() }
+            let colon_tok = raiton.css.ComponentValue.Token(raiton.css.Token.Colon)
+            let i: u64 = 0
+            while i < child.len() && comp_is_ws(child[i].clone()) {
+                i = i + 1
+            }
+            let is_amp = match i < child.len() {
+                true => match child[i].clone() {
+                    raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 38,
+                    _ => false,
+                },
+                false => false,
+            }
+            if is_amp {
+                out.push(colon_tok.clone())
+                out.push(is_func)
+                let k: u64 = i + 1
+                while k < child.len() {
+                    out.push(child[k].clone())
+                    k = k + 1
+                }
+                return out
+            }
+            let is_comb = match i < child.len() {
+                true => match child[i].clone() {
+                    raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 62 || cp == 43 || cp == 126,
+                    _ => false,
+                },
+                false => false,
+            }
+            out.push(colon_tok)
+            out.push(is_func)
+            if !is_comb {
+                out.push(raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace))
+            }
+            let k: u64 = i
+            while k < child.len() {
+                out.push(child[k].clone())
+                k = k + 1
+            }
+            out
+        }
+    }
+}
+
+priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raiton.css.ComponentValue>>, medium: str, container: Vec<Vec<raiton.css.ComponentValue>>, mut out: Vec<FlatRule>, mut counter: u64) {
+    let idx = 0
+    while idx < items.len() {
+        match items[idx].clone() {
+            raiton.css.BlockItem.Declarations(_) => {}
+            raiton.css.BlockItem.Rule(rule) => {
+                match rule {
+                    raiton.css.Rule.At { name, prelude, block } => {
+                        let lname = sel_lower(name)
+                        if lname == "media" {
+                            if media_matches(prelude, medium) {
+                                match block {
+                                    Option.Some(inner) => {
+                                        collect_rules(inner, parent, medium, container, mut out, mut counter)
+                                    }
+                                    Option.None => {}
+                                }
+                            }
+                        } else if lname == "supports" || lname == "layer" {
+                            match block {
+                                Option.Some(inner) => {
+                                    collect_rules(inner, parent, medium, container, mut out, mut counter)
+                                }
+                                Option.None => {}
+                            }
+                        } else if lname == "container" {
+                            let next = container.clone()
+                            next.push(prelude)
+                            match block {
+                                Option.Some(inner) => {
+                                    collect_rules(inner, parent, medium, next, mut out, mut counter)
+                                }
+                                Option.None => {}
+                            }
+                        }
+                    }
+                    raiton.css.Rule.Qualified { prelude, declarations, children } => {
+                        let transformed = nest_transform(parent, prelude)
+                        match raiton.selectors.parse_selector_list(transformed.clone()) {
+                            Option.Some(selectors) => {
+                                let flat_decls = Vec.new<FlatDecl>()
+                                let d = 0
+                                while d < declarations.len() {
+                                    flat_decls.push(FlatDecl { decl: declarations[d].clone(), order: counter })
+                                    counter = counter + 1
+                                    d = d + 1
+                                }
+                                let rule_idx = out.len()
+                                out.push(FlatRule { selectors: selectors, decls: flat_decls, container: container.clone() })
+                                // Children: nested declarations apply to this
+                                // rule; nested rules recurse with transformed
+                                // prelude as their parent components.
+                                let child_parent: Option<Vec<raiton.css.ComponentValue>> = Option.Some(transformed)
+                                let cidx = 0
+                                while cidx < children.len() {
+                                    match children[cidx].clone() {
+                                        raiton.css.Rule.NestedDeclarations(decls) => {
+                                            let dd = 0
+                                            while dd < decls.len() {
+                                                out[rule_idx].decls.push(FlatDecl { decl: decls[dd].clone(), order: counter })
+                                                counter = counter + 1
+                                                dd = dd + 1
+                                            }
+                                        }
+                                        child_rule => {
+                                            let wrapped = Vec.new<raiton.css.BlockItem>()
+                                            wrapped.push(raiton.css.BlockItem.Rule(child_rule))
+                                            collect_rules(wrapped, child_parent, medium, container, mut out, mut counter)
+                                        }
+                                    }
+                                    cidx = cidx + 1
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
+                    raiton.css.Rule.NestedDeclarations(_) => {}
+                }
+            }
+        }
+        idx = idx + 1
+    }
+}
+
+priv fn rule_items(sheet: raiton.css.Stylesheet) -> Vec<raiton.css.BlockItem> {
+    let items = Vec.new<raiton.css.BlockItem>()
+    let i = 0
+    while i < sheet.rules.len() {
+        items.push(raiton.css.BlockItem.Rule(sheet.rules[i].clone()))
+        i = i + 1
+    }
+    items
+}

@@ -941,6 +941,15 @@ circularly.
     tests 444. Limits: style values only; no pseudo box layout, painting or
     animation.
 
+- M4d slice 76 (container width queries): rule collection moved to
+    `style_rules.blood`, and flat rules keep nested `@container` preludes.
+    `container-type` is supported (69 longhands) and `style_container.blood`
+    matches width comparisons in integer px against the nearest ancestor
+    container's computed width. `moveBefore-size-query.html` passes; full
+    `dom/nodes` baseline 3130 PASS/14 FAIL/737 TIMEOUT, floor 3130, total
+    tests 446. Limits: no layout-based width, other container features or
+    named containers.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

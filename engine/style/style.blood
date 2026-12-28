@@ -64,215 +64,6 @@ priv fn initial_components(text: str) -> Vec<raiton.css.ComponentValue> {
     }
 }
 
-priv struct FlatDecl {
-    decl: raiton.css.Declaration,
-    order: u64,
-}
-
-priv struct FlatRule {
-    selectors: raiton.selectors.SelectorList,
-    decls: Vec<FlatDecl>,
-}
-
-priv fn comp_is_ws(c: raiton.css.ComponentValue) -> bool {
-    match c {
-        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => true,
-        _ => false,
-    }
-}
-
-// @media evaluation: comma alternatives of [not]? [only]? <type>
-// with parenthesized conditions treated as true (documented).
-priv fn media_matches(prelude: Vec<raiton.css.ComponentValue>, medium: str) -> bool {
-    // Split on top-level comma components.
-    let alternatives = Vec.new<Vec<raiton.css.ComponentValue>>()
-    let cur = Vec.new<raiton.css.ComponentValue>()
-    let i = 0
-    while i < prelude.len() {
-        match prelude[i].clone() {
-            raiton.css.ComponentValue.Token(raiton.css.Token.Comma) => {
-                alternatives.push(move cur)
-                cur = Vec.new<raiton.css.ComponentValue>()
-            }
-            c => cur.push(c),
-        }
-        i = i + 1
-    }
-    alternatives.push(move cur)
-    let want = sel_lower(medium)
-    let a = 0
-    while a < alternatives.len() {
-        let alt = alternatives[a].clone()
-        let neg = false
-        let word = ""
-        let seen_type = false
-        let j = 0
-        while j < alt.len() {
-            match alt[j].clone() {
-                raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
-                    let low = sel_lower(v)
-                    if low == "not" && !seen_type {
-                        neg = true
-                    } else if low == "only" && !seen_type {
-                    } else if !seen_type {
-                        word = low
-                        seen_type = true
-                    }
-                }
-                _ => {}
-            }
-            j = j + 1
-        }
-        let matched = false
-        if seen_type {
-            matched = word == "all" || word == want
-        } else {
-            // No type word (e.g. only conditions): behaves as "all".
-            matched = true
-        }
-        if neg {
-            matched = !matched
-        }
-        if matched {
-            return true
-        }
-        a = a + 1
-    }
-    false
-}
-
-priv fn nest_transform(parent: Option<Vec<raiton.css.ComponentValue>>, child: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
-    match parent {
-        Option.None => child,
-        Option.Some(pcomps) => {
-            let out = Vec.new<raiton.css.ComponentValue>()
-            let is_func = raiton.css.ComponentValue.Function { name: "is", contents: pcomps.clone() }
-            let colon_tok = raiton.css.ComponentValue.Token(raiton.css.Token.Colon)
-            let i: u64 = 0
-            while i < child.len() && comp_is_ws(child[i].clone()) {
-                i = i + 1
-            }
-            let is_amp = match i < child.len() {
-                true => match child[i].clone() {
-                    raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 38,
-                    _ => false,
-                },
-                false => false,
-            }
-            if is_amp {
-                out.push(colon_tok.clone())
-                out.push(is_func)
-                let k: u64 = i + 1
-                while k < child.len() {
-                    out.push(child[k].clone())
-                    k = k + 1
-                }
-                return out
-            }
-            let is_comb = match i < child.len() {
-                true => match child[i].clone() {
-                    raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 62 || cp == 43 || cp == 126,
-                    _ => false,
-                },
-                false => false,
-            }
-            out.push(colon_tok)
-            out.push(is_func)
-            if !is_comb {
-                out.push(raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace))
-            }
-            let k: u64 = i
-            while k < child.len() {
-                out.push(child[k].clone())
-                k = k + 1
-            }
-            out
-        }
-    }
-}
-
-priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raiton.css.ComponentValue>>, medium: str, mut out: Vec<FlatRule>, mut counter: u64) {
-    let idx = 0
-    while idx < items.len() {
-        match items[idx].clone() {
-            raiton.css.BlockItem.Declarations(_) => {}
-            raiton.css.BlockItem.Rule(rule) => {
-                match rule {
-                    raiton.css.Rule.At { name, prelude, block } => {
-                        let lname = sel_lower(name)
-                        let go = if lname == "media" {
-                            media_matches(prelude, medium)
-                        } else if lname == "supports" || lname == "layer" {
-                            true
-                        } else {
-                            false
-                        }
-                        if go {
-                            match block {
-                                Option.Some(inner) => {
-                                    collect_rules(inner, parent, medium, mut out, mut counter)
-                                }
-                                Option.None => {}
-                            }
-                        }
-                    }
-                    raiton.css.Rule.Qualified { prelude, declarations, children } => {
-                        let transformed = nest_transform(parent, prelude)
-                        match raiton.selectors.parse_selector_list(transformed.clone()) {
-                            Option.Some(selectors) => {
-                                let flat_decls = Vec.new<FlatDecl>()
-                                let d = 0
-                                while d < declarations.len() {
-                                    flat_decls.push(FlatDecl { decl: declarations[d].clone(), order: counter })
-                                    counter = counter + 1
-                                    d = d + 1
-                                }
-                                let rule_idx = out.len()
-                                out.push(FlatRule { selectors: selectors, decls: flat_decls })
-                                // Children: nested declarations apply to this
-                                // rule; nested rules recurse with transformed
-                                // prelude as their parent components.
-                                let child_parent: Option<Vec<raiton.css.ComponentValue>> = Option.Some(transformed)
-                                let cidx = 0
-                                while cidx < children.len() {
-                                    match children[cidx].clone() {
-                                        raiton.css.Rule.NestedDeclarations(decls) => {
-                                            let dd = 0
-                                            while dd < decls.len() {
-                                                out[rule_idx].decls.push(FlatDecl { decl: decls[dd].clone(), order: counter })
-                                                counter = counter + 1
-                                                dd = dd + 1
-                                            }
-                                        }
-                                        child_rule => {
-                                            let wrapped = Vec.new<raiton.css.BlockItem>()
-                                            wrapped.push(raiton.css.BlockItem.Rule(child_rule))
-                                            collect_rules(wrapped, child_parent, medium, mut out, mut counter)
-                                        }
-                                    }
-                                    cidx = cidx + 1
-                                }
-                            }
-                            Option.None => {}
-                        }
-                    }
-                    raiton.css.Rule.NestedDeclarations(_) => {}
-                }
-            }
-        }
-        idx = idx + 1
-    }
-}
-
-priv fn rule_items(sheet: raiton.css.Stylesheet) -> Vec<raiton.css.BlockItem> {
-    let items = Vec.new<raiton.css.BlockItem>()
-    let i = 0
-    while i < sheet.rules.len() {
-        items.push(raiton.css.BlockItem.Rule(sheet.rules[i].clone()))
-        i = i + 1
-    }
-    items
-}
 
 priv const UA_CSS: str = r#"html,body,div,p,ul,ol,dl,dt,dd,h1,h2,h3,h4,h5,h6,figure,figcaption,blockquote,pre,form,fieldset,table,thead,tbody,tfoot,tr,td,th,section,article,nav,header,footer,main,aside,address,hr,summary,details { display: block }
 head,title,meta,link,style,script { display: none }
@@ -379,12 +170,12 @@ pub fn compute_styles(doc: raiton.dom.Document, author_sheets: Vec<raiton.css.St
     }
     let ua_flats = Vec.new<FlatRule>()
     let ua_counter: u64 = 0
-    collect_rules(rule_items(ua_sheet), Option.None, medium, mut ua_flats, mut ua_counter)
+    collect_rules(rule_items(ua_sheet), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), mut ua_flats, mut ua_counter)
     let author_flats = Vec.new<FlatRule>()
     let author_counter: u64 = 0
     let si = 0
     while si < author_sheets.len() {
-        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, mut author_flats, mut author_counter)
+        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), mut author_flats, mut author_counter)
         si = si + 1
     }
 
@@ -415,8 +206,8 @@ pub fn compute_styles(doc: raiton.dom.Document, author_sheets: Vec<raiton.css.St
             // Custom property winners: (name, key, value)
             let custom_winners = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
 
-            apply_origin_flats(doc, el, ua_flats, 0, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
-            apply_origin_flats(doc, el, author_flats, 1, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+            apply_origin_flats(doc, el, ua_flats, 0, by_node, interner, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+            apply_origin_flats(doc, el, author_flats, 1, by_node, interner, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
             match doc.get_attribute_null_ns(el, "style") {
                 Option.Some(style_text) => {
                     match try raiton.css.parse_declaration_list(style_text) {
@@ -816,19 +607,26 @@ priv fn set_custom(mut props: Vec<(u64, Vec<raiton.css.ComponentValue>)>, id: u6
     props.push((id, value))
 }
 
-priv fn apply_origin_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
+priv fn apply_origin_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, by_node: Vec<Vec<(u64, Vec<raiton.css.ComponentValue>)>>, interner: raiton.core.Interner, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
     let fi = 0
     while fi < flats.len() {
-        match raiton.selectors.match_specificity(doc, el, flats[fi].selectors) {
-            Option.Some(spec) => {
-                let dj = 0
-                while dj < flats[fi].decls.len() {
-                    let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
-                    apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
-                    dj = dj + 1
+        let cond_ok = if flats[fi].container.len() == 0 {
+            true
+        } else {
+            container_conditions_match_nodes(doc, el, flats[fi].container.clone(), by_node, interner, defs)
+        }
+        if cond_ok {
+            match raiton.selectors.match_specificity(doc, el, flats[fi].selectors) {
+                Option.Some(spec) => {
+                    let dj = 0
+                    while dj < flats[fi].decls.len() {
+                        let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
+                        apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                        dj = dj + 1
+                    }
                 }
+                Option.None => {}
             }
-            Option.None => {}
         }
         fi = fi + 1
     }
@@ -1273,7 +1071,7 @@ test "every element gets the supported property set" {
     let d = pair.0
     let styles = pair.1
     let props = supported_properties()
-    assert props.len() == 68
+    assert props.len() == 69
     let order = d.preorder(d.root())
     let i = 0
     while i < order.len() {

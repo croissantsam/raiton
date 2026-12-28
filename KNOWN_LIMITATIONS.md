@@ -1012,6 +1012,16 @@ Missing, documented simplifications:
   there is no pseudo-element box layout, painting or animation, pseudo
   custom properties are not applied, and unsupported pseudo names fall
   back to the element style.
+  M4d slice 76 adds minimal `@container` width matching. Rule collection
+  moved from `style.blood` to `style_rules.blood` (shrinking `style.blood`
+  to 1131 lines), `container-type` is now a supported property (69
+  longhands, initial `normal`), and `style_container.blood` evaluates
+  `width =/</<=/>/>= <px>` conditions against the nearest ancestor with a
+  non-normal `container-type`, using its computed `width`. `moveBefore-size-query.html`
+  passes; full `dom/nodes` baseline 3130 PASS, 14 FAIL, 737 TIMEOUT
+  (floor 3130); total tests 446. Limits: only integer px width conditions;
+  no layout-based container sizes, height/aspect-ratio/style()/scroll
+  queries or named containers, and auto or non-px widths do not match.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
