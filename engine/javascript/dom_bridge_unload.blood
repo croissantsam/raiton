@@ -1,0 +1,276 @@
+namespace raiton.javascript
+
+// DOM bridge: Window EventTarget surface and synchronous iframe unload
+// dispatch on removal (slice 64). Insertion paths revalidate after a
+// removal-side unload handler mutates the tree.
+
+priv fn dom_is_window_object(mut vm: Vm, v: Value) -> bool fails { JsError } {
+    if !vm_is_object_like(v) {
+        return false
+    }
+    if !vm.rt.has_own_property(v, "__raiton_window_target")? {
+        return false
+    }
+    match vm.rt.get_property(v, "__raiton_window_target")? {
+        Value.Boolean(b) => b,
+        _ => false,
+    }
+}
+
+priv fn dom_is_event_target_value(mut vm: Vm, v: Value) -> bool fails { JsError } {
+    match dom_node_id(mut vm, v)? {
+        Option.Some(_) => true,
+        Option.None => dom_is_window_object(mut vm, v)?,
+    }
+}
+
+priv fn dom_copy_event_method(mut vm: Vm, proto: Value, w: Value, name: str) -> () fails { JsError } {
+    if vm.rt.has_own_property(proto, name)? {
+        let f = vm.rt.get_property(proto, name)?
+        vm_define_hidden_prop(mut vm, w, name, f)?
+    }
+    ()
+}
+
+priv fn dom_define_window_event_methods(mut vm: Vm, w: Value) -> () fails { JsError } {
+    let proto = match dom_proto_lookup(vm, "EventTarget") {
+        Option.Some(p) => p,
+        Option.None => vm.object_proto,
+    }
+    dom_copy_event_method(mut vm, proto, w, "addEventListener")?
+    dom_copy_event_method(mut vm, proto, w, "removeEventListener")?
+    dom_copy_event_method(mut vm, proto, w, "dispatchEvent")?
+    ()
+}
+
+priv fn dom_dispatch_window_event_value(mut vm: Vm, w: Value, ev: Value) -> Value fails { JsError } {
+    let ev_type = match dom_event_value(mut vm, ev, EV_TYPE)? {
+        Value.String(_) => vm_to_key(vm, dom_event_value(mut vm, ev, EV_TYPE)?)?,
+        _ => "",
+    }
+    vm_hidden_set(mut vm, ev, EV_TARGET, w)?
+    vm_hidden_set(mut vm, ev, EV_CURRENT, Value.Null)?
+    vm_hidden_set(mut vm, ev, EV_PHASE, Value.Number(0.0))?
+    dom_event_set_flag(mut vm, ev, EV_STOP, false)?
+    dom_event_set_flag(mut vm, ev, EV_STOP_IMM, false)?
+    dom_invoke_listeners(mut vm, w, ev, ev_type, true, 2.0)?
+    if !dom_event_flag(mut vm, ev, EV_STOP_IMM)? {
+        dom_invoke_listeners(mut vm, w, ev, ev_type, false, 2.0)?
+    }
+    let prevented = dom_event_flag(mut vm, ev, EV_DEFAULT)?
+    vm_hidden_set(mut vm, ev, EV_CURRENT, Value.Null)?
+    vm_hidden_set(mut vm, ev, EV_PHASE, Value.Number(0.0))?
+    dom_event_set_flag(mut vm, ev, EV_STOP, false)?
+    dom_event_set_flag(mut vm, ev, EV_STOP_IMM, false)?
+    Value.Boolean(!prevented)
+}
+
+priv fn dom_is_frame_tag(tag: str) -> bool {
+    tag == "iframe" || tag == "frame" || tag == "IFRAME" || tag == "FRAME"
+}
+
+priv fn dom_subtree_connected_frames(mut vm: Vm, root: u64) -> Vec<u64> fails { JsError } {
+    let out = Vec.new<u64>()
+    if dom_node_kind_of(mut vm, root) != "element" {
+        let ids = dom_shadow_preorder_ids(mut vm, root)
+        let i = 0
+        while i < ids.len() {
+            let id = ids[i]
+            if dom_node_kind_of(mut vm, id) == "element" {
+                match dom_tag_name_of(mut vm, id) {
+                    Option.Some(tag) => {
+                        if dom_is_frame_tag(tag) && dom_iframe_connected(mut vm, id)? {
+                            out.push(id)
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+            i = i + 1
+        }
+        return out
+    }
+    let ids = dom_shadow_preorder_ids(mut vm, root)
+    let j = 0
+    while j < ids.len() {
+        let id = ids[j]
+        if dom_node_kind_of(mut vm, id) == "element" {
+            match dom_tag_name_of(mut vm, id) {
+                Option.Some(tag2) => {
+                    if dom_is_frame_tag(tag2) && dom_iframe_connected(mut vm, id)? {
+                        out.push(id)
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        j = j + 1
+    }
+    out
+}
+
+priv fn dom_frame_fire_unload_event(mut vm: Vm, elem_id: u64) -> () fails { JsError } {
+    let ew = dom_wrap_node(mut vm, elem_id)?
+    if !vm.rt.has_own_property(ew, "__raiton_frame_win")? {
+        return ()
+    }
+    match vm.rt.get_property(ew, "__raiton_frame_win")? {
+        Value.Undefined => return (),
+        Value.Null => return (),
+        _ => {}
+    }
+    let w = vm.rt.get_property(ew, "__raiton_frame_win")?
+    let ev = dom_event_alloc(mut vm, "Event", "unload")?
+    let _ = dom_dispatch_window_event_value(mut vm, w, ev)?
+    ()
+}
+
+priv fn dom_fire_unload_frames(mut vm: Vm, ids: Vec<u64>) -> () fails { JsError } {
+    let i = 0
+    while i < ids.len() {
+        dom_frame_fire_unload_event(mut vm, ids[i])?
+        i = i + 1
+    }
+    ()
+}
+
+priv fn dom_unload_throw_dom(mut vm: Vm, r: Result<(), raiton.dom.DomError>) -> () fails { JsError } {
+    match r {
+        Result.Ok(_) => (),
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn dom_unload_adopt_for_insert(mut vm: Vm, node: u64, parent: u64) -> () fails { JsError } {
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.adopt_for_insert(node, parent)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    dom_unload_throw_dom(mut vm, outcome)?
+    ()
+}
+
+// If moving `node` removes a connected frame, validate first, remove via
+// the bridge (firing unload), then re-run pre-insert on the changed tree.
+priv fn dom_unload_pre_insert_path(mut vm: Vm, node: u64, parent: u64, reference: Option<u64>) -> bool fails { JsError } {
+    let oldp: u64 = 0
+    let active = false
+    match dom_parent_of(mut vm, node) {
+        Option.Some(op) => {
+            if op != parent {
+                let frames = dom_subtree_connected_frames(mut vm, node)?
+                if frames.len() > 0 {
+                    active = true
+                    oldp = op
+                }
+            }
+        }
+        Option.None => {}
+    }
+    if !active {
+        return false
+    }
+    let check_outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r: Result<(), raiton.dom.DomError> = try d.check_pre_insert(node, parent, reference)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    dom_unload_throw_dom(mut vm, check_outcome)?
+    dom_op_remove_child(mut vm, oldp, node)?
+    dom_op_pre_insert(mut vm, node, parent, reference)?
+    true
+}
+
+// replaceChildren on a parent whose old children include a connected frame:
+// validation, removal (unload), then insertion with fresh validity checks.
+priv fn dom_unload_replace_all_path(mut vm: Vm, parent: u64, node: Option<u64>) -> bool fails { JsError } {
+    let old_kids = dom_children_of(mut vm, parent)
+    let active = false
+    let i = 0
+    while i < old_kids.len() {
+        let frames = dom_subtree_connected_frames(mut vm, old_kids[i])?
+        if frames.len() > 0 {
+            active = true
+        }
+        i = i + 1
+    }
+    if !active {
+        match node {
+            Option.Some(n) => match dom_parent_of(mut vm, n) {
+                Option.Some(op) => {
+                    if op != parent {
+                        let nframes = dom_subtree_connected_frames(mut vm, n)?
+                        if nframes.len() > 0 {
+                            active = true
+                        }
+                    }
+                }
+                Option.None => {}
+            },
+            Option.None => {}
+        }
+    }
+    if !active {
+        return false
+    }
+    let check_outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r: Result<(), raiton.dom.DomError> = try d.check_replace_all(parent, node)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    dom_unload_throw_dom(mut vm, check_outcome)?
+    match node {
+        Option.Some(n) => {
+            match dom_parent_of(mut vm, n) {
+                Option.Some(op) => {
+                    if op != parent {
+                        dom_op_remove_child(mut vm, op, n)?
+                    }
+                }
+                Option.None => {}
+            }
+            dom_unload_adopt_for_insert(mut vm, n, parent)?
+        }
+        Option.None => {}
+    }
+    let j = 0
+    while j < old_kids.len() {
+        let kid = old_kids[j]
+        let still = match dom_parent_of(mut vm, kid) {
+            Option.Some(p) => p == parent,
+            Option.None => false,
+        }
+        if still {
+            dom_op_remove_child(mut vm, parent, kid)?
+        }
+        j = j + 1
+    }
+    match node {
+        Option.Some(n2) => dom_op_pre_insert(mut vm, n2, parent, Option.None)?,
+        Option.None => {}
+    }
+    true
+}

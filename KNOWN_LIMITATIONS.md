@@ -871,6 +871,24 @@ Missing, documented simplifications:
   real U+E100..U+E8FF private-use input; JS string indexing and methods
   still count UTF-8 bytes, and `lexer.blood` remains oversized (code was
   only moved out, not split fully).
+  M4d slice 64 adds Window EventTarget support and iframe `unload`
+  dispatch (`engine/javascript/dom_bridge_unload.blood`): the top-level
+  `window`/`self` global and iframe/frame content windows expose
+  `addEventListener`/`removeEventListener`/`dispatchEvent` backed by the
+  existing listener storage; removing a connected iframe/frame subtree
+  through the DOM bridge queues removal and synchronously dispatches an
+  `unload` event at the frame's window; pre-insert and replaceChildren
+  paths validate first, remove through the bridge, then revalidate and
+  insert against the changed tree (`Document.check_pre_insert` and
+  `Document.check_replace_all`). Targeted
+  `Document-insertion-mutated-in-unload.https.html` passes 8/8 and
+  `ParentNode-replaceChildren-mutated-in-unload.https.html` passes 1/1;
+  full `dom/nodes` baseline 3098 PASS, 52 FAIL, 731 TIMEOUT (floor 3098);
+  total tests 420. Limits: unload fires only on bridge removal paths (not
+  iframe navigation/reload or `src` changes), Window inline `onunload`
+  handlers are not implemented, Window dispatch calls listeners on the
+  window target only, and `replaceChild`/`moveBefore` removal paths do
+  not dispatch unload.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

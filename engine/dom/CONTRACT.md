@@ -320,6 +320,13 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   and transient registrations queue the mutation observer microtask
   (slice 60).
 
+- Pre-insert/replace-all validation helpers (slice 64, `tree_ops.blood`):
+  `Document.check_pre_insert` and `Document.check_replace_all` run the
+  same bounds, container and hierarchy validity checks without mutating
+  the tree; `pre_insert` and `replace_all` call them internally. The JS
+  bridge uses them to validate before removing a node from its old parent,
+  then revalidates insertion after removal-side `unload` handlers run.
+
 - HTML DOCTYPE literals (slice 51): the HTML builder calls
   `Document.set_doctype_ids` for `Token.Doctype` public/system literals, and
   `Document.serialize` emits `PUBLIC "..."`/`SYSTEM "..."` identifiers.

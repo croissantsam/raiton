@@ -220,10 +220,12 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         dom_refresh_and_schedule(mut vm)?
         return Value.Undefined
     }
-    // EventTarget.
+    // EventTarget (DOM nodes and Window objects).
     if name == "addEventListener" {
-        let id = dom_require_this_node(mut vm, this_val)?
-        let _ = id
+        if !dom_is_event_target_value(mut vm, this_val)? {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
         let ltype = dom_arg_str(mut vm, args, 0)?
         let cb = dom_arg(args, 1)
         let opts = dom_capture_option(mut vm, args, 2)?
@@ -231,8 +233,10 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         return Value.Undefined
     }
     if name == "removeEventListener" {
-        let id2 = dom_require_this_node(mut vm, this_val)?
-        let _ = id2
+        if !dom_is_event_target_value(mut vm, this_val)? {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
         let ltype = dom_arg_str(mut vm, args, 0)?
         let cb = dom_arg(args, 1)
         let opts = dom_capture_option(mut vm, args, 2)?
@@ -241,6 +245,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     }
     if name == "dispatchEvent" {
         let ev = dom_require_event(mut vm, args, 0)?
+        if dom_is_window_object(mut vm, this_val)? {
+            return dom_dispatch_window_event_value(mut vm, this_val, ev)?
+        }
         return dom_dispatch_event(mut vm, this_val, ev)?
     }
 

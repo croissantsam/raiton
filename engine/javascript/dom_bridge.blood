@@ -293,6 +293,9 @@ priv fn dom_preorder_of(mut vm: Vm, from: u64) -> Vec<u64> {
 // ---------- mutating Document helpers ----------
 
 priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Option<u64>) -> () fails { JsError } {
+    if dom_unload_pre_insert_path(mut vm, child, parent, reference)? {
+        return ()
+    }
     let roots = dom_roots_for_insert(mut vm, child)
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
@@ -326,6 +329,7 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
     if is_child {
         dom_ni_pre_remove(mut vm, child)?
     }
+    let unload_frames = dom_subtree_connected_frames(mut vm, child)?
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -341,6 +345,7 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
     match outcome {
         Result.Ok(_) => {
             dom_focus_clear_for_removed(mut vm, child)
+            dom_fire_unload_frames(mut vm, unload_frames)?
             dom_refresh_and_schedule(mut vm)?
             dom_lifecycle_after_remove(mut vm, parent)?
         }
@@ -808,6 +813,8 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     vm_define_hidden_prop(mut vm, global, "document", document_val)?
     vm_define_hidden_prop(mut vm, global, "window", global)?
     vm_define_hidden_prop(mut vm, global, "self", global)?
+    vm_define_hidden_prop(mut vm, global, "__raiton_window_target", Value.Boolean(true))?
+    dom_define_window_event_methods(mut vm, global)?
     ()
 }
 

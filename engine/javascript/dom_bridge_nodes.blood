@@ -20,6 +20,9 @@ priv fn dom_require_argc(mut vm: Vm, args: Vec<Value>, n: u64) -> () fails { JsE
 // ---------- arena operation wrappers ----------
 
 priv fn dom_op_pre_insert(mut vm: Vm, node: u64, parent: u64, reference: Option<u64>) -> () fails { JsError } {
+    if dom_unload_pre_insert_path(mut vm, node, parent, reference)? {
+        return ()
+    }
     let roots = dom_roots_for_insert(mut vm, node)
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
@@ -74,6 +77,9 @@ priv fn dom_op_replace_child(mut vm: Vm, parent: u64, node: u64, child: u64) -> 
 }
 
 priv fn dom_op_replace_all(mut vm: Vm, parent: u64, node: Option<u64>) -> () fails { JsError } {
+    if dom_unload_replace_all_path(mut vm, parent, node)? {
+        return ()
+    }
     let roots = match node {
         Option.Some(n) => dom_roots_for_insert(mut vm, n),
         Option.None => Vec.new<u64>(),

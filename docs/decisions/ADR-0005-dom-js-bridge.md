@@ -797,6 +797,18 @@ circularly.
     baseline 3089 PASS/64 FAIL/728 TIMEOUT, floor 3089, total tests 418
     (no new failures).
 
+- M4d slice 64 (Window EventTarget and iframe unload):
+    `dom_bridge_unload.blood` gives the top-level window and child
+    iframe/frame windows `addEventListener`/`removeEventListener`/
+    `dispatchEvent`; `dom_op_remove_child` collects connected frame
+    descendants before detach and synchronously dispatches `unload` at
+    their windows afterwards. `Document.check_pre_insert` and
+    `Document.check_replace_all` expose non-mutating validation; bridge
+    pre-insert and replaceChildren paths validate before bridge removal
+    and revalidate insertion after unload handlers mutate the tree.
+    Targeted mutated-in-unload WPT files pass 9/9; full `dom/nodes`
+    baseline 3098 PASS/52 FAIL/731 TIMEOUT, floor 3098, total tests 420.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

@@ -307,9 +307,10 @@ priv fn tree_insert_validated(mut d: Document, node: u64, parent: u64, reference
     ()
 }
 
-// Pre-insert `node` into `parent` before `child` (null = append).
-// A node that already has a parent is moved (DOM §4.2.3).
-pub fn Document.pre_insert(mut d: Document, node: u64, parent: u64, child: Option<u64>) -> () fails { DomError } {
+// Validate a pre-insert without changing the tree. Bridge code uses
+// this before removing a node from its old parent, so removal-side
+// handlers can mutate the tree before insertion revalidation.
+pub fn Document.check_pre_insert(d: Document, node: u64, parent: u64, child: Option<u64>) -> () fails { DomError } {
     if node >= d.nodes.len() {
         fail .NoSuchNode { index: node }
     }
@@ -325,6 +326,12 @@ pub fn Document.pre_insert(mut d: Document, node: u64, parent: u64, child: Optio
         Option.None => {}
     }
     ensure_pre_insert_validity(d, node, parent, child, TREE_EXCL_NONE)?
+}
+
+// Pre-insert `node` into `parent` before `child` (null = append).
+// A node that already has a parent is moved (DOM §4.2.3).
+pub fn Document.pre_insert(mut d: Document, node: u64, parent: u64, child: Option<u64>) -> () fails { DomError } {
+    d.check_pre_insert(node, parent, child)?
     let reference = child
     match reference {
         Option.Some(r) => {
@@ -506,7 +513,7 @@ pub fn Document.replace_child(mut d: Document, parent: u64, node: u64, child: u6
 // Replace all children of `parent` with `node` (DOM §4.2.3 "replace all").
 // One combined tree record lists all old and new children; silent removal
 // keeps transient observations active for the removed subtree.
-pub fn Document.replace_all(mut d: Document, parent: u64, node: Option<u64>) -> () fails { DomError } {
+pub fn Document.check_replace_all(d: Document, parent: u64, node: Option<u64>) -> () fails { DomError } {
     if parent >= d.nodes.len() {
         fail .NoSuchNode { index: parent }
     }
@@ -522,6 +529,10 @@ pub fn Document.replace_all(mut d: Document, parent: u64, node: Option<u64>) -> 
         }
         Option.None => {}
     }
+}
+
+pub fn Document.replace_all(mut d: Document, parent: u64, node: Option<u64>) -> () fails { DomError } {
+    d.check_replace_all(parent, node)?
     match node {
         Option.Some(n) => {
             d.adopt_for_insert(n, parent)?

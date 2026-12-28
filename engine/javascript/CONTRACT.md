@@ -1849,6 +1849,26 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 64 — Window EventTarget and iframe unload (2026-12-28):
+- `dom_bridge_unload.blood` adds `addEventListener`/`removeEventListener`/
+  `dispatchEvent` for the top-level `window`/`self` global and child
+  iframe/frame windows, using the existing DOM listener storage and a
+  direct window-target dispatch path. Removing a connected iframe/frame
+  subtree through `dom_op_remove_child` synchronously dispatches an
+  `unload` `Event` at the frame's stored content window.
+- `tree_ops.blood` exposes `Document.check_pre_insert` and
+  `Document.check_replace_all`; bridge pre-insert (including
+  `appendChild`/`insertBefore`) and `replaceChildren` special paths
+  validate first, remove through the bridge (running unload handlers),
+  then revalidate insertion against the changed tree. Cross-document
+  adoption happens after bridge removal so removal still fires unload.
+  Targeted `Document-insertion-mutated-in-unload.https.html` 8/8 and
+  `ParentNode-replaceChildren-mutated-in-unload.https.html` 1/1 PASS;
+  full `dom/nodes` baseline 3098 PASS/52 FAIL/731 TIMEOUT, floor 3098;
+  total tests 420. Limits: unload only on bridge removal paths (not
+  iframe navigation/reload or `src` changes), no Window inline `onunload`,
+  and no bubbling beyond the window target.
+
 M4d slice 63 — CharacterData surrogate pairs (2026-12-28):
 - `lexer_unicode.blood` (split from oversized `lexer.blood`) keeps lone
   `\u` surrogate escapes as U+E100..U+E8FF sentinel scalars;
