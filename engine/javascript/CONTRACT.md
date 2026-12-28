@@ -1849,6 +1849,23 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 60 — virtual timer draining (2026-12-27):
+- `vm_timer_drain.blood` adds `Vm.drain_timers(mut vm, max_fires)`:
+  finds the earliest active timer deadline, advances the virtual clock to
+  it with `advance_time` (which runs a checkpoint after each callback),
+  repeats until no timers remain or `max_fires` callback fires happen.
+- `main.blood` `raiton js <file> [html] [--drain-timers]` drains after
+  `vm.run()` when the fourth argument is `--drain-timers`; timer drain
+  failure prints an error and exits 1. `tools/wpt/run_testharness.py`
+  passes the flag. Normal `raiton js` behavior is unchanged.
+- `engine/dom/mutations.blood`: `Document.observe` no longer appends the
+  observer to pending observers (no microtask for observe alone); records
+  and transient registrations still queue the mutation observer
+  microtask.
+- Tests: 2 inline tests in `vm_timer_drain.blood` (nested deadlines in
+  order, endless interval capped); updated mutation pending-observer and
+  bridge microtask-ordering expectations; total tests 415.
+
 M4d slice 58 — triage-driven DOM/JS fixes (2026-12-27):
 - DOM host (`engine/dom/attrs.blood`): `Document.get_attribute_node`
   matches only attributes with a null namespace (`ns == ""`) and the

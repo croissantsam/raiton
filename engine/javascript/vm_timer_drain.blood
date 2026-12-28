@@ -1,0 +1,69 @@
+namespace raiton.javascript
+
+// Virtual-clock timer draining for test harnesses (M4d slice 60).
+// `drain_timers` advances the virtual clock to each pending timer's
+// deadline in order and fires it (running microtask checkpoints after
+// each callback). The WPT runner uses this through `raiton js ...
+// --drain-timers` so timer-based async tests complete. The cap stops
+// tests with endless intervals.
+
+pub fn Vm.drain_timers(mut vm: Vm, max_fires: u64) -> u64 fails { JsError } {
+    let total: u64 = 0
+    let running = true
+    while running && total < max_fires {
+        let best: Option<u64> = Option.None
+        let i: u64 = 0
+        while i < vm.timers.len() {
+            if !vm.timers[i].cancelled {
+                let d = vm.timers[i].deadline_ms
+                match best {
+                    Option.None => best = Option.Some(d),
+                    Option.Some(cur) => {
+                        if d < cur {
+                            best = Option.Some(d)
+                        }
+                    }
+                }
+            }
+            i = i + 1
+        }
+        match best {
+            Option.None => running = false,
+            Option.Some(deadline) => {
+                let now = vm.now_ms
+                let delta: u64 = if deadline > now { deadline - now } else { 0 }
+                let fired = vm.advance_time(delta)?
+                if fired == 0 {
+                    running = false
+                }
+                total = total + fired
+            }
+        }
+    }
+    total
+}
+
+test "drain timers fires nested delays in deadline order" {
+    let script = parse_script("var log = []; var out = ''; setTimeout(function() { log.push('a'); out = log.join(','); setTimeout(function() { log.push('c'); out = log.join(','); }, 20); }, 10); setTimeout(function() { log.push('b'); out = log.join(','); }, 15);")?
+    let bc = compile_script(script)?
+    let vm = Vm.default(bc)?
+    let _ = vm.run()?
+    assert vm.pending_job_count() == 2
+    let fired = vm.drain_timers(100)?
+    assert fired == 3
+    assert vm.pending_job_count() == 0
+    assert vm.string_value(vm.global_get("out")?)? == "a,b,c"
+}
+
+test "drain timers stops endless intervals at cap" {
+    let script = parse_script("var n = 0; setInterval(function() { n += 1; }, 10);")?
+    let bc = compile_script(script)?
+    let vm = Vm.default(bc)?
+    let _ = vm.run()?
+    let fired = vm.drain_timers(5)?
+    assert fired == 5
+    match vm.global_get("n")? {
+        Value.Number(v) => assert v == 5.0,
+        _ => assert false,
+    }
+}

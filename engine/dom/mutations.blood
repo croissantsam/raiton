@@ -343,7 +343,6 @@ pub fn Document.observe(mut d: Document, target: u64, observer_id: u64, move opt
     node.observers = kept
     node.observers.push(RegisteredObserver { observer_id: observer_id, options: options, transient: false, source_target: target })
     d.nodes[target] = move node
-    pending_push(mut d, observer_id)
     ()
 }
 
@@ -569,8 +568,9 @@ test "mutation record accessors and pending observer draining" {
     let oid = d.create_mutation_observer()
     let opts = ObserveOptions { child_list: true, attributes: true, character_data: false, subtree: false, attribute_old_value: true, character_data_old_value: false, attribute_filter: Vec.new<str>() }
     d.observe(target, oid, move opts)?
-    assert d.has_pending_observers()
+    assert !d.has_pending_observers()
     d.append_child(target, child)?
+    assert d.has_pending_observers()
     d.set_attribute(target, "id", "x")?
     match d.take_pending_observer() {
         Option.Some(pair) => {

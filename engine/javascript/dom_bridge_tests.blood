@@ -119,7 +119,7 @@ test "dom bridge mutation observer spec microtask ordering" {
     let vm1 = dom_eval_vm("<html><body><div id=\"a\"></div></body></html>", "var log = ''; var a = document.getElementById('a'); var obs = new MutationObserver(function() { log = log + 'mo;'; }); obs.observe(a, {attributes: true}); Promise.resolve().then(function() { log = log + 'p1;'; Promise.resolve().then(function() { log = log + 'p2;'; }); a.setAttribute('x', '1'); }); return 0;")?
     assert vm1.string_value(vm1.global_get("log")?)? == "p1;p2;mo;"
     let vm2 = dom_eval_vm("<html><body><div id=\"a\"></div></body></html>", "var log = ''; var a = document.getElementById('a'); var obs = new MutationObserver(function() { log = log + 'mo;'; }); obs.observe(a, {attributes: true}); Promise.resolve().then(function() { log = log + 'p;'; }); a.setAttribute('x', '1'); return 0;")?
-    assert vm2.string_value(vm2.global_get("log")?)? == "mo;p;"
+    assert vm2.string_value(vm2.global_get("log")?)? == "p;mo;"
     let vm3 = dom_eval_vm("<html><body><div id=\"a\"></div></body></html>", "var log = ''; var a = document.getElementById('a'); var o1 = new MutationObserver(function() { log = log + 'o1;'; }); var o2 = new MutationObserver(function() { log = log + 'o2;'; }); o2.observe(a, {attributes: true}); o1.observe(a, {attributes: true}); a.setAttribute('x', '1'); return 0;")?
     assert vm3.string_value(vm3.global_get("log")?)? == "o1;o2;"
 }

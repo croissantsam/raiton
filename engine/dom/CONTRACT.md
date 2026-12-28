@@ -310,7 +310,10 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   `Document.observe` removes transient registrations whose source is the
   updated target registration, cascading through transient chain nodes, so
   re-observing a target stops removed-subtree observations through that
-  target while other registrations keep observing.
+  target while other registrations keep observing. `observe()` does not
+  append the observer to pending observers; only queued mutation records
+  and transient registrations queue the mutation observer microtask
+  (slice 60).
 
 - HTML DOCTYPE literals (slice 51): the HTML builder calls
   `Document.set_doctype_ids` for `Token.Doctype` public/system literals, and

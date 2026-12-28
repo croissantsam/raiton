@@ -778,9 +778,8 @@ Missing, documented simplifications:
   resolved continuations settle the async promise. Full `dom/nodes`
   baseline unchanged at 3033 PASS, 133 FAIL, 713 TIMEOUT (floor 3033);
   total tests 408. Limits: top-level `await` on a pending Promise still
-  throws TypeError (no top-level suspension); timers are not advanced by
-  the WPT harness, so promise tests that wait on timers still time out;
-  no async generators or `for await`.
+  throws TypeError (no top-level suspension); the WPT runner advances
+  virtual timers (slice 60); no async generators or `for await`.
   M4d slice 58 fixes the largest `dom/nodes` failure groups found by
   triage (133 FAIL across 57 files): `getAttribute`/`getAttributeNode`
   now match only null-namespace attributes (`engine/dom/attrs.blood`),
@@ -808,6 +807,20 @@ Missing, documented simplifications:
   10 PASS, 0 FAIL, 7 TIMEOUT (targeted; the 7 remaining tests wait on
   `step_timeout` timers); full `dom/nodes` baseline 3041 PASS, 102 FAIL,
   736 TIMEOUT (floor 3041); total tests 413.
+  M4d slice 60 enables virtual timers in the WPT runner
+  (`--drain-timers` on `raiton js` plus `Vm.drain_timers` in
+  `engine/javascript/vm_timer_drain.blood`, advancing the virtual clock
+  to each pending timer deadline with checkpoints and a 100000-fire cap).
+  The local harness now starts tests in a microtask (so synchronous-test
+  mutation microtasks drain first) and runs `promise_test` callbacks one
+  at a time like upstream testharness. `Document.observe` no longer
+  queues the mutation observer microtask by itself; a microtask is queued
+  only when a record or transient registration is added. Targeted
+  `MutationObserver-transient-registered-observers.window.js` passes
+  17/17; full `dom/nodes` baseline 3053 PASS, 98 FAIL, 728 TIMEOUT (floor
+  3053); total tests 415. Remaining TIMEOUT tests wait on events,
+  iframes, network resources or unresolved async steps rather than only
+  timers.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
@@ -827,9 +840,11 @@ Missing, documented simplifications:
   wrapping reads `// META: global=`/`script=`; window tests run with a
   blank document; worker-only globals and `variant=` are NOTRUN. Limits:
   the shim avoids JS `arguments` (not implemented by the VM) by using
-  rest parameters; timers are not advanced by the virtual clock, so
-  timer-only async tests stay pending -> TIMEOUT unless microtasks or
-  Promises finish them; `async_test(description)` without a callback is
+  rest parameters; the runner passes `--drain-timers`, so pending virtual
+  timers advance at the end of the script (tests that wait on events,
+  iframes or network resources still stay pending -> TIMEOUT);
+  `promise_test` callbacks run one at a time and tests start after a
+  microtask; `async_test(description)` without a callback is
   accepted (iframe-driven tests stay pending) and `assert_throws_dom`
   normalizes legacy DOMException names such as `HIERARCHY_REQUEST_ERR`; `idlharness` checks interface exposure, parent
   prototype chain, constants, attributes and operations only (no IDL

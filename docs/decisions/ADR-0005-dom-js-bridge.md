@@ -751,6 +751,16 @@ circularly.
     (`engine/dom/mutations.blood`). Targeted file 10 PASS/0 FAIL/7 TIMEOUT;
     full `dom/nodes` baseline 3041 PASS/102 FAIL/736 TIMEOUT, floor 3041,
     total tests 413.
+- M4d slice 60 (virtual timers and observe microtask): `Vm.drain_timers`
+    (`engine/javascript/vm_timer_drain.blood`) advances the virtual clock to
+    each pending timer deadline with microtask checkpoints and a fire cap;
+    `raiton js ... --drain-timers` drains after the script and the WPT
+    runner passes the flag. `Document.observe` no longer queues the
+    mutation observer microtask; records and transient registrations do.
+    The local harness defers test start to a microtask and runs
+    `promise_test` callbacks sequentially. Targeted transient observer
+    file 17/17 PASS; full `dom/nodes` baseline 3053 PASS/98 FAIL/728
+    TIMEOUT, floor 3053, total tests 415.
 
 ## Consequences
 

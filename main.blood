@@ -587,6 +587,7 @@ pub fn main() fails { std.sys.IoError } {
                 std.sys.Process.exit(2)
                 return
             }
+            let drain_timers = args.len() > 3 && args[3] == "--drain-timers"
             let source_opt: Option<str> = try read_input(args, 1)
             let source = match source_opt {
                 Option.Some(text) => text,
@@ -643,6 +644,16 @@ pub fn main() fails { std.sys.IoError } {
                                     let ran: Option<raiton.javascript.Value> = try vm.run()
                                     match ran {
                                         Option.Some(result) => {
+                                            if drain_timers {
+                                                let drained: Option<u64> = try vm.drain_timers(100000)
+                                                match drained {
+                                                    Option.Some(_) => {},
+                                                    Option.None => {
+                                                        std.sys.Stdio.write_out("error: JavaScript timer drain failed\n")?
+                                                        std.sys.Process.exit(1)
+                                                    }
+                                                }
+                                            }
                                             let reported_opt: Option<raiton.javascript.Value> = try vm.global_get("__raiton_result")
                                             let value = match reported_opt {
                                                 Option.Some(reported) => match reported {
