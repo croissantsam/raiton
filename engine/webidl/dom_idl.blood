@@ -550,6 +550,7 @@ interface HTMLElement : Element {
   attribute DOMString dir;
   attribute boolean hidden;
   attribute boolean autofocus;
+  attribute boolean inert;
   undefined focus();
   undefined blur();
 };
@@ -653,7 +654,12 @@ interface HTMLImageElement : HTMLElement {
 interface HTMLInputElement : HTMLElement {
   attribute DOMString type;
   attribute DOMString name;
+  attribute DOMString value;
   attribute boolean required;
+  readonly attribute unsigned long selectionStart;
+  readonly attribute unsigned long selectionEnd;
+  readonly attribute DOMString selectionDirection;
+  undefined setSelectionRange(unsigned long start, unsigned long end, optional DOMString direction);
   readonly attribute HTMLFormElement? form;
 };
 interface HTMLLabelElement : HTMLElement {};

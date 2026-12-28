@@ -329,6 +329,7 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
     }
     match outcome {
         Result.Ok(_) => {
+            dom_focus_clear_for_removed(mut vm, child)
             dom_refresh_and_schedule(mut vm)?
             dom_lifecycle_after_remove(mut vm, parent)?
         }
@@ -784,6 +785,7 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
         i = i + 1
     }
     dom_init_style_globals(mut vm)?
+    dom_init_focus_globals(mut vm)?
     dom_init_window_open_globals(mut vm)?
     dom_init_url_globals(mut vm)?
     dom_init_blob_globals(mut vm)?

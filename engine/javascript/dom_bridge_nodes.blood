@@ -35,6 +35,7 @@ priv fn dom_op_pre_insert(mut vm: Vm, node: u64, parent: u64, reference: Option<
     }
     match outcome {
         Result.Ok(_) => {
+            dom_focus_clear_for_removed(mut vm, node)
             dom_refresh_and_schedule(mut vm)?
             dom_lifecycle_after_insert(mut vm, roots)?
         }

@@ -761,6 +761,16 @@ circularly.
     `promise_test` callbacks sequentially. Targeted transient observer
     file 17/17 PASS; full `dom/nodes` baseline 3053 PASS/98 FAIL/728
     TIMEOUT, floor 3053, total tests 415.
+- M4d slice 61 (focus events, animation-frame fixup and input selection):
+    `dom_bridge_focus.blood` dispatches FocusEvents from `focus()`/
+    `blur()`, clears focus without events on ordinary removal/insertion,
+    provides virtual-timer `requestAnimationFrame`/
+    `cancelAnimationFrame`, and runs focus fixup before frame callbacks
+    (hidden/inert attributes and computed `display:none`); `dom_idl.blood`
+    adds `HTMLElement.inert` and `HTMLInputElement` `value`/selection
+    attributes plus `setSelectionRange`. Targeted `focus-preserve.html`
+    and `fire-focusin-focusout.html` 5/5 each PASS; full `dom/nodes`
+    baseline 3066 PASS/87 FAIL/728 TIMEOUT, floor 3066, total tests 417.
 
 ## Consequences
 

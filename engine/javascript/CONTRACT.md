@@ -1849,6 +1849,23 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 61 — focus events, animation-frame fixup and input selection (2026-12-27):
+- `dom_bridge_focus.blood`: `focus()`/`blur()` dispatch `focus`/`focusin`
+  and `blur`/`focusout` `FocusEvent`s; ordinary removal/insertion clears
+  stored focus without events (`dom_focus_clear_for_removed`, called from
+  `dom_op_remove_child`/`dom_op_pre_insert`); `moveBefore` keeps focus.
+- `requestAnimationFrame`/`cancelAnimationFrame` schedule a virtual
+  16 ms timer (`__raiton_raf_tick` Window native); before callbacks run,
+  `dom_focus_frame_fixup` clears focus and fires `blur`/`focusout` when
+  the focused element is under a `hidden`/`inert` element or computed
+  `display:none`.
+- `dom_idl.blood` adds `HTMLElement.inert` and `HTMLInputElement`
+  `value`, `selectionStart`, `selectionEnd`, `selectionDirection` and
+  `setSelectionRange`; selection state lives in hidden wrapper properties
+  and survives `moveBefore`. New `dom_bridge_s61_tests.blood`; total
+  tests 417; full `dom/nodes` baseline 3066 PASS/87 FAIL/728 TIMEOUT, floor
+  3066.
+
 M4d slice 60 — virtual timer draining (2026-12-27):
 - `vm_timer_drain.blood` adds `Vm.drain_timers(mut vm, max_fires)`:
   finds the earliest active timer deadline, advances the virtual clock to

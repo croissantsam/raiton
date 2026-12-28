@@ -821,6 +821,26 @@ Missing, documented simplifications:
   3053); total tests 415. Remaining TIMEOUT tests wait on events,
   iframes, network resources or unresolved async steps rather than only
   timers.
+  M4d slice 61 adds focus events, animation-frame focus fixup and input
+  selection state (`dom_bridge_focus.blood`, `dom_bridge_methods.blood`,
+  `dom_bridge_html.blood`, `dom_bridge_nodes.blood`, `dom_bridge.blood`,
+  `dom_idl.blood`): `focus()`/`blur()` dispatch `focus`/`focusin` and
+  `blur`/`focusout` FocusEvents; ordinary DOM removal or insertion clears
+  stored focus without events; `requestAnimationFrame`/
+  `cancelAnimationFrame` use virtual 16 ms timers and run focus fixup
+  before callbacks (focus is cleared and `blur`/`focusout` fire when the
+  focused element moves into an inert/hidden subtree, `hidden` element or
+  computed `display:none` tree); `HTMLElement.inert` reflects its
+  attribute; `HTMLInputElement` adds `value`, `selectionStart`,
+  `selectionEnd`, `selectionDirection` and `setSelectionRange` backed by
+  wrapper state so selection survives `moveBefore`. New
+  `dom_bridge_s61_tests.blood`; targeted `moveBefore/focus-preserve.html`
+  and `moveBefore/fire-focusin-focusout.html` pass 5/5 each; full
+  `dom/nodes` baseline 3066 PASS, 87 FAIL, 728 TIMEOUT (floor 3066);
+  total tests 417. Limits: focus fixup checks `hidden`, `inert` and
+  computed `display:none` (no full layout/visibility/disabled-fieldset
+  focusability); no selection API beyond input text range; rAF timestamp
+  uses virtual clock and rAF runs only when timers advance.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

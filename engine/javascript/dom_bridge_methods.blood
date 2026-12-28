@@ -138,6 +138,10 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "HTMLElement" && (name == "focus" || name == "blur") {
         return dom_focus_method(mut vm, name, this_val)?
     }
+    if iface == "HTMLInputElement" && name == "setSelectionRange" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        return dom_input_set_selection(mut vm, this_val, id, args)?
+    }
     if iface == "HTMLDialogElement" && (name == "show" || name == "close") {
         return dom_dialog_method(mut vm, name, this_val)?
     }
@@ -183,6 +187,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         }
         if name == "open" {
             return dom_window_open_method(mut vm, args)?
+        }
+        if name == "requestAnimationFrame" || name == "cancelAnimationFrame" || name == "__raiton_raf_tick" {
+            return dom_raf_method(mut vm, name, args)?
         }
     }
     match dom_table_method_call(mut vm, iface, name, this_val, args)? {

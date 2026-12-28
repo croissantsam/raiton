@@ -263,7 +263,7 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
             let s = dom_html_attr_string(mut vm, id, name)
             return Option.Some(vm.rt.alloc_string(s)?)
         }
-        if name == "hidden" || name == "autofocus" {
+        if name == "hidden" || name == "autofocus" || name == "inert" {
             return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, name)))
         }
         return Option.None
@@ -337,6 +337,12 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
                 return Option.Some(vm.rt.alloc_string("text")?)
             }
             return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        if name == "value" {
+            return Option.Some(vm.rt.alloc_string(dom_html_attr_string(mut vm, id, "value"))?)
+        }
+        if name == "selectionStart" || name == "selectionEnd" || name == "selectionDirection" {
+            return Option.Some(dom_input_selection_get(mut vm, name, this_val, id)?)
         }
         if name == "name" {
             let s = dom_html_attr_string(mut vm, id, "name")
@@ -704,7 +710,7 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
             dom_html_set_attr(mut vm, id, name, s)?
             return true
         }
-        if name == "hidden" || name == "autofocus" {
+        if name == "hidden" || name == "autofocus" || name == "inert" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
             dom_html_set_bool(mut vm, id, name, v)?
             return true
@@ -731,6 +737,11 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "type" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, "type", s)?
+            return true
+        }
+        if name == "value" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "value", s)?
             return true
         }
         if name == "name" {

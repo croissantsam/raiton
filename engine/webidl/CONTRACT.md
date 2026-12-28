@@ -289,3 +289,8 @@ interfaces), raising `dom/nodes` baseline to 2881 PASS, floor 2881; slice 39 add
 `dom/collections` and `dom/nodes` (selectors, html) remaining. Variadic operation arguments are declared with a single
 `DOMString` parameter because the IDL subset has no variadics/unions;
 the bridge still accepts any number of node/string arguments.
+
+M4d slice 61 additions (112 interfaces; `dom/nodes` baseline 3066 PASS,
+floor 3066): `HTMLElement.inert` and `HTMLInputElement` `value`,
+`selectionStart`, `selectionEnd`, `selectionDirection` and
+`setSelectionRange`.

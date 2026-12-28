@@ -1,0 +1,17 @@
+namespace raiton.javascript
+
+// M4d slice 61 inline tests: focus events, animation-frame focus fixup,
+// requestAnimationFrame and input text selection state.
+
+test "dom bridge focus events and animation frame fixup" {
+    let js = "var out = []; var result = ''; let oldp = document.createElement('div'); let dest = document.createElement('div'); let b = document.createElement('button'); b.id = 'b'; oldp.append(b); document.body.append(oldp, dest); let ev = []; document.addEventListener('focusin', e => ev.push('in:' + e.target.id)); document.addEventListener('focusout', e => ev.push('out:' + e.target.id)); b.focus(); out.push(ev.join(',')); out.push(document.activeElement === b); dest.inert = true; dest.moveBefore(b, null); out.push(ev.join(',')); out.push(document.activeElement === b); window.requestAnimationFrame(function() { out.push(document.activeElement === document.body); out.push(ev.join(',')); result = out.join('|'); }); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let _ = vm.advance_time(16)?
+    assert vm.string_value(vm.global_get("result")?)? == "in:b|true|in:b|true|true|in:b,out:b"
+}
+
+test "dom bridge input selection survives moveBefore" {
+    let js = "let out = []; let input = document.createElement('input'); let a = document.createElement('div'); let b = document.createElement('div'); a.append(input); document.body.append(a, b); input.value = '0123456789'; input.setSelectionRange(2, 7, 'backward'); out.push(input.selectionStart + ':' + input.selectionEnd + ':' + input.selectionDirection); b.moveBefore(input, null); out.push(input.selectionStart + ':' + input.selectionEnd + ':' + input.selectionDirection); document.body.append(input); out.push(document.activeElement === document.body); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "2:7:backward|2:7:backward|true"
+}

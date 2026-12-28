@@ -1,9 +1,11 @@
 namespace raiton.javascript
 
-// DOM bridge: minimal focus state (M4d slices 46/48). Focused element is
-// stored per document in the DOM arena so selector matching can evaluate
-// :focus-within. No focus/blur/focusin/focusout events are dispatched, and
-// DOM removal or moveBefore does not fire focus events.
+// DOM bridge: focus state (M4d slices 46/48) plus focus events,
+// focus fixup at animation frames, requestAnimationFrame, and input
+// text selection state (M4d slice 61). Focused element is stored per
+// document in the DOM arena so selector matching can evaluate
+// :focus-within. DOM removal and moveBefore do not fire focus events
+// synchronously; focus fixup runs before requestAnimationFrame callbacks.
 
 priv fn dom_focus_get(mut vm: Vm, doc: u64) -> u64 {
     match std.mem.replace(mut vm.dom_doc, Option.None) {
@@ -46,16 +48,181 @@ priv fn dom_focus_current(mut vm: Vm, doc: u64) -> u64 {
     0
 }
 
+priv fn dom_focus_fire_event(mut vm: Vm, target: u64, typ: str, bubbles: bool) -> () fails { JsError } {
+    let w = dom_wrap_node(mut vm, target)?
+    let ev = dom_event_alloc(mut vm, "FocusEvent", typ)?
+    vm_hidden_set(mut vm, ev, EV_BUBBLES, Value.Boolean(bubbles))?
+    vm_hidden_set(mut vm, ev, EV_TRUSTED, Value.Boolean(true))?
+    let _ = dom_dispatch_event(mut vm, w, ev)?
+    ()
+}
+
+priv fn dom_focus_fire_blur(mut vm: Vm, target: u64) -> () fails { JsError } {
+    dom_focus_fire_event(mut vm, target, "blur", false)?
+    dom_focus_fire_event(mut vm, target, "focusout", true)?
+    ()
+}
+
+priv fn dom_focus_fire_focus(mut vm: Vm, target: u64) -> () fails { JsError } {
+    dom_focus_fire_event(mut vm, target, "focus", false)?
+    dom_focus_fire_event(mut vm, target, "focusin", true)?
+    ()
+}
+
+priv fn dom_focus_chain(mut vm: Vm, id: u64) -> Vec<u64> {
+    let chain = Vec.new<u64>()
+    let cur: Option<u64> = Option.Some(id)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(n) => {
+                if dom_node_kind_of(mut vm, n) == "element" {
+                    chain.push(n)
+                }
+                cur = dom_parent_of(mut vm, n)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    chain
+}
+
+priv fn dom_focus_display_none(mut vm: Vm, chain: Vec<u64>) -> bool {
+    if chain.is_empty() {
+        return false
+    }
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let sources = raiton.style.document_stylesheets_with_preferred(mut_d, "screen", "")
+            let sheets = Vec.new<raiton.css.Stylesheet>()
+            let si: u64 = 0
+            while si < sources.len() {
+                let text: Option<str> = match sources[si].clone() {
+                    raiton.style.SheetSource.Inline(t) => Option.Some(t),
+                    raiton.style.SheetSource.External(href) => dom_data_css_text(href),
+                }
+                match text {
+                    Option.Some(css) => {
+                        let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(css)
+                        match parsed {
+                            Option.Some(sheet) => sheets.push(sheet),
+                            Option.None => {}
+                        }
+                    }
+                    Option.None => {}
+                }
+                si = si + 1
+            }
+            let styles = raiton.style.compute_styles(mut_d, sheets, "screen")
+            let found = false
+            let ci: u64 = 0
+            while ci < chain.len() {
+                match styles.get_text(chain[ci], "display") {
+                    Option.Some(t) => {
+                        if t == "none" {
+                            found = true
+                        }
+                    }
+                    Option.None => {}
+                }
+                ci = ci + 1
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            found
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_focus_element_focusable(mut vm: Vm, id: u64) -> bool {
+    if dom_node_kind_of(mut vm, id) != "element" {
+        return false
+    }
+    let chain = dom_focus_chain(mut vm, id)
+    let ci: u64 = 0
+    while ci < chain.len() {
+        if dom_get_attribute_of(mut vm, chain[ci], "hidden").is_some() {
+            return false
+        }
+        if dom_get_attribute_of(mut vm, chain[ci], "inert").is_some() {
+            return false
+        }
+        ci = ci + 1
+    }
+    if dom_focus_display_none(mut vm, chain) {
+        return false
+    }
+    true
+}
+
+priv fn dom_focus_frame_fixup(mut vm: Vm) -> () fails { JsError } {
+    let doc = dom_root_id(mut vm)
+    let focused = dom_focus_current(mut vm, doc)
+    if focused == 0 {
+        return ()
+    }
+    if dom_focus_element_focusable(mut vm, focused) {
+        return ()
+    }
+    dom_focus_set(mut vm, doc, 0)
+    dom_focus_fire_blur(mut vm, focused)?
+    ()
+}
+
+priv fn dom_focus_clear_for_removed(mut vm: Vm, node: u64) {
+    let doc = dom_node_document_id(mut vm, node)
+    let focused = dom_focus_get(mut vm, doc)
+    if focused == 0 {
+        return ()
+    }
+    let inside = focused == node
+    let cur: Option<u64> = Option.Some(focused)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if id == node {
+                    inside = true
+                    break
+                }
+                cur = dom_parent_of(mut vm, id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    if inside {
+        dom_focus_set(mut vm, doc, 0)
+    }
+    ()
+}
+
 priv fn dom_focus_method(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
     let doc = dom_node_document_id(mut vm, id)
     if name == "focus" {
-        dom_focus_assign(mut vm, id)
+        let connected = dom_shadow_including_root_id(mut vm, id) == doc
+        if !connected {
+            return Value.Undefined
+        }
+        if dom_focus_get(mut vm, doc) == id {
+            return Value.Undefined
+        }
+        let old = dom_focus_current(mut vm, doc)
+        if old != 0 && old != id {
+            dom_focus_set(mut vm, doc, 0)
+            dom_focus_fire_blur(mut vm, old)?
+        }
+        dom_focus_set(mut vm, doc, id)
+        dom_focus_fire_focus(mut vm, id)?
         return Value.Undefined
     }
     if dom_focus_get(mut vm, doc) == id {
         dom_focus_set(mut vm, doc, 0)
+        dom_focus_fire_blur(mut vm, id)?
     }
     Value.Undefined
 }
@@ -98,4 +265,169 @@ priv fn dom_focus_shadow_active_element(mut vm: Vm, root: u64) -> Value fails { 
         guard = guard + 1
     }
     Value.Null
+}
+
+// ----- requestAnimationFrame / cancelAnimationFrame (slice 61) -----
+
+priv const RAF_IDS: str = "__raiton_raf_ids"
+priv const RAF_CBS: str = "__raiton_raf_cbs"
+priv const RAF_NEXT: str = "__raiton_raf_next"
+priv const RAF_PENDING: str = "__raiton_raf_pending"
+priv const RAF_TICK: str = "__raiton_raf_tick_fn"
+
+priv fn dom_raf_schedule_tick(mut vm: Vm) -> () fails { JsError } {
+    let tick = dom_hidden_or(mut vm, vm.global, RAF_TICK, Value.Undefined)?
+    let targs = Vec.new<Value>()
+    targs.push(tick)
+    targs.push(Value.Number(16.0))
+    let _ = vm_schedule_timer(mut vm, targs, false)?
+    vm_hidden_set(mut vm, vm.global, RAF_PENDING, Value.Boolean(true))?
+    ()
+}
+
+priv fn dom_raf_tick(mut vm: Vm) -> Value fails { JsError } {
+    vm_hidden_set(mut vm, vm.global, RAF_PENDING, Value.Boolean(false))?
+    let ids = dom_hidden_or(mut vm, vm.global, RAF_IDS, Value.Undefined)?
+    let cbs = dom_hidden_or(mut vm, vm.global, RAF_CBS, Value.Undefined)?
+    let fresh_ids = vm_new_array(mut vm)?
+    let fresh_cbs = vm_new_array(mut vm)?
+    vm_hidden_set(mut vm, vm.global, RAF_IDS, fresh_ids)?
+    vm_hidden_set(mut vm, vm.global, RAF_CBS, fresh_cbs)?
+    dom_focus_frame_fixup(mut vm)?
+    let glob = vm.global
+    let nowv = Value.Number(vm.now_ms.to_f64())
+    let n = vm.rt.array_length(cbs)?
+    let i: u64 = 0
+    while i < n {
+        let cb = vm.rt.array_get(cbs, i)?
+        if vm_is_callable(cb) {
+            let cargs = Vec.new<Value>()
+            cargs.push(nowv)
+            let _ = vm_call_sync(mut vm, cb, glob, cargs)?
+        }
+        i = i + 1
+    }
+    let _ = ids
+    Value.Undefined
+}
+
+priv fn dom_raf_method(mut vm: Vm, name: str, args: Vec<Value>) -> Value fails { JsError } {
+    if name == "__raiton_raf_tick" {
+        return dom_raf_tick(mut vm)?
+    }
+    if name == "requestAnimationFrame" {
+        if args.len() == 0 || !vm_is_callable(args[0]) {
+            fail .TypeError
+        }
+        let ids = dom_hidden_or(mut vm, vm.global, RAF_IDS, Value.Undefined)?
+        let cbs = dom_hidden_or(mut vm, vm.global, RAF_CBS, Value.Undefined)?
+        let next_v = dom_hidden_or(mut vm, vm.global, RAF_NEXT, Value.Number(1.0))?
+        let id: u64 = match next_v {
+            Value.Number(n) => n.to_u64(),
+            _ => 1,
+        }
+        let n = vm.rt.array_length(cbs)?
+        let idv = Value.Number(id.to_f64())
+        vm.rt.array_set(ids, n, idv)?
+        vm.rt.array_set(cbs, n, args[0])?
+        vm_hidden_set(mut vm, vm.global, RAF_NEXT, Value.Number((id + 1).to_f64()))?
+        let pending = match dom_hidden_or(mut vm, vm.global, RAF_PENDING, Value.Boolean(false))? {
+            Value.Boolean(b) => b,
+            _ => false,
+        }
+        if !pending {
+            dom_raf_schedule_tick(mut vm)?
+        }
+        return idv
+    }
+    // cancelAnimationFrame
+    if args.len() > 0 {
+        let cid = match args[0] {
+            Value.Number(n) => n.to_u64(),
+            _ => 0,
+        }
+        let ids = dom_hidden_or(mut vm, vm.global, RAF_IDS, Value.Undefined)?
+        let cbs = dom_hidden_or(mut vm, vm.global, RAF_CBS, Value.Undefined)?
+        let n = vm.rt.array_length(cbs)?
+        let i: u64 = 0
+        while i < n {
+            let iv = vm.rt.array_get(ids, i)?
+            let match_id = match iv {
+                Value.Number(x) => x.to_u64() == cid,
+                _ => false,
+            }
+            if match_id {
+                vm.rt.array_set(cbs, i, Value.Undefined)?
+            }
+            i = i + 1
+        }
+    }
+    Value.Undefined
+}
+
+// ----- HTMLInputElement text selection state (slice 61) -----
+
+priv const SEL_START: str = "__raiton_sel_start"
+priv const SEL_END: str = "__raiton_sel_end"
+priv const SEL_DIR: str = "__raiton_sel_dir"
+
+priv fn dom_input_value_len(mut vm: Vm, id: u64) -> u64 {
+    dom_html_attr_string(mut vm, id, "value").len()
+}
+
+priv fn dom_input_selection_get(mut vm: Vm, name: str, this_val: Value, id: u64) -> Value fails { JsError } {
+    let key = if name == "selectionStart" { SEL_START } else if name == "selectionEnd" { SEL_END } else { SEL_DIR }
+    if !vm.rt.has_own_property(this_val, key)? {
+        if name == "selectionDirection" {
+            return vm.rt.alloc_string("none")?
+        }
+        let len = dom_input_value_len(mut vm, id)
+        return Value.Number(if name == "selectionEnd" { len.to_f64() } else { 0.0 })
+    }
+    return vm.rt.get_property(this_val, key)?
+}
+
+priv fn dom_input_set_selection(mut vm: Vm, this_val: Value, id: u64, args: Vec<Value>) -> Value fails { JsError } {
+    let start_n = if args.len() > 0 { vm_to_number(vm, args[0])? } else { 0.0 }
+    let end_n = if args.len() > 1 { vm_to_number(vm, args[1])? } else { 0.0 }
+    let len = dom_input_value_len(mut vm, id)
+    let lenf = len.to_f64()
+    let mut_start = if start_n.is_nan() || start_n < 0.0 { 0.0 } else if start_n > lenf { lenf } else { std.f64.trunc(start_n) }
+    let mut_end = if end_n.is_nan() || end_n < 0.0 { 0.0 } else if end_n > lenf { lenf } else { std.f64.trunc(end_n) }
+    if mut_start > mut_end {
+        let tmp = mut_start
+        mut_start = mut_end
+        mut_end = tmp
+    }
+    let dir = if args.len() > 2 { dom_arg_str(mut vm, args, 2)? } else { "none" }
+    let dir_s = if dir == "forward" || dir == "backward" { dir } else { "none" }
+    vm_hidden_set(mut vm, this_val, SEL_START, Value.Number(mut_start))?
+    vm_hidden_set(mut vm, this_val, SEL_END, Value.Number(mut_end))?
+    vm_hidden_set(mut vm, this_val, SEL_DIR, vm.rt.alloc_string(dir_s)?)?
+    Value.Undefined
+}
+
+priv fn dom_init_focus_globals(mut vm: Vm) -> () fails { JsError } {
+    let names = Vec.new<str>()
+    names.push("requestAnimationFrame")
+    names.push("cancelAnimationFrame")
+    let i: u64 = 0
+    while i < names.len() {
+        let mname = names[i].clone()
+        let idx = dom_add_member(mut vm, "Window", mname)
+        let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+        vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
+        vm_define_hidden_prop(mut vm, vm.global, mname, f)?
+        i = i + 1
+    }
+    let tidx = dom_add_member(mut vm, "Window", "__raiton_raf_tick")
+    let tf = vm_make_native(mut vm, dom_member_nid(tidx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, vm.global, RAF_TICK, tf)?
+    let ids = vm_new_array(mut vm)?
+    let cbs = vm_new_array(mut vm)?
+    vm_define_hidden_prop(mut vm, vm.global, RAF_IDS, ids)?
+    vm_define_hidden_prop(mut vm, vm.global, RAF_CBS, cbs)?
+    vm_define_hidden_prop(mut vm, vm.global, RAF_NEXT, Value.Number(1.0))?
+    vm_define_hidden_prop(mut vm, vm.global, RAF_PENDING, Value.Boolean(false))?
+    ()
 }
