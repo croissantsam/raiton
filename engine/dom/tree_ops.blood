@@ -595,8 +595,8 @@ pub fn Document.append_data(mut d: Document, id: u64, data: str) -> () fails { D
         Option.Some(s) => s,
         Option.None => fail .WrongNodeKind { index: id },
     }
-    let out = old.clone()
-    out.push(data)
+    let old_len = utf16_len_of_str(old)
+    let out = utf16_splice(old, old_len, 0, data)
     tree_set_data(mut d, id, out)?
 }
 
@@ -609,9 +609,7 @@ pub fn Document.insert_data(mut d: Document, id: u64, offset: u64, data: str) ->
     if offset > len {
         fail .IndexSizeError
     }
-    let out = slice_utf16(old, 0, offset)
-    out.push(data)
-    out.push(slice_utf16(old, offset, len))
+    let out = utf16_splice(old, offset, 0, data)
     tree_set_data(mut d, id, out)?
 }
 
@@ -624,9 +622,7 @@ pub fn Document.delete_data(mut d: Document, id: u64, offset: u64, count: u64) -
     if offset > len {
         fail .IndexSizeError
     }
-    let end = if offset + count > len { len } else { offset + count }
-    let out = slice_utf16(old, 0, offset)
-    out.push(slice_utf16(old, end, len))
+    let out = utf16_splice(old, offset, count, "")
     tree_set_data(mut d, id, out)?
 }
 
@@ -639,10 +635,7 @@ pub fn Document.replace_data(mut d: Document, id: u64, offset: u64, count: u64, 
     if offset > len {
         fail .IndexSizeError
     }
-    let end = if offset + count > len { len } else { offset + count }
-    let out = slice_utf16(old, 0, offset)
-    out.push(data)
-    out.push(slice_utf16(old, end, len))
+    let out = utf16_splice(old, offset, count, data)
     tree_set_data(mut d, id, out)?
 }
 

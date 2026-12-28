@@ -529,12 +529,13 @@ pub fn Document.set_character_data(mut d: Document, node_id: u64, data: str) -> 
         Option.None => fail .WrongNodeKind { index: node_id },
     }
     queue_mutation_record(mut d, "characterData", node_id, Option.None, Option.None, Option.Some(old), Vec.new<u64>(), Vec.new<u64>(), Option.None, Option.None)
+    let stored = utf16_normalize(data)
     let node = d.nodes[node_id].clone()
     match node.kind.clone() {
-        NodeKind.Text { data: _ } => node.kind = NodeKind.Text { data: data.clone() },
-        NodeKind.Comment { data: _ } => node.kind = NodeKind.Comment { data: data.clone() },
-        NodeKind.CDATASection { data: _ } => node.kind = NodeKind.CDATASection { data: data.clone() },
-        NodeKind.ProcessingInstruction { target, data: _ } => node.kind = NodeKind.ProcessingInstruction { target: target, data: data.clone() },
+        NodeKind.Text { data: _ } => node.kind = NodeKind.Text { data: stored.clone() },
+        NodeKind.Comment { data: _ } => node.kind = NodeKind.Comment { data: stored.clone() },
+        NodeKind.CDATASection { data: _ } => node.kind = NodeKind.CDATASection { data: stored.clone() },
+        NodeKind.ProcessingInstruction { target, data: _ } => node.kind = NodeKind.ProcessingInstruction { target: target, data: stored.clone() },
         _ => fail .WrongNodeKind { index: node_id },
     }
     d.nodes[node_id] = move node

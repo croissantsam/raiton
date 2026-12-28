@@ -243,8 +243,8 @@ test "dom bridge normalize and domparser" {
 }
 
 test "dom bridge character data utf16 lengths" {
-    let (r, _vm) = dom_eval("<html><body></body></html>", "let node = document.createTextNode('test'); let out = []; node.appendData(', append more \\u8CC7\\u6599'); out.push(node.length); out.push(node.substringData(19, 1)); node.data = undefined; out.push(node.data); out.push(node.length); node.data = '\\uD83C\\uDF20'; out.push(node.length); out.push(node.substringData(1, 2)); return out.join('|');")?
-    assert r == "20|料|undefined|9|2|�"
+    let (r, _vm) = dom_eval("<html><body></body></html>", "let node = document.createTextNode('test'); let out = []; node.appendData(', append more \\u8CC7\\u6599'); out.push(node.length); out.push(node.substringData(19, 1)); node.data = undefined; out.push(node.data); out.push(node.length); node.data = '\\uD83C\\uDF20'; out.push(node.length); out.push(node.substringData(1, 2) === '\\uDF20'); node.data = '\\uD83C' + '\\uDF20'; out.push(node.length); out.push(node.data === '🌠'); return out.join('|');")?
+    assert r == "20|料|undefined|9|2|true|2|true"
 }
 
 test "dom bridge fragment context and tag case" {

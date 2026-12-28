@@ -32,9 +32,10 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   `range_values.blood` builds Range values for the JS bridge. Slice 25 adds
   `utf16.blood` (`utf16_len_of_bytes`, `utf16_len_of_str`, `slice_utf16`,
   `utf16_splice`); CharacterData append/insert/delete/replace/substring and
-  `node_length`/JS `length` count UTF-16 code units. Boundaries inside a
-  non-BMP character emit U+FFFD for each included surrogate half because
-  Blood strings hold valid Unicode scalar values. Slice 26 adds
+  `node_length`/JS `length` count UTF-16 code units. Slice 63 adds
+  `utf16_encode_surrogate` and `utf16_normalize`: lone surrogate halves
+  use U+E100..U+E8FF sentinel scalars, split boundaries emit sentinels,
+  and adjacent high/low sentinels join into real scalar values. Slice 26 adds
   `Document.split_text_node` (UTF-16 `splitText`, inserting the new tail
   Text sibling and shortening the original) and `Document.whole_text`
   (concatenates the node and contiguous exclusive Text siblings in

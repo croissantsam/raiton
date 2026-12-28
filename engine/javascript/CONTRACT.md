@@ -1849,6 +1849,18 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 63 — CharacterData surrogate pairs (2026-12-28):
+- `lexer_unicode.blood` (split from oversized `lexer.blood`) keeps lone
+  `\u` surrogate escapes as U+E100..U+E8FF sentinel scalars;
+  `raiton.dom.utf16_encode_surrogate`/`utf16_normalize` join adjacent
+  high/low sentinels. DOM `appendData`/`insertData`/`deleteData`/
+  `replaceData`/`substringData` preserve split surrogate halves and join
+  pairs; `set_character_data` normalizes input. Targeted
+  `CharacterData-surrogates.html` passes 8/8; full `dom/nodes` baseline
+  3089 PASS/64 FAIL/728 TIMEOUT, floor 3089; total tests 418. Limits:
+  sentinel scalars collide with real U+E100..U+E8FF private-use input;
+  JS string indexing still counts UTF-8 bytes.
+
 M4d slice 62 — attribute lookup order and replacement (2026-12-28):
 - `Element.getAttribute`/`hasAttribute`/`getAttributeNode`/
   `removeAttribute`/`setAttribute`/`toggleAttribute` use qualified-name

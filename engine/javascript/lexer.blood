@@ -16,8 +16,8 @@ namespace raiton.javascript
 //   0x/0b/0o prefixes. Legacy octal is parsed as decimal (documented
 //   deviation); BigInt `n` suffix is rejected as unsupported.
 // - String literals with escapes (\n, \xHH, \uHHHH, \u{...}, line
-//   continuation, sloppy legacy octal). Lone surrogates become U+FFFD
-//   because strings are UTF-8 (documented).
+//   continuation, sloppy legacy octal). Lone surrogates use sentinel
+//   scalars (lexer_unicode.blood; documented).
 // - Template literals: no-substitution/head/middle/tail tokens with raw
 //   (CR/CRLF normalized to LF) and cooked (None when an escape is
 //   malformed, per spec TV/TRV semantics).
@@ -230,28 +230,6 @@ priv fn digit_value(b: u8) -> u64 {
     0
 }
 
-priv fn append_cp(mut out: std.bytes.Bytes, cp: u32) {
-    if cp >= 55296 && cp <= 57343 {
-        append_cp(mut out, 65533)
-        return
-    }
-    if cp <= 127 {
-        out.push_byte(cp.to_u8())
-    } else if cp <= 2047 {
-        out.push_byte((192 + cp / 64).to_u8())
-        out.push_byte((128 + cp % 64).to_u8())
-    } else if cp <= 65535 {
-        out.push_byte((224 + cp / 4096).to_u8())
-        out.push_byte((128 + (cp / 64) % 64).to_u8())
-        out.push_byte((128 + cp % 64).to_u8())
-    } else {
-        out.push_byte((240 + cp / 262144).to_u8())
-        out.push_byte((128 + (cp / 4096) % 64).to_u8())
-        out.push_byte((128 + (cp / 64) % 64).to_u8())
-        out.push_byte((128 + cp % 64).to_u8())
-    }
-}
-
 priv fn bytes_to_str(out: std.bytes.Bytes) -> Option<str> {
     let res: Option<str> = try out.to_str()
     res
@@ -275,64 +253,6 @@ priv fn read_hex_digits(data: [u8], start: u64, count: u64) -> (u32, u64) fails 
         i = i + 1
     }
     (value, pos)
-}
-
-// `pos` points just after the `u`. Handles \u{...} and \uHHHH, combining
-// a valid surrogate pair; lone surrogates become U+FFFD (UTF-8 limit).
-priv fn read_unicode_after_u(data: [u8], start: u64) -> (u32, u64) fails { JsError } {
-    let pos = start
-    if pos < data.len() && data[pos] == 123 {
-        pos = pos + 1
-        let value: u32 = 0
-        let digits: u64 = 0
-        let closed = false
-        while pos < data.len() {
-            let b = data[pos]
-            if b == 125 {
-                pos = pos + 1
-                closed = true
-                break
-            }
-            match hex_val(b) {
-                Option.Some(d) => {
-                    value = value * 16 + d.to_u32()
-                    digits = digits + 1
-                    if digits > 6 {
-                        fail .SyntaxError { offset: pos }
-                    }
-                }
-                Option.None => fail .SyntaxError { offset: pos },
-            }
-            pos = pos + 1
-        }
-        if !closed || digits == 0 || value > 1114111 {
-            fail .SyntaxError { offset: pos }
-        }
-        return (value, pos)
-    }
-    let first = read_hex_digits(data, pos, 4)?
-    let v = first.0
-    let after = first.1
-    if v >= 55296 && v <= 56319 {
-        // High surrogate: try to combine with an immediately following
-        // \uXXXX low surrogate; otherwise replace.
-        if after + 1 < data.len() && data[after] == 92 && data[after + 1] == 117 {
-            let p2 = after + 2
-            let candidate = p2 + 3 < data.len() && hex_val(data[p2]).is_some() && hex_val(data[p2 + 1]).is_some() && hex_val(data[p2 + 2]).is_some() && hex_val(data[p2 + 3]).is_some()
-            if candidate {
-                let second = read_hex_digits(data, p2, 4)?
-                if second.0 >= 56320 && second.0 <= 57343 {
-                    let combined: u32 = 65536 + (v - 55296) * 1024 + (second.0 - 56320)
-                    return (combined, second.1)
-                }
-            }
-        }
-        return (65533, after)
-    }
-    if v >= 56320 && v <= 57343 {
-        return (65533, after)
-    }
-    (v, after)
 }
 
 // ---------- literals ----------

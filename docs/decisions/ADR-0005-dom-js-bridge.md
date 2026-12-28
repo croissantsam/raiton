@@ -784,6 +784,18 @@ circularly.
     `Element-setAttributeNodeNS.html` 3/3, `attributes.html` 67/67 PASS;
     full `dom/nodes` baseline 3080 PASS/73 FAIL/728 TIMEOUT, floor 3080,
     total tests 418.
+- M4d slice 63 (CharacterData surrogate pairs):
+    `engine/dom/utf16.blood` maps lone surrogate halves to sentinel
+    scalars U+E100..U+E8FF, emits sentinels when slicing splits a 4-byte
+    scalar, and joins adjacent high/low sentinels with `utf16_normalize`.
+    CharacterData append/insert/delete/replace route through
+    `utf16_splice`; `set_character_data` normalizes stored data. The
+    JavaScript lexer's escape/code-point helpers moved to
+    `engine/javascript/lexer_unicode.blood` so oversized `lexer.blood`
+    did not grow, and lone `\u` surrogate escapes now produce sentinels.
+    Targeted `CharacterData-surrogates.html` 8/8 PASS; full `dom/nodes`
+    baseline 3089 PASS/64 FAIL/728 TIMEOUT, floor 3089, total tests 418
+    (no new failures).
 
 ## Consequences
 

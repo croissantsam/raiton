@@ -349,12 +349,9 @@ Missing, documented simplifications:
   rebuilds the report once tests finish.
   M4d slice 25 adds `engine/dom/utf16.blood`: CharacterData `length` and
   `appendData`/`insertData`/`deleteData`/`replaceData`/`substringData`
-  count UTF-16 code units; boundaries that split a non-BMP character
-  replace each included surrogate half with U+FFFD because Blood strings
-  hold valid Unicode scalar values and the JavaScript lexer turns lone
-  surrogate literals into U+FFFD. The six main CharacterData test files
-  pass; `CharacterData-surrogates.html` is partial (rejoin cases still
-  fail).
+  count UTF-16 code units. M4d slice 63 stores lone surrogate halves as
+  U+E100..U+E8FF sentinel scalars (see the slice 63 paragraph below), so
+  `CharacterData-surrogates.html` now passes 8/8.
   M4d slice 26 adds `Text.splitText` (`Document.split_text_node` using the
   Range split helper) and `Text.wholeText` (`Document.whole_text` joins
   contiguous exclusive Text siblings), with `DOM_IDL` entries and bridge
@@ -404,7 +401,7 @@ Missing, documented simplifications:
     `Document-createProcessingInstruction.html` passes 48/49 (one invalid
   target U+FFFD case still differs). JS `String.length` counts UTF-16
   code units, but JS string indexing and methods still count UTF-8 bytes,
-  and lone surrogate storage is unsupported.
+  and lone surrogates use U+E100..U+E8FF sentinel scalars (slice 63).
   `Text-splitText.html` and `Text-wholeText.html` pass fully. DOM bridge
   native functions now have `length`, but core JavaScript built-ins still
   lack function `length` and `name`. `createHTMLDocument`
@@ -549,11 +546,11 @@ Missing, documented simplifications:
   `HTMLBodyElement` exposes the proxied Window event handler names as
   null/ignored because Window event handlers are not implemented.
   Upstream `dom/nodes` baseline 2896 PASS, 132 FAIL, 715 TIMEOUT, floor
-  2896; total tests 347. Limits: Blood strings are valid Unicode
-  scalar values, so lone surrogate code units from `\uXXXX` escapes
-  are replaced with U+FFFD; the `CharacterData-surrogates` six tests
-  therefore still fail (lone surrogate preservation needs a WTF-8
-  string representation); NodeFilter is not exposed as a global
+  2896; total tests 347. Limits: lone surrogate code units from
+  `\uXXXX` escapes use U+E100..U+E8FF sentinel scalars (slice 63;
+  `CharacterData-surrogates.html` passes 8/8), with a documented
+  collision risk for real private-use input in that range; NodeFilter
+  is not exposed as a global
   interface and filter callbacks have no legacy `null` coercion;
   FormData has no file/Blob support or iterator methods; checkValidity
   covers only required controls; `namespaced-attribute-mutations.html`
@@ -604,8 +601,9 @@ Missing, documented simplifications:
   TypeError); `new Text()`/`new Comment()` use DOMString ToString for object
   arguments. Interfaces remain 109; upstream `dom/nodes` baseline 2942
   PASS, 88 FAIL, 715 TIMEOUT, floor 2942; total tests 356. Limits:
-  lone-surrogate string escapes still become U+FFFD (so PI target and CSS
-  escape never-match tests fail), cross-global `new iframe.contentWindow.Text()`
+  lone-surrogate string escapes use sentinel scalars (slice 63;
+  lone-surrogate PI target and CSS escape never-match tests now pass),
+  cross-global `new iframe.contentWindow.Text()`
   async tests still time out because iframe realms are not modeled, the
   global `URL` constructor and blob URLs are absent (relative DOMParser base
   clone WPT tests fail), and MutationObserver does not deliver parser-time
@@ -667,7 +665,7 @@ Missing, documented simplifications:
   block tags with synthetic empty `<p>` for unmatched `</p>` in
   `builder.blood`. Interfaces remain 110; upstream `dom/nodes` baseline 2985
   PASS, 45 FAIL, 715 TIMEOUT, floor 2985; total tests 368. Limits:
-  lone-surrogate selector escapes remain U+FFFD-limited, paragraph button
+  lone-surrogate selector escapes map to U+FFFD (not sentinel IDs), paragraph button
   scope is simplified, and foster parenting/adoption agency remain absent.
   M4d slice 48 adds dialog focus and `:focus-within` in
   `dom_bridge_dialog.blood`, `dom_bridge_focus.blood` (DOM-backed focused
@@ -855,6 +853,24 @@ Missing, documented simplifications:
   `Element-setAttributeNodeNS.html` and `attributes.html` pass 2/2, 3/3
   and 67/67; full `dom/nodes` baseline 3080 PASS, 73 FAIL, 728 TIMEOUT
   (floor 3080); total tests 418.
+  M4d slice 63 adds surrogate pair preservation for CharacterData
+  (`engine/dom/utf16.blood`, `tree_ops.blood`, `mutations.blood`,
+  `lexer_unicode.blood` split from oversized `lexer.blood`,
+  `dom_bridge_tests.blood`): lone UTF-16 surrogate halves use sentinel
+  scalars U+E100..U+E8FF; `utf16_encode_surrogate` maps code units,
+  `slice_utf16` emits sentinels for split halves, `utf16_normalize` joins
+  adjacent high/low sentinels, and `appendData`/`insertData`/`deleteData`/
+  `replaceData` route through `utf16_splice`; `set_character_data`
+  normalizes stored data. Lexer `\u` escapes keep lone surrogates as
+  sentinels. Targeted `CharacterData-surrogates.html` passes 8/8;
+  `Document-createProcessingInstruction.html` lone-surrogate target and
+  two `ParentNode-querySelector-escapes.html` never-match tests also now
+  pass (no new failures); full `dom/nodes` baseline 3089 PASS, 64 FAIL,
+  728 TIMEOUT (floor 3089); total tests 418. Limits: Blood UTF-8 strings
+  cannot hold lone surrogates natively, so sentinel scalars collide with
+  real U+E100..U+E8FF private-use input; JS string indexing and methods
+  still count UTF-8 bytes, and `lexer.blood` remains oversized (code was
+  only moved out, not split fully).
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
@@ -1232,8 +1248,9 @@ Missing, documented simplifications:
   - BigInt literals (`1n`) are rejected with `SyntaxError`.
   - Legacy leading-zero numeric literals (`0777`) lex as decimal, not
     octal; sloppy octal string escapes are accepted and decoded.
-  - Lone surrogates in strings/escapes are replaced with U+FFFD
-    (strings are stored as UTF-8).
+  - Lone surrogates in strings/escapes use U+E100..U+E8FF sentinel
+    scalars (strings are stored as UTF-8; slice 63), so real private-use
+    characters in that range collide with lone surrogates.
   - Regex literals are scanned only when the parser passes
     `allow_regex`; pattern and flag validity are not checked yet.
   - `#` private names are rejected (`SyntaxError`); `#!` hashbang is
