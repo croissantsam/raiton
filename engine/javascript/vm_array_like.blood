@@ -10,15 +10,8 @@ namespace raiton.javascript
 
 priv fn vm_arraylike_ensure(mut vm: Vm, v: Value) -> Value fails { JsError } {
     match v {
-        Value.Object(_) => {
-            if vm.rt.is_array(v) {
-                return v
-            }
-            if dom_collection_is(mut vm, v)? {
-                return v
-            }
-            fail .TypeError
-        }
+        Value.Object(_) => v,
+        Value.Function(_) => v,
         _ => fail .TypeError,
     }
 }
@@ -46,10 +39,55 @@ priv fn vm_arraylike_get(mut vm: Vm, v: Value, i: u64) -> Value fails { JsError 
     if vm.rt.is_array(v) {
         return vm.rt.array_get(v, i)?
     }
-    let items = dom_coll_items_of(mut vm, v)?
-    let n = vm.rt.array_length(items)?
-    if i < n {
-        return vm.rt.array_get(items, i)?
+    if dom_collection_is(mut vm, v)? {
+        let items = dom_coll_items_of(mut vm, v)?
+        let n = vm.rt.array_length(items)?
+        if i < n {
+            return vm.rt.array_get(items, i)?
+        }
+        return Value.Undefined
     }
-    Value.Undefined
+    let key = vm.rt.alloc_string(vm_num_str(i.to_f64()))?
+    vm_get_property(mut vm, v, key)?
+}
+
+priv fn vm_arraylike_slice(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let arr = vm_arraylike_ensure(mut vm, this_val)?
+    let len = vm_arraylike_length(mut vm, arr)?.to_i64()
+    let start = vm_slice_bound(vm, args, 0, 0.0, len)?.to_i64()
+    let end = vm_slice_bound(vm, args, 1, len.to_f64(), len)?.to_i64()
+    let out = vm_new_array(mut vm)?
+    let mut_idx: u64 = 0
+    let i = start
+    while i < end {
+        let v = vm_arraylike_get(mut vm, arr, i.to_u64())?
+        vm.rt.array_set(out, mut_idx, v)?
+        mut_idx = mut_idx + 1
+        i = i + 1
+    }
+    out
+}
+
+priv fn vm_arraylike_join(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let arr = vm_arraylike_ensure(mut vm, this_val)?
+    let sep = vm_arg_string_or(vm, args, 0, ",")?
+    let len = vm_arraylike_length(mut vm, arr)?
+    let out = ""
+    let i: u64 = 0
+    while i < len {
+        if i > 0 {
+            out.push(sep)
+        }
+        let v = vm_arraylike_get(mut vm, arr, i)?
+        match v {
+            Value.Null => (),
+            Value.Undefined => (),
+            _ => {
+                let piece = vm_to_key(vm, v)?
+                out.push(piece)
+            }
+        }
+        i = i + 1
+    }
+    vm.rt.alloc_string(out)?
 }

@@ -1,0 +1,18 @@
+namespace raiton.javascript
+
+// M4d slice 66 inline tests: function `arguments` object (non-arrow binding,
+// arrow capture) and generic Array.prototype slice/join over array-like
+// objects, plus MutationObserver callback `this`/two-argument invocation.
+
+test "dom bridge arguments object and generic array methods" {
+    let js = "var __cb = ''; function f(a, b) { return arguments.length + ':' + arguments[0] + ':' + arguments[1] + ':' + Array.isArray(arguments) + ':' + Array.prototype.slice.call(arguments, 1).join(','); } function outer(x) { let arrow = () => arguments[0]; return arrow(); } let d = document.createElement('div'); document.body.appendChild(d); let mo = new MutationObserver(function(recs, obs) { __cb = (this === mo) + ':' + arguments.length + ':' + (obs === mo) + ':' + Array.isArray(recs); }); mo.observe(d, { attributes: true }); d.className = 'x'; setTimeout(function() { __result = f(1, 2) + '|' + outer(7, 8) + '|' + __cb; }, 0); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let _ = vm.advance_time(10)?
+    assert vm.string_value(vm.global_get("__result")?)? == "2:1:2:false:2|7|true:2:true:true"
+}
+
+test "dom bridge generic array methods accept array-like objects" {
+    let js = "let a = {0: 'x', 1: 'y', length: 2}; return Array.prototype.slice.call(a, 1).join(',') + '|' + Array.prototype.join.call(a, '-');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "y|x-y"
+}

@@ -826,6 +826,18 @@ circularly.
     non-Promise values remains synchronous, and link/meta insertion tests
     stay blocked by local harness `EventWatcher`/`fetch` gaps.
 
+- M4d slice 66 (function `arguments` and generic array-like methods):
+    non-arrow frames get a snapshot array-like `arguments` object (indexed
+    values plus `length`), while arrows capture the outer binding.
+    `vm_array_like.blood` accepts any object and provides generic
+    `Array.prototype.slice`/`join`; frame creation moved from oversized
+    `vm.blood` to `vm_function_frame.blood`. Targets
+    `MutationObserver-callback-arguments.html` 1/1 PASS; full `dom/nodes`
+    baseline 3107 PASS/44 FAIL/730 TIMEOUT, floor 3107, total tests 426.
+    Limits: no parameter aliasing, `callee`, or iterator on `arguments`;
+    `MutationObserver-document.html` parser-mutation tests stay FAIL because
+    inline scripts do not run during HTML parsing in the engine/local runner.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

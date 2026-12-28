@@ -1849,6 +1849,24 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 66 — function `arguments` and generic array-like slice/join (2026-12-28):
+- New `vm_function_frame.blood` holds `vm_push_function_frame` (moved out of
+  oversized `vm.blood`) and creates a snapshot array-like `arguments` binding
+  for non-arrow function frames; arrow/async-arrow frames inherit the outer
+  binding through the closure environment. `vm_array_like.blood` now accepts
+  any object in `vm_arraylike_ensure` and reads indexed properties generically
+  for plain objects while keeping the hidden-items fast path for DOM
+  collections; `vm_arraylike_slice` and `vm_arraylike_join` implement generic
+  `Array.prototype.slice`/`join` and are called from `vm_native_call`.
+- `MutationObserver-callback-arguments.html` passes 1/1 (callback `this`,
+  two arguments, `MutationRecord` array); full `dom/nodes` baseline 3107
+  PASS/44 FAIL/730 TIMEOUT, floor 3107; total tests 426
+  (`dom_bridge_s66_tests.blood`). Limits: `arguments` is not mapped to
+  parameters, has no `callee`, and is not iterable; `MutationObserver-document.html`
+  parser-time tests still fail because inline scripts do not run while the
+  HTML parser builds the document and the local runner parses the full
+  document before executing scripts.
+
 M4d slice 65 — insertion/removing-steps WPT fixes (2026-12-28):
 - `dom_bridge.blood` initializes the top-level `window.frames` collection
   object (`__raiton_frames`, `frames.length = 0`); `dom_bridge_lifecycle.blood`

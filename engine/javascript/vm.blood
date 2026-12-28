@@ -916,69 +916,6 @@ priv fn vm_finish_return(mut vm: Vm, value: Value) -> Option<Value> fails { JsEr
     Option.None
 }
 
-priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
-    let chunk_idx = vm.rt.function_code(callee)?
-    let max_depth = vm.rt.config().max_stack_depth
-    if vm.frames.len() >= max_depth {
-        fail .ResourceLimit { kind: "stack", limit: max_depth }
-    }
-    let closure_env = vm.rt.function_env(callee)?
-    let env = vm.rt.alloc_object()?
-    vm.rt.set_prototype(env, closure_env)?
-    let params_len = vm.bc.chunks[chunk_idx].params.len()
-    let pi: u64 = 0
-    while pi < params_len {
-        let pname = vm.bc.chunks[chunk_idx].params[pi].clone()
-        let av = if pi < args.len() {
-            args[pi]
-        } else {
-            Value.Undefined
-        }
-        vm.rt.set_property(env, pname, av)?
-        pi = pi + 1
-    }
-    match vm.bc.chunks[chunk_idx].rest_param.clone() {
-        Option.Some(rname) => {
-            let rest = vm.rt.alloc_array()?
-            vm.rt.set_prototype(rest, vm.array_proto)?
-            let ri = params_len
-            while ri < args.len() {
-                let idx = vm.rt.array_length(rest)?
-                vm.rt.array_set(rest, idx, args[ri])?
-                ri = ri + 1
-            }
-            vm.rt.set_property(env, rname, rest)?
-        }
-        Option.None => (),
-    }
-    let kind = vm.bc.chunks[chunk_idx].kind.clone()
-    let frame_this = if kind == "arrow" || kind == "async-arrow" {
-        vm.rt.function_captured_this(callee)?
-    } else {
-        this_val
-    }
-    let is_construct = match construct_obj {
-        Option.Some(_) => true,
-        Option.None => false,
-    }
-    let new_obj = match construct_obj {
-        Option.Some(o) => o,
-        Option.None => Value.Undefined,
-    }
-    vm.frames.push(VmFrame {
-        chunk: chunk_idx,
-        ip: 0,
-        env: env,
-        var_env: env,
-        this_val: frame_this,
-        stack_base: vm.stack.len(),
-        is_construct: is_construct,
-        new_obj: new_obj,
-        handlers: Vec.new<VmHandler>(),
-        async_promise: Option.None,
-    })
-}
-
 priv fn vm_invoke(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
     let is_fn = match callee {
         Value.Function(_) => true,
@@ -5837,43 +5774,10 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         return vm.rt.array_pop(arr)?
     }
     if id == NID_ARRAY_SLICE {
-        let arr = vm_this_array(vm, this_val)?
-        let len = vm.rt.array_length(arr)?.to_i64()
-        let start = vm_slice_bound(vm, args, 0, 0.0, len)?.to_i64()
-        let end = vm_slice_bound(vm, args, 1, len.to_f64(), len)?.to_i64()
-        let out = vm_new_array(mut vm)?
-        let mut_idx: u64 = 0
-        let i = start
-        while i < end {
-            let v = vm.rt.array_get(arr, i.to_u64())?
-            vm.rt.array_set(out, mut_idx, v)?
-            mut_idx = mut_idx + 1
-            i = i + 1
-        }
-        return out
+        return vm_arraylike_slice(mut vm, this_val, args)?
     }
     if id == NID_ARRAY_JOIN {
-        let arr = vm_this_array(vm, this_val)?
-        let sep = vm_arg_string_or(vm, args, 0, ",")?
-        let len = vm.rt.array_length(arr)?
-        let out = ""
-        let i: u64 = 0
-        while i < len {
-            if i > 0 {
-                out.push(sep)
-            }
-            let v = vm.rt.array_get(arr, i)?
-            match v {
-                Value.Null => (),
-                Value.Undefined => (),
-                _ => {
-                    let piece = vm_to_key(vm, v)?
-                    out.push(piece)
-                }
-            }
-            i = i + 1
-        }
-        return vm.rt.alloc_string(out)?
+        return vm_arraylike_join(mut vm, this_val, args)?
     }
     if id == NID_ARRAY_MAP {
         return vm_array_map(mut vm, this_val, args)?

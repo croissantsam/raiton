@@ -908,6 +908,17 @@ Missing, documented simplifications:
   link tests remain blocked by the local harness lacking `EventWatcher`
   and `Node-append-meta-referrer-and-script-from-fragment.html` remains
   blocked by missing `fetch` (not counted as fixed).
+  M4d slice 66 adds a non-arrow function `arguments` array-like binding
+  (`dom_bridge_mutation_queue` callback test now passes) and makes generic
+  `Array.prototype.slice`/`join` accept any array-like object; function
+  frame creation moved out of oversized `vm.blood` into new
+  `vm_function_frame.blood`. `MutationObserver-callback-arguments.html`
+  passes 1/1; full `dom/nodes` baseline 3107 PASS, 44 FAIL, 730 TIMEOUT
+  (floor 3107); total tests 426. Limits: `arguments` is a snapshot object
+  (no sloppy-mode parameter aliasing, no `callee`, no iterable protocol);
+  `MutationObserver-document.html` still fails 3 parser-timing tests because
+  the engine does not execute inline scripts while the HTML parser builds
+  the document and the local runner parses the full document before scripts.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
