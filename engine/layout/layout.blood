@@ -535,6 +535,10 @@ priv fn display_of(styles: raiton.style.ComputedStyles, el: u64) -> str {
     lower_text(trim_ws_text(style_text(styles, el, "display")))
 }
 
+priv fn content_visibility_of(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    lower_text(trim_ws_text(style_text(styles, el, "content-visibility")))
+}
+
 priv fn is_block_level(display: str) -> bool {
     display == "block" || display == "list-item" || display == "table" || display == "table-row" || display == "table-row-group" || display == "table-header-group" || display == "table-footer-group" || display == "table-cell" || display == "table-column" || display == "table-column-group" || display == "table-caption" || display == "flow-root"
 }
@@ -553,7 +557,11 @@ priv fn eff_top_margin(doc: raiton.dom.Document, styles: raiton.style.ComputedSt
     if resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_width) > 0 {
         return mt
     }
-    let items = container_items(doc, styles, el)
+    let items = if content_visibility_of(styles, el) == "hidden" {
+        Vec.new<Item>()
+    } else {
+        container_items(doc, styles, el)
+    }
     if items.is_empty() {
         let self_collapses = match specified_height(styles, doc, el) {
             Option.Some(_) => false,
@@ -585,7 +593,11 @@ priv fn eff_bottom_margin(doc: raiton.dom.Document, styles: raiton.style.Compute
         return mb
     }
     let hz = resolve_horizontal(styles, doc, el, cb_width)
-    let items = container_items(doc, styles, el)
+    let items = if content_visibility_of(styles, el) == "hidden" {
+        Vec.new<Item>()
+    } else {
+        container_items(doc, styles, el)
+    }
     if items.is_empty() {
         if min_height_px(styles, doc, el, cb_width) == 0 {
             return collapse_margins(mb, v_margin_px(styles, doc, el, "margin-top", cb_width))
@@ -611,7 +623,11 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
     let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_width)
     let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
     let content_top = border_top_y + bt + pt
-    let items = container_items(doc, styles, el)
+    let items = if content_visibility_of(styles, el) == "hidden" {
+        Vec.new<Item>()
+    } else {
+        container_items(doc, styles, el)
+    }
     let collapse_top = !is_root && bt == 0 && pt == 0
     let cursor: i64 = content_top
     let prev_bottom: i64 = 0

@@ -966,6 +966,17 @@ Missing, documented simplifications:
   the second test in `moveBefore-parent-slot-changed-detach.html` stays
   failing; floats/positioning/flex/grid and incremental layout remain out of
   scope.
+  M4d slice 71 adds `content-visibility: hidden` support to layout: hidden
+  elements skip child box generation and get an automatic height of 0, while
+  explicit heights stay in effect; `content-visibility: auto` is treated as
+  visible because intersection observation is not implemented. The style
+  property table moved to `style_props.blood` and gained `content-visibility`
+  (68 supported longhands, initial `visible`).
+  `moveBefore-display-lock-preserve.html` passes; full `dom/nodes` baseline
+  3124 PASS, 20 FAIL, 737 TIMEOUT (floor 3124); total tests 437. Limits:
+  `content-visibility: auto` does not lock off-screen content, size
+  containment from content-visibility is not otherwise modeled, and shadow
+  style lookup remains absent.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

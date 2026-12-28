@@ -27,6 +27,9 @@ CSS Display Box Generation basics.
   - `display: contents` flattens children into the parent item stream;
     the contents element itself has no box. The root element still gets
     a root block box even when it has `display: contents`.
+  - `content-visibility: hidden` skips child layout and gives an automatic
+    height of 0; an explicit height stays in effect. `content-visibility:
+    auto` is treated as visible (no intersection observation yet).
   - Text measurement stub: char width = font-size/2 px, line-height
     normal = 1.25×font-size, absolute-size keyword table per CSS2.1
     suggestions; em/% font-size resolves against parent font size.

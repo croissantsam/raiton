@@ -4,8 +4,9 @@ Style engine: cascade and computed values (CSS Cascade core subset),
 consuming DOM trees, CSS stylesheets, and selector matching (§3.2).
 
 Status: Implemented (subset). Origins UA/author/inline with
-!important tiers, specificity + source-order tiebreaks, a 67-property
-supported longhand set with inherited/initial values, CSS-wide
+!important tiers, specificity + source-order tiebreaks, a 68-property
+supported longhand set with inherited/initial values (including
+`content-visibility`, initial `visible`), CSS-wide
 keywords (inherit/initial/unset/revert), var() substitution with
 fallbacks and cycle detection, `all` shorthand expansion for
 CSS-wide keywords, custom properties (stored + inherited),
@@ -13,7 +14,8 @@ CSS-wide keywords, custom properties (stored + inherited),
 flattened via :is(parent) substitution, and a built-in UA stylesheet.
 Slice 45 adds `default_stylesheets.blood` with
 `document_stylesheets_with_preferred`, which activates titled alternate
-stylesheet links for a preferred style sheet set title.
+stylesheet links for a preferred style sheet set title. Slice 71 moves the
+property table to `style_props.blood` and adds `content-visibility`.
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in `style.blood`
 (cascade battles, importance tiers, keywords, custom properties,

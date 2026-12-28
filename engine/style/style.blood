@@ -21,85 +21,7 @@ pub struct ComputedStyles {
     by_node: Vec<Vec<(u64, Vec<raiton.css.ComponentValue>)>>,
 }
 
-priv struct PropDef {
-    name: str,
-    inherited: bool,
-    initial: str,
-}
-
-priv fn property_defs() -> Vec<PropDef> {
-    let defs = Vec.new<PropDef>()
-    // Inherited properties.
-    defs.push(PropDef { name: "color", inherited: true, initial: "canvastext" })
-    defs.push(PropDef { name: "font-family", inherited: true, initial: "serif" })
-    defs.push(PropDef { name: "font-size", inherited: true, initial: "medium" })
-    defs.push(PropDef { name: "font-style", inherited: true, initial: "normal" })
-    defs.push(PropDef { name: "font-weight", inherited: true, initial: "normal" })
-    defs.push(PropDef { name: "line-height", inherited: true, initial: "normal" })
-    defs.push(PropDef { name: "letter-spacing", inherited: true, initial: "normal" })
-    defs.push(PropDef { name: "word-spacing", inherited: true, initial: "normal" })
-    defs.push(PropDef { name: "text-align", inherited: true, initial: "start" })
-    defs.push(PropDef { name: "text-indent", inherited: true, initial: "0" })
-    defs.push(PropDef { name: "visibility", inherited: true, initial: "visible" })
-    defs.push(PropDef { name: "white-space", inherited: true, initial: "normal" })
-    defs.push(PropDef { name: "cursor", inherited: true, initial: "auto" })
-    defs.push(PropDef { name: "direction", inherited: true, initial: "ltr" })
-    defs.push(PropDef { name: "quotes", inherited: true, initial: "auto" })
-    defs.push(PropDef { name: "list-style-type", inherited: true, initial: "disc" })
-    defs.push(PropDef { name: "list-style-position", inherited: true, initial: "outside" })
-    defs.push(PropDef { name: "list-style-image", inherited: true, initial: "none" })
-    defs.push(PropDef { name: "border-collapse", inherited: true, initial: "separate" })
-    defs.push(PropDef { name: "border-spacing", inherited: true, initial: "0" })
-    defs.push(PropDef { name: "caption-side", inherited: true, initial: "top" })
-    defs.push(PropDef { name: "empty-cells", inherited: true, initial: "show" })
-    defs.push(PropDef { name: "widows", inherited: true, initial: "2" })
-    defs.push(PropDef { name: "orphans", inherited: true, initial: "2" })
-    // Non-inherited properties.
-    defs.push(PropDef { name: "display", inherited: false, initial: "inline" })
-    defs.push(PropDef { name: "position", inherited: false, initial: "static" })
-    defs.push(PropDef { name: "float", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "clear", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "width", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "height", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "min-width", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "min-height", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "max-width", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "max-height", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "margin-top", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "margin-right", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "margin-bottom", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "margin-left", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "padding-top", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "padding-right", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "padding-bottom", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "padding-left", inherited: false, initial: "0" })
-    defs.push(PropDef { name: "border-top-width", inherited: false, initial: "medium" })
-    defs.push(PropDef { name: "border-right-width", inherited: false, initial: "medium" })
-    defs.push(PropDef { name: "border-bottom-width", inherited: false, initial: "medium" })
-    defs.push(PropDef { name: "border-left-width", inherited: false, initial: "medium" })
-    defs.push(PropDef { name: "border-top-style", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "border-right-style", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "border-bottom-style", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "border-left-style", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "border-top-color", inherited: false, initial: "currentcolor" })
-    defs.push(PropDef { name: "border-right-color", inherited: false, initial: "currentcolor" })
-    defs.push(PropDef { name: "border-bottom-color", inherited: false, initial: "currentcolor" })
-    defs.push(PropDef { name: "border-left-color", inherited: false, initial: "currentcolor" })
-    defs.push(PropDef { name: "background-color", inherited: false, initial: "transparent" })
-    defs.push(PropDef { name: "background-image", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "opacity", inherited: false, initial: "1" })
-    defs.push(PropDef { name: "z-index", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "overflow-x", inherited: false, initial: "visible" })
-    defs.push(PropDef { name: "overflow-y", inherited: false, initial: "visible" })
-    defs.push(PropDef { name: "text-decoration-line", inherited: false, initial: "none" })
-    defs.push(PropDef { name: "vertical-align", inherited: false, initial: "baseline" })
-    defs.push(PropDef { name: "box-sizing", inherited: false, initial: "content-box" })
-    defs.push(PropDef { name: "top", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "right", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "bottom", inherited: false, initial: "auto" })
-    defs.push(PropDef { name: "left", inherited: false, initial: "auto" })
-    defs
-}
+// PropDef and property_defs live in style_props.blood.
 
 pub fn supported_properties() -> Vec<str> {
     let defs = property_defs()
@@ -1343,7 +1265,7 @@ test "every element gets the supported property set" {
     let d = pair.0
     let styles = pair.1
     let props = supported_properties()
-    assert props.len() == 67
+    assert props.len() == 68
     let order = d.preorder(d.root())
     let i = 0
     while i < order.len() {

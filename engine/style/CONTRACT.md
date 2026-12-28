@@ -9,7 +9,8 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
 - Outputs: `ComputedStyles` — per-node property values addressable
   by interned ids; `get(el, prop)` / `get_text(el, prop)` (serialized
   component list). Every element node receives the full supported
-  property set (67 longhands, `supported_properties()`), plus any
+  property set (68 longhands, `supported_properties()`; slice 71 adds
+  `content-visibility` with initial `visible`), plus any
   custom properties declared on it or inherited.
 - Errors: none in computation (invalid selectors/rules/declarations
   are dropped upstream per CSS error handling; unknown properties

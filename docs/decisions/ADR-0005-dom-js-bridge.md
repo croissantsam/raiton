@@ -889,6 +889,17 @@ circularly.
     Limits: root display:contents still creates a root box; shadow slot
     layout/content-visibility are not implemented.
 
+- M4d slice 71 (content-visibility hidden): layout treats
+    `content-visibility: hidden` as skipping child box generation with an
+    automatic height of 0 while keeping explicit heights; `auto` is treated
+    as visible. The style property table moved from `style.blood` to
+    `style_props.blood` and adds `content-visibility` (68 longhands, initial
+    `visible`) so computed styles carry the value. New
+    `layout_visibility_tests.blood`; `moveBefore-display-lock-preserve.html`
+    passes; full `dom/nodes` baseline 3124 PASS/20 FAIL/737 TIMEOUT, floor
+    3124, total tests 437. Limits: `content-visibility: auto` does not lock
+    off-screen content and no intersection observer exists.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types
