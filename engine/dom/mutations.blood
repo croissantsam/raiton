@@ -237,7 +237,7 @@ priv fn add_transient_observers(mut d: Document, node: u64, old_parent: u64) {
         let ri = 0
         while ri < regs.len() {
             let reg = regs[ri].clone()
-            if reg.options.subtree && !reg.transient {
+            if reg.options.subtree {
                 let exists = false
                 let existing = d.nodes[node].observers.clone()
                 let ei = 0
@@ -280,6 +280,43 @@ pub fn Document.create_mutation_observer(mut d: Document) -> u64 {
     next_id
 }
 
+priv fn remove_transients_from_source(mut d: Document, oid: u64, target: u64) {
+    // DOM observe(): remove transient registrations whose source is the
+    // registration on target, cascading through transient chain nodes.
+    let roots = Vec.new<u64>()
+    roots.push(target)
+    let proc: u64 = 0
+    while proc < roots.len() {
+        let src = roots[proc]
+        let ni: u64 = 0
+        while ni < d.nodes.len() {
+            let existing = d.nodes[ni].observers.clone()
+            let removed = false
+            let kept = Vec.new<RegisteredObserver>()
+            let ri: u64 = 0
+            while ri < existing.len() {
+                let e = existing[ri].clone()
+                if e.transient && e.observer_id == oid && e.source_target == src {
+                    removed = true
+                } else {
+                    kept.push(e)
+                }
+                ri = ri + 1
+            }
+            if removed {
+                let node = d.nodes[ni].clone()
+                node.observers = kept
+                d.nodes[ni] = move node
+                if !roots.contains(ni) {
+                    roots.push(ni)
+                }
+            }
+            ni = ni + 1
+        }
+        proc = proc + 1
+    }
+}
+
 pub fn Document.observe(mut d: Document, target: u64, observer_id: u64, move options: ObserveOptions) -> () fails { DomError } {
     if target >= d.nodes.len() {
         fail .NoSuchNode { index: target }
@@ -290,6 +327,7 @@ pub fn Document.observe(mut d: Document, target: u64, observer_id: u64, move opt
             d.mutation_observers.push(ObserverState { id: observer_id, queue: Vec.new<MutationRecord>(), transient_nodes: Vec.new<u64>() })
         }
     }
+    remove_transients_from_source(mut d, observer_id, target)
     // Replace this observer's existing registrations on target.
     let kept = Vec.new<RegisteredObserver>()
     let existing = d.nodes[target].observers.clone()
@@ -830,4 +868,55 @@ test "wrong node kinds fail" {
     assert bad2.is_none()
     let bad3: Option<()> = try d.observe(9999, 1, obs_options())
     assert bad3.is_none()
+}
+
+test "transient observers propagate through removed subtrees" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let oid = d.create_mutation_observer()
+    let opts = obs_options()
+    opts.child_list = true
+    opts.subtree = true
+    d.observe(div, oid, move opts)?
+    let p2 = d.create_element("p")
+    d.append_child(div, p2)?
+    let g = d.create_element("span")
+    d.append_child(p2, g)?
+    d.remove_child(div, p2)?
+    d.remove_child(p2, g)?
+    let b = d.create_element("b")
+    d.append_child(g, b)?
+    let recs = d.take_records(oid)
+    assert recs.len() == 5
+    assert recs[4].target == g
+    assert recs[4].added_nodes.len() == 1 && recs[4].added_nodes[0] == b
+    let log = Vec.new<MutationRecord>()
+    let oids = Vec.new<u64>()
+    deliver_into(mut d, mut log, mut oids)
+    d.append_child(g, d.create_element("i"))?
+    assert d.take_records(oid).is_empty()
+}
+
+test "re-observe removes transient registrations from removed subtrees" {
+    let parts = sample_doc()
+    let d = parts.0
+    let div = parts.1
+    let p2 = d.create_element("p")
+    d.append_child(div, p2)?
+    let g = d.create_element("span")
+    d.append_child(p2, g)?
+    let oid = d.create_mutation_observer()
+    let o1 = obs_options()
+    o1.child_list = true
+    o1.subtree = true
+    d.observe(div, oid, move o1)?
+    d.remove_child(p2, g)?
+    let _ = d.take_records(oid)
+    let o2 = obs_options()
+    o2.child_list = true
+    o2.subtree = true
+    d.observe(div, oid, move o2)?
+    d.append_child(g, d.create_element("b"))?
+    assert d.take_records(oid).is_empty()
 }

@@ -303,6 +303,15 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   adopted. Template contents owner documents and shadow roots are not
   implemented.
 
+- Transient registered observers (slice 59, `mutations.blood`):
+  `add_transient_observers` propagates transient registrations from
+  ancestors that are themselves only observed through a transient
+  registration (nested removed subtrees stay observed until delivery).
+  `Document.observe` removes transient registrations whose source is the
+  updated target registration, cascading through transient chain nodes, so
+  re-observing a target stops removed-subtree observations through that
+  target while other registrations keep observing.
+
 - HTML DOCTYPE literals (slice 51): the HTML builder calls
   `Document.set_doctype_ids` for `Token.Doctype` public/system literals, and
   `Document.serialize` emits `PUBLIC "..."`/`SYSTEM "..."` identifiers.

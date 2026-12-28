@@ -744,6 +744,13 @@ circularly.
     selectedness, and `Vm.suspended_result` for async callbacks invoked
     through native `.call`. Full `dom/nodes` baseline 3039 PASS/105 FAIL/
     735 TIMEOUT, floor 3039, total tests 411.
+- M4d slice 59 (transient registered observers): `add_transient_observers`
+    also propagates transient registrations from detached ancestors, and
+    `Document.observe` removes transient registrations whose source is the
+    updated target registration, cascading through transient chain nodes
+    (`engine/dom/mutations.blood`). Targeted file 10 PASS/0 FAIL/7 TIMEOUT;
+    full `dom/nodes` baseline 3041 PASS/102 FAIL/736 TIMEOUT, floor 3041,
+    total tests 413.
 
 ## Consequences
 

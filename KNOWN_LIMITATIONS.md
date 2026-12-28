@@ -796,8 +796,18 @@ Missing, documented simplifications:
   failing timer-waiting tests now suspend and time out); total tests 411.
   Remaining top failure groups after triage: timer-dependent
   MutationObserver/moveBefore promise tests (WPT harness does not
-  advance timers), `MutationObserver` transient registered observers,
-  and moveBefore/focus/style-recalc tests.
+  advance timers), `MutationObserver` transient registered observers
+  (fixed in slice 59), and moveBefore/focus/style-recalc tests.
+  M4d slice 59 fixes transient registered observer propagation
+  (`engine/dom/mutations.blood`): removing a node from a detached
+  subtree that is only observed through a transient registration now
+  propagates transient registrations to the removed node, and
+  `observe()` removes transient registrations whose source is the
+  updated target registration, cascading through transient chain nodes.
+  `MutationObserver-transient-registered-observers.window.js` now has
+  10 PASS, 0 FAIL, 7 TIMEOUT (targeted; the 7 remaining tests wait on
+  `step_timeout` timers); full `dom/nodes` baseline 3041 PASS, 102 FAIL,
+  736 TIMEOUT (floor 3041); total tests 413.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
