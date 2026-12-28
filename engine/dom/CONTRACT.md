@@ -166,7 +166,11 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   Option<str>` (Text/Comment data),   `Document.attributes_of(id) ->
   Vec<(str, str)>` (resolved names in stored order); M4d slice 17 adds
   `Document.element_attribute_ids`, `get_attribute_node`,
-  `get_attribute_node_ns`, `attribute_node_*`/`attribute_owner_element`,
+  `get_attribute_node_ns`, `get_attribute_node_null_ns` (slice 62:
+  qualified-name lookup for `get_attribute_node`/`get_attribute` matches
+  the first attribute across namespaces; the null-namespace variant is
+  for HTML reflection and CSS attribute selectors),
+  `attribute_node_*`/`attribute_owner_element`,
   `create_attribute*`, `set_attribute*`, `remove_attribute*`,
   `set_attribute_node`, `remove_attribute_node`, `has_attributes`
   (`attrs.blood`, Attr arena nodes with `ownerElement` and namespace/

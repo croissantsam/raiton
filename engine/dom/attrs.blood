@@ -194,8 +194,35 @@ pub fn Document.get_attribute_node(d: Document, el: u64, name: str) -> Option<u6
         let aid = ids[i]
         if aid < d.nodes.len() {
             match d.nodes[aid].kind.clone() {
+                NodeKind.Attr { name: qname, ns: _, prefix: _, local: _, value: _ } => {
+                    // getAttribute matches the first attribute with this
+                    // qualified name, irrespective of namespace.
+                    if qname == want {
+                        return Option.Some(aid)
+                    }
+                }
+                _ => {}
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+// Null-namespace qualified-name lookup for HTML reflection and CSS
+// attribute selectors. Namespaced attributes must not drive that behavior.
+pub fn Document.get_attribute_node_null_ns(d: Document, el: u64, name: str) -> Option<u64> {
+    if el >= d.nodes.len() {
+        return Option.None
+    }
+    let want = if attr_doc_is_html(d, el) { ascii_lower_str(name) } else { name }
+    let ids = d.nodes[el].attrs.clone()
+    let i = 0
+    while i < ids.len() {
+        let aid = ids[i]
+        if aid < d.nodes.len() {
+            match d.nodes[aid].kind.clone() {
                 NodeKind.Attr { name: qname, ns, prefix: _, local: _, value: _ } => {
-                    // getAttribute matches only attributes in the null namespace.
                     if ns == "" && qname == want {
                         return Option.Some(aid)
                     }
@@ -206,6 +233,13 @@ pub fn Document.get_attribute_node(d: Document, el: u64, name: str) -> Option<u6
         i = i + 1
     }
     Option.None
+}
+
+pub fn Document.get_attribute_null_ns(d: Document, id: u64, name: str) -> Option<str> {
+    match d.get_attribute_node_null_ns(id, name) {
+        Option.Some(aid) => Option.Some(d.attribute_node_value(aid)),
+        Option.None => Option.None,
+    }
 }
 
 pub fn Document.get_attribute_node_ns(d: Document, el: u64, ns_uri: str, local: str) -> Option<u64> {
@@ -549,4 +583,51 @@ test "attribute nodes are full nodes with ownerElement and mutation semantics" {
     assert removed == b
     assert d.attribute_owner_element(b) == Option.None
     assert !d.has_attributes(div)
+}
+
+test "qualified-name lookup uses first attribute and preserves replacement order" {
+    let d = Document.new()
+    let div = d.create_element("div")
+    d.set_attribute_ns(div, "ab", "attr", "fail")?
+    d.set_attribute_ns(div, "kl", "attr", "pass")?
+    assert d.get_attribute(div, "attr") == Option.Some("fail")
+    assert d.get_attribute_null_ns(div, "attr") == Option.None
+    d.set_attribute(div, "attr", "set")?
+    let ids1 = d.element_attribute_ids(div)
+    assert ids1.len() == 2
+    assert d.attribute_node_value(ids1[0]) == "set"
+    assert d.attribute_node_namespace(ids1[0]) == Option.Some("ab")
+    assert d.attribute_node_value(ids1[1]) == "pass"
+    d.remove_attribute(div, "attr")?
+    let ids2 = d.element_attribute_ids(div)
+    assert ids2.len() == 1
+    assert d.attribute_node_namespace(ids2[0]) == Option.Some("kl")
+    assert d.get_attribute(div, "attr") == Option.Some("pass")
+    let q = d.create_element("div")
+    d.set_attribute_ns(q, "foo", "foo:bar", "1")?
+    assert d.get_attribute(q, "foo:bar") == Option.Some("1")
+    d.set_attribute(q, "foo:bar", "2")?
+    let qid = match d.get_attribute_node(q, "foo:bar") {
+        Option.Some(v) => v,
+        Option.None => fail DomError.NoSuchNode { index: 0 },
+    }
+    assert d.attribute_node_name(qid) == "foo:bar"
+    assert d.attribute_node_prefix(qid) == Option.Some("foo")
+    assert d.attribute_node_namespace(qid) == Option.Some("foo")
+    assert d.attribute_node_value(qid) == "2"
+    let r = d.create_element("div")
+    d.set_attribute_ns(r, "urn:test", "p:id", "namespaced")?
+    d.set_attribute_ns(r, "", "id", "plain")?
+    let rep = d.create_attribute_ns("urn:test", "id")
+    d.set_attribute_value(rep, "replacement")?
+    let old = d.set_attribute_node(r, rep, true)?
+    match old {
+        Option.Some(v) => assert d.attribute_node_namespace(v) == Option.Some("urn:test"),
+        Option.None => fail DomError.NoSuchNode { index: 0 },
+    }
+    assert d.get_attribute(r, "id") == Option.Some("replacement")
+    assert d.get_attribute_null_ns(r, "id") == Option.Some("plain")
+    assert d.element_attribute_ids(r)[0] == rep
+    d.remove_attribute_ns(r, "urn:test", "id")?
+    assert d.get_attribute(r, "id") == Option.Some("plain")
 }

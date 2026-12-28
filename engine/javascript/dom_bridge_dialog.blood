@@ -14,7 +14,7 @@ priv fn dom_dialog_find_autofocus(mut vm: Vm, dialog: u64) -> u64 {
             let i: u64 = 1
             while i < order.len() {
                 let id = order[i]
-                if d.is_element(id) && d.get_attribute(id, "autofocus").is_some() {
+                if d.is_element(id) && d.get_attribute_null_ns(id, "autofocus").is_some() {
                     found = id
                     break
                 }

@@ -71,9 +71,9 @@ priv fn dom_form_check_validity(mut vm: Vm, this_val: Value) -> Value fails { Js
                     Option.Some(t) => t,
                     Option.None => "",
                 }
-                if (etag == "input" || etag == "select" || etag == "textarea") && dom_get_attribute_of(mut vm, el, "required").is_some() {
+                if (etag == "input" || etag == "select" || etag == "textarea") && dom_get_attribute_null_ns_of(mut vm, el, "required").is_some() {
                     let bad = if etag == "input" || etag == "textarea" {
-                        match dom_get_attribute_of(mut vm, el, "value") {
+                        match dom_get_attribute_null_ns_of(mut vm, el, "value") {
                             Option.Some(v) => v == "",
                             Option.None => true,
                         }

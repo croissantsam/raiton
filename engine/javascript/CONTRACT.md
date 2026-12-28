@@ -1849,6 +1849,19 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 62 — attribute lookup order and replacement (2026-12-28):
+- `Element.getAttribute`/`hasAttribute`/`getAttributeNode`/
+  `removeAttribute`/`setAttribute`/`toggleAttribute` use qualified-name
+  lookup over the element attribute list across namespaces;
+  `setAttribute` updates the first match and keeps its namespace, prefix
+  and position. `dom_get_attribute_null_ns_of` and the DOM
+  `get_attribute_null_ns` helper keep HTML reflection, CSS attribute
+  selectors, stylesheets and form/shadow/focus checks on null-namespace
+  attributes. Targeted `Element-removeAttribute.html`,
+  `Element-setAttributeNodeNS.html` and `attributes.html` pass 2/2, 3/3
+  and 67/67; full `dom/nodes` baseline 3080 PASS/73 FAIL/728 TIMEOUT,
+  floor 3080; total tests 418.
+
 M4d slice 61 — focus events, animation-frame fixup and input selection (2026-12-27):
 - `dom_bridge_focus.blood`: `focus()`/`blur()` dispatch `focus`/`focusin`
   and `blur`/`focusout` `FocusEvent`s; ordinary removal/insertion clears

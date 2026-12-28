@@ -137,7 +137,7 @@ priv fn find_attr_up(d: raiton.dom.Document, el: u64, name: str) -> Option<str> 
     while true {
         match cur {
             Option.Some(id) => {
-                match d.get_attribute(id, name) {
+                match d.get_attribute_null_ns(id, name) {
                     Option.Some(v) => return Option.Some(v),
                     Option.None => {
                         cur = d.parent_of(id)
@@ -202,7 +202,7 @@ priv fn match_attr_value(d: raiton.dom.Document, el: u64, a: AttrSelector) -> Op
             if is_xml {
                 d.get_attribute_ns(el, "", a.name)
             } else {
-                d.get_attribute(el, a.name)
+                d.get_attribute_null_ns(el, a.name)
             }
         }
     }
@@ -353,7 +353,7 @@ priv fn dir_value(d: raiton.dom.Document, el: u64) -> str {
     while true {
         match cur {
             Option.Some(id) => {
-                match d.get_attribute(id, "dir") {
+                match d.get_attribute_null_ns(id, "dir") {
                     Option.Some(v) => {
                         let low = sel_lower(v)
                         if low == "ltr" || low == "rtl" {
@@ -513,7 +513,7 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
         if !istag {
             return false
         }
-        match d.get_attribute(el, "href") {
+        match d.get_attribute_null_ns(el, "href") {
             Option.Some(href) => {
                 if name == "local-link" {
                     return href.starts_with("#")
@@ -548,22 +548,22 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
         return is_form_tag(d, el) && sel_form_control_disabled(d, el)
     }
     if name == "checked" {
-        return (tag_is(d, el, "input") && d.get_attribute(el, "checked").is_some()) || (tag_is(d, el, "option") && d.get_attribute(el, "selected").is_some())
+        return (tag_is(d, el, "input") && d.get_attribute_null_ns(el, "checked").is_some()) || (tag_is(d, el, "option") && d.get_attribute_null_ns(el, "selected").is_some())
     }
     if name == "required" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute(el, "required").is_some()
+        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "required").is_some()
     }
     if name == "optional" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute(el, "required").is_none()
+        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "required").is_none()
     }
     if name == "read-only" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute(el, "readonly").is_some()
+        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "readonly").is_some()
     }
     if name == "read-write" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute(el, "readonly").is_none()
+        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "readonly").is_none()
     }
     if name == "open" {
-        return d.get_attribute(el, "open").is_some()
+        return d.get_attribute_null_ns(el, "open").is_some()
     }
     if name == "defined" {
         return true
@@ -581,13 +581,13 @@ priv fn match_simple(d: raiton.dom.Document, el: u64, s: SimpleSelector, scope: 
         }
         SimpleSelector.Universal { ns } => ns_matches(ns),
         SimpleSelector.Class(name) => {
-            match d.get_attribute(el, "class") {
+            match d.get_attribute_null_ns(el, "class") {
                 Option.Some(v) => class_contains(v, name),
                 Option.None => false,
             }
         }
         SimpleSelector.Id(name) => {
-            match d.get_attribute(el, "id") {
+            match d.get_attribute_null_ns(el, "id") {
                 Option.Some(v) => v == name,
                 Option.None => false,
             }

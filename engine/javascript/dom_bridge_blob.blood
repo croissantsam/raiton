@@ -258,7 +258,7 @@ priv fn dom_blob_revoke_object_url(mut vm: Vm, args: Vec<Value>) -> Value fails 
 // ---------- blob: iframe loading ----------
 
 priv fn dom_blob_load_iframe(mut vm: Vm, id: u64) -> () fails { JsError } {
-    let raw = match dom_get_attribute_of(mut vm, id, "src") {
+    let raw = match dom_get_attribute_null_ns_of(mut vm, id, "src") {
         Option.Some(s) => s,
         Option.None => return (),
     }

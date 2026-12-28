@@ -51,7 +51,7 @@ priv fn dom_opt_store_selected(mut vm: Vm, opt: u64, v: bool) -> () fails { JsEr
 }
 
 priv fn dom_opt_has_selected_attr(mut vm: Vm, opt: u64) -> bool {
-    dom_get_attribute_of(mut vm, opt, "selected").is_some()
+    dom_get_attribute_null_ns_of(mut vm, opt, "selected").is_some()
 }
 
 priv fn dom_select_nearest(mut vm: Vm, node: u64) -> Option<u64> {

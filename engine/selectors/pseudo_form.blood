@@ -41,13 +41,13 @@ priv fn sel_first_legend_contains(d: raiton.dom.Document, fieldset: u64, el: u64
 }
 
 priv fn sel_form_control_disabled(d: raiton.dom.Document, el: u64) -> bool {
-    if d.get_attribute(el, "disabled").is_some() {
+    if d.get_attribute_null_ns(el, "disabled").is_some() {
         return true
     }
     if tag_is(d, el, "option") {
         match d.parent_of(el) {
             Option.Some(p) => {
-                if tag_is(d, p, "optgroup") && d.get_attribute(p, "disabled").is_some() {
+                if tag_is(d, p, "optgroup") && d.get_attribute_null_ns(p, "disabled").is_some() {
                     return true
                 }
             }
@@ -58,7 +58,7 @@ priv fn sel_form_control_disabled(d: raiton.dom.Document, el: u64) -> bool {
     while true {
         match cur {
             Option.Some(p) => {
-                if tag_is(d, p, "fieldset") && d.get_attribute(p, "disabled").is_some() && !sel_first_legend_contains(d, p, el) {
+                if tag_is(d, p, "fieldset") && d.get_attribute_null_ns(p, "disabled").is_some() && !sel_first_legend_contains(d, p, el) {
                     return true
                 }
                 cur = d.parent_of(p)
@@ -73,17 +73,17 @@ priv fn sel_control_invalid(d: raiton.dom.Document, el: u64) -> bool {
     if !(tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) {
         return false
     }
-    if d.get_attribute(el, "required").is_none() {
+    if d.get_attribute_null_ns(el, "required").is_none() {
         return false
     }
     if tag_is(d, el, "input") {
-        match d.get_attribute(el, "value") {
+        match d.get_attribute_null_ns(el, "value") {
             Option.Some(v) => return v == "",
             Option.None => return true,
         }
     }
     if tag_is(d, el, "textarea") {
-        match d.get_attribute(el, "value") {
+        match d.get_attribute_null_ns(el, "value") {
             Option.Some(v) => return v == "",
             Option.None => return true,
         }

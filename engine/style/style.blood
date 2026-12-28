@@ -495,7 +495,7 @@ pub fn compute_styles(doc: raiton.dom.Document, author_sheets: Vec<raiton.css.St
 
             apply_origin_flats(doc, el, ua_flats, 0, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
             apply_origin_flats(doc, el, author_flats, 1, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
-            match doc.get_attribute(el, "style") {
+            match doc.get_attribute_null_ns(el, "style") {
                 Option.Some(style_text) => {
                     match try raiton.css.parse_declaration_list(style_text) {
                         Result.Ok(decls) => {
@@ -1124,7 +1124,7 @@ pub enum SheetSource {
 }
 
 priv fn media_attr_ok(doc: raiton.dom.Document, el: u64, medium: str) -> bool {
-    match doc.get_attribute(el, "media") {
+    match doc.get_attribute_null_ns(el, "media") {
         Option.None => true,
         Option.Some(m) => {
             let low = sel_lower(m)
@@ -1152,7 +1152,7 @@ pub fn document_stylesheets(doc: raiton.dom.Document, medium: str) -> Vec<SheetS
                             out.push(SheetSource.Inline(text))
                         }
                     } else if tag == "link" {
-                        let rel_hit = match doc.get_attribute(el, "rel") {
+                        let rel_hit = match doc.get_attribute_null_ns(el, "rel") {
                             Option.Some(rel) => {
                                 let low = sel_lower(rel)
                                 let parts = low.split(" ")
@@ -1169,7 +1169,7 @@ pub fn document_stylesheets(doc: raiton.dom.Document, medium: str) -> Vec<SheetS
                             Option.None => false,
                         }
                         if rel_hit && media_attr_ok(doc, el, medium) {
-                            match doc.get_attribute(el, "href") {
+                            match doc.get_attribute_null_ns(el, "href") {
                                 Option.Some(href) => {
                                     if href != "" {
                                         out.push(SheetSource.External(href))

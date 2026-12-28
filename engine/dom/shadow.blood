@@ -123,7 +123,7 @@ pub fn Document.find_slot_for_name(d: Document, root: u64, slot_name: str) -> Op
                 Option.Some(local) => {
                     let low = ascii_lower_str(local)
                     if low == "slot" {
-                        let name = match d.get_attribute(id, "name") {
+                        let name = match d.get_attribute_null_ns(id, "name") {
                             Option.Some(s) => s,
                             Option.None => "",
                         }
@@ -142,7 +142,7 @@ pub fn Document.find_slot_for_name(d: Document, root: u64, slot_name: str) -> Op
 
 fn slot_name_of_node(d: Document, node: u64) -> str {
     if d.is_element(node) {
-        match d.get_attribute(node, "slot") {
+        match d.get_attribute_null_ns(node, "slot") {
             Option.Some(s) => return s,
             Option.None => return "",
         }
@@ -187,7 +187,7 @@ pub fn Document.assigned_nodes_for_slot(d: Document, slot: u64) -> Vec<u64> {
         Option.Some(h) => h,
         Option.None => return out,
     }
-    let wanted = match d.get_attribute(slot, "name") {
+    let wanted = match d.get_attribute_null_ns(slot, "name") {
         Option.Some(s) => s,
         Option.None => "",
     }

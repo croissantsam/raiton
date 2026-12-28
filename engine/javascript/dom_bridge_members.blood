@@ -520,14 +520,14 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     }
     if name == "id" {
         dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
-        match dom_get_attribute_of(mut vm, id, "id") {
+        match dom_get_attribute_null_ns_of(mut vm, id, "id") {
             Option.Some(s) => return vm.rt.alloc_string(s)?,
             Option.None => return vm.rt.alloc_string("")?,
         }
     }
     if name == "className" {
         dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
-        match dom_get_attribute_of(mut vm, id, "class") {
+        match dom_get_attribute_null_ns_of(mut vm, id, "class") {
             Option.Some(s) => return vm.rt.alloc_string(s)?,
             Option.None => return vm.rt.alloc_string("")?,
         }

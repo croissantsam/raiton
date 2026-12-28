@@ -57,7 +57,7 @@ pub fn Document.form_owner(d: Document, el: u64) -> Option<u64> {
         }
         i = i + 1
     }
-    match d.get_attribute(el, "form") {
+    match d.get_attribute_null_ns(el, "form") {
         Option.Some(raw) => {
             let root = form_root_of(d, el)
             match d.get_element_by_id_from(root, raw) {
@@ -167,11 +167,11 @@ pub fn Document.form_named_element(d: Document, form: u64, key: str) -> Option<u
                 Option.None => false,
             }
             if owner_ok {
-                let name_ok = match d.get_attribute(x, "name") {
+                let name_ok = match d.get_attribute_null_ns(x, "name") {
                     Option.Some(n) => n == key,
                     Option.None => false,
                 }
-                let id_ok = match d.get_attribute(x, "id") {
+                let id_ok = match d.get_attribute_null_ns(x, "id") {
                     Option.Some(n) => n == key,
                     Option.None => false,
                 }

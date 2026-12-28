@@ -24,7 +24,7 @@ priv fn dom_window_named_element_by_name(mut vm: Vm, key: str) -> Option<u64> {
                     Option.None => "",
                 }
                 if tag == "embed" || tag == "form" || tag == "img" || tag == "object" {
-                    match dom_get_attribute_of(mut vm, id, "name") {
+                    match dom_get_attribute_null_ns_of(mut vm, id, "name") {
                         Option.Some(n) => if n == key { return Option.Some(id) },
                         Option.None => {}
                     }

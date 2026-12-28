@@ -771,6 +771,19 @@ circularly.
     attributes plus `setSelectionRange`. Targeted `focus-preserve.html`
     and `fire-focusin-focusout.html` 5/5 each PASS; full `dom/nodes`
     baseline 3066 PASS/87 FAIL/728 TIMEOUT, floor 3066, total tests 417.
+- M4d slice 62 (attribute lookup order and replacement):
+    `Document.get_attribute_node`/`get_attribute` match the first
+    attribute by qualified name across namespaces; `set_attribute`
+    updates that first match and keeps its namespace, prefix and order;
+    `remove_attribute` removes it; `Element` bridge APIs (`getAttribute`,
+    `hasAttribute`, `getAttributeNode`, `removeAttribute`, `setAttribute`,
+    `toggleAttribute`) use those rules. New `get_attribute_node_null_ns`/
+    `get_attribute_null_ns` keep HTML reflection, CSS attribute selectors,
+    stylesheets and form/shadow/focus checks to null-namespace attributes.
+    Targeted `Element-removeAttribute.html` 2/2,
+    `Element-setAttributeNodeNS.html` 3/3, `attributes.html` 67/67 PASS;
+    full `dom/nodes` baseline 3080 PASS/73 FAIL/728 TIMEOUT, floor 3080,
+    total tests 418.
 
 ## Consequences
 

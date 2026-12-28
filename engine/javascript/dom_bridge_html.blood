@@ -4,14 +4,14 @@ namespace raiton.javascript
 // URL properties.
 
 priv fn dom_html_attr_string(mut vm: Vm, id: u64, attr: str) -> str {
-    match dom_get_attribute_of(mut vm, id, attr) {
+    match dom_get_attribute_null_ns_of(mut vm, id, attr) {
         Option.Some(s) => s,
         Option.None => "",
     }
 }
 
 priv fn dom_html_attr_bool(mut vm: Vm, id: u64, attr: str) -> bool {
-    match dom_get_attribute_of(mut vm, id, attr) {
+    match dom_get_attribute_null_ns_of(mut vm, id, attr) {
         Option.Some(_) => true,
         Option.None => false,
     }

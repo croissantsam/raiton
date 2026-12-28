@@ -283,7 +283,7 @@ priv fn dom_dataset_delete_prop(mut vm: Vm, map: Value, key: str) -> bool fails 
         _ => 0,
     }
     let aname = dom_dataset_prop_to_attr(key)
-    let had = match dom_get_attribute_of(mut vm, elem, aname) {
+    let had = match dom_get_attribute_null_ns_of(mut vm, elem, aname) {
         Option.Some(_) => true,
         Option.None => false,
     }

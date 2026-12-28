@@ -34,11 +34,11 @@ priv fn dom_formdata_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError
                                 let i: u64 = 0
                                 while i < ids.len() {
                                     let el = ids[i]
-                                    if dom_get_attribute_of(mut vm, el, "disabled").is_none() {
-                                        match dom_get_attribute_of(mut vm, el, "name") {
+                                    if dom_get_attribute_null_ns_of(mut vm, el, "disabled").is_none() {
+                                        match dom_get_attribute_null_ns_of(mut vm, el, "name") {
                                             Option.Some(n) => {
                                                 if n.len() > 0 {
-                                                    let v = match dom_get_attribute_of(mut vm, el, "value") {
+                                                    let v = match dom_get_attribute_null_ns_of(mut vm, el, "value") {
                                                         Option.Some(s) => s,
                                                         Option.None => ""
                                                     }

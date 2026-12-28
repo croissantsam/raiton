@@ -209,7 +209,7 @@ priv fn dom_collection_sync_props(mut vm: Vm, coll: Value) -> () fails { JsError
                             let attr_name = if ci == 0 { "id" } else { "name" }
                             let allow_attr = ci == 0 || html_ns
                             let cand: Option<str> = if allow_attr {
-                                dom_get_attribute_of(mut vm, id, attr_name)
+                                dom_get_attribute_null_ns_of(mut vm, id, attr_name)
                             } else {
                                 Option.None
                             }
@@ -360,7 +360,7 @@ priv fn dom_collection_method_call(mut vm: Vm, iface: str, name: str, this_val: 
             let w = vm.rt.array_get(items, i)?
             match dom_node_id(mut vm, w)? {
                 Option.Some(id) => {
-                    let hit = match dom_get_attribute_of(mut vm, id, "id") {
+                    let hit = match dom_get_attribute_null_ns_of(mut vm, id, "id") {
                         Option.Some(s) => s == wanted,
                         Option.None => false,
                     }
@@ -370,7 +370,7 @@ priv fn dom_collection_method_call(mut vm: Vm, iface: str, name: str, this_val: 
                             Option.None => false,
                         }
                         if html_ns && dom_node_kind_of(mut vm, id) == "element" {
-                            hit = match dom_get_attribute_of(mut vm, id, "name") {
+                            hit = match dom_get_attribute_null_ns_of(mut vm, id, "name") {
                                 Option.Some(s) => s == wanted,
                                 Option.None => false,
                             }
@@ -422,7 +422,7 @@ priv fn dom_split_html_space(s: str) -> Vec<str> {
 }
 
 priv fn dom_has_all_classes(mut vm: Vm, id: u64, wanted: Vec<str>, quirks: bool) -> bool {
-    let cls = match dom_get_attribute_of(mut vm, id, "class") {
+    let cls = match dom_get_attribute_null_ns_of(mut vm, id, "class") {
         Option.Some(c) => c,
         Option.None => return false,
     }
@@ -490,7 +490,7 @@ priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec
                     Option.None => false,
                 }
                 if html_ns {
-                    match dom_get_attribute_of(mut vm, id, "name") {
+                    match dom_get_attribute_null_ns_of(mut vm, id, "name") {
                         Option.Some(n) => if n == filter { out.push(id) },
                         Option.None => {}
                     }

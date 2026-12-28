@@ -64,8 +64,8 @@ priv fn dom_frame_fire_load(mut vm: Vm, ew: Value, mark: str) -> () fails { JsEr
 // Navigate an iframe/frame element according to its attributes.
 priv fn dom_frame_load(mut vm: Vm, elem_id: u64) -> () fails { JsError } {
     let ew = dom_wrap_node(mut vm, elem_id)?
-    let srcdoc_opt = dom_get_attribute_of(mut vm, elem_id, "srcdoc")
-    let src_opt = dom_get_attribute_of(mut vm, elem_id, "src")
+    let srcdoc_opt = dom_get_attribute_null_ns_of(mut vm, elem_id, "srcdoc")
+    let src_opt = dom_get_attribute_null_ns_of(mut vm, elem_id, "src")
     match srcdoc_opt {
         Option.Some(data) => {
             let mark = "srcdoc:${data}"

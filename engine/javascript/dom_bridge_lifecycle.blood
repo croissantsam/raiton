@@ -215,7 +215,7 @@ priv fn dom_script_execute(mut vm: Vm, id: u64, wrapper: Value) -> () fails { Js
         }
     }
     vm_define_hidden_prop(mut vm, wrapper, "__raiton_script_started", Value.Boolean(true))?
-    match dom_get_attribute_of(mut vm, id, "type") {
+    match dom_get_attribute_null_ns_of(mut vm, id, "type") {
         Option.Some(t) => {
             let low = dom_ascii_lower_str(t)
             if !dom_script_is_js_type(low) {
@@ -254,12 +254,12 @@ priv fn dom_script_execute(mut vm: Vm, id: u64, wrapper: Value) -> () fails { Js
 }
 
 priv fn dom_meta_post_connect(mut vm: Vm, id: u64) -> () fails { JsError } {
-    let eq = match dom_get_attribute_of(mut vm, id, "http-equiv") {
+    let eq = match dom_get_attribute_null_ns_of(mut vm, id, "http-equiv") {
         Option.Some(v) => dom_ascii_lower_str(v),
         Option.None => "",
     }
     if eq == "default-style" {
-        let title = match dom_get_attribute_of(mut vm, id, "content") {
+        let title = match dom_get_attribute_null_ns_of(mut vm, id, "content") {
             Option.Some(v) => v,
             Option.None => "",
         }
@@ -287,7 +287,7 @@ priv fn dom_media_source_inserted(mut vm: Vm, id: u64) -> () fails { JsError } {
     if !(dom_iframe_connected(mut vm, parent)?) {
         return ()
     }
-    let has_src = match dom_get_attribute_of(mut vm, id, "src") {
+    let has_src = match dom_get_attribute_null_ns_of(mut vm, id, "src") {
         Option.Some(s) => s != "",
         Option.None => false,
     }
@@ -357,7 +357,7 @@ priv fn dom_lifecycle_after_insert(mut vm: Vm, roots: Vec<u64>) -> () fails { Js
             if dom_node_kind_of(mut vm, n) == "element" {
                 let connected = dom_iframe_connected(mut vm, n)?
                 if connected {
-                    match dom_get_attribute_of(mut vm, n, "nonce") {
+                    match dom_get_attribute_null_ns_of(mut vm, n, "nonce") {
                         Option.Some(_) => dom_op_set_attribute(mut vm, n, "nonce", "")?,
                         Option.None => {}
                     }

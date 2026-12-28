@@ -143,10 +143,10 @@ priv fn dom_focus_element_focusable(mut vm: Vm, id: u64) -> bool {
     let chain = dom_focus_chain(mut vm, id)
     let ci: u64 = 0
     while ci < chain.len() {
-        if dom_get_attribute_of(mut vm, chain[ci], "hidden").is_some() {
+        if dom_get_attribute_null_ns_of(mut vm, chain[ci], "hidden").is_some() {
             return false
         }
-        if dom_get_attribute_of(mut vm, chain[ci], "inert").is_some() {
+        if dom_get_attribute_null_ns_of(mut vm, chain[ci], "inert").is_some() {
             return false
         }
         ci = ci + 1

@@ -109,7 +109,7 @@ priv fn base_element_href(d: Document, doc: u64) -> Option<str> {
                     Option.None => false,
                 }
                 if is_base {
-                    match d.get_attribute(n, "href") {
+                    match d.get_attribute_null_ns(n, "href") {
                         Option.Some(h) => return Option.Some(h),
                         Option.None => {}
                     }

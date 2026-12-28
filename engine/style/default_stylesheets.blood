@@ -23,7 +23,7 @@ priv fn ds_lower(s: str) -> str {
 }
 
 priv fn ds_media_ok(doc: raiton.dom.Document, el: u64, medium: str) -> bool {
-    match doc.get_attribute(el, "media") {
+    match doc.get_attribute_null_ns(el, "media") {
         Option.None => true,
         Option.Some(m) => {
             let low = ds_lower(m)
@@ -52,7 +52,7 @@ pub fn document_stylesheets_with_preferred(doc: raiton.dom.Document, medium: str
                     } else if tag == "link" {
                         let has_stylesheet = false
                         let has_alternate = false
-                        match doc.get_attribute(el, "rel") {
+                        match doc.get_attribute_null_ns(el, "rel") {
                             Option.Some(rel) => {
                                 let low = ds_lower(rel)
                                 let parts = low.split(" ")
@@ -71,7 +71,7 @@ pub fn document_stylesheets_with_preferred(doc: raiton.dom.Document, medium: str
                         }
                         if has_stylesheet {
                             let include = if has_alternate {
-                                preferred != "" && match doc.get_attribute(el, "title") {
+                                preferred != "" && match doc.get_attribute_null_ns(el, "title") {
                                     Option.Some(t) => t == preferred,
                                     Option.None => false,
                                 }
@@ -79,7 +79,7 @@ pub fn document_stylesheets_with_preferred(doc: raiton.dom.Document, medium: str
                                 true
                             }
                             if include && ds_media_ok(doc, el, medium) {
-                                match doc.get_attribute(el, "href") {
+                                match doc.get_attribute_null_ns(el, "href") {
                                     Option.Some(href) => {
                                         if href != "" {
                                             out.push(SheetSource.External(href))

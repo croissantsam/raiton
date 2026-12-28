@@ -82,7 +82,7 @@ priv fn dom_classlist_serialize(tokens: Vec<str>) -> str {
 }
 
 priv fn dom_classlist_tokens_of_elem(mut vm: Vm, elem: u64) -> Vec<str> {
-    let raw = dom_get_attribute_of(mut vm, elem, "class")
+    let raw = dom_get_attribute_null_ns_of(mut vm, elem, "class")
     dom_classlist_parse(raw)
 }
 
@@ -104,7 +104,7 @@ priv fn dom_classlist_validate_token(mut vm: Vm, token: str) -> () fails { JsErr
 
 priv fn dom_classlist_apply(mut vm: Vm, elem: u64, tokens: Vec<str>) -> () fails { JsError } {
     let serialized = dom_classlist_serialize(tokens)
-    match dom_get_attribute_of(mut vm, elem, "class") {
+    match dom_get_attribute_null_ns_of(mut vm, elem, "class") {
         Option.None => {
             if serialized.len() == 0 {
                 return ()
@@ -186,7 +186,7 @@ priv fn dom_classlist_length_value(mut vm: Vm, this_val: Value) -> Value fails {
 
 priv fn dom_classlist_value_value(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
     let elem = dom_require_classlist(mut vm, this_val)?
-    match dom_get_attribute_of(mut vm, elem, "class") {
+    match dom_get_attribute_null_ns_of(mut vm, elem, "class") {
         Option.Some(s) => vm.rt.alloc_string(s)?,
         Option.None => vm.rt.alloc_string("")?,
     }

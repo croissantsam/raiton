@@ -148,6 +148,17 @@ priv fn dom_get_attribute_of(mut vm: Vm, id: u64, name: str) -> Option<str> {
     }
 }
 
+priv fn dom_get_attribute_null_ns_of(mut vm: Vm, id: u64, name: str) -> Option<str> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.get_attribute_null_ns(id, name)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => Option.None,
+    }
+}
+
 priv fn dom_attributes_of(mut vm: Vm, id: u64) -> Vec<(str, str)> {
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {

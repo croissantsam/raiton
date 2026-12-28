@@ -213,7 +213,7 @@ priv fn dom_shadow_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) 
                 }
             }
             if name == "slot" {
-                let s = match dom_get_attribute_of(mut vm, id, "slot") {
+                let s = match dom_get_attribute_null_ns_of(mut vm, id, "slot") {
                     Option.Some(v) => v,
                     Option.None => "",
                 }

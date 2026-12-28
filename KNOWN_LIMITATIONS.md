@@ -841,6 +841,20 @@ Missing, documented simplifications:
   computed `display:none` (no full layout/visibility/disabled-fieldset
   focusability); no selection API beyond input text range; rAF timestamp
   uses virtual clock and rAF runs only when timers advance.
+  M4d slice 62 fixes qualified-name attribute lookup and ordering
+  (`engine/dom/attrs.blood`): `getAttribute`/`hasAttribute`/
+  `getAttributeNode`/`removeAttribute`/`setAttribute`/`toggleAttribute`
+  use the first attribute in the element attribute list whose qualified
+  name matches, irrespective of namespace; `setAttribute` updates that
+  first matching attribute and preserves its namespace, prefix and list
+  position; `setAttributeNodeNS` replacement keeps the replaced slot
+  order and prefix lookup; new `get_attribute_node_null_ns`/
+  `get_attribute_null_ns` helpers keep HTML reflection, CSS attribute
+  selectors, stylesheets and form/shadow/focus checks on null-namespace
+  attributes only. Targeted `Element-removeAttribute.html`,
+  `Element-setAttributeNodeNS.html` and `attributes.html` pass 2/2, 3/3
+  and 67/67; full `dom/nodes` baseline 3080 PASS, 73 FAIL, 728 TIMEOUT
+  (floor 3080); total tests 418.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

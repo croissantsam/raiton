@@ -471,7 +471,7 @@ priv fn dom_css_style_read(mut vm: Vm, obj: Value, key: str) -> Option<Value> fa
             _ => return Option.None,
         }
         if key == "cssText" {
-            let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+            let raw = match dom_get_attribute_null_ns_of(mut vm, elem, "style") {
                 Option.Some(s) => s,
                 Option.None => "",
             }
@@ -481,7 +481,7 @@ priv fn dom_css_style_read(mut vm: Vm, obj: Value, key: str) -> Option<Value> fa
         if !dom_css_style_known(css_name) {
             return Option.None
         }
-        let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+        let raw = match dom_get_attribute_null_ns_of(mut vm, elem, "style") {
             Option.Some(s) => s,
             Option.None => "",
         }
@@ -509,7 +509,7 @@ priv fn dom_css_style_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> O
         return Option.None
     }
     let s = vm_to_key(vm, val)?
-    let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+    let raw = match dom_get_attribute_null_ns_of(mut vm, elem, "style") {
         Option.Some(r) => r,
         Option.None => "",
     }
@@ -534,7 +534,7 @@ priv fn dom_css_read_prop_text(mut vm: Vm, obj: Value, prop: str) -> str fails {
         Value.Number(n) => n.to_u64(),
         _ => return "",
     }
-    let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+    let raw = match dom_get_attribute_null_ns_of(mut vm, elem, "style") {
         Option.Some(s) => s,
         Option.None => "",
     }
@@ -550,7 +550,7 @@ priv fn dom_css_write_prop(mut vm: Vm, obj: Value, prop: str, value: str, priori
         _ => return (),
     }
     let p = dom_css_camel_to_kebab(prop)
-    let raw = match dom_get_attribute_of(mut vm, elem, "style") {
+    let raw = match dom_get_attribute_null_ns_of(mut vm, elem, "style") {
         Option.Some(s) => s,
         Option.None => "",
     }
