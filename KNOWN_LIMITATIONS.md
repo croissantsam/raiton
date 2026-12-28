@@ -928,6 +928,16 @@ Missing, documented simplifications:
   3109 PASS, 42 FAIL, 730 TIMEOUT (floor 3109); total tests 427. Limits:
   other constructors stay shared through the top-level global prototype and
   child windows do not create separate DOM prototypes.
+  M4d slice 68 adds `HTMLDetailsElement` and reflected `open`, plus an
+  asynchronous coalesced `toggle` event when a null-namespace `open` attribute
+  is added or removed through bridge attribute methods; namespaced `open`
+  attributes do not change `open` or queue `toggle`. `namespaced-attribute-
+  mutations.html` passes 24/24; full `dom/nodes` baseline 3110 PASS, 41 FAIL,
+  730 TIMEOUT (floor 3110); total tests 428. Limits: the toggle event is a
+  plain `Event` (no `ToggleEvent` `oldState`/`newState`), parser-created
+  `open` attributes do not queue a toggle event, and `summary` activation,
+  `name` exclusivity, and layout/rendering of details content are not
+  implemented.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

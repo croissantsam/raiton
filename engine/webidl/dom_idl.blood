@@ -616,6 +616,9 @@ interface HTMLButtonElement : HTMLElement {
 interface HTMLCanvasElement : HTMLElement {};
 interface HTMLDataElement : HTMLElement {};
 interface HTMLDataListElement : HTMLElement {};
+interface HTMLDetailsElement : HTMLElement {
+  attribute boolean open;
+};
 interface HTMLDialogElement : HTMLElement {
   attribute boolean open;
   undefined show();

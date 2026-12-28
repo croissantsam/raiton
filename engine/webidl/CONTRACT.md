@@ -298,3 +298,7 @@ floor 3066): `HTMLElement.inert` and `HTMLInputElement` `value`,
 M4d slice 65 additions (112 interfaces; `dom/nodes` baseline 3106 PASS,
 45 FAIL, 730 TIMEOUT, floor 3106): `HTMLIFrameElement.allow`,
 `HTMLScriptElement.innerText` and `Document.scripts`.
+
+M4d slice 68 additions (113 interfaces; `dom/nodes` baseline 3110 PASS,
+41 FAIL, 730 TIMEOUT, floor 3110): `HTMLDetailsElement.open` writable boolean
+attribute.

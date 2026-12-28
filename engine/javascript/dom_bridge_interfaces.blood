@@ -17,6 +17,7 @@ priv fn dom_html_proto_for_name(name: str) -> str {
     if name == "col" || name == "colgroup" { return "HTMLTableColElement" }
     if name == "data" { return "HTMLDataElement" }
     if name == "datalist" { return "HTMLDataListElement" }
+    if name == "details" { return "HTMLDetailsElement" }
     if name == "dialog" { return "HTMLDialogElement" }
     if name == "del" || name == "ins" { return "HTMLModElement" }
     if name == "dir" { return "HTMLDirectoryElement" }
@@ -76,7 +77,7 @@ priv fn dom_html_proto_for_name(name: str) -> str {
 priv fn dom_html_generic_name(name: str) -> bool {
     if name == "abbr" || name == "acronym" || name == "address" || name == "article" || name == "aside" { return true }
     if name == "b" || name == "bdi" || name == "bdo" || name == "bgsound" || name == "big" || name == "blockquote" { return true }
-    if name == "center" || name == "cite" || name == "code" || name == "dd" || name == "details" || name == "dfn" { return true }
+    if name == "center" || name == "cite" || name == "code" || name == "dd" || name == "dfn" { return true }
     if name == "dt" || name == "figcaption" || name == "figure" || name == "footer" || name == "header" || name == "hgroup" { return true }
     if name == "i" || name == "isindex" || name == "kbd" || name == "main" || name == "mark" || name == "marquee" { return true }
     if name == "menu" || name == "menuitem" || name == "nav" || name == "nobr" || name == "noframes" || name == "noscript" { return true }

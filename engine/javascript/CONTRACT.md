@@ -1849,6 +1849,26 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 68 — HTMLDetailsElement open and toggle event (2026-12-28):
+- `DOM_IDL` gains `HTMLDetailsElement` with writable boolean `open` (113
+  interfaces); `dom_html_proto_for_name` maps `details` to
+  `HTMLDetailsElement`, and the HTML attribute getter/setter dispatches its
+  `open` reflection to the null-namespace `open` attribute.
+- New `dom_bridge_details.blood` queues an asynchronous coalesced `toggle`
+  event task when the null-namespace `open` presence changes. The timer
+  callback dispatches a trusted `Event` named `toggle` at the element;
+  namespaced `open` attributes are ignored. New `dom_bridge_attr_ops.blood`
+  holds the moved null-namespace set/remove attribute helpers and calls the
+  details hook after successful mutations; `dom_bridge_attr_nodes.blood`
+  adds hooks for `setAttributeNS`/`removeAttributeNS` (null namespace only),
+  `setAttributeNode`/`setAttributeNodeNS`, and `removeAttributeNode`.
+- `namespaced-attribute-mutations.html` passes 24/24; full `dom/nodes`
+  baseline 3110 PASS/41 FAIL/730 TIMEOUT, floor 3110; total tests 428
+  (`dom_bridge_s68_tests.blood`). Limits: `toggle` is a plain `Event` (no
+  `ToggleEvent` `oldState`/`newState`), parser-created `open` attributes do
+  not queue toggle, and summary activation, `name` exclusivity and rendering
+  are not implemented.
+
 M4d slice 67 — per-window node constructors (2026-12-28):
 - New `dom_bridge_realm.blood`: when `dom_make_window_obj` creates a child
   iframe or popup window, it defines own `Text`, `Comment` and

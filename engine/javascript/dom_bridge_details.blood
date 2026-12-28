@@ -1,0 +1,106 @@
+namespace raiton.javascript
+
+// DOM bridge: HTMLDetailsElement open reflection and toggle event tasks
+// (M4d slice 68). Only null-namespace `open` attribute changes queue a
+// task; namespaced attributes do not affect details state or events.
+
+const DETAILS_TOGGLE_FN: str = "__raiton_details_toggle_fn"
+const DETAILS_TOGGLE_TIMER: str = "__raiton_details_toggle_timer"
+const DETAILS_TOGGLE_OLD: str = "__raiton_details_toggle_old"
+
+priv fn dom_details_open_present(mut vm: Vm, el: u64) -> bool {
+    match dom_get_attribute_null_ns_of(mut vm, el, "open") {
+        Option.Some(_) => true,
+        Option.None => false,
+    }
+}
+
+priv fn dom_details_toggle_callback(mut vm: Vm) -> Value fails { JsError } {
+    if vm.rt.has_own_property(vm.global, DETAILS_TOGGLE_FN)? {
+        let f = vm.rt.get_property(vm.global, DETAILS_TOGGLE_FN)?
+        if vm_is_callable(f) {
+            return f
+        }
+    }
+    let idx = dom_add_member(mut vm, "__details_toggle", "fire")
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, vm.global, DETAILS_TOGGLE_FN, f)?
+    f
+}
+
+priv fn dom_details_fire_task(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let el = match dom_arg(args, 0) {
+        Value.Number(n) => n.to_u64(),
+        _ => return Value.Undefined,
+    }
+    let w = dom_wrap_node(mut vm, el)?
+    if vm.rt.has_own_property(w, DETAILS_TOGGLE_TIMER)? {
+        vm_hidden_set(mut vm, w, DETAILS_TOGGLE_TIMER, Value.Number(0.0))?
+    }
+    let ev = dom_event_alloc(mut vm, "Event", "toggle")?
+    vm_hidden_set(mut vm, ev, EV_TRUSTED, Value.Boolean(true))?
+    let _ = dom_dispatch_event(mut vm, w, ev)?
+    Value.Undefined
+}
+
+priv fn dom_details_queue_toggle(mut vm: Vm, el: u64, old_open: bool, new_open: bool) -> () fails { JsError } {
+    let w = dom_wrap_node(mut vm, el)?
+    let had_timer = false
+    if vm.rt.has_own_property(w, DETAILS_TOGGLE_TIMER)? {
+        match vm.rt.get_property(w, DETAILS_TOGGLE_TIMER)? {
+            Value.Number(n) => {
+                if n > 0.0 {
+                    had_timer = true
+                    let cargs = Vec.new<Value>()
+                    cargs.push(Value.Number(n))
+                    let _ = vm_clear_timer(mut vm, cargs)?
+                }
+            }
+            _ => {}
+        }
+    }
+    if !had_timer {
+        let os = if old_open { "open" } else { "closed" }
+        let ov = vm.rt.alloc_string(os)?
+        if vm.rt.has_own_property(w, DETAILS_TOGGLE_OLD)? {
+            vm_hidden_set(mut vm, w, DETAILS_TOGGLE_OLD, ov)?
+        } else {
+            vm_define_hidden_prop(mut vm, w, DETAILS_TOGGLE_OLD, ov)?
+        }
+    }
+    let kept_old = vm.rt.get_property(w, DETAILS_TOGGLE_OLD)?
+    let ns = if new_open { "open" } else { "closed" }
+    let cb = dom_details_toggle_callback(mut vm)?
+    let targs = Vec.new<Value>()
+    targs.push(cb)
+    targs.push(Value.Number(0.0))
+    targs.push(Value.Number(el.to_f64()))
+    targs.push(kept_old)
+    targs.push(vm.rt.alloc_string(ns)?)
+    let idv = vm_schedule_timer(mut vm, targs, false)?
+    if vm.rt.has_own_property(w, DETAILS_TOGGLE_TIMER)? {
+        vm_hidden_set(mut vm, w, DETAILS_TOGGLE_TIMER, idv)?
+    } else {
+        vm_define_hidden_prop(mut vm, w, DETAILS_TOGGLE_TIMER, idv)?
+    }
+    ()
+}
+
+priv fn dom_details_note_open(mut vm: Vm, el: u64, old_open: bool) -> () fails { JsError } {
+    if !dom_element_is_html_bridge(mut vm, el) {
+        return ()
+    }
+    match dom_tag_name_of(mut vm, el) {
+        Option.Some(t) => {
+            if dom_ascii_lower_str(t) != "details" {
+                return ()
+            }
+        }
+        Option.None => return (),
+    }
+    let new_open = dom_details_open_present(mut vm, el)
+    if new_open == old_open {
+        return ()
+    }
+    dom_details_queue_toggle(mut vm, el, old_open, new_open)?
+}

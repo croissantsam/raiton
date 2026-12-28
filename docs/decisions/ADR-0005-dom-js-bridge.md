@@ -849,6 +849,18 @@ circularly.
     tests 427. Limits: other constructors stay shared through the global
     prototype chain and child windows do not create separate DOM prototypes.
 
+- M4d slice 68 (HTMLDetailsElement open and toggle event): `DOM_IDL` adds
+    `HTMLDetailsElement` with writable boolean `open` (113 interfaces), and
+    `dom_bridge_details.blood` reflects it from the null-namespace attribute
+    and queues one coalesced asynchronous `toggle` event task for
+    null-namespace `open` changes. Null-namespace attribute set/remove helpers
+    moved from `dom_bridge.blood` to `dom_bridge_attr_ops.blood` and call the
+    details hook; namespaced attributes stay isolated. `namespaced-
+    attribute-mutations.html` passes 24/24; full `dom/nodes` baseline 3110
+    PASS/41 FAIL/730 TIMEOUT, floor 3110, total tests 428. Limits: plain
+    `Event` without `oldState`/`newState`, no toggle for parser-created
+    attributes, and no summary activation, `name` exclusivity or rendering.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

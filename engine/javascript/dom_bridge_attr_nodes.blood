@@ -133,6 +133,8 @@ priv fn dom_op_create_attribute_ns_for(mut vm: Vm, doc: u64, ns_uri: str, qualif
 }
 
 priv fn dom_op_set_attribute_ns(mut vm: Vm, el: u64, ns_uri: str, qualified: str, value: str) -> () fails { JsError } {
+    let is_open = ns_uri == "" && dom_ascii_lower_str(qualified) == "open"
+    let was_open = is_open && dom_details_open_present(mut vm, el)
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -146,7 +148,12 @@ priv fn dom_op_set_attribute_ns(mut vm: Vm, el: u64, ns_uri: str, qualified: str
         }
     }
     match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            if is_open {
+                dom_details_note_open(mut vm, el, was_open)?
+            }
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }
@@ -155,6 +162,8 @@ priv fn dom_op_set_attribute_ns(mut vm: Vm, el: u64, ns_uri: str, qualified: str
 }
 
 priv fn dom_op_remove_attribute_ns(mut vm: Vm, el: u64, ns_uri: str, local: str) -> () fails { JsError } {
+    let is_open = ns_uri == "" && dom_ascii_lower_str(local) == "open"
+    let was_open = is_open && dom_details_open_present(mut vm, el)
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -168,7 +177,12 @@ priv fn dom_op_remove_attribute_ns(mut vm: Vm, el: u64, ns_uri: str, local: str)
         }
     }
     match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            if is_open {
+                dom_details_note_open(mut vm, el, was_open)?
+            }
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }
@@ -199,6 +213,13 @@ priv fn dom_op_set_attribute_value(mut vm: Vm, attr: u64, value: str) -> () fail
 }
 
 priv fn dom_op_set_attribute_node(mut vm: Vm, el: u64, attr: u64, by_ns: bool) -> Option<u64> fails { JsError } {
+    let attr_ns = dom_attr_node_namespace_of(mut vm, attr)
+    let attr_null_ns = match attr_ns {
+        Option.None => true,
+        Option.Some(n) => n == "",
+    }
+    let is_open = attr_null_ns && dom_ascii_lower_str(dom_attr_node_local_of(mut vm, attr)) == "open"
+    let was_open = is_open && dom_details_open_present(mut vm, el)
     let outcome: Result<Option<u64>, raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -214,6 +235,9 @@ priv fn dom_op_set_attribute_node(mut vm: Vm, el: u64, attr: u64, by_ns: bool) -
     match outcome {
         Result.Ok(v) => {
             dom_done_mutate(mut vm)?
+            if is_open {
+                dom_details_note_open(mut vm, el, was_open)?
+            }
             v
         }
         Result.Err(e) => {
@@ -224,6 +248,13 @@ priv fn dom_op_set_attribute_node(mut vm: Vm, el: u64, attr: u64, by_ns: bool) -
 }
 
 priv fn dom_op_remove_attribute_node(mut vm: Vm, el: u64, attr: u64) -> u64 fails { JsError } {
+    let attr_ns = dom_attr_node_namespace_of(mut vm, attr)
+    let attr_null_ns = match attr_ns {
+        Option.None => true,
+        Option.Some(n) => n == "",
+    }
+    let is_open = attr_null_ns && dom_ascii_lower_str(dom_attr_node_local_of(mut vm, attr)) == "open"
+    let was_open = is_open && dom_details_open_present(mut vm, el)
     let outcome: Result<u64, raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -239,6 +270,9 @@ priv fn dom_op_remove_attribute_node(mut vm: Vm, el: u64, attr: u64) -> u64 fail
     match outcome {
         Result.Ok(v) => {
             dom_done_mutate(mut vm)?
+            if is_open {
+                dom_details_note_open(mut vm, el, was_open)?
+            }
             v
         }
         Result.Err(e) => {

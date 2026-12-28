@@ -268,7 +268,7 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
-    if iface == "HTMLDialogElement" {
+    if iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" {
         if name == "open" {
             return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "open")))
         }
@@ -721,7 +721,7 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         }
         return false
     }
-    if iface == "HTMLDialogElement" {
+    if iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" {
         if name == "open" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
             dom_html_set_bool(mut vm, id, "open", v)?

@@ -125,6 +125,9 @@ priv fn dom_query_one_id(mut vm: Vm, root: u64, selector: raiton.selectors.Selec
 }
 
 priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    if iface == "__details_toggle" {
+        return dom_details_fire_task(mut vm, args)?
+    }
     if iface == "MutationObserver" {
         return dom_mo_method_call(mut vm, name, this_val, args)?
     }

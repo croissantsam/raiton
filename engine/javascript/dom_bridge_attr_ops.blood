@@ -1,0 +1,76 @@
+namespace raiton.javascript
+
+// DOM bridge: null-namespace attribute set/remove operations (split from
+// dom_bridge.blood to keep the file under the size limit, slice 68).
+// These paths also notify HTMLDetailsElement open changes.
+
+priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () fails { JsError } {
+    let lname = dom_ascii_lower_str(name)
+    let was_open = lname == "open" && dom_details_open_present(mut vm, el)
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.set_attribute(el, name, value)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    match outcome {
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            if lname == "open" {
+                dom_details_note_open(mut vm, el, was_open)?
+            }
+            if lname == "src" || lname == "srcdoc" {
+                match dom_tag_name_of(mut vm, el) {
+                    Option.Some(t) => {
+                        let low = dom_ascii_lower_str(t)
+                        if low == "iframe" || low == "frame" {
+                            if dom_iframe_connected(mut vm, el)? {
+                                dom_frame_load(mut vm, el)?
+                            }
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+        }
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn dom_op_remove_attribute(mut vm: Vm, el: u64, name: str) -> () fails { JsError } {
+    let lname = dom_ascii_lower_str(name)
+    let was_open = lname == "open" && dom_details_open_present(mut vm, el)
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.remove_attribute(el, name)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    match outcome {
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            if lname == "open" {
+                dom_details_note_open(mut vm, el, was_open)?
+            }
+        }
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
