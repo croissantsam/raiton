@@ -13,7 +13,9 @@ CSS Display Box Generation basics.
   paint display lists and (slice 69) `Element.getBoundingClientRect()`
   through the JavaScript DOM bridge.
 - Errors: none — layout is total (invalid/unknown values fall back
-  per documented rules; display:none subtrees generate no boxes).
+  per documented rules; display:none subtrees generate no boxes;
+  display:contents elements generate no own box and their children are
+  flattened into the parent item stream in tree order).
 - Ownership: tree owns boxes/strings; free function of inputs.
 - Lifetimes: document lifetime; recomputed wholesale (no
   incremental invalidation yet).
@@ -22,6 +24,9 @@ CSS Display Box Generation basics.
   cost, see PERFORMANCE.md).
 - Effects: none (pure).
 - Model simplifications (documented deviations):
+  - `display: contents` flattens children into the parent item stream;
+    the contents element itself has no box. The root element still gets
+    a root block box even when it has `display: contents`.
   - Text measurement stub: char width = font-size/2 px, line-height
     normal = 1.25×font-size, absolute-size keyword table per CSS2.1
     suggestions; em/% font-size resolves against parent font size.

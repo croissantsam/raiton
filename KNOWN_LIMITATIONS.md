@@ -953,6 +953,19 @@ Missing, documented simplifications:
   external stylesheets resolve only from local `data:` CSS. Seven CSS
   transition moveBefore tests now time out waiting for transition events
   because CSS transitions/animations are not implemented.
+  M4d slice 70 adds `display: contents` support to layout: contents
+  elements generate no box and their children are flattened into the
+  parent's block/inline item stream in tree order (new `layout_items.blood`,
+  with inline formatting split into `layout_inline.blood` and
+  `layout_contents_tests.blood`); `layout.blood` drops under the 1000-line
+  limit. `moveBefore-display-contents-detach.html` passes and the first test
+  in `moveBefore-parent-slot-changed-detach.html` passes; full `dom/nodes`
+  baseline 3123 PASS, 21 FAIL, 737 TIMEOUT (floor 3123); total tests 433.
+  Limits: root `display: contents` still generates a root block box;
+  shadow-tree slot rendering and `content-visibility` are still absent, so
+  the second test in `moveBefore-parent-slot-changed-detach.html` stays
+  failing; floats/positioning/flex/grid and incremental layout remain out of
+  scope.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

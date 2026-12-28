@@ -9,11 +9,13 @@ horizontal resolution (auto widths/margins, percentages, min/max
 clamps), vertical margin collapsing (§8.3.1 incl. parent/child and
 empty-box self-collapse, root margins excepted), anonymous block
 boxes for inline runs, greedy line breaking over a deterministic
-text-measurement stub, and inline box fragmentation. Floats,
+text-measurement stub, inline box fragmentation, and `display: contents`
+flattening of children into the parent item stream. Floats,
 positioning, tables (treated as blocks), flex/grid, fragmentation,
 and incremental layout are not implemented (documented).
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
-`layout.blood` (hand-computed rects: stacking, collapsing,
-centering, wrapping, display:none, inline fragments) plus seeded
-property test (sane rects + determinism over random documents).
+`layout.blood` and `layout_contents_tests.blood` (hand-computed rects:
+stacking, collapsing, centering, wrapping, display:none, inline
+fragments, display:contents) plus seeded property test (sane rects +
+determinism over random documents).

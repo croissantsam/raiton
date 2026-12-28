@@ -509,7 +509,7 @@ priv fn collapse_margins(a: i64, b: i64) -> i64 {
 
 // ---------- box tree building ----------
 
-priv struct Builder {
+pub struct Builder {
     boxes: Vec<Box>,
 }
 
@@ -517,17 +517,17 @@ priv fn blank_box(kind: BoxKind, element: Option<u64>, tag: str, text: str) -> B
     Box { kind: kind, element: element, tag: tag.clone(), text: text.clone(), rect: Rect { x: 0, y: 0, width: 0, height: 0 }, children: Vec.new<u64>() }
 }
 
-priv fn Builder.new_box(mut b: Builder, kind: BoxKind, element: Option<u64>, tag: str, text: str) -> u64 {
+pub fn Builder.new_box(mut b: Builder, kind: BoxKind, element: Option<u64>, tag: str, text: str) -> u64 {
     let id = b.boxes.len()
     b.boxes.push(blank_box(kind, element, tag, text))
     id
 }
 
-priv fn Builder.set_rect(mut b: Builder, id: u64, rect: Rect) {
+pub fn Builder.set_rect(mut b: Builder, id: u64, rect: Rect) {
     b.boxes[id].rect = rect
 }
 
-priv fn Builder.add_child(mut b: Builder, parent: u64, child: u64) {
+pub fn Builder.add_child(mut b: Builder, parent: u64, child: u64) {
     b.boxes[parent].children.push(child)
 }
 
@@ -539,40 +539,7 @@ priv fn is_block_level(display: str) -> bool {
     display == "block" || display == "list-item" || display == "table" || display == "table-row" || display == "table-row-group" || display == "table-header-group" || display == "table-footer-group" || display == "table-cell" || display == "table-column" || display == "table-column-group" || display == "table-caption" || display == "flow-root"
 }
 
-priv enum Item {
-    Block(u64),
-    InlineRun(Vec<u64>),
-}
-
-priv fn container_items(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> Vec<Item> {
-    let items = Vec.new<Item>()
-    let run = Vec.new<u64>()
-    let kids = doc.children_of(el)
-    let i = 0
-    while i < kids.len() {
-        let child = kids[i]
-        if doc.is_text(child) {
-            run.push(child)
-        } else if doc.is_element(child) {
-            let disp = display_of(styles, child)
-            if disp == "none" {
-            } else if is_block_level(disp) {
-                if !run.is_empty() {
-                    items.push(Item.InlineRun(move run))
-                    run = Vec.new<u64>()
-                }
-                items.push(Item.Block(child))
-            } else {
-                run.push(child)
-            }
-        }
-        i = i + 1
-    }
-    if !run.is_empty() {
-        items.push(Item.InlineRun(move run))
-    }
-    items
-}
+// Item enum and container_items live in layout_items.blood.
 
 priv fn eff_top_margin(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_width: i64, is_root: bool) -> i64 {
     let mt = v_margin_px(styles, doc, el, "margin-top", cb_width)
@@ -631,231 +598,8 @@ priv fn eff_bottom_margin(doc: raiton.dom.Document, styles: raiton.style.Compute
     }
 }
 
-// ---------- inline formatting ----------
-
-priv struct Atom {
-    text: str,
-    path: Vec<u64>,
-    font_px: i64,
-    line_px: i64,
-}
-
-priv struct Piece {
-    text: str,
-    width: i64,
-    x: i64,
-    path: Vec<u64>,
-    owner: Option<u64>,
-    line_px: i64,
-    is_space: bool,
-}
-
-priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, node: u64, mut path: Vec<u64>, container_el: u64, mut atoms: Vec<Atom>) {
-    if doc.is_text(node) {
-        let data = match doc.text_data(node) {
-            Option.Some(t) => t,
-            Option.None => return,
-        }
-        if data.is_empty() {
-            return
-        }
-        let owner_el: u64 = match path.is_empty() {
-            true => container_el,
-            false => path[path.len() - 1],
-        }
-        atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), line_px: line_height_px(doc, styles, owner_el) })
-        return
-    }
-    if doc.is_element(node) {
-        if display_of(styles, node) == "none" {
-            return
-        }
-        path.push(node)
-        let kids = doc.children_of(node)
-        let i = 0
-        while i < kids.len() {
-            collect_atoms(doc, styles, kids[i], mut path, container_el, mut atoms)
-            i = i + 1
-        }
-        let popped: Option<u64> = try path.pop()
-        let _ = popped
-    }
-}
-
-priv fn split_runs(text: str) -> Vec<(bool, str)> {
-    let data = std.bytes.of_str(text)
-    let runs = Vec.new<(bool, str)>()
-    let i: u64 = 0
-    while i < data.len() {
-        let is_space = data[i] == 32 || data[i] == 9 || data[i] == 10
-        let start = i
-        while i < data.len() && ((data[i] == 32 || data[i] == 9 || data[i] == 10) == is_space) {
-            i = i + 1
-        }
-        let slice = data.slice(start, i)
-        let piece_text = match try std.text.from_utf8_slice(slice.view_of()) {
-            Result.Ok(v) => v,
-            Result.Err(_) => "",
-        }
-        runs.push((is_space, piece_text))
-    }
-    runs
-}
-
-priv fn break_lines(atoms: Vec<Atom>, avail: i64) -> Vec<Vec<Piece>> {
-    let lines = Vec.new<Vec<Piece>>()
-    let cur = Vec.new<Piece>()
-    let cur_w: i64 = 0
-    let pending: Option<Piece> = Option.None
-    let ai = 0
-    while ai < atoms.len() {
-        let atom = atoms[ai].clone()
-        let runs = split_runs(atom.text)
-        let owner: Option<u64> = if atom.path.is_empty() {
-            Option.None
-        } else {
-            Option.Some(atom.path[atom.path.len() - 1])
-        }
-        let ri = 0
-        while ri < runs.len() {
-            let (is_space, txt) = runs[ri].clone()
-            if is_space {
-                pending = Option.Some(Piece { text: " ", width: char_width_px(atom.font_px), x: 0, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: true })
-            } else {
-                let w = text_width_px(txt, atom.font_px)
-                let space_w: i64 = match pending.clone() {
-                    Option.Some(p) => {
-                        if cur.is_empty() {
-                            0
-                        } else {
-                            p.width
-                        }
-                    }
-                    Option.None => 0,
-                }
-                if !cur.is_empty() && avail > 0 && cur_w + space_w + w > avail {
-                    lines.push(move cur)
-                    cur = Vec.new<Piece>()
-                    cur_w = 0
-                    pending = Option.None
-                }
-                match pending.clone() {
-                    Option.Some(sp) => {
-                        if !cur.is_empty() {
-                            sp.x = cur_w
-                            cur_w = cur_w + sp.width
-                            cur.push(sp)
-                        }
-                        pending = Option.None
-                    }
-                    Option.None => {}
-                }
-                cur.push(Piece { text: txt, width: w, x: cur_w, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: false })
-                cur_w = cur_w + w
-            }
-            ri = ri + 1
-        }
-        ai = ai + 1
-    }
-    if !cur.is_empty() {
-        lines.push(move cur)
-    }
-    lines
-}
-
-priv fn build_line_level(mut b: Builder, doc: raiton.dom.Document, pieces: Vec<Piece>, depth: u64, line_y: i64, line_h: i64, line_x: i64) -> Vec<u64> {
-    let out = Vec.new<u64>()
-    let i: u64 = 0
-    while i < pieces.len() {
-        let key: Option<u64> = if depth < pieces[i].path.len() {
-            Option.Some(pieces[i].path[depth])
-        } else {
-            Option.None
-        }
-        let j: u64 = i + 1
-        while j < pieces.len() {
-            let k2: Option<u64> = if depth < pieces[j].path.len() {
-                Option.Some(pieces[j].path[depth])
-            } else {
-                Option.None
-            }
-            if k2 == key {
-                j = j + 1
-            } else {
-                break
-            }
-        }
-        match key {
-            Option.None => {
-                let k: u64 = i
-                while k < j {
-                    let piece = pieces[k].clone()
-                    let tag: str = match piece.owner {
-                        Option.Some(owner_el) => doc.tag_name(owner_el) ?? "",
-                        Option.None => "",
-                    }
-                    let tid = b.new_box(BoxKind.Text, piece.owner, tag, piece.text)
-                    b.set_rect(tid, Rect { x: line_x + piece.x, y: line_y, width: piece.width, height: line_h })
-                    out.push(tid)
-                    k = k + 1
-                }
-            }
-            Option.Some(el_id) => {
-                let sub: Vec<Piece> = pieces.slice(i, j)
-                let child_ids = build_line_level(mut b, doc, sub, depth + 1, line_y, line_h, line_x)
-                let first_x: i64 = pieces[i].x
-                let last_piece = pieces[j - 1].clone()
-                let tag2: str = doc.tag_name(el_id) ?? ""
-                let wid = b.new_box(BoxKind.Inline, Option.Some(el_id), tag2, "")
-                b.set_rect(wid, Rect { x: line_x + first_x, y: line_y, width: last_piece.x + last_piece.width - first_x, height: line_h })
-                let ci = 0
-                while ci < child_ids.len() {
-                    b.add_child(wid, child_ids[ci])
-                    ci = ci + 1
-                }
-                out.push(wid)
-            }
-        }
-        i = j
-    }
-    out
-}
-
-priv fn layout_inline_run(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, nodes: Vec<u64>, container_el: u64, x: i64, top_y: i64, width: i64) -> (u64, i64) {
-    let atoms = Vec.new<Atom>()
-    let ni = 0
-    while ni < nodes.len() {
-        collect_atoms(doc, styles, nodes[ni], mut Vec.new<u64>(), container_el, mut atoms)
-        ni = ni + 1
-    }
-    let anon_id = b.new_box(BoxKind.AnonymousBlock, Option.None, "", "")
-    let lines = break_lines(atoms, width)
-    let total_h: i64 = 0
-    let line_y = top_y
-    let li = 0
-    while li < lines.len() {
-        let line = lines[li].clone()
-        let line_h: i64 = 0
-        let pi = 0
-        while pi < line.len() {
-            if line[pi].line_px > line_h {
-                line_h = line[pi].line_px
-            }
-            pi = pi + 1
-        }
-        let frags = build_line_level(mut b, doc, line, 0, line_y, line_h, x)
-        let fi = 0
-        while fi < frags.len() {
-            b.add_child(anon_id, frags[fi])
-            fi = fi + 1
-        }
-        line_y = line_y + line_h
-        total_h = total_h + line_h
-        li = li + 1
-    }
-    b.set_rect(anon_id, Rect { x: x, y: top_y, width: width, height: total_h })
-    (anon_id, total_h)
-}
+// Inline formatting (Atom, Piece, collect_atoms, split_runs, break_lines,
+// build_line_level, layout_inline_run) lives in layout_inline.blood.
 
 // ---------- block layout ----------
 

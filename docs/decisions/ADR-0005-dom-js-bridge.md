@@ -877,6 +877,18 @@ circularly.
     and layout recomputed per call; transitions/animations still absent so
     seven CSS transition moveBefore tests time out.
 
+- M4d slice 70 (layout display: contents): `container_items` moved from
+    `layout.blood` to `layout_items.blood` and flattens `display: contents`
+    elements into their parent's block/inline item stream (no box for the
+    contents element; child order and inline runs preserved). Inline
+    formatting moved to `layout_inline.blood`, and Builder methods became
+    public to those files; `layout.blood` drops below the 1000-line limit.
+    `moveBefore-display-contents-detach.html` and the first test in
+    `moveBefore-parent-slot-changed-detach.html` pass; full `dom/nodes`
+    baseline 3123 PASS/21 FAIL/737 TIMEOUT, floor 3123, total tests 433.
+    Limits: root display:contents still creates a root box; shadow slot
+    layout/content-visibility are not implemented.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types
