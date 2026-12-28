@@ -302,3 +302,8 @@ M4d slice 65 additions (112 interfaces; `dom/nodes` baseline 3106 PASS,
 M4d slice 68 additions (113 interfaces; `dom/nodes` baseline 3110 PASS,
 41 FAIL, 730 TIMEOUT, floor 3110): `HTMLDetailsElement.open` writable boolean
 attribute.
+
+M4d slice 69 additions (114 interfaces; `dom/nodes` baseline 3121 PASS,
+23 FAIL, 737 TIMEOUT, floor 3121): `DOMRect` constructor and readonly
+`x`/`y`/`width`/`height`/`top`/`right`/`bottom`/`left`, plus
+`Element.getBoundingClientRect()`.

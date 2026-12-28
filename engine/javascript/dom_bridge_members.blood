@@ -113,6 +113,9 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
     if iface == "FormData" {
         return dom_formdata_ctor(mut vm, args)?
     }
+    if iface == "DOMRect" {
+        return dom_rect_ctor(mut vm, args)?
+    }
     if iface == "Range" {
         return dom_range_new(mut vm)?
     }
@@ -135,6 +138,9 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     }
     if iface == "FormData" {
         return Value.Undefined
+    }
+    if iface == "DOMRect" {
+        return dom_rect_attr_get(mut vm, name, this_val)?
     }
     if iface == "NodeIterator" {
         return dom_ni_attr_get(mut vm, name, this_val)?

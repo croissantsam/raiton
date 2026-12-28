@@ -43,7 +43,8 @@ and `HTMLStyleElement.sheet` (110 interfaces); slice 46 adds
 `selectionDirection`/`setSelectionRange` (112 interfaces); M4d slice 65 adds
 `HTMLIFrameElement.allow`, `HTMLScriptElement.innerText` and `Document.scripts`
 (112 interfaces); M4d slice 68 adds `HTMLDetailsElement.open` (113
-interfaces); upstream WPT
+interfaces); M4d slice 69 adds `DOMRect` and `Element.getBoundingClientRect()`
+(114 interfaces); upstream WPT
 `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,

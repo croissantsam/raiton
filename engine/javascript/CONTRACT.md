@@ -1849,6 +1849,28 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 69 — Element.getBoundingClientRect and DOMRect (2026-12-28):
+- `DOM_IDL` gains `DOMRect` (constructor with optional double `x`/`y`/`width`/
+  `height` defaulting to 0; readonly `x`/`y`/`width`/`height`/`top`/`right`/
+  `bottom`/`left`) and `Element.getBoundingClientRect()` (114 interfaces).
+- New `dom_bridge_geometry.blood` holds DOMRect construction/attribute getters
+  and `dom_element_bounding_client_rect`: it gathers document stylesheets
+  (inline and local `data:` CSS), computes `screen` styles, runs
+  `raiton.layout.layout_document` at viewport width 800, unions border-box
+  boxes from `LayoutTree.find_by_element`, and returns a zero rect when the
+  element has no boxes (display:none or disconnected). `dom_bridge_members.blood`
+  dispatches known DOMRect construction/attributes and `dom_bridge_methods.blood`
+  dispatches the Element operation.
+- `child-style-preserve.html` and `moveBefore-into-display-none.html` pass;
+  with nine other moveBefore geometry assertions, full `dom/nodes` baseline
+  3121 PASS/23 FAIL/737 TIMEOUT, floor 3121; total tests 429
+  (`dom_bridge_s69_tests.blood`). Seven CSS transition moveBefore tests that
+  previously failed early now time out because transitions/animations are not
+  implemented. Limits: minimal DOMRect only (no `DOMRectReadOnly`, `fromRect`,
+  `toJSON` or `getClientRects`), fixed 800px viewport, no scrolling/transforms,
+  and layout keeps its documented normal-flow subset with a full style/layout
+  recomputation per call.
+
 M4d slice 68 — HTMLDetailsElement open and toggle event (2026-12-28):
 - `DOM_IDL` gains `HTMLDetailsElement` with writable boolean `open` (113
   interfaces); `dom_html_proto_for_name` maps `details` to

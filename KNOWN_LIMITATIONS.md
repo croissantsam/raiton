@@ -499,10 +499,11 @@ Missing, documented simplifications:
   does not validate CSS values or expand shorthands, keeps `!important`
   only through `setProperty(..., 'important')`, and has no `length`,
   `item()` or numeric index properties; `getComputedStyle` requires an
-  Element; layout APIs (`getBoundingClientRect`) and Web Animations
-  (`Element.animate`) remain unimplemented, so `moveBefore-style-roots`
-  passes 3 of 4 tests and `moveBefore-old-parent-removed-recalc` stays
-  blocked on `getBoundingClientRect`.
+  Element; layout geometry is limited to the minimal
+  `Element.getBoundingClientRect()`/`DOMRect` bridge added in slice 69
+  (fixed 800px viewport, normal-flow layout subset, style and layout
+  recomputed per call), and Web Animations (`Element.animate`) remain
+  unimplemented, so `moveBefore-style-roots` passes 3 of 4 tests.
 
   M4d slice 38 adds collection conformance and iteration: `NodeList`
   exposes `keys`/`values`/`entries`/`forEach`/`@@iterator` aliased from
@@ -619,8 +620,8 @@ Missing, documented simplifications:
   on `moveBefore()` and optgroups; option/optgroup `label` reflect content
   attributes. Interfaces remain 109; upstream `dom/nodes` baseline 2954 PASS,
   76 FAIL, 715 TIMEOUT, floor 2954; total tests 358. Limits: optgroup visual
-  rendering equality test still fails because no layout box API
-  (`getBoundingClientRect`) is exposed, Window named collections/frames and
+  rendering equality test now passes through the minimal layout box API
+  (`getBoundingClientRect`) added in slice 69; Window named collections/frames and
   named-access duplicates are not modeled, and select state is kept on node
   wrappers rather than cloned option state.
   M4d slice 44 adds post-connection scripts and frame windows in
@@ -938,6 +939,20 @@ Missing, documented simplifications:
   `open` attributes do not queue a toggle event, and `summary` activation,
   `name` exclusivity, and layout/rendering of details content are not
   implemented.
+  M4d slice 69 adds a minimal geometry bridge: `Element.getBoundingClientRect()`
+  returns a `DOMRect` object (`x`, `y`, `width`, `height`, `top`, `right`,
+  `bottom`, `left`) built by recomputing document styles and layout at a
+  fixed viewport width of 800px; elements with no layout boxes (such as
+  `display:none` subtrees or disconnected elements) return a zero rect.
+  `child-style-preserve.html`, `moveBefore-into-display-none.html` and nine
+  other moveBefore geometry assertions pass; full `dom/nodes` baseline 3121
+  PASS, 23 FAIL, 737 TIMEOUT (floor 3121); total tests 429. Limits: no
+  `DOMRectReadOnly`, `fromRect`, `toJSON` or `getClientRects`; layout keeps
+  its documented normal-flow subset (no positioning/float/flex/grid,
+  transforms or scrolling); style and layout are recomputed per call, and
+  external stylesheets resolve only from local `data:` CSS. Seven CSS
+  transition moveBefore tests now time out waiting for transition events
+  because CSS transitions/animations are not implemented.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

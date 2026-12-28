@@ -195,6 +195,9 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
             return dom_raf_method(mut vm, name, args)?
         }
     }
+    if iface == "Element" && name == "getBoundingClientRect" {
+        return dom_element_bounding_client_rect(mut vm, this_val)?
+    }
     match dom_table_method_call(mut vm, iface, name, this_val, args)? {
         Option.Some(v) => return v,
         Option.None => {}

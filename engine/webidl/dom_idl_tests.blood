@@ -4,17 +4,18 @@ namespace raiton.webidl
 
 test "dom idl subset generates binding table" {
     let t = generate(DOM_IDL)?
-    assert t.interface_count() == 113
+    assert t.interface_count() == 114
     assert t.callback_count() == 2
     assert t.dictionary_count() == 16
     let names = t.interface_names()
     assert names[0] == "Event"
-    assert names.len() == 113
+    assert names.len() == 114
     assert names.contains("MouseEvent")
     assert names.contains("CustomEvent")
     assert names.contains("DOMParser")
     assert names.contains("HTMLSpanElement")
     assert names.contains("HTMLDocument")
+    assert names.contains("DOMRect")
     let node = t.interface("Node") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "Node" }
     assert node.interface_name() == "Node"
     assert node.parent_name() == Option.Some("EventTarget")

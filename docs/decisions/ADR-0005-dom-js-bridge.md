@@ -861,6 +861,22 @@ circularly.
     `Event` without `oldState`/`newState`, no toggle for parser-created
     attributes, and no summary activation, `name` exclusivity or rendering.
 
+- M4d slice 69 (Element.getBoundingClientRect and DOMRect): `DOM_IDL` gains
+    `DOMRect` (constructor defaults 0; readonly x/y/width/height/top/right/
+    bottom/left) and `Element.getBoundingClientRect()` (114 interfaces). New
+    `dom_bridge_geometry.blood` collects document stylesheets (inline and
+    local `data:` CSS), computes `screen` styles, runs
+    `raiton.layout.layout_document` at viewport width 800, unions
+    `find_by_element` border-box rects, and returns a zero rect when no boxes
+    exist (display:none or disconnected). `dom_bridge_members.blood` and
+    `dom_bridge_methods.blood` dispatch the DOMRect and Element binding.
+    `child-style-preserve.html` and `moveBefore-into-display-none.html` pass;
+    full `dom/nodes` baseline 3121 PASS/23 FAIL/737 TIMEOUT, floor 3121, total
+    tests 429. Limits: minimal DOMRect without DOMRectReadOnly/fromRect/toJSON
+    or getClientRects, fixed 800px viewport, layout normal-flow subset, style
+    and layout recomputed per call; transitions/animations still absent so
+    seven CSS transition moveBefore tests time out.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

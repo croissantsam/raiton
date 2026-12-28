@@ -9,7 +9,9 @@ CSS Display Box Generation basics.
   viewport width (i64 px). Layout is integer-px throughout.
 - Outputs: `LayoutTree` box arena; rects are border-boxes.
   `find_by_element` returns block/inline/text-fragment boxes for an
-  element (text fragments carry their innermost element id).
+  element (text fragments carry their innermost element id). Consumers:
+  paint display lists and (slice 69) `Element.getBoundingClientRect()`
+  through the JavaScript DOM bridge.
 - Errors: none — layout is total (invalid/unknown values fall back
   per documented rules; display:none subtrees generate no boxes).
 - Ownership: tree owns boxes/strings; free function of inputs.
