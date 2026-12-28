@@ -10,9 +10,10 @@ test "dom bridge namespaced attributes do not affect null-namespace behavior" {
 }
 
 test "dom bridge arrow block bodies hoist function declarations" {
-    let js = "let r = (() => { return helper(3); function helper(x) { return x + 1; } })(); let s = (() => { let out = []; for (let i = 0; i < 2; i++) { out.push(inner(i)); } function inner(v) { return v * 2; } return out.join(','); })(); let a = (async () => { return hof(2); async function hof(v) { return v + 5; } })(); let seen = 0; let b = async () => { seen = await a; }; b(); return [r, s, seen].join('|');"
-    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
-    assert r == "4|0,2|7"
+    let js = "let r = (() => { return helper(3); function helper(x) { return x + 1; } })(); let s = (() => { let out = []; for (let i = 0; i < 2; i++) { out.push(inner(i)); } function inner(v) { return v * 2; } return out.join(','); })(); let a = (async () => { return hof(2); async function hof(v) { return v + 5; } })(); let seen = 0; let b = async () => { seen = await a; }; b(); setTimeout(function() { __result = [r, s, seen].join('|'); }, 0); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let _ = vm.advance_time(10)?
+    assert vm.string_value(vm.global_get("__result")?)? == "4|0,2|7"
 }
 
 test "dom bridge async callback invoked via call returns Promise on suspend" {

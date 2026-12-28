@@ -10,9 +10,10 @@ test "dom bridge async arrow returns Promise and await unwraps" {
 }
 
 test "dom bridge async arrow chains await on fulfilled promises" {
-    let js = "let out = []; let f = async (x) => { let y = await x; return y * 2; }; let g = async () => { let r = await f(5); out.push(r); }; g(); let p = new Promise(function(resolve) { resolve(7); }); let h = async () => { let z = await p; out.push(z); }; h(); let u = async () => { out.push(await 9); out.push(await (async (a) => a + 1)(2)); }; u(); out.push(typeof h); let bad = async () => { throw 'bad'; }; try { await bad(); } catch (e) { out.push(e); } return out.join('|');"
-    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
-    assert r == "10|7|9|3|function|bad"
+    let js = "let out = []; let f = async (x) => { let y = await x; return y * 2; }; let g = async () => { let r = await f(5); out.push(r); }; g(); let p = new Promise(function(resolve) { resolve(7); }); let h = async () => { let z = await p; out.push(z); }; h(); let u = async () => { out.push(await 9); out.push(await (async (a) => a + 1)(2)); }; u(); out.push(typeof h); let bad = async () => { throw 'bad'; }; (async () => { try { await bad(); } catch (e) { out.push(e); } })(); setTimeout(function() { __result = out.join('|'); }, 0);"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let _ = vm.advance_time(10)?
+    assert vm.string_value(vm.global_get("__result")?)? == "9|function|10|7|3|bad"
 }
 
 test "dom bridge srcdoc iframe loads document and fires load" {

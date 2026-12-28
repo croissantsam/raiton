@@ -140,7 +140,10 @@ priv fn dom_set_inner_html(mut vm: Vm, target: u64, html: str) -> () fails { JsE
         }
     }
     match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            dom_lifecycle_after_remove(mut vm, effective_target)?
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }

@@ -1,0 +1,30 @@
+namespace raiton.javascript
+
+// M4d slice 65 inline tests: window.frames root collection and refresh,
+// allow="unload" gating, Document.scripts / script.innerText, and awaited
+// fulfilled promises resuming after pending mutation-observer microtasks.
+
+test "dom bridge window frames collection and refresh" {
+    let js = "let out = []; out.push(window.frames.length); let f1 = document.createElement('iframe'); f1.srcdoc = 'a'; document.body.appendChild(f1); let f2 = document.createElement('iframe'); f2.srcdoc = 'b'; document.body.appendChild(f2); out.push(window.frames.length); out.push(window.frames[0] === f1.contentWindow); out.push(window.frames[1] === f2.contentWindow); out.push(f1.contentWindow.frames === f1.contentWindow); out.push(f2.contentWindow.length); document.body.removeChild(f1); out.push(window.frames.length); out.push(window.frames[0] === f2.contentWindow); document.body.innerHTML = ''; out.push(window.frames.length); out.push(window.frames[0] === undefined); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "0|2|true|true|true|0|1|true|0|true"
+}
+
+test "dom bridge iframe unload requires allow token" {
+    let js = "let log = []; let f = document.createElement('iframe'); f.srcdoc = 'x'; document.body.appendChild(f); f.contentWindow.addEventListener('unload', function() { log.push('bad'); }); document.body.removeChild(f); log.push(String(log.length)); let g = document.createElement('iframe'); g.srcdoc = 'x'; g.allow = 'unload'; document.body.appendChild(g); log.push(g.allow); g.contentWindow.addEventListener('unload', function() { log.push('ok'); }); document.body.removeChild(g); return log.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "0|unload|ok"
+}
+
+test "dom bridge document scripts and script innerText" {
+    let js = "let out = []; let d = document.createElement('div'); let s = document.createElement('script'); s.text = 'var ignored = 1;'; d.appendChild(s); document.body.appendChild(d); out.push(document.scripts.length); out.push(document.scripts[0] === s); s.innerText = 'var q = 2;'; out.push(s.text); out.push(s.innerText); out.push(s.textContent); let d2 = document.createElement('div'); d2.innerHTML = '<script>window.__a = 1</script><script>window.__a = 2</script>'; document.body.appendChild(d2); out.push(document.scripts.length); out.push(document.scripts[1] === d2.children[0]); out.push(document.scripts[2] === d2.children[1]); out.push(window.__a); document.body.removeChild(d2); out.push(document.scripts.length); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "1|true|var q = 2;|var q = 2;|var q = 2;|3|true|true|2|1"
+}
+
+test "dom bridge await fulfilled promise yields to mutation observers" {
+    let js = "var log = []; let d = document.createElement('div'); document.body.appendChild(d); let mo = new MutationObserver(function() { log.push('mo'); }); mo.observe(d, { childList: true }); let p = Promise.resolve(); (async function() { d.appendChild(document.createElement('span')); await p; log.push('after'); __result = log.join('|'); })(); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let _ = vm.advance_time(10)?
+    assert vm.string_value(vm.global_get("__result")?)? == "mo|after"
+}

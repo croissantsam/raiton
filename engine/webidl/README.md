@@ -40,7 +40,9 @@ and `HTMLStyleElement.sheet` (110 interfaces); slice 46 adds
 `NodeFilter` constants and `NodeIterator` with `Document.createNodeIterator`
 (112 interfaces). M4d slice 61 adds `HTMLElement.inert` and
 `HTMLInputElement` `value`/`selectionStart`/`selectionEnd`/
-`selectionDirection`/`setSelectionRange` (112 interfaces); upstream WPT
+`selectionDirection`/`setSelectionRange` (112 interfaces); M4d slice 65 adds
+`HTMLIFrameElement.allow`, `HTMLScriptElement.innerText` and `Document.scripts`
+(112 interfaces); upstream WPT
 `webidl/` + `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,

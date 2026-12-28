@@ -1849,6 +1849,35 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 65 — insertion/removing-steps WPT fixes (2026-12-28):
+- `dom_bridge.blood` initializes the top-level `window.frames` collection
+  object (`__raiton_frames`, `frames.length = 0`); `dom_bridge_lifecycle.blood`
+  refreshes that object and `window.length` from connected frame/iframe
+  wrappers, while child windows keep their own `frames = self` and indexed
+  list. `dom_bridge_inner_html.blood` refreshes frame windows after
+  innerHTML removal. `dom_bridge_unload.blood` gates synchronous unload
+  dispatch on `HTMLIFrameElement` `allow` tokens containing `unload`.
+- `DOM_IDL` adds `HTMLIFrameElement.allow`, `HTMLScriptElement.innerText`
+  and `Document.scripts`; `dom_bridge_html.blood` reflects `allow` and
+  `innerText`, and `dom_bridge_members.blood` returns a live tag collection
+  for `Document.scripts`.
+- Await lowering moved from oversized `vm.blood` to new `vm_await.blood`.
+  Awaited Promise values that are already settled now suspend via
+  `vm_await_suspend` and resume as a microtask, so pending mutation-observer
+  notifications run before the continuation; `vm_async.blood` pads the VM
+  stack to the saved frame base before resuming when the caller stack has
+  shrunk. Existing async inline tests in `dom_bridge_s55_tests.blood`,
+  `dom_bridge_s56_tests.blood` and `dom_bridge_s58_tests.blood` now read
+  their results after a virtual timer so ordering matches the asynchronous
+  await semantics.
+- Targeted `insertion-removing-steps-iframe.window.js` 4/4 and
+  `insertion-removing-steps-script.window.js` 1/1 PASS; full `dom/nodes`
+  baseline 3106 PASS/45 FAIL/730 TIMEOUT, floor 3106; total tests 424
+  (`dom_bridge_s65_tests.blood`). Limits: innerHTML-inserted frames do not
+  populate `window.frames`; await on non-Promise values stays synchronous;
+  link/meta insertion tests remain blocked by local harness `EventWatcher`
+  and missing `fetch`.
+
 M4d slice 64 — Window EventTarget and iframe unload (2026-12-28):
 - `dom_bridge_unload.blood` adds `addEventListener`/`removeEventListener`/
   `dispatchEvent` for the top-level `window`/`self` global and child

@@ -294,3 +294,7 @@ M4d slice 61 additions (112 interfaces; `dom/nodes` baseline 3066 PASS,
 floor 3066): `HTMLElement.inert` and `HTMLInputElement` `value`,
 `selectionStart`, `selectionEnd`, `selectionDirection` and
 `setSelectionRange`.
+
+M4d slice 65 additions (112 interfaces; `dom/nodes` baseline 3106 PASS,
+45 FAIL, 730 TIMEOUT, floor 3106): `HTMLIFrameElement.allow`,
+`HTMLScriptElement.innerText` and `Document.scripts`.

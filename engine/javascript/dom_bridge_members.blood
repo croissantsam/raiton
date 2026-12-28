@@ -543,6 +543,10 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         }
         return dom_live_collection(mut vm, this_val, id, "children", "")?
     }
+    if name == "scripts" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        return dom_live_collection(mut vm, this_val, id, "tag", "script")?
+    }
     if name == "firstElementChild" || name == "lastElementChild" || name == "childElementCount" {
         if kind != "element" && kind != "document" && kind != "documentfragment" {
             let ex = dom_type_error(mut vm, "Illegal invocation.")?

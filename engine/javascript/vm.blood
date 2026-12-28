@@ -8756,18 +8756,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         }
         Instr.Await => {
             let v = vm_pop(mut vm)
-            if vm_is_promise(mut vm, v)? {
-                let st = vm_promise_state(mut vm, v)?
-                if st == 1 {
-                    vm.stack.push(vm_promise_value(mut vm, v)?)
-                } else if st == 2 {
-                    fail .Thrown { value: vm_promise_value(mut vm, v)? }
-                } else {
-                    vm_await_suspend(mut vm, v)?
-                }
-            } else {
-                vm.stack.push(v)
-            }
+            vm_await_step(mut vm, v)?
         }
         Instr.PromiseResolve => {
             let v = vm_pop(mut vm)

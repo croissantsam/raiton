@@ -889,6 +889,25 @@ Missing, documented simplifications:
   handlers are not implemented, Window dispatch calls listeners on the
   window target only, and `replaceChild`/`moveBefore` removal paths do
   not dispatch unload.
+  M4d slice 65 adds insertion/removing-steps WPT fixes: the top-level
+  `window.frames` is a frame collection object with `length` and indexed
+  frame windows refreshed on frame connection/removal and innerHTML
+  removal; `HTMLIFrameElement.allow` reflects its content attribute and
+  synchronous unload dispatch now requires an `allow` token containing
+  `unload`; `Document.scripts` is a live collection; `HTMLScriptElement.innerText`
+  reads and writes script text; and settled-Promise `await` suspends and
+  resumes at the microtask checkpoint (new `vm_await.blood`; `vm_async.blood`
+  pads the stack to the saved frame base) so following MutationObserver
+  callbacks keep spec order. Targeted `insertion-removing-steps-iframe.window.js`
+  passes 4/4 and `insertion-removing-steps-script.window.js` passes 1/1;
+  full `dom/nodes` baseline 3106 PASS, 45 FAIL, 730 TIMEOUT (floor 3106);
+  total tests 424. Limits: frames created by innerHTML insertion are not
+  added to `window.frames` (only removal refreshes the collection);
+  `await` on non-Promise values still continues synchronously; `allow`
+  token parsing is a simple ASCII token scan; `Node-appendChild-script-and-style.html`
+  link tests remain blocked by the local harness lacking `EventWatcher`
+  and `Node-append-meta-referrer-and-script-from-fragment.html` remains
+  blocked by missing `fetch` (not counted as fixed).
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

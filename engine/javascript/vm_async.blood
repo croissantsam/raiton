@@ -116,6 +116,12 @@ priv fn vm_resume_async(mut vm: Vm, cid: u64, settled: Value, rejected: bool) ->
     let cont_stack = vm.async_waits[cid].stack.clone()
     let cont_handlers = vm.async_waits[cid].handlers.clone()
     let base = vm.frames.len()
+    if vm.stack.len() < cont_base {
+        vm.stack.reserve(cont_base - vm.stack.len())
+        while vm.stack.len() < cont_base {
+            vm.stack.push(Value.Undefined)
+        }
+    }
     let new_base = vm.stack.len()
     let offset = new_base - cont_base
     let mut_handlers = Vec.new<VmHandler>()

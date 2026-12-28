@@ -644,6 +644,7 @@ interface HTMLHtmlElement : HTMLElement {};
 interface HTMLIFrameElement : HTMLElement {
   attribute DOMString src;
   attribute DOMString srcdoc;
+  attribute DOMString allow;
   readonly attribute Document? contentDocument;
   readonly attribute any contentWindow;
 };
@@ -694,6 +695,7 @@ interface HTMLProgressElement : HTMLElement {};
 interface HTMLQuoteElement : HTMLElement {};
 interface HTMLScriptElement : HTMLElement {
   attribute DOMString text;
+  attribute DOMString innerText;
   attribute DOMString type;
 };
 interface HTMLSelectElement : HTMLElement {
@@ -757,6 +759,7 @@ interface Document : Node {
   readonly attribute DOMImplementation implementation;
   readonly attribute any defaultView;
   readonly attribute HTMLCollection children;
+  readonly attribute HTMLCollection scripts;
   readonly attribute Element? firstElementChild;
   readonly attribute Element? lastElementChild;
   readonly attribute unsigned long childElementCount;

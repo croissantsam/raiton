@@ -809,6 +809,23 @@ circularly.
     Targeted mutated-in-unload WPT files pass 9/9; full `dom/nodes`
     baseline 3098 PASS/52 FAIL/731 TIMEOUT, floor 3098, total tests 420.
 
+- M4d slice 65 (insertion/removing-steps fixes): top-level
+    `window.frames` is a separate frame collection object with `length` and
+    indexed frame windows refreshed on frame connect, bridge removal and
+    innerHTML removal; child windows keep `frames = self`. `HTMLIFrameElement.allow`
+    is reflected and synchronous unload dispatch requires an `allow` token
+    containing `unload`. `Document.scripts` is a live tag collection and
+    `HTMLScriptElement.innerText` reflects script text. Awaited settled
+    Promises now suspend and resume at the microtask checkpoint through
+    `vm_await.blood` (moved out of oversized `vm.blood`) with stack-base
+    padding in `vm_async.blood`; this keeps MutationObserver callbacks in
+    spec order. Targeted `insertion-removing-steps-iframe.window.js` 4/4 and
+    `insertion-removing-steps-script.window.js` 1/1 PASS; full `dom/nodes`
+    baseline 3106 PASS/45 FAIL/730 TIMEOUT, floor 3106, total tests 424.
+    Limits: innerHTML-inserted frames do not enter `window.frames`, await on
+    non-Promise values remains synchronous, and link/meta insertion tests
+    stay blocked by local harness `EventWatcher`/`fetch` gaps.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

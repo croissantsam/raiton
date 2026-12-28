@@ -69,6 +69,39 @@ priv fn dom_is_frame_tag(tag: str) -> bool {
     tag == "iframe" || tag == "frame" || tag == "IFRAME" || tag == "FRAME"
 }
 
+// HTML unload events are allowed by permissions policy; the WPT fixtures
+// opt in with the `allow="unload"` attribute. Frames without it do not get
+// a synchronous unload dispatch during removal.
+priv fn dom_frame_unload_allowed(mut vm: Vm, id: u64) -> bool {
+    let raw = match dom_get_attribute_null_ns_of(mut vm, id, "allow") {
+        Option.Some(v) => dom_ascii_lower_str(v),
+        Option.None => return false,
+    }
+    let bytes = std.bytes.of_str(raw)
+    let i: u64 = 0
+    let start: u64 = 0
+    while i <= bytes.len() {
+        let sep = i == bytes.len() || bytes[i] == 32 || bytes[i] == 9 || bytes[i] == 10 || bytes[i] == 13 || bytes[i] == 12
+        if sep {
+            if i > start && i - start == 6 {
+                let tok = std.bytes.Bytes.new()
+                let j = start
+                while j < i {
+                    tok.push_byte(bytes[j])
+                    j = j + 1
+                }
+                match try tok.to_str() {
+                    Result.Ok(t) => if t == "unload" { return true },
+                    Result.Err(_) => {}
+                }
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    false
+}
+
 priv fn dom_subtree_connected_frames(mut vm: Vm, root: u64) -> Vec<u64> fails { JsError } {
     let out = Vec.new<u64>()
     if dom_node_kind_of(mut vm, root) != "element" {
@@ -79,7 +112,7 @@ priv fn dom_subtree_connected_frames(mut vm: Vm, root: u64) -> Vec<u64> fails { 
             if dom_node_kind_of(mut vm, id) == "element" {
                 match dom_tag_name_of(mut vm, id) {
                     Option.Some(tag) => {
-                        if dom_is_frame_tag(tag) && dom_iframe_connected(mut vm, id)? {
+                        if dom_is_frame_tag(tag) && dom_iframe_connected(mut vm, id)? && dom_frame_unload_allowed(mut vm, id) {
                             out.push(id)
                         }
                     }
@@ -97,7 +130,7 @@ priv fn dom_subtree_connected_frames(mut vm: Vm, root: u64) -> Vec<u64> fails { 
         if dom_node_kind_of(mut vm, id) == "element" {
             match dom_tag_name_of(mut vm, id) {
                 Option.Some(tag2) => {
-                    if dom_is_frame_tag(tag2) && dom_iframe_connected(mut vm, id)? {
+                    if dom_is_frame_tag(tag2) && dom_iframe_connected(mut vm, id)? && dom_frame_unload_allowed(mut vm, id) {
                         out.push(id)
                     }
                 }

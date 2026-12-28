@@ -360,7 +360,7 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         if name == "contentWindow" {
             return Option.Some(dom_frame_content_window(mut vm, this_val, id)?)
         }
-        if name == "src" || name == "srcdoc" {
+        if name == "src" || name == "srcdoc" || name == "allow" {
             let s = dom_html_attr_string(mut vm, id, name)
             return Option.Some(vm.rt.alloc_string(s)?)
         }
@@ -379,6 +379,10 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         if name == "type" {
             let s = dom_html_attr_string(mut vm, id, "type")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        if name == "innerText" {
+            let s = dom_text_content_of(mut vm, id)
             return Option.Some(vm.rt.alloc_string(s)?)
         }
         return Option.None
@@ -770,7 +774,7 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         return false
     }
     if iface == "HTMLIFrameElement" {
-        if name == "src" || name == "srcdoc" {
+        if name == "src" || name == "srcdoc" || name == "allow" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, name, s)?
             return true
@@ -783,7 +787,7 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
             dom_html_set_attr(mut vm, id, "type", s)?
             return true
         }
-        if name == "text" {
+        if name == "text" || name == "innerText" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_clear_children(mut vm, id)?
             if s.len() > 0 {
