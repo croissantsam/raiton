@@ -445,12 +445,15 @@ priv fn dom_to_unsigned_long(mut vm: Vm, v: Value) -> u64 fails { JsError } {
 
 // ---------- constructors ----------
 
-priv fn dom_text_like_ctor(mut vm: Vm, args: Vec<Value>, is_comment: bool) -> Value fails { JsError } {
+priv fn dom_text_like_ctor(mut vm: Vm, args: Vec<Value>, is_comment: bool, owner_doc: Option<u64>) -> Value fails { JsError } {
     let data = match dom_arg(args, 0) {
         Value.Undefined => "",
         v => dom_to_string(mut vm, v)?,
     }
-    let doc = dom_root_id(mut vm)
+    let doc = match owner_doc {
+        Option.Some(d) => d,
+        Option.None => dom_root_id(mut vm),
+    }
     let id = if is_comment {
         dom_op_create_comment_for(mut vm, doc, data)?
     } else {
@@ -459,8 +462,11 @@ priv fn dom_text_like_ctor(mut vm: Vm, args: Vec<Value>, is_comment: bool) -> Va
     dom_wrap_node(mut vm, id)?
 }
 
-priv fn dom_fragment_ctor(mut vm: Vm) -> Value fails { JsError } {
-    let doc = dom_root_id(mut vm)
+priv fn dom_fragment_ctor(mut vm: Vm, owner_doc: Option<u64>) -> Value fails { JsError } {
+    let doc = match owner_doc {
+        Option.Some(d) => d,
+        Option.None => dom_root_id(mut vm),
+    }
     let id = dom_op_create_fragment_for(mut vm, doc)?
     dom_wrap_node(mut vm, id)?
 }

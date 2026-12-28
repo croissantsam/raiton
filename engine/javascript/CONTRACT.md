@@ -1849,6 +1849,23 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 67 — per-window node constructors (2026-12-28):
+- New `dom_bridge_realm.blood`: when `dom_make_window_obj` creates a child
+  iframe or popup window, it defines own `Text`, `Comment` and
+  `DocumentFragment` constructors on that window. Each constructor uses a
+  private `vm.dom_members` entry named `__realm_doc:<document-id>` and keeps
+  the global constructor's `length` and `prototype`; `vm_dom_native_call`
+  decodes the document id and `dom_ctor_call`/`dom_text_like_ctor`/
+  `dom_fragment_ctor` create the node in that document. Top-level
+  constructors still use the root document.
+- `Comment-constructor.html` and `Text-constructor.html` pass 16/16 each
+  (cross-realm iframe tests now set `ownerDocument` to
+  `iframe.contentDocument`); `DocumentFragment-constructor.html` passes 2/2;
+  full `dom/nodes` baseline 3109 PASS/42 FAIL/730 TIMEOUT, floor 3109; total
+  tests 427 (`dom_bridge_s67_tests.blood`). Limits: other constructors stay
+  shared through the global prototype chain and child windows do not create
+  separate DOM prototypes.
+
 M4d slice 66 — function `arguments` and generic array-like slice/join (2026-12-28):
 - New `vm_function_frame.blood` holds `vm_push_function_frame` (moved out of
   oversized `vm.blood`) and creates a snapshot array-like `arguments` binding

@@ -919,6 +919,15 @@ Missing, documented simplifications:
   `MutationObserver-document.html` still fails 3 parser-timing tests because
   the engine does not execute inline scripts while the HTML parser builds
   the document and the local runner parses the full document before scripts.
+  M4d slice 67 adds per-window `Text`/`Comment`/`DocumentFragment`
+  constructors for child iframe and popup windows so they use the child
+  document as owner document (`dom_bridge_realm.blood`, wired from
+  `dom_make_window_obj`). `Comment-constructor.html` and
+  `Text-constructor.html` pass 16/16 each,
+  `DocumentFragment-constructor.html` passes 2/2; full `dom/nodes` baseline
+  3109 PASS, 42 FAIL, 730 TIMEOUT (floor 3109); total tests 427. Limits:
+  other constructors stay shared through the top-level global prototype and
+  child windows do not create separate DOM prototypes.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

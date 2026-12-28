@@ -1,0 +1,40 @@
+namespace raiton.javascript
+
+// DOM bridge: per-window node constructors (M4d slice 67).
+// A child window needs its own Text/Comment/DocumentFragment constructors
+// so `new iframe.contentWindow.Comment()` uses the child document as the
+// owner document. The constructor gets a private member id whose name
+// carries the target document id; vm_dom_native_call decodes it.
+
+priv fn dom_realm_doc_from_name(name: str) -> Option<u64> {
+    if name.starts_with("__realm_doc:") {
+        let raw = name[12..name.len()].clone()
+        let parsed: Option<u64> = try std.num.parse_u64(raw)
+        return parsed
+    }
+    Option.None
+}
+
+priv fn dom_define_realm_constructors(mut vm: Vm, win: Value, doc_id: u64) -> () fails { JsError } {
+    let names = Vec.new<str>()
+    names.push("Text")
+    names.push("Comment")
+    names.push("DocumentFragment")
+    let i: u64 = 0
+    while i < names.len() {
+        let iface = names[i].clone()
+        if vm.rt.has_own_property(vm.global, iface)? {
+            let base_ctor = vm.rt.get_property(vm.global, iface)?
+            let proto = vm.rt.get_property(base_ctor, "prototype")?
+            let lenv = vm.rt.get_property(base_ctor, "length")?
+            let tag = "__realm_doc:${doc_id}"
+            let idx = dom_add_member(mut vm, iface, tag)
+            let ctor = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_CTOR))?
+            vm_define_hidden_prop(mut vm, ctor, "length", lenv)?
+            vm_define_hidden_prop(mut vm, ctor, "prototype", proto)?
+            vm_define_hidden_prop(mut vm, win, iface, ctor)?
+        }
+        i = i + 1
+    }
+    ()
+}

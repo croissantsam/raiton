@@ -838,6 +838,17 @@ circularly.
     `MutationObserver-document.html` parser-mutation tests stay FAIL because
     inline scripts do not run during HTML parsing in the engine/local runner.
 
+- M4d slice 67 (per-window node constructors): `dom_bridge_realm.blood`
+    gives child iframe and popup windows own `Text`, `Comment` and
+    `DocumentFragment` constructors backed by a private member name
+    carrying the child document id. `vm_dom_native_call` decodes the id and
+    node construction uses that document as owner document while keeping
+    global prototypes. `Comment-constructor.html` and `Text-constructor.html`
+    pass 16/16 each, `DocumentFragment-constructor.html` 2/2; full
+    `dom/nodes` baseline 3109 PASS/42 FAIL/730 TIMEOUT, floor 3109, total
+    tests 427. Limits: other constructors stay shared through the global
+    prototype chain and child windows do not create separate DOM prototypes.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

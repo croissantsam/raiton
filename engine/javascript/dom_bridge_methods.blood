@@ -782,7 +782,8 @@ priv fn vm_dom_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value
     let iface = vm.dom_members[idx].0.clone()
     let mname = vm.dom_members[idx].1.clone()
     if kind == DOM_KIND_CTOR {
-        return dom_ctor_call(mut vm, iface, args, construct_obj)?
+        let owner_doc = dom_realm_doc_from_name(mname)
+        return dom_ctor_call(mut vm, iface, args, construct_obj, owner_doc)?
     }
     if kind == DOM_KIND_GET {
         return dom_attr_get(mut vm, iface, mname, this_val)?

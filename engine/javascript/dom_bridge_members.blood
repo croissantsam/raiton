@@ -68,7 +68,7 @@ priv fn dom_exception_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErro
     dom_make_exception(mut vm, name, msg)?
 }
 
-priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: Option<Value>, owner_doc: Option<u64>) -> Value fails { JsError } {
     match construct_obj {
         Option.Some(_) => {}
         Option.None => {
@@ -95,13 +95,13 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
         return dom_mo_ctor(mut vm, args)?
     }
     if iface == "Text" {
-        return dom_text_like_ctor(mut vm, args, false)?
+        return dom_text_like_ctor(mut vm, args, false, owner_doc)?
     }
     if iface == "Comment" {
-        return dom_text_like_ctor(mut vm, args, true)?
+        return dom_text_like_ctor(mut vm, args, true, owner_doc)?
     }
     if iface == "DocumentFragment" {
-        return dom_fragment_ctor(mut vm)?
+        return dom_fragment_ctor(mut vm, owner_doc)?
     }
     if iface == "Document" {
         let id = dom_op_create_document(mut vm)?
