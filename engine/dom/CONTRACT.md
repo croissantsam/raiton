@@ -334,3 +334,11 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   bridge; clone and isEqualNode already preserve and compare the IDs. Known
   gap: no force-quirks/compatMode tracking; malformed DOCTYPE error recovery
   is simplified.
+
+- Top-layer open state (slice 72, `top_layer.blood`):
+  `Document.set_modal_dialog(d, el, on)` / `Document.is_modal_dialog(d, el)`
+  and `Document.set_popover_open(d, el, on)` /
+  `Document.is_popover_open(d, el)` store open state by node id in the
+  Document arena for bridge methods and `:modal`/`:popover-open` matching.
+  State survives `moveBefore`; it is not copied by clone and is not cleared
+  on removal from the tree.

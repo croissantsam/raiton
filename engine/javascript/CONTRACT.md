@@ -1849,6 +1849,26 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 72 — dialog modal and popover open state (2026-12-28):
+- `DOM_IDL` gains `HTMLDialogElement.showModal()` and `HTMLElement`
+  `showPopover()`, `hidePopover()`, `togglePopover(optional boolean force)`
+  (114 interfaces; operation additions only).
+- New `engine/dom/top_layer.blood` stores modal-dialog and open-popover node
+  ids in `Document` (`set_modal_dialog`/`is_modal_dialog`,
+  `set_popover_open`/`is_popover_open`). New `dom_bridge_popover.blood`
+  dispatches popover methods; `dom_bridge_dialog.blood` handles `showModal`
+  and clears the modal mark on `show`/`close`; `dom_bridge_methods.blood`
+  routes the new operations. State is keyed by node id, so `moveBefore`
+  preserves it. `engine/selectors/pseudo_state.blood` (split from
+  `match.blood` to keep it under 1000 lines) matches `:modal` for marked
+  dialogs, `:popover-open` for open popovers, `:open`, and `:defined`.
+- `modal-dialog.html` and `popover-preserve.html` pass; full `dom/nodes`
+  baseline 3126 PASS/18 FAIL/737 TIMEOUT, floor 3126; total tests 438
+  (`dom_bridge_s72_tests.blood`). Limits: no top-layer ordering, backdrop,
+  focus trapping, inert siblings or light-dismiss behavior; state is not
+  copied by clone or cleared on tree removal; `showPopover()` does not
+  validate the `popover` attribute.
+
 M4d slice 69 — Element.getBoundingClientRect and DOMRect (2026-12-28):
 - `DOM_IDL` gains `DOMRect` (constructor with optional double `x`/`y`/`width`/
   `height` defaulting to 0; readonly `x`/`y`/`width`/`height`/`top`/`right`/

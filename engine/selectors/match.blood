@@ -562,11 +562,9 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
     if name == "read-write" {
         return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "readonly").is_none()
     }
-    if name == "open" {
-        return d.get_attribute_null_ns(el, "open").is_some()
-    }
-    if name == "defined" {
-        return true
+    match match_state_pseudo(d, el, name) {
+        Option.Some(v) => return v,
+        Option.None => {}
     }
     false
 }

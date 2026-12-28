@@ -12,7 +12,11 @@ pseudo-classes `:not`/`:is`/`:where`/`:has`, `:lang`/`:dir`,
 parse as valid but match false (no browsing context yet). Scoped query
 Slice 48 adds `focus_within.blood`: `:focus-within` matches the focused
 element and its flat-tree ancestors (following assigned slots and shadow
-hosts, stopping at unassigned light children).
+hosts, stopping at unassigned light children). Slice 72 adds
+`pseudo_state.blood`: `:modal` matches a dialog marked modal in DOM state,
+`:popover-open` matches open popover state, and `:open`/`:defined` keep
+their existing checks; other dynamic pseudo-classes still match false.
+`match.blood` drops under the 1000-line limit.
 
 Slice 47 fixes selector-list parsing when a compound after whitespace starts
 with a non-token component such as an attribute SimpleBlock, and makes

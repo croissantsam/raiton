@@ -307,3 +307,8 @@ M4d slice 69 additions (114 interfaces; `dom/nodes` baseline 3121 PASS,
 23 FAIL, 737 TIMEOUT, floor 3121): `DOMRect` constructor and readonly
 `x`/`y`/`width`/`height`/`top`/`right`/`bottom`/`left`, plus
 `Element.getBoundingClientRect()`.
+
+M4d slice 72 additions (114 interfaces; `dom/nodes` baseline 3126 PASS,
+18 FAIL, 737 TIMEOUT, floor 3126): `HTMLDialogElement.showModal()`, plus
+`HTMLElement.showPopover()`, `hidePopover()`, and
+`togglePopover(optional boolean force)`.

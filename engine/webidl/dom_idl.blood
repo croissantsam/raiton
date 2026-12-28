@@ -566,6 +566,9 @@ interface HTMLElement : Element {
   attribute boolean inert;
   undefined focus();
   undefined blur();
+  undefined showPopover();
+  undefined hidePopover();
+  boolean togglePopover(optional boolean force);
 };
 
 interface HTMLUnknownElement : HTMLElement {
@@ -635,6 +638,7 @@ interface HTMLDetailsElement : HTMLElement {
 interface HTMLDialogElement : HTMLElement {
   attribute boolean open;
   undefined show();
+  undefined showModal();
   undefined close();
 };
 interface HTMLDirectoryElement : HTMLElement {};

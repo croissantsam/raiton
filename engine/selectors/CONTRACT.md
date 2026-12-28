@@ -49,6 +49,11 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   of a disabled fieldset that is not inside that fieldset's first
   `legend` child. Other form-state pseudo-classes still match only from
   the element's own attributes.
+- State pseudo-classes (slice 72, `pseudo_state.blood`): `:modal` matches
+  `dialog` elements marked modal in the DOM document state; `:popover-open`
+  matches elements marked open in popover state; `:open` matches the `open`
+  attribute; `:defined` always matches. Other dynamic pseudo-classes still
+  match false.
 - Invariants: right-to-left matching per §17.3; specificity per
   §15 including :is/:not/:has replacement and :where zeroing;
   pseudo-elements only in the last compound (followed only by

@@ -977,6 +977,18 @@ Missing, documented simplifications:
   `content-visibility: auto` does not lock off-screen content, size
   containment from content-visibility is not otherwise modeled, and shadow
   style lookup remains absent.
+  M4d slice 72 adds minimal dialog modal and popover open state stored by
+  node id in `Document` (`top_layer.blood`), so `moveBefore()` preserves it.
+  `HTMLDialogElement.showModal()` sets `open`, marks the dialog modal and
+  focuses an autofocus descendant; `show()`/`close()` clear the modal mark.
+  `HTMLElement.showPopover()`/`hidePopover()`/`togglePopover(optional force)`
+  update open state; `:modal` and `:popover-open` match that state
+  (`pseudo_state.blood`). `modal-dialog.html` and `popover-preserve.html`
+  pass; full `dom/nodes` baseline 3126 PASS, 18 FAIL, 737 TIMEOUT (floor
+  3126); total tests 438. Limits: no top-layer ordering, backdrop, focus
+  trapping, inert siblings or light-dismiss behavior; state is not copied by
+  clone or cleared on tree removal; `showPopover()` does not validate the
+  `popover` attribute.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

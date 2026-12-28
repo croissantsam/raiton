@@ -900,6 +900,19 @@ circularly.
     3124, total tests 437. Limits: `content-visibility: auto` does not lock
     off-screen content and no intersection observer exists.
 
+- M4d slice 72 (dialog modal and popover open state): `Document` stores
+    modal-dialog and open-popover node ids (`top_layer.blood`), preserving
+    state across `moveBefore()`. `dom_bridge_dialog.blood` adds `showModal()`
+    and clears modal state on `show()`/`close()`; new
+    `dom_bridge_popover.blood` implements `showPopover()`/`hidePopover()`/
+    `togglePopover(optional force)`; `DOM_IDL` adds those operations (114
+    interfaces). `pseudo_state.blood` (split from `match.blood`) matches
+    `:modal` and `:popover-open` from DOM state. `modal-dialog.html` and
+    `popover-preserve.html` pass; full `dom/nodes` baseline 3126 PASS/18
+    FAIL/737 TIMEOUT, floor 3126, total tests 438. Limits: no top layer,
+    backdrop, focus trap, inert siblings, light dismiss, state cloning or
+    removal cleanup; popover attribute validation omitted.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

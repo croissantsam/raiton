@@ -1,0 +1,20 @@
+namespace raiton.selectors
+
+// State pseudo-class helpers for open/modal/popover-open/defined
+// (M4d slice 72 split out of match.blood to keep file sizes under 1000).
+
+priv fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option<bool> {
+    if name == "open" {
+        return Option.Some(d.get_attribute_null_ns(el, "open").is_some())
+    }
+    if name == "modal" {
+        return Option.Some(tag_is(d, el, "dialog") && d.is_modal_dialog(el))
+    }
+    if name == "popover-open" {
+        return Option.Some(d.is_popover_open(el))
+    }
+    if name == "defined" {
+        return Option.Some(true)
+    }
+    Option.None
+}

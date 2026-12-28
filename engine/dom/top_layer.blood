@@ -1,0 +1,47 @@
+namespace raiton.dom
+
+// Minimal top-layer open state for modal dialogs and popovers (M4d slice 72).
+// State is keyed by node id in the document arena so moveBefore preserves it
+// and selector matching can evaluate :modal and :popover-open.
+
+priv fn remove_id(mut ids: Vec<u64>, id: u64) {
+    let i: u64 = 0
+    while i < ids.len() {
+        if ids[i] == id {
+            let removed: Option<u64> = try ids.remove(i)
+            let _ = removed
+            return ()
+        }
+        i = i + 1
+    }
+}
+
+priv fn add_id(mut ids: Vec<u64>, id: u64) {
+    if !ids.contains(id) {
+        ids.push(id)
+    }
+}
+
+pub fn Document.set_modal_dialog(mut d: Document, el: u64, on: bool) {
+    if on {
+        add_id(mut d.modal_dialogs, el)
+    } else {
+        remove_id(mut d.modal_dialogs, el)
+    }
+}
+
+pub fn Document.is_modal_dialog(d: Document, el: u64) -> bool {
+    d.modal_dialogs.contains(el)
+}
+
+pub fn Document.set_popover_open(mut d: Document, el: u64, on: bool) {
+    if on {
+        add_id(mut d.open_popovers, el)
+    } else {
+        remove_id(mut d.open_popovers, el)
+    }
+}
+
+pub fn Document.is_popover_open(d: Document, el: u64) -> bool {
+    d.open_popovers.contains(el)
+}
