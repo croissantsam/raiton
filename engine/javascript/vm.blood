@@ -50,6 +50,7 @@ pub struct Vm {
     microtasks: Vec<VmJob>,
     async_waits: Vec<VmAsyncCont>,
     suspended: bool,
+    suspended_result: Option<Value>,
     tasks: Vec<VmJob>,
     timers: Vec<VmTimer>,
     job_roots: Vec<Value>,
@@ -163,6 +164,7 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.
         microtasks: Vec.new<VmJob>(),
         async_waits: Vec.new<VmAsyncCont>(),
         suspended: false,
+        suspended_result: Option.None,
         tasks: Vec.new<VmJob>(),
         timers: Vec.new<VmTimer>(),
         job_roots: Vec.new<Value>(),
@@ -1075,6 +1077,12 @@ priv fn vm_call_sync(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value
     let res: Result<Value, JsError> = try vm_execute(mut vm)
     vm.stop_depth = saved_stop
     vm.sync_floor = saved_floor
+    let susp_res: Option<Value> = vm.suspended_result
+    let _ = std.mem.replace(mut vm.suspended_result, Option.None)
+    match susp_res {
+        Option.Some(p) => return p,
+        Option.None => {}
+    }
     match res {
         Result.Ok(v) => v,
         Result.Err(e) => match e {
@@ -8814,6 +8822,10 @@ priv fn vm_sync_roots(mut vm: Vm) {
         dpi = dpi + 1
     }
     vm_async_sync_roots(mut vm)
+    match vm.suspended_result {
+        Option.Some(sv) => vm.rt.push_host_root(sv),
+        Option.None => {}
+    }
     let mqi: u64 = 0
     while mqi < vm.microtasks.len() {
         let j = vm.microtasks[mqi]

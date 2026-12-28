@@ -71,6 +71,8 @@ priv fn vm_await_suspend(mut vm: Vm, pending: Value) -> () fails { JsError } {
             let p = vm_promise_new(mut vm)?
             if vm.frames.len() > vm.stop_depth {
                 vm.stack.push(p)
+            } else {
+                let _ = std.mem.replace(mut vm.suspended_result, Option.Some(p))
             }
             p
         }

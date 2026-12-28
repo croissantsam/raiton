@@ -781,6 +781,23 @@ Missing, documented simplifications:
   throws TypeError (no top-level suspension); timers are not advanced by
   the WPT harness, so promise tests that wait on timers still time out;
   no async generators or `for await`.
+  M4d slice 58 fixes the largest `dom/nodes` failure groups found by
+  triage (133 FAIL across 57 files): `getAttribute`/`getAttributeNode`
+  now match only null-namespace attributes (`engine/dom/attrs.blood`),
+  so namespaced `style`/`onclick`/`src`/`type`/`selected`/`multiple`/
+  `size`/`slot`/`open` attributes no longer drive HTML behavior; arrow
+  block bodies hoist function declarations (`bytecode.blood`);
+  `HTMLInputElement.type` defaults to `text`; select option stored
+  selectedness overrides content attributes; and async functions
+  invoked through native `.call` return the suspended Promise
+  (`Vm.suspended_result` in `vm.blood`/`vm_async.blood`). New
+  `dom_bridge_s58_tests.blood`; full `dom/nodes` baseline 3039 PASS,
+  105 FAIL, 735 TIMEOUT (floor 3039 — 28 more PASS; 22 previously
+  failing timer-waiting tests now suspend and time out); total tests 411.
+  Remaining top failure groups after triage: timer-dependent
+  MutationObserver/moveBefore promise tests (WPT harness does not
+  advance timers), `MutationObserver` transient registered observers,
+  and moveBefore/focus/style-recalc tests.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

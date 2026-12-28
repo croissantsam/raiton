@@ -1849,6 +1849,25 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 58 — triage-driven DOM/JS fixes (2026-12-27):
+- DOM host (`engine/dom/attrs.blood`): `Document.get_attribute_node`
+  matches only attributes with a null namespace (`ns == ""`) and the
+  requested qualified name, so namespaced attributes no longer shadow or
+  drive null-namespace HTML behavior (style, inline event handlers,
+  reflected properties, select options, slots).
+- JavaScript (`bytecode.blood`): arrow and async-arrow block bodies call
+  `comp_hoist_stmts` so function declarations inside arrow callbacks work.
+  `vm.blood`/`vm_async.blood`: `Vm.suspended_result` carries the async
+  Promise out of native `vm_call_sync` calls (for example
+  `Function.prototype.call`) when an async callback suspends on `await`.
+- Bridge (`dom_bridge_html.blood`, `dom_bridge_select.blood`):
+  `HTMLInputElement.type` returns `text` when the attribute is absent;
+  stored option selectedness flags take priority over the `selected`
+  content attribute and `selectedIndex` returns `-1` when all option
+  flags were explicitly cleared.
+- Tests: new `dom_bridge_s58_tests.blood`; total tests 411; full
+  `dom/nodes` baseline 3039 PASS/105 FAIL/735 TIMEOUT, floor 3039.
+
 M4d slice 57 — pending-Promise await suspension (2026-12-27):
 - VM (`vm_async.blood`, new topic file; `vm.blood` adds `async_waits`,
   `suspended`, `VmFrame.async_promise`): `Instr.Await` on a pending

@@ -191,8 +191,17 @@ pub fn Document.get_attribute_node(d: Document, el: u64, name: str) -> Option<u6
     let ids = d.nodes[el].attrs.clone()
     let i = 0
     while i < ids.len() {
-        if d.attribute_node_name(ids[i]) == want {
-            return Option.Some(ids[i])
+        let aid = ids[i]
+        if aid < d.nodes.len() {
+            match d.nodes[aid].kind.clone() {
+                NodeKind.Attr { name: qname, ns, prefix: _, local: _, value: _ } => {
+                    // getAttribute matches only attributes in the null namespace.
+                    if ns == "" && qname == want {
+                        return Option.Some(aid)
+                    }
+                }
+                _ => {}
+            }
         }
         i = i + 1
     }

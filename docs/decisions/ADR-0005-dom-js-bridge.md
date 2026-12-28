@@ -738,6 +738,12 @@ circularly.
     3033, total tests 408. Limits: top-level pending await still throws
     TypeError, timers are not advanced by the WPT harness, no async
     generators/`for await`.
+- M4d slice 58 (triage-driven fixes): null-namespace-only attribute
+    lookup in `engine/dom/attrs.blood`, arrow block function-declaration
+    hoisting, `HTMLInputElement.type` default `text`, select dirty
+    selectedness, and `Vm.suspended_result` for async callbacks invoked
+    through native `.call`. Full `dom/nodes` baseline 3039 PASS/105 FAIL/
+    735 TIMEOUT, floor 3039, total tests 411.
 
 ## Consequences
 

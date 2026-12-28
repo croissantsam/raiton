@@ -333,6 +333,9 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
     if iface == "HTMLInputElement" {
         if name == "type" {
             let s = dom_html_attr_string(mut vm, id, "type")
+            if s == "" {
+                return Option.Some(vm.rt.alloc_string("text")?)
+            }
             return Option.Some(vm.rt.alloc_string(s)?)
         }
         if name == "name" {

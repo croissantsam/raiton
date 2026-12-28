@@ -35,6 +35,11 @@ priv fn dom_opt_stored_selected(mut vm: Vm, opt: u64) -> bool fails { JsError } 
     }
 }
 
+priv fn dom_opt_has_stored_selected(mut vm: Vm, opt: u64) -> bool fails { JsError } {
+    let w = dom_wrap_node(mut vm, opt)?
+    vm.rt.has_own_property(w, OPT_SEL_KEY)?
+}
+
 priv fn dom_opt_store_selected(mut vm: Vm, opt: u64, v: bool) -> () fails { JsError } {
     let w = dom_wrap_node(mut vm, opt)?
     let val = Value.Boolean(v)
@@ -111,8 +116,8 @@ priv fn dom_select_collection_ids(mut vm: Vm, root: u64, mode: str) -> Option<Ve
 }
 
 priv fn dom_select_option_selected(mut vm: Vm, opt: u64) -> bool fails { JsError } {
-    if dom_opt_stored_selected(mut vm, opt)? {
-        return true
+    if dom_opt_has_stored_selected(mut vm, opt)? {
+        return dom_opt_stored_selected(mut vm, opt)?
     }
     if dom_opt_has_selected_attr(mut vm, opt) {
         return true
@@ -146,16 +151,22 @@ priv fn dom_select_selected_index(mut vm: Vm, sel: u64) -> i64 fails { JsError }
     if opts.is_empty() {
         return -1
     }
+    let explicit_none = false
     let i: u64 = 0
     while i < opts.len() {
         let o = opts[i]
-        if dom_opt_has_selected_attr(mut vm, o) {
-            return i.to_i64()
-        }
-        if dom_opt_stored_selected(mut vm, o)? {
+        if dom_opt_has_stored_selected(mut vm, o)? {
+            if dom_opt_stored_selected(mut vm, o)? {
+                return i.to_i64()
+            }
+            explicit_none = true
+        } else if dom_opt_has_selected_attr(mut vm, o) {
             return i.to_i64()
         }
         i = i + 1
+    }
+    if explicit_none {
+        return -1
     }
     0
 }

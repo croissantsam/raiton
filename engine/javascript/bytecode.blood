@@ -1888,6 +1888,10 @@ priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: Arrow
         Option.Some(rn) => c.builders[bn - 1].rest_param = Option.Some(rn),
         Option.None => (),
     }
+    match body.clone() {
+        ArrowBody.Block(stmts) => comp_hoist_stmts(mut c, stmts)?,
+        ArrowBody.Expression(_) => (),
+    }
     for b in binds {
         let hidden = b.0.clone()
         comp_emit(mut c, Instr.GetName(hidden))?
@@ -1956,6 +1960,10 @@ priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body:
     match rest_name.clone() {
         Option.Some(rn) => c.builders[bn - 1].rest_param = Option.Some(rn),
         Option.None => (),
+    }
+    match body.clone() {
+        ArrowBody.Block(stmts) => comp_hoist_stmts(mut c, stmts)?,
+        ArrowBody.Expression(_) => (),
     }
     for b in binds {
         let hidden = b.0.clone()
