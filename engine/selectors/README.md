@@ -36,9 +36,15 @@ M4d slice 32 adds `:disabled`/`:enabled` inheritance from ancestor disabled
 fieldsets (first `<legend>` subtree excluded), disabled `<optgroup>`
 parents for options, and moves the form-state helpers to `pseudo_form.blood`.
 
+M4d slice 75 adds `pseudo_match.blood` with `matches_pseudo` and
+`match_specificity_pseudo`. These functions match selectors whose subject
+compound ends in a requested pseudo-element such as `::first-letter`,
+`::before` or `::after`; the base compounds still use normal matching.
+
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
 `selector_s47_tests.blood` (slice 47 parser scoping and XML `:root` tests),
 `selectors.blood` (parsing, An+B microsyntax, namespaces) and
 `match.blood` (query counts, structural/logical pseudos,
 specificity spec examples), `pseudo_form.blood` (`:disabled` fieldset
 rules), `query.blood` (scoped queries and `:scope`), plus seeded property test.
+Pseudo-element matching is tested from `style_pseudo_tests.blood`.

@@ -13,7 +13,12 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   `content-visibility` with initial `visible`); slice 73 computes styles for
   shadow-tree elements via `Document.shadow_including_preorder` and inherits
   direct shadow children from the shadow host; plus any
-  custom properties declared on it or inherited.
+  custom properties declared on it or inherited. Slice 75 adds
+  `compute_pseudo_style(doc, sheets, medium, el, pseudo)`
+  (`style_pseudo.blood`) which returns pseudo-element property text for
+  supported pseudo-elements (`::first-letter`, `::first-line`, `::before`,
+  `::after`). The pseudo style starts from the originating element's computed
+  style and applies matching UA/author rules.
 - Errors: none in computation (invalid selectors/rules/declarations
   are dropped upstream per CSS error handling; unknown properties
   ignored). Style computation is total over DOM inputs.
@@ -50,5 +55,10 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   returned as hrefs for the caller.
 - Required tests: specificity/order/importance battles, keyword
   resolution, inheritance, UA defaults, custom property storage,
-  media filtering, nesting, full-set coverage, seeded property
+  media filtering, nesting, full-set coverage, pseudo-element styles
+  (`style_pseudo_tests.blood`), seeded property
   (totality + determinism over random stylesheets).
+- Pseudo-element limits (slice 75): no pseudo-element box generation,
+  layout or painting; pseudo custom properties and animations are not
+  applied; unsupported pseudo-elements fall back to element style in the
+  bridge.

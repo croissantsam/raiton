@@ -1,0 +1,92 @@
+namespace raiton.style
+
+// Pseudo-element computed styles (M4d slice 75). Only style values are
+// resolved: the pseudo element inherits from its originating element and
+// applies matching UA/author rules. No pseudo box is generated.
+
+pub fn pseudo_element_supported(name: str) -> bool {
+    let low = sel_lower(name)
+    low == "first-letter" || low == "first-line" || low == "before" || low == "after"
+}
+
+priv fn apply_pseudo_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, pseudo_name: str, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
+    let fi = 0
+    while fi < flats.len() {
+        match raiton.selectors.match_specificity_pseudo(doc, el, flats[fi].selectors, pseudo_name) {
+            Option.Some(spec) => {
+                let dj = 0
+                while dj < flats[fi].decls.len() {
+                    let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
+                    apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                    dj = dj + 1
+                }
+            }
+            Option.None => {}
+        }
+        fi = fi + 1
+    }
+}
+
+pub fn compute_pseudo_style(doc: raiton.dom.Document, author_sheets: Vec<raiton.css.Stylesheet>, medium: str, el: u64, pseudo_name: str) -> Vec<(str, str)> {
+    let defs = property_defs()
+    let base_styles = compute_styles(doc, author_sheets, medium)
+    let ua_sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet(UA_CSS) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+    }
+    let ua_flats = Vec.new<FlatRule>()
+    let ua_counter: u64 = 0
+    collect_rules(rule_items(ua_sheet), Option.None, medium, mut ua_flats, mut ua_counter)
+    let author_flats = Vec.new<FlatRule>()
+    let author_counter: u64 = 0
+    let si = 0
+    while si < author_sheets.len() {
+        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, mut author_flats, mut author_counter)
+        si = si + 1
+    }
+
+    let best_keys = Vec.new<Option<CandidateKey>>()
+    let best_vals = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let ua_vals = Vec.new<Option<Vec<raiton.css.ComponentValue>>>()
+    let bi = 0
+    while bi < defs.len() {
+        best_keys.push(Option.None)
+        best_vals.push(Vec.new<raiton.css.ComponentValue>())
+        ua_vals.push(Option.None)
+        bi = bi + 1
+    }
+    let custom_winners = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
+
+    apply_pseudo_flats(doc, el, ua_flats, 0, pseudo_name, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+    apply_pseudo_flats(doc, el, author_flats, 1, pseudo_name, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+
+    let out = Vec.new<(str, str)>()
+    let pi = 0
+    while pi < defs.len() {
+        let def = defs[pi].clone()
+        let base_raw = match base_styles.get_text(el, def.name) {
+            Option.Some(t) => t,
+            Option.None => def.initial.clone(),
+        }
+        let raw = match best_keys[pi] {
+            Option.None => base_raw.clone(),
+            Option.Some(_) => {
+                match css_wide_keyword(best_vals[pi].clone()) {
+                    Option.Some(k) => {
+                        if k == "initial" {
+                            def.initial.clone()
+                        } else if k == "inherit" || def.inherited {
+                            base_raw.clone()
+                        } else {
+                            def.initial.clone()
+                        }
+                    }
+                    Option.None => raiton.css.serialize_components(best_vals[pi].clone()),
+                }
+            }
+        }
+        out.push((def.name.clone(), raw))
+        pi = pi + 1
+    }
+    out
+}

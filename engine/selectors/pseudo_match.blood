@@ -1,0 +1,99 @@
+namespace raiton.selectors
+
+// Pseudo-element matching (M4d slice 75). Matches selectors whose subject
+// compound ends in a pseudo-element with the requested name. The base
+// compounds still use normal element and combinator matching.
+
+priv fn pseudo_lower(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn pseudo_matches_complex(d: raiton.dom.Document, el: u64, sel: ComplexSelector, pseudo_name: str) -> bool {
+    if sel.compounds.is_empty() {
+        return false
+    }
+    let last = sel.compounds.len() - 1
+    let want = pseudo_lower(pseudo_name)
+    let comps = Vec.new<CompoundSelector>()
+    let seen = false
+    let i = 0
+    while i < sel.compounds.len() {
+        let comp = sel.compounds[i].clone()
+        let simples = Vec.new<SimpleSelector>()
+        let j = 0
+        while j < comp.simples.len() {
+            let s = comp.simples[j].clone()
+            if i == last {
+                match s.clone() {
+                    SimpleSelector.PseudoElement { name, .. } => {
+                        if pseudo_lower(name) == want {
+                            seen = true
+                        } else {
+                            return false
+                        }
+                    }
+                    _ => simples.push(s),
+                }
+            } else {
+                simples.push(s)
+            }
+            j = j + 1
+        }
+        comps.push(CompoundSelector { simples: simples })
+        i = i + 1
+    }
+    if !seen {
+        return false
+    }
+    let filtered = ComplexSelector { compounds: comps, combinators: sel.combinators.clone() }
+    matches_complex_scoped(d, el, filtered, Option.Some(el))
+}
+
+pub fn matches_pseudo(d: raiton.dom.Document, element: u64, selector: SelectorList, pseudo_name: str) -> bool {
+    let i = 0
+    while i < selector.selectors.len() {
+        if pseudo_matches_complex(d, element, selector.selectors[i].clone(), pseudo_name) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn match_specificity_pseudo(d: raiton.dom.Document, element: u64, selector: SelectorList, pseudo_name: str) -> Option<(u64, u64, u64)> {
+    let best: Option<(u64, u64, u64)> = Option.None
+    let i = 0
+    while i < selector.selectors.len() {
+        let complex = selector.selectors[i].clone()
+        if pseudo_matches_complex(d, element, complex, pseudo_name) {
+            let s = specificity(complex)
+            match best {
+                Option.Some(cur) => {
+                    if compare_specificity(s, cur) > 0 {
+                        best = Option.Some(s)
+                    }
+                }
+                Option.None => {
+                    best = Option.Some(s)
+                }
+            }
+        }
+        i = i + 1
+    }
+    best
+}

@@ -686,6 +686,16 @@ priv fn dom_data_css_text(href: str) -> Option<str> {
     Option.Some(dom_percent_decode(body))
 }
 
+priv fn dom_pseudo_name(raw: str) -> str {
+    let low = dom_style_lower(dom_style_trim(raw))
+    let bs = std.bytes.of_str(low)
+    let i: u64 = 0
+    while i < bs.len() && bs[i] == 58 {
+        i = i + 1
+    }
+    dom_str_slice(low, i, low.len())
+}
+
 priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     dom_require_argc(mut vm, args, 1)?
     let v = dom_arg(args, 0)
@@ -699,6 +709,16 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
     if dom_node_kind_of(mut vm, el) != "element" {
         let ex = dom_type_error(mut vm, "Argument 1 is not an Element.")?
         fail .Thrown { value: ex }
+    }
+    let pseudo_name = if args.len() > 1 {
+        let pv = dom_arg(args, 1)
+        match pv {
+            Value.Undefined => "",
+            Value.Null => "",
+            _ => dom_pseudo_name(dom_to_string(mut vm, pv)?),
+        }
+    } else {
+        ""
     }
     let pref_val = dom_hidden_or(mut vm, vm.global, "__raiton_default_style_title", Value.Undefined)?
     let preferred = match pref_val {
@@ -735,18 +755,29 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                 }
                 si = si + 1
             }
-            let styles = raiton.style.compute_styles(d, sheets, "screen")
-            let props = raiton.style.supported_properties()
             let out = Vec.new<(str, str)>()
-            let pi: u64 = 0
-            while pi < props.len() {
-                let prop = props[pi].clone()
-                let raw = match styles.get_text(el, prop) {
-                    Option.Some(t) => t,
-                    Option.None => "",
+            if pseudo_name != "" && raiton.style.pseudo_element_supported(pseudo_name) {
+                let props = raiton.style.compute_pseudo_style(d, sheets, "screen", el, pseudo_name)
+                let pi: u64 = 0
+                while pi < props.len() {
+                    let prop = props[pi].0.clone()
+                    let raw = props[pi].1.clone()
+                    out.push((prop.clone(), dom_style_serialize_value(prop, raw)))
+                    pi = pi + 1
                 }
-                out.push((prop.clone(), dom_style_serialize_value(prop, raw)))
-                pi = pi + 1
+            } else {
+                let styles = raiton.style.compute_styles(d, sheets, "screen")
+                let props = raiton.style.supported_properties()
+                let pi: u64 = 0
+                while pi < props.len() {
+                    let prop = props[pi].clone()
+                    let raw = match styles.get_text(el, prop) {
+                        Option.Some(t) => t,
+                        Option.None => "",
+                    }
+                    out.push((prop.clone(), dom_style_serialize_value(prop, raw)))
+                    pi = pi + 1
+                }
             }
             let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
             out

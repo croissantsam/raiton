@@ -17,9 +17,13 @@ Slice 45 adds `default_stylesheets.blood` with
 stylesheet links for a preferred style sheet set title. Slice 71 moves the
 property table to `style_props.blood` and adds `content-visibility`. Slice 73
 walks shadow trees in `compute_styles` (`shadow_including_preorder`) and
-inherits directly from the shadow host for direct shadow children.
+inherits directly from the shadow host for direct shadow children. Slice 75
+adds `style_pseudo.blood` (`compute_pseudo_style`, `pseudo_element_supported`)
+for pseudo-element style values (`::first-letter`, `::first-line`,
+`::before`, `::after`).
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in `style.blood`
 (cascade battles, importance tiers, keywords, custom properties,
-media filtering, nesting, full property-set coverage) plus seeded
+media filtering, nesting, full property-set coverage), `style_shadow_tests.blood`,
+`style_pseudo_tests.blood` (pseudo style matching and inheritance), plus seeded
 property test over random stylesheets.

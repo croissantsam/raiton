@@ -931,6 +931,16 @@ circularly.
     tests 441. Limits: only assigned-slot hiding; no shadow-tree box layout,
     slot geometry or absolute positioning.
 
+- M4d slice 75 (pseudo-element computed styles): `pseudo_match.blood`
+    adds pseudo selector matching and specificity, and `style_pseudo.blood`
+    resolves pseudo-element styles for `::first-letter`, `::first-line`,
+    `::before` and `::after` from the originating element's computed style
+    plus matching rules. `getComputedStyle()` uses it for supported pseudo
+    arguments. `moveBefore-first-letter-detach.html` passes 3/3; full
+    `dom/nodes` baseline 3129 PASS/15 FAIL/737 TIMEOUT, floor 3129, total
+    tests 444. Limits: style values only; no pseudo box layout, painting or
+    animation.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

@@ -1849,6 +1849,16 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 75 — pseudo-element computed style (2026-12-28):
+- `getComputedStyle(el, pseudo)` accepts a pseudo-element string. Supported
+  names (`::first-letter`, `::first-line`, `::before`, `::after`) call
+  `raiton.style.compute_pseudo_style` and use the same value serializer;
+  other names or no argument use element computed style.
+- `moveBefore-first-letter-detach.html` passes 3/3; full `dom/nodes` baseline
+  3129 PASS/15 FAIL/737 TIMEOUT, floor 3129; total tests 444
+  (`dom_bridge_s75_tests.blood`). Limits: style values only; no pseudo box
+  layout, painting or animation.
+
 M4d slice 74 — hidden assigned-slot geometry (2026-12-28):
 - `dom_bridge_geometry.blood` checks `Document.assigned_slot_of` for a light
   DOM element before layout and walks the assigned slot and its shadow-tree

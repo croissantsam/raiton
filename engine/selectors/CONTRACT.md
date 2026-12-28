@@ -54,6 +54,12 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
   matches elements marked open in popover state; `:open` matches the `open`
   attribute; `:defined` always matches. Other dynamic pseudo-classes still
   match false.
+- Pseudo-element matching (slice 75, `pseudo_match.blood`):
+  `matches_pseudo(d, el, list, name)` and
+  `match_specificity_pseudo(d, el, list, name)` match selectors whose
+  subject compound ends in the requested pseudo-element (`::first-letter`,
+  `::before`, etc.) while normal matching applies to the base compounds.
+  Specificity still includes the pseudo-element type component.
 - Invariants: right-to-left matching per §17.3; specificity per
   §15 including :is/:not/:has replacement and :where zeroing;
   pseudo-elements only in the last compound (followed only by

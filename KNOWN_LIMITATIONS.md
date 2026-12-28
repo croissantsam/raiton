@@ -1003,6 +1003,15 @@ Missing, documented simplifications:
   3128 PASS, 16 FAIL, 737 TIMEOUT (floor 3128); total tests 441. Limits: only
   assigned-slot hiding is modeled; general shadow-tree box layout, slot
   geometry and absolute positioning are not implemented.
+  M4d slice 75 adds pseudo-element matching (`pseudo_match.blood`) and
+  computed pseudo-element styles (`style_pseudo.blood`) for
+  `getComputedStyle(el, '::first-letter')` and the other supported pseudo
+  names (`::first-line`, `::before`, `::after`). `moveBefore-first-letter-detach.html`
+  passes 3/3; full `dom/nodes` baseline 3129 PASS, 15 FAIL, 737 TIMEOUT
+  (floor 3129); total tests 444. Limits: only style values are resolved;
+  there is no pseudo-element box layout, painting or animation, pseudo
+  custom properties are not applied, and unsupported pseudo names fall
+  back to the element style.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
