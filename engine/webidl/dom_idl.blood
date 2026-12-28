@@ -464,6 +464,13 @@ interface Range {
   DOMString toString();
 };
 
+enum AnimationPlayState { "idle", "running", "paused", "finished" };
+interface Animation {
+  attribute double? currentTime;
+  readonly attribute AnimationPlayState playState;
+  undefined cancel();
+};
+
 interface DOMRect {
   constructor(optional double x = 0, optional double y = 0, optional double width = 0, optional double height = 0);
   readonly attribute double x;
@@ -555,6 +562,7 @@ interface Element : Node {
   undefined moveBefore(Node node, Node? child);
   ShadowRoot attachShadow(any init);
   DOMRect getBoundingClientRect();
+  Animation animate(any keyframes, optional any options = null);
 };
 
 interface HTMLElement : Element {

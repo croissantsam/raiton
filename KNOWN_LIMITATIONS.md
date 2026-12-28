@@ -1022,6 +1022,14 @@ Missing, documented simplifications:
   (floor 3130); total tests 446. Limits: only integer px width conditions;
   no layout-based container sizes, height/aspect-ratio/style()/scroll
   queries or named containers, and auto or non-px widths do not match.
+  M4d slice 77 adds a minimal `Element.animate(keyframes, options)` and
+  `Animation` object (`currentTime`, `playState`, `cancel()`; DOM_IDL gains
+  `AnimationPlayState` and `Animation`, 115 interfaces).
+  `moveBefore-style-roots.html` passes 4/4; full `dom/nodes` baseline 3131
+  PASS, 13 FAIL, 737 TIMEOUT (floor 3131); total tests 447. Limits: no
+  animation timeline, keyframe interpolation, style effect, events or
+  `finished` promise; keyframes and duration are accepted but ignored, and
+  CSS animations/transitions remain unimplemented.
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture

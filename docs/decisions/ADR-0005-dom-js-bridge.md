@@ -950,6 +950,14 @@ circularly.
     tests 446. Limits: no layout-based width, other container features or
     named containers.
 
+- M4d slice 77 (minimal Web Animations object): `Element.animate()` returns
+    an `Animation` object with writable `currentTime`, readonly `playState`
+    and `cancel()`; DOM_IDL adds `AnimationPlayState` and `Animation`
+    (115 interfaces). `moveBefore-style-roots.html` passes 4/4; full
+    `dom/nodes` baseline 3131 PASS/13 FAIL/737 TIMEOUT, floor 3131, total
+    tests 447. Limits: object state only; no timeline, effects, events or
+    CSS animations.
+
 ## Consequences
 
 - `javascript` has a compile-time dependency on `dom` public types

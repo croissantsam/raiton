@@ -198,6 +198,12 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
             return dom_raf_method(mut vm, name, args)?
         }
     }
+    if iface == "Element" && name == "animate" {
+        return dom_element_animate(mut vm, this_val, args)?
+    }
+    if iface == "Animation" {
+        return dom_animation_method_call(mut vm, name, this_val, args)?
+    }
     if iface == "Element" && name == "getBoundingClientRect" {
         return dom_element_bounding_client_rect(mut vm, this_val)?
     }

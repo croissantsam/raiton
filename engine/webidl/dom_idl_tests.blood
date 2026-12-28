@@ -4,18 +4,19 @@ namespace raiton.webidl
 
 test "dom idl subset generates binding table" {
     let t = generate(DOM_IDL)?
-    assert t.interface_count() == 114
+    assert t.interface_count() == 115
     assert t.callback_count() == 2
     assert t.dictionary_count() == 16
     let names = t.interface_names()
     assert names[0] == "Event"
-    assert names.len() == 114
+    assert names.len() == 115
     assert names.contains("MouseEvent")
     assert names.contains("CustomEvent")
     assert names.contains("DOMParser")
     assert names.contains("HTMLSpanElement")
     assert names.contains("HTMLDocument")
     assert names.contains("DOMRect")
+    assert names.contains("Animation")
     let node = t.interface("Node") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "Node" }
     assert node.interface_name() == "Node"
     assert node.parent_name() == Option.Some("EventTarget")
@@ -49,6 +50,7 @@ test "dom idl subset generates binding table" {
     assert el.attribute("innerHTML").is_some()
     assert el.attribute("onclick").is_some()
     assert el.operation("getElementsByClassName").is_some()
+    assert el.operation("animate").is_some()
     let doc = t.interface("Document") ?? fail raiton.webidl.WebIdlError.Unknown { offset: 0, name: "Document" }
     assert doc.attribute("onclick").is_some()
     assert doc.operation("getElementsByClassName").is_some()

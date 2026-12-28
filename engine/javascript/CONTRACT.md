@@ -1849,6 +1849,17 @@ M4d slice 4 — querySelector/querySelectorAll (2026-12-26):
   or network iframe navigation, revokeObjectURL only prevents future
   loads, object URL map lives in memory on the global object.
 
+M4d slice 77 — minimal Element.animate and Animation (2026-12-28):
+- `dom_bridge_animate.blood` implements `Element.animate(keyframes, options)`
+  and the `Animation` interface (`currentTime`, `playState`, `cancel()`).
+  Options accept `pseudoElement`; keyframes and `duration` are accepted but do
+  not affect output.
+- `moveBefore-style-roots.html` passes 4/4; full `dom/nodes` baseline 3131
+  PASS/13 FAIL/737 TIMEOUT, floor 3131; total tests 447
+  (`dom_bridge_s77_tests.blood`). Limits: no timeline, interpolation, style
+  effect, events or `finished` promise; `playState` is `running` until
+  `cancel()` sets `idle`.
+
 M4d slice 75 — pseudo-element computed style (2026-12-28):
 - `getComputedStyle(el, pseudo)` accepts a pseudo-element string. Supported
   names (`::first-letter`, `::first-line`, `::before`, `::after`) call

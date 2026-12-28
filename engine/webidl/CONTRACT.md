@@ -312,3 +312,8 @@ M4d slice 72 additions (114 interfaces; `dom/nodes` baseline 3126 PASS,
 18 FAIL, 737 TIMEOUT, floor 3126): `HTMLDialogElement.showModal()`, plus
 `HTMLElement.showPopover()`, `hidePopover()`, and
 `togglePopover(optional boolean force)`.
+
+M4d slice 77 additions (115 interfaces; `dom/nodes` baseline 3131 PASS,
+13 FAIL, 737 TIMEOUT, floor 3131): `enum AnimationPlayState`, `Animation`
+(`currentTime`, readonly `playState`, `cancel()`), and
+`Element.animate(any keyframes, optional any options = null)`.

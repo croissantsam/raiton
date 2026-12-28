@@ -119,6 +119,10 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
     if iface == "Range" {
         return dom_range_new(mut vm)?
     }
+    if iface == "Animation" {
+        let ex = dom_type_error(mut vm, "Illegal constructor.")?
+        fail .Thrown { value: ex }
+    }
     let ex = dom_type_error(mut vm, "Illegal constructor.")?
     fail .Thrown { value: ex }
 }
@@ -141,6 +145,9 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     }
     if iface == "DOMRect" {
         return dom_rect_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "Animation" {
+        return dom_animation_attr_get(mut vm, name, this_val)?
     }
     if iface == "NodeIterator" {
         return dom_ni_attr_get(mut vm, name, this_val)?
@@ -704,6 +711,10 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         return ()
     }
     if iface == "Blob" {
+        return ()
+    }
+    if iface == "Animation" {
+        dom_animation_attr_set(mut vm, name, this_val, args)?
         return ()
     }
     if iface == "URLSearchParams" {
