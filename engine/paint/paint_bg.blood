@@ -248,12 +248,12 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     if sw0 <= 0 || sh0 <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
         return BackgroundLayout { tiles: tiles, clip: clip }
     }
-    let (iw, ih) = bg_size(st.size.clone(), origin.width, origin.height, sw0, sh0)
+    let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw0, sh0)
     if iw <= 0 || ih <= 0 {
         return BackgroundLayout { tiles: tiles, clip: clip }
     }
-    let (px, py) = bg_pos(st.pos.clone(), origin.x, origin.y, origin.width, origin.height, iw, ih)
-    let rtoks = bg_tokens(bg_lower(bg_trim(st.repeat.clone())))
+    let (px, py) = bg_pos(st.pos, origin.x, origin.y, origin.width, origin.height, iw, ih)
+    let rtoks = bg_tokens(bg_lower(bg_trim(st.repeat)))
     let r0 = if rtoks.len() > 0 { rtoks[0].clone() } else { "repeat" }
     let r1 = if rtoks.len() > 1 { rtoks[1].clone() } else { r0.clone() }
     let first_x = r0 != "no-repeat" && r0 != "repeat-y"
