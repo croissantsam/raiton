@@ -173,6 +173,9 @@ priv fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails
 priv fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
     let key = vm_to_key(vm, key_val)?
     vm_private_brand_check(vm, obj, key)?
+    if vm_proxy_set_hook(mut vm, obj, key_val, val)? {
+        return ()
+    }
     if vm_ta_set_prop(mut vm, obj, key, val)? {
         return ()
     }

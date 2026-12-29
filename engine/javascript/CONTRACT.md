@@ -490,8 +490,11 @@ Slice 141 landed Symbol primitives and typed arrays (ArrayBuffer,
 Uint8/Int8/Uint8Clamped/Uint16/Int16/Uint32/Int32/Float32/Float64Array
 with shared buffers and core methods).
 
+Slice 142 landed the Proxy constructor with core traps and a Reflect
+subset (`vm_proxy.blood`, `vm_reflect.blood`).
+
 Not yet landed in M4b: remaining built-in objects/methods listed in
-`KNOWN_LIMITATIONS.md` (Map/Set/Date/BigInt/Proxy/Reflect,
+`KNOWN_LIMITATIONS.md` (Map/Set/Date/BigInt,
 iterators/`for...of`, remaining Array/String/Number features), advanced
 regex features above, per-iteration loop bindings and TDZ/redeclaration
 checks, Test262 execution. VM gaps are listed in `KNOWN_LIMITATIONS.md`.

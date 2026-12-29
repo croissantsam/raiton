@@ -159,3 +159,6 @@ Slice 139: closed selector timeouts (`has-complexity` and `target-pseudo-in-has`
 Slice 141 adds `vm_symbol.blood` (first-class Symbol values) and
 `vm_typed_array.blood` (ArrayBuffer and typed arrays, lazily installed on
 global access); both dispatch through `vm_extra.blood` native ids 4100-4299.
+
+Slice 142 adds `vm_reflect.blood` (Reflect subset, native ids 4300-4399)
+and expands `vm_proxy.blood` with Proxy constructor and get/set/has/deleteProperty/ownKeys/apply/construct traps.

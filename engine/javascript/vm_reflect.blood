@@ -1,0 +1,178 @@
+namespace raiton.javascript
+
+// Reflect subset (slice 142): core object traps backed by VM operations.
+
+const NID_REFLECT_GET: u64 = 4300
+const NID_REFLECT_SET: u64 = 4301
+const NID_REFLECT_HAS: u64 = 4302
+const NID_REFLECT_DELETE: u64 = 4303
+const NID_REFLECT_OWNKEYS: u64 = 4304
+const NID_REFLECT_APPLY: u64 = 4305
+const NID_REFLECT_CONSTRUCT: u64 = 4306
+const NID_REFLECT_GET_PROTO: u64 = 4307
+const NID_REFLECT_SET_PROTO: u64 = 4308
+const NID_REFLECT_DEFINE: u64 = 4309
+const NID_REFLECT_IS_EXTENSIBLE: u64 = 4310
+
+pub fn vm_reflect_init(mut vm: Vm, object_proto: Value) -> Value fails { JsError } {
+    let obj = vm.rt.alloc_object()?
+    vm.rt.set_prototype(obj, object_proto)?
+    vm_define_method(mut vm, obj, "get", NID_REFLECT_GET)?
+    vm_define_method(mut vm, obj, "set", NID_REFLECT_SET)?
+    vm_define_method(mut vm, obj, "has", NID_REFLECT_HAS)?
+    vm_define_method(mut vm, obj, "deleteProperty", NID_REFLECT_DELETE)?
+    vm_define_method(mut vm, obj, "ownKeys", NID_REFLECT_OWNKEYS)?
+    vm_define_method(mut vm, obj, "apply", NID_REFLECT_APPLY)?
+    vm_define_method(mut vm, obj, "construct", NID_REFLECT_CONSTRUCT)?
+    vm_define_method(mut vm, obj, "getPrototypeOf", NID_REFLECT_GET_PROTO)?
+    vm_define_method(mut vm, obj, "setPrototypeOf", NID_REFLECT_SET_PROTO)?
+    vm_define_method(mut vm, obj, "defineProperty", NID_REFLECT_DEFINE)?
+    vm_define_method(mut vm, obj, "isExtensible", NID_REFLECT_IS_EXTENSIBLE)?
+    obj
+}
+
+priv fn vm_reflect_obj_arg(args: Vec<Value>) -> Value fails { JsError } {
+    let target = dom_arg(args, 0)
+    if !vm_is_object_like(target) {
+        fail .TypeError
+    }
+    target
+}
+
+priv fn vm_reflect_args_array(mut vm: Vm, a: Value) -> Vec<Value> fails { JsError } {
+    let out = Vec.new<Value>()
+    if vm_is_object_like(a) {
+        let lenv = vm_get_property(mut vm, a, vm.rt.alloc_string("length")?)?
+        let n = match lenv {
+            Value.Number(x) => if x < 0.0 { 0 } else { x.to_u64() },
+            _ => 0,
+        }
+        let i: u64 = 0
+        while i < n {
+            out.push(vm_get_property(mut vm, a, Value.Number(i.to_f64()))?)
+            i = i + 1
+        }
+    }
+    out
+}
+
+priv fn vm_reflect_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    let _ = this_val
+    let _ = construct_obj
+    if id == NID_REFLECT_GET {
+        let target = vm_reflect_obj_arg(args)?
+        return vm_get_property(mut vm, target, dom_arg(args, 1))?
+    }
+    if id == NID_REFLECT_SET {
+        let target = vm_reflect_obj_arg(args)?
+        vm_set_property(mut vm, target, dom_arg(args, 1), dom_arg(args, 2))?
+        return Value.Boolean(true)
+    }
+    if id == NID_REFLECT_HAS {
+        let target = vm_reflect_obj_arg(args)?
+        return Value.Boolean(vm_has_property(mut vm, target, dom_arg(args, 1))?)
+    }
+    if id == NID_REFLECT_DELETE {
+        let target = vm_reflect_obj_arg(args)?
+        let key = vm_to_key(vm, dom_arg(args, 1))?
+        return Value.Boolean(vm.rt.delete_property(target, key)?)
+    }
+    if id == NID_REFLECT_OWNKEYS {
+        let target = vm_reflect_obj_arg(args)?
+        let keys = vm_own_property_keys(mut vm, target)?
+        let arr = vm.rt.alloc_array()?
+        vm.rt.set_prototype(arr, vm.array_proto)?
+        let i: u64 = 0
+        while i < keys.len() {
+            vm.rt.array_set(arr, i, vm.rt.alloc_string(keys[i])?)?
+            i = i + 1
+        }
+        return arr
+    }
+    if id == NID_REFLECT_APPLY {
+        let target = dom_arg(args, 0)
+        if !vm_is_callable(target) {
+            fail .TypeError
+        }
+        let this_arg = dom_arg(args, 1)
+        let call_args = vm_reflect_args_array(mut vm, dom_arg(args, 2))?
+        return vm_call_sync(mut vm, target, this_arg, call_args)?
+    }
+    if id == NID_REFLECT_CONSTRUCT {
+        let target = dom_arg(args, 0)
+        if !vm_is_callable(target) {
+            fail .TypeError
+        }
+        let call_args = vm_reflect_args_array(mut vm, dom_arg(args, 1))?
+        let proto = vm_get_property(mut vm, target, vm.rt.alloc_string("prototype")?)?
+        let obj = vm.rt.alloc_object()?
+        if vm_is_object_like(proto) {
+            vm.rt.set_prototype(obj, proto)?
+        } else {
+            vm.rt.set_prototype(obj, vm.object_proto)?
+        }
+        let r = vm_call_sync(mut vm, target, obj, call_args)?
+        if vm_is_object_like(r) {
+            return r
+        }
+        return obj
+    }
+    if id == NID_REFLECT_GET_PROTO {
+        let target = vm_reflect_obj_arg(args)?
+        return vm.rt.prototype_of(target)?
+    }
+    if id == NID_REFLECT_SET_PROTO {
+        let target = vm_reflect_obj_arg(args)?
+        let p = dom_arg(args, 1)
+        if !vm_is_object_like(p) && !matches_null(p) {
+            fail .TypeError
+        }
+        vm.rt.set_prototype(target, p)?
+        return Value.Boolean(true)
+    }
+    if id == NID_REFLECT_DEFINE {
+        let target = vm_reflect_obj_arg(args)?
+        let key = vm_to_key(vm, dom_arg(args, 1))?
+        let desc = dom_arg(args, 2)
+        if !vm_is_object_like(desc) {
+            fail .TypeError
+        }
+        let dget = vm_get_property(mut vm, desc, vm.rt.alloc_string("get")?)?
+        let dset = vm_get_property(mut vm, desc, vm.rt.alloc_string("set")?)?
+        let accessor = !is_undefined(dget) || !is_undefined(dset)
+        let dval = vm_get_property(mut vm, desc, vm.rt.alloc_string("value")?)?
+        let dw = vm_truthy(vm, vm_get_property(mut vm, desc, vm.rt.alloc_string("writable")?)?)?
+        let de = vm_truthy(vm, vm_get_property(mut vm, desc, vm.rt.alloc_string("enumerable")?)?)?
+        let dc = vm_truthy(vm, vm_get_property(mut vm, desc, vm.rt.alloc_string("configurable")?)?)?
+        let rec = PropertyRecord {
+            value: if is_undefined(dval) { Value.Undefined } else { dval },
+            getter: if is_undefined(dget) { Value.Undefined } else { dget },
+            setter: if is_undefined(dset) { Value.Undefined } else { dset },
+            accessor: accessor,
+            writable: dw,
+            enumerable: de,
+            configurable: dc,
+        }
+        vm.rt.define_property(target, key, rec)?
+        return Value.Boolean(true)
+    }
+    if id == NID_REFLECT_IS_EXTENSIBLE {
+        let target = vm_reflect_obj_arg(args)?
+        return Value.Boolean(vm.rt.is_extensible(target)?)
+    }
+    fail .Unsupported { feature: "reflect native id" }
+}
+
+priv fn matches_null(v: Value) -> bool {
+    match v {
+        Value.Null => true,
+        _ => false,
+    }
+}
+
+priv fn is_undefined(v: Value) -> bool {
+    match v {
+        Value.Undefined => true,
+        _ => false,
+    }
+}

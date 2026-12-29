@@ -6,6 +6,10 @@ namespace raiton.javascript
 
 pub fn vm_has_property(mut vm: Vm, obj: Value, key_val: Value) -> bool fails { JsError } {
     let key = vm_to_key(vm, key_val)?
+    match vm_proxy_has_hook(mut vm, obj, key_val)? {
+        Option.Some(b) => return b,
+        Option.None => (),
+    }
     match obj {
         Value.Object(_) => {
             if vm.rt.is_array(obj) {
