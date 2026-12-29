@@ -328,3 +328,5 @@ Slice 144 (2026-12-29) landed: M3 paint `object-position` plus multi-stop linear
 Slice 145 (2026-12-29) landed: Adam7 interlaced PNG and first-frame GIF decoder (palette, transparency, interlaced, LZW) plus GIF data URI. Tests: 604 pass. Remaining M3: JPEG/WebP/animated GIF, interlaced + filters broader PNG, gradient stop positions/repeating gradients/radial controls, pixel reftest comparison. Next slice: M5 HTTP/fetch or remaining image decoders.
 
 Slice 146 (2026-12-29) landed: HTTP/1.1 TCP client (request/response/status/headers, Content-Length, chunked bodies, redirects) with real-socket integration test, plus JS fetch/Request/Response/Headers/Body bindings and local fetch shim sharing the Response builder. Tests: 613 pass. Next slice: connect JS fetch to the socket transport; then JPEG/WebP decoders, pixel reftest comparison, remaining gradient controls.
+
+Slice 147 (2026-12-29) landed: JS fetch connected to the real socket transport through `Vm.fetch_drive_pending` and CLI draining; real-socket JS fetch test for chunked JSON. Tests: 614 pass. Next: cookies/cache/TLS or JPEG/WebP + pixel reftest.

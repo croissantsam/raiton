@@ -15,6 +15,13 @@ const FETCH_RESP: str = "__raiton_response"
 const FETCH_HEADERS_PROTO: str = "__raiton_headers_proto"
 const FETCH_REQUEST_PROTO: str = "__raiton_request_proto"
 const FETCH_RESPONSE_PROTO: str = "__raiton_response_proto"
+const FETCH_PENDING: str = "__raiton_fetch_pending"
+const FETCH_P_PROMISE: str = "__p_promise"
+const FETCH_P_URL: str = "__p_url"
+const FETCH_P_METHOD: str = "__p_method"
+const FETCH_P_BODY: str = "__p_body"
+const FETCH_P_HEADERS: str = "__p_headers"
+const FETCH_P_DONE: str = "__p_done"
 
 priv fn dom_fetch_bytes_text(data: Vec<u8>) -> str {
     let v: Option<str> = try std.text.from_utf8_slice(data.view_of())
@@ -428,11 +435,88 @@ priv fn dom_fetch_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError 
             vm_promise_resolve_internal(mut vm, p, resp)?
         }
         Option.None => {
-            let err = dom_type_error(mut vm, "Failed to fetch")?
-            vm_promise_reject_internal(mut vm, p, err)?
+            // Queue the real network request for fetch_drive_pending.
+            let glob = vm.global
+            let hgl = vm.rt.alloc_string(FETCH_PENDING)?
+            let list = if vm.rt.has_own_property(glob, FETCH_PENDING)? {
+                vm_get_property(mut vm, glob, hgl)?
+            } else {
+                let nl = vm_new_array(mut vm)?
+                vm_define_hidden_prop(mut vm, glob, FETCH_PENDING, nl)?
+                nl
+            }
+            let entry = vm.rt.alloc_object()?
+            vm_define_hidden_prop(mut vm, entry, FETCH_P_PROMISE, p)?
+            vm_define_hidden_prop(mut vm, entry, FETCH_P_URL, vm.rt.alloc_string(url)?)?
+            vm_define_hidden_prop(mut vm, entry, FETCH_P_METHOD, vm.rt.alloc_string(_method)?)?
+            vm_define_hidden_prop(mut vm, entry, FETCH_P_BODY, vm.rt.alloc_string(_mut_body)?)?
+            vm_define_hidden_prop(mut vm, entry, FETCH_P_DONE, Value.Boolean(false))?
+            let hl = dom_fetch_list_from_pairs(mut vm, _mut_hpairs)?
+            vm_define_hidden_prop(mut vm, entry, FETCH_P_HEADERS, hl)?
+            let n = dom_fetch_arr_len(mut vm, list)?
+            vm.rt.array_set(list, n, entry)?
         }
     }
     p
+}
+
+// Drive queued fetch() requests through raiton.fetch.http_request. Main and
+// tests hold std.sys.Net/std.sys.Dns; the VM itself holds no network service.
+pub fn Vm.fetch_drive_pending(mut vm: Vm) -> u64 needs { std.sys.Net, std.sys.Dns } fails { JsError } {
+    let glob = vm.global
+    if !vm.rt.has_own_property(glob, FETCH_PENDING)? {
+        return 0
+    }
+    let hgl = vm.rt.alloc_string(FETCH_PENDING)?
+    let list = vm_get_property(mut vm, glob, hgl)?
+    let n = dom_fetch_arr_len(mut vm, list)?
+    let processed: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        let entry = vm.rt.array_get(list, i)?
+        let done = dom_hidden_or(mut vm, entry, FETCH_P_DONE, Value.Boolean(true))?
+        let is_done = match done {
+            Value.Boolean(b) => b,
+            _ => true,
+        }
+        if !is_done {
+            let promise = dom_hidden_or(mut vm, entry, FETCH_P_PROMISE, Value.Undefined)?
+            let url = dom_fetch_hidden_str(mut vm, entry, FETCH_P_URL)?
+            let method = dom_fetch_hidden_str(mut vm, entry, FETCH_P_METHOD)?
+            let body = dom_fetch_hidden_str(mut vm, entry, FETCH_P_BODY)?
+            let hlistv = dom_hidden_or(mut vm, entry, FETCH_P_HEADERS, Value.Null)?
+            let hpairs = dom_fetch_pairs_from_list(mut vm, hlistv)?
+            let resp_opt: Option<raiton.fetch.Response> = try {
+                Option.Some(raiton.fetch.http_request(method, url, hpairs, std.bytes.of_str(body))?)
+            } catch {
+                std.sys.IoError { .. } | raiton.fetch.FetchError.InvalidUrl | raiton.fetch.FetchError.UnsupportedScheme | raiton.fetch.FetchError.TooManyRedirects | raiton.fetch.FetchError.Network => Option.None,
+            }
+            match resp_opt {
+                Option.Some(resp) => {
+                    let list2 = dom_fetch_list_from_pairs(mut vm, resp.headers)?
+                    let rbody = dom_fetch_bytes_text(resp.body)
+                    let robj = dom_fetch_response_from(mut vm, resp.status, resp.status_text, resp.url, resp.redirected, list2, rbody)?
+                    vm_promise_resolve_internal(mut vm, promise, robj)?
+                }
+                Option.None => {
+                    let err = dom_type_error(mut vm, "Failed to fetch")?
+                    vm_promise_reject_internal(mut vm, promise, err)?
+                }
+            }
+            vm_set_own(mut vm, entry, FETCH_P_DONE, Value.Boolean(true))?
+            processed = processed + 1
+        }
+        i = i + 1
+    }
+    processed
+}
+
+priv fn dom_fetch_hidden_str(mut vm: Vm, obj: Value, key: str) -> str fails { JsError } {
+    let v = dom_hidden_or(mut vm, obj, key, Value.Null)?
+    match v {
+        Value.String(_) => dom_to_string(mut vm, v)?,
+        _ => "",
+    }
 }
 
 // ---- Body / methods ----

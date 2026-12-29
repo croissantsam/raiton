@@ -774,6 +774,16 @@ pub fn main() fails { std.sys.IoError } {
                                     let ran: Option<raiton.javascript.Value> = try vm.run()
                                     match ran {
                                         Option.Some(result) => {
+                                            let keep_fetch = true
+                                            while keep_fetch {
+                                                let nopt: Option<u64> = try vm.fetch_drive_pending()
+                                                let n = nopt ?? 0
+                                                if n == 0 {
+                                                    keep_fetch = false
+                                                } else {
+                                                    let _cp: Option<u64> = try vm.run_microtask_checkpoint()
+                                                }
+                                            }
                                             if drain_timers {
                                                 let drained: Option<u64> = try vm.drain_timers(100000)
                                                 match drained {
