@@ -29,7 +29,7 @@ Global project progress: [docs/PROGRESS.md](docs/PROGRESS.md) (labelled estimate
 curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh && sh install.sh
 
 blood check                    # typecheck + ownership
-blood test                     # 614 tests: unit, integration, property, fuzz, model
+blood test                     # 618 tests: unit, integration, property, fuzz, model
 blood lint                     # 0 findings required
 blood bench --samples 3        # url/tokenize/dom/arena baselines
 blood run -- url "https://user:pass@example.com:8443/a/../b?q=1#frag"

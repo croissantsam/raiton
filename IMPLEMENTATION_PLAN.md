@@ -330,3 +330,5 @@ Slice 145 (2026-12-29) landed: Adam7 interlaced PNG and first-frame GIF decoder 
 Slice 146 (2026-12-29) landed: HTTP/1.1 TCP client (request/response/status/headers, Content-Length, chunked bodies, redirects) with real-socket integration test, plus JS fetch/Request/Response/Headers/Body bindings and local fetch shim sharing the Response builder. Tests: 613 pass. Next slice: connect JS fetch to the socket transport; then JPEG/WebP decoders, pixel reftest comparison, remaining gradient controls.
 
 Slice 147 (2026-12-29) landed: JS fetch connected to the real socket transport through `Vm.fetch_drive_pending` and CLI draining; real-socket JS fetch test for chunked JSON. Tests: 614 pass. Next: cookies/cache/TLS or JPEG/WebP + pixel reftest.
+
+Slice 148 (2026-12-29) landed: pixel reftest comparison in engine paint and WPT runner (`--compare pixel`, P3 PPM diff). Tests: 618 pass, runner unit tests 14. Paint score unchanged because full WPT reftests need the wpt checkout. Next: JPEG decoder, WebP, gradient controls.

@@ -31,3 +31,5 @@ CLI: `raiton paint` (SVG), `raiton paint-list` (debug), `raiton raster`
 (ASCII P6-style P3 PPM).
 
 Slice 144 adds multi-stop and radial gradients plus `object-position` alignment across the display list, rasterizer and SVG output.
+
+Slice 148 adds `reftest.blood` pixel comparison (`compare_images`, `PixelDiff`).

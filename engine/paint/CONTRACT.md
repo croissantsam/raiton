@@ -54,3 +54,5 @@ subset; SVG 2 serialization; PNG/color parsing subset for raster.
   currentcolor, SVG content, damage/clip, raster fills/colors, clip
   stack, opacity blending, z-index order, image decode/draw, clipped
   text) plus seeded property test (SVG wrapper + self-damage None).
+
+Slice 148: `compare_images(a, b, tolerance)` reports `PixelDiff` (`width`, `height`, `total_pixels`, `diff_pixels`, `max_channel_diff`, `matches`, `percent_equal`). Never traps on mismatched dimensions; returns `matches == false`.
