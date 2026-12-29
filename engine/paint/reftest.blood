@@ -4,6 +4,7 @@ namespace raiton.paint
 // Compares two RasterImage buffers channel by channel with a tolerance
 // and reports the count of differing pixels and the largest channel diff.
 
+@derive(Copy)
 pub struct PixelDiff {
     width: u64,
     height: u64,
