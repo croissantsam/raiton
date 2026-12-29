@@ -1,0 +1,39 @@
+namespace raiton.javascript
+
+// M5 slice 146: fetch / Headers / Request / Response / Body binding tests.
+
+test "headers constructor get set append has delete" {
+    let js = "var out = ''; let h = new Headers(); h.set('Content-Type', 'text/plain'); h.append('X-A', '1'); h.append('x-a', '2'); out = [h.get('content-type'), h.has('X-A'), h.get('x-a'), h.get('missing')].join('|'); h.set('x-a', '3'); h.delete('content-type'); out = out + '|' + h.get('x-a') + '|' + h.get('content-type') + '|' + h.has('content-type'); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "text/plain|true|1, 2||3|null|false"
+}
+
+test "response text json and clone" {
+    let js = "var out = ''; let r = new Response(JSON.stringify({a:1}), { status: 201, statusText: 'Created', headers: { 'X-Test': 'yes' } }); out = r.ok + '|' + r.status + '|' + r.statusText + '|' + r.headers.get('x-test'); let c = r.clone(); r.json().then(function(j) { out = out + '|' + j.a + '|' + r.bodyUsed + '|' + c.status; }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "true|201|Created|yes|1|true|201"
+}
+
+test "response body arrayBuffer" {
+    let js = "var out = ''; let r = new Response('abc'); r.arrayBuffer().then(function(ab) { out = ab.byteLength + '|' + (ab instanceof ArrayBuffer); }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "3|true"
+}
+
+test "request constructor stores method url headers body" {
+    let js = "var out = ''; let r = new Request('http://example.test/a', { method: 'post', headers: { 'X-A': 'b' }, body: 'hi' }); out = r.method + '|' + r.url + '|' + r.headers.get('x-a'); r.text().then(function(t) { out = out + '|' + t; }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "POST|http://example.test/a|b|hi"
+}
+
+test "fetch resolves local resource through response object" {
+    let html = "<!DOCTYPE html><html><body></body></html>"
+    let doc = raiton.dom.parse_document(html)?
+    doc.set_url(doc.root, "file:///test.html")
+    let script = parse_script("var out = ''; fetch('/x.txt').then(function(r) { return r.text(); }).then(function(t) { out = t; }, function(e) { out = 'ERR'; }); return 0;")?
+    let bc = compile_script(script)?
+    let vm = Vm.with_document(bc, move doc)?
+    vm.add_resource("file:///x.txt", "hello")
+    let _ = vm.run()?
+    assert vm.string_value(vm.global_get("out")?)? == "hello"
+}

@@ -136,6 +136,10 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         Option.Some(v) => return v,
         Option.None => {}
     }
+    match dom_fetch_method_call(mut vm, iface, name, this_val, args)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
     match dom_fullscreen_method_call(mut vm, iface, name, this_val, args)? {
         Option.Some(v) => return v,
         Option.None => {}

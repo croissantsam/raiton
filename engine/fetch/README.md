@@ -2,4 +2,4 @@
 
 Fetch algorithm, navigation, HTTP cache, redirects.
 
-Status: **PLANNED** (milestone M5). No code exists yet; nothing in this module is implemented. Promote only with code + tests + bench in the same change (§18).
+Status: **PARTIAL** (milestone M5, slice 146). `http.blood` implements HTTP/1.1 request/response/headers/status, Content-Length and chunked bodies, and redirects over a real TCP socket. Cookies, cache, TLS, streaming and Fetch integration remain planned.

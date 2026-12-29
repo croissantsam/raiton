@@ -98,6 +98,15 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, this_val: Value, args: Vec<Value>,
     if iface == "XMLHttpRequest" {
         return dom_xhr_ctor(mut vm)?
     }
+    if iface == "Headers" {
+        return dom_fetch_headers_ctor(mut vm, args)?
+    }
+    if iface == "Request" {
+        return dom_fetch_request_new(mut vm, args)?
+    }
+    if iface == "Response" {
+        return dom_fetch_response_ctor(mut vm, args)?
+    }
     if iface == "MutationObserver" {
         return dom_mo_ctor(mut vm, args)?
     }

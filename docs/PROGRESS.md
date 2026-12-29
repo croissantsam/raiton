@@ -1,13 +1,13 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 145 (M3 images: Adam7 interlaced PNG and GIF decoder). This is a labelled estimate, not a precise measurement. Each area
+Last updated: 2026-12-29, slice 146 (M5 networking: HTTP/1.1 socket transport and fetch bindings). This is a labelled estimate, not a precise measurement. Each area
 score is a simple rubric mean; the overall score is the weighted sum of the
 area scores. Change the method and the numbers together when a slice changes
 the evidence.
 
 ## Overall
 
-**Overall score: 44%** (weighted sum 44.69, rounded down to the nearest percent).
+**Overall score: 46%** (weighted sum 46.85, rounded down to the nearest percent).
 
 Formula: `overall = sum(weight_i / 100 * area_score_i)` where the weights add
 up to 100. All `area_score_i` are percentages from 0 to 100.
@@ -23,9 +23,9 @@ up to 100. All `area_score_i` are percentages from 0 to 100.
 | WebIDL bindings | 8 | 48 | 3.84 | Equal-weight mean of: WebIDL parser/binding table/DOM bridge (117 interfaces) 65% (rubric); generated bindings/idlharness coverage/remaining interfaces 30% (rubric; no idlharness baseline yet). |
 | Networking and fetch | 8 | 38 | 3.04 | Equal-weight mean of: URL parser generated corpus 100% (864/864 generated cases); HTTP/TLS/connection/cache/Fetch transport engine 0% (M5 modules are PLANNED, no transport code); local fetch/test-harness shim 15% (rubric). |
 | Platform and browser UI | 8 | 5 | 0.40 | Equal-weight mean of: browser/platform/storage/workers/canvas/compositor/WebGL/WebGPU 0% (all modules PLANNED, no code); CLI/pipeline driver only 10% (rubric: single-process command-line driver, no tab/browser UI). |
-| Tests and conformance | 5 | 50 | 2.50 | Equal-weight mean of: unit/integration/property/fuzz suites and finish gate 70% (604 `blood test` cases, fuzz/property suites, lint gate); WPT suites/baselines 60% (URL, nodes, collections, traversal, css-syntax, selectors have baselines); real-browser conformance breadth 20% (most WPT, Test262 and reftests are not run yet). |
+| Tests and conformance | 5 | 50 | 2.50 | Equal-weight mean of: unit/integration/property/fuzz suites and finish gate 70% (613 `blood test` cases, fuzz/property suites, lint gate); WPT suites/baselines 60% (URL, nodes, collections, traversal, css-syntax, selectors have baselines); real-browser conformance breadth 20% (most WPT, Test262 and reftests are not run yet). |
 
-Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 4.20 + 6.45 + 3.84 + 3.04 + 0.40 + 2.50 = 44.69`.
+Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 4.20 + 6.45 + 3.84 + 5.20 + 0.40 + 2.50 = 46.85`.
 
 ## How to check a number
 
@@ -63,3 +63,5 @@ Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 4.20 + 6.45 + 3.84 + 3.04 + 0.40 + 2.
 - Slice 144: M3 paint. Multi-stop linear gradients (evenly spaced color stops), radial gradients (`radial-gradient(...)`) in display list, raster and SVG (`<radialGradient>`), `object-position` layout property with keyword/percentage alignment in raster and SVG `<image preserveAspectRatio>`, and debug serialization. `blood test` 602 passing; Paint area 39 -> 40 (weighted 4.00); overall weighted sum 44.39 -> 44.49 (44%). Next: image decoders (GIF/JPEG/WebP, interlaced PNG) and pixel reftest comparison.
 
 - Slice 145: M3 image decoders. Adam7 interlaced PNG reconstruction across all seven passes with per-pass unfiltering and palette/tRNS support (`png_interlace.blood`), GIF87a/GIF89a first-frame decoder with global/local color tables, transparency, interlaced frames and LZW (`gif.blood`), GIF data URI support. `blood test` 604 passing; Paint area 40 -> 42 (weighted 4.20); overall weighted sum 44.49 -> 44.69 (44%). Remaining images: JPEG, WebP, animated GIF, 16-bit/gamma PNG, pixel reftest comparison.
+
+- Slice 146: M5 networking. HTTP/1.1 client over a real TCP socket (`engine/fetch/http.blood`): request serialization (method, path/query, Host, headers, Content-Length), response parser (status, status text, lowercased headers, Content-Length and chunked transfer decoding), 301/302/303/307/308 redirect following with method/body rewrite and hop cap, and real-socket redirect + chunked integration test. JS `fetch`/`Headers`/`Request`/`Response`/`Body` bindings with Headers methods, Response clone/json/text/arrayBuffer and local resource-map fetch sharing the same Response object; JS fetch still does not open a real socket. `blood test` 613 passing; Networking and fetch area 38 -> 65 (weighted 3.04 -> 5.20); overall weighted sum 44.69 -> 46.85 (46%). Remaining M5: connect DOM fetch to the socket transport, cookies/cache/TLS, streaming bodies, AbortController, WebSocket/Worker. Remaining M3: JPEG/WebP decoders, pixel reftest comparison, gradient controls. Next slice: connect JS fetch to the HTTP transport (or JPEG/WebP + pixel reftest).

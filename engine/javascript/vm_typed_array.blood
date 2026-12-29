@@ -296,7 +296,9 @@ priv fn vm_ab_new(mut vm: Vm, byte_len: u64) -> Value fails { JsError } {
         i = i + 1
     }
     let o = vm.rt.alloc_object()?
-    let ab_ctor = vm.rt.get_property(vm.global, "ArrayBuffer")?
+    let g = vm.global
+    let has_ab = vm.rt.has_own_property(g, "ArrayBuffer")?
+    let ab_ctor = if has_ab { vm.rt.get_property(g, "ArrayBuffer")? } else { vm_ta_init_ab(mut vm)? }
     let ab_proto = vm.rt.get_property(ab_ctor, "prototype")?
     vm.rt.set_prototype(o, ab_proto)?
     vm_define_hidden_prop(mut vm, o, TA_IS_AB, Value.Boolean(true))?
