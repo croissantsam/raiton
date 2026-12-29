@@ -4,6 +4,15 @@ namespace raiton.paint
 // background-size (auto/cover/contain/lengths/percentages), position and
 // repeat tiling. Emits one image tile per painted rectangle.
 
+pub struct BackgroundStyle {
+    image: str,
+    size: str,
+    pos: str,
+    repeat: str,
+    origin: str,
+    clip: str,
+}
+
 pub struct BackgroundLayout {
     tiles: Vec<raiton.layout.Rect>,
     clip: raiton.layout.Rect,
@@ -222,29 +231,29 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
     (ox + bg_pos_axis(t0, freex, 0), oy + bg_pos_axis(toks[1].clone(), freey, 1))
 }
 
-pub fn layout_background(image: str, size_raw: str, pos_raw: str, repeat_raw: str, origin_raw: str, clip_raw: str, border: raiton.layout.Rect, bt: i64, br: i64, bb: i64, bl: i64, pt: i64, pr: i64, pb: i64, pl: i64) -> BackgroundLayout {
+pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i64, br: i64, bb: i64, bl: i64, pt: i64, pr: i64, pb: i64, pl: i64) -> BackgroundLayout {
     let pad = bg_inset(border, bt, br, bb, bl)
     let content = bg_inset(pad, pt, pr, pb, pl)
-    let origin = bg_box("origin", origin_raw, border, pad, content)
-    let clip = bg_box("clip", clip_raw, border, pad, content)
+    let origin = bg_box("origin", st.origin.clone(), border, pad, content)
+    let clip = bg_box("clip", st.clip.clone(), border, pad, content)
     let tiles = Vec.new<raiton.layout.Rect>()
-    let sw0: i64 = match raiton.images.decode_data_uri(image) {
+    let sw0: i64 = match raiton.images.decode_data_uri(st.image.clone()) {
         Option.Some(im) => im.width().to_i64(),
         Option.None => 0,
     }
-    let sh0: i64 = match raiton.images.decode_data_uri(image) {
+    let sh0: i64 = match raiton.images.decode_data_uri(st.image.clone()) {
         Option.Some(im) => im.height().to_i64(),
         Option.None => 0,
     }
     if sw0 <= 0 || sh0 <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
         return BackgroundLayout { tiles: tiles, clip: clip }
     }
-    let (iw, ih) = bg_size(size_raw, origin.width, origin.height, sw0, sh0)
+    let (iw, ih) = bg_size(st.size.clone(), origin.width, origin.height, sw0, sh0)
     if iw <= 0 || ih <= 0 {
         return BackgroundLayout { tiles: tiles, clip: clip }
     }
-    let (px, py) = bg_pos(pos_raw, origin.x, origin.y, origin.width, origin.height, iw, ih)
-    let rtoks = bg_tokens(bg_lower(bg_trim(repeat_raw)))
+    let (px, py) = bg_pos(st.pos.clone(), origin.x, origin.y, origin.width, origin.height, iw, ih)
+    let rtoks = bg_tokens(bg_lower(bg_trim(st.repeat.clone())))
     let r0 = if rtoks.len() > 0 { rtoks[0].clone() } else { "repeat" }
     let r1 = if rtoks.len() > 1 { rtoks[1].clone() } else { r0.clone() }
     let first_x = r0 != "no-repeat" && r0 != "repeat-y"

@@ -324,13 +324,15 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     let bg_raw = style_text(styles, el, "background-image")
     let bg_origin = style_text(styles, el, "background-origin")
     let bg_clip = style_text(styles, el, "background-clip")
-    let bg_layout = raiton.paint.layout_background(
-        if css_url(bg_raw).is_empty() { "none" } else { css_url(bg_raw) },
-        style_text(styles, el, "background-size"),
-        style_text(styles, el, "background-position"),
-        style_text(styles, el, "background-repeat"),
-        bg_origin, bg_clip,
-        box.rect, bt, br, bb, bl, pt, pr, pb, pl)
+    let bg_style = BackgroundStyle {
+        image: if css_url(bg_raw).is_empty() { "none" } else { css_url(bg_raw) },
+        size: style_text(styles, el, "background-size"),
+        pos: style_text(styles, el, "background-position"),
+        repeat: style_text(styles, el, "background-repeat"),
+        origin: bg_origin,
+        clip: bg_clip,
+    }
+    let bg_layout = raiton.paint.layout_background(bg_style, box.rect, bt, br, bb, bl, pt, pr, pb, pl)
     if bg != "" && lower_text(trim_text(bg)) != "transparent" {
         items.push(PaintItem.Fill { rect: bg_layout.clip, color: bg })
     }
