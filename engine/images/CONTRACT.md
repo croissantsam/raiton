@@ -14,9 +14,11 @@ zlib; RFC 1951 DEFLATE; base64 data URIs.
   DecodeFailed }` internally; public decoders return `Option<Image>`
   (None on malformed/unsupported/oversized input).
 - Limits: max side 4096 px, max pixels 16,777,216 (16 MiB RGBA);
-  PNG depth 8 only; color types 0 (gray), 2 (RGB), 4 (gray+alpha),
-  6 (RGBA); no palette (`PLTE`/`tRNS` unsupported), no interlace,
-  no animation; data URI prefix `data:image/png;base64,` only.
+  PNG depth 8 only; color types 0 (gray), 2 (RGB), 3 (palette with
+  `PLTE`/`tRNS`), 4 (gray+alpha), 6 (RGBA); no interlace, no animation;
+  data URI prefixes `data:image/png;base64,` and
+  `data:image/bmp;base64,`; BMP uncompressed 24/32-bit (bottom-up or
+  top-down) only; no JPEG/WebP/AVIF/GIF.
 - Ownership/lifetimes: decoded image owns its pixel vector; input
   bytes are borrowed/copied; no global state.
 - Effects: none (pure). Dependencies: raiton core/std bytes/text only.

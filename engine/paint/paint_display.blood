@@ -298,7 +298,11 @@ priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Docu
         }
         let color = style_text(styles, owner, "color")
         let fsize = font_px(styles, owner)
-        items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: color, font_size: fsize })
+        let ls_raw = lower_text(trim_text(style_text(styles, owner, "letter-spacing")))
+        let ls: i64 = if ls_raw == "normal" || ls_raw.is_empty() { 0 } else { parse_px_int(ls_raw) }
+        let weight = lower_text(trim_text(style_text(styles, owner, "font-weight")))
+        let bold = weight == "bold" || weight == "bolder" || weight == "600" || weight == "700" || weight == "800" || weight == "900"
+        items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: color, font_size: fsize, letter_spacing: ls, bold: bold })
     }
 }
 
@@ -307,9 +311,20 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     if bg != "" && lower_text(trim_text(bg)) != "transparent" {
         items.push(PaintItem.Fill { rect: box.rect, color: bg })
     }
-    let bg_image = css_url(style_text(styles, el, "background-image"))
-    if bg_image != "" {
-        items.push(PaintItem.Image { rect: box.rect, src: bg_image })
+    let bg_raw = style_text(styles, el, "background-image")
+    let gradient_used = false
+    match raiton.paint.parse_linear_gradient(bg_raw) {
+        Option.Some(g) => {
+            items.push(PaintItem.Gradient { rect: box.rect, angle: g.angle, start: g.start, end: g.end })
+            gradient_used = true
+        }
+        Option.None => {}
+    }
+    if !gradient_used {
+        let bg_image = css_url(bg_raw)
+        if bg_image != "" {
+            items.push(PaintItem.Image { rect: box.rect, src: bg_image, fit: "fill" })
+        }
     }
     let bt = border_used_width(styles, el, "top")
     let br = border_used_width(styles, el, "right")
@@ -334,7 +349,13 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
             Option.Some(src) => {
                 let clean = trim_text(src)
                 if clean != "" {
-                    items.push(PaintItem.Image { rect: r, src: clean })
+                    let fit_raw = lower_text(trim_text(style_text(styles, el, "object-fit")))
+                    let fit = if fit_raw == "contain" || fit_raw == "cover" || fit_raw == "none" || fit_raw == "scale-down" {
+                        fit_raw
+                    } else {
+                        "fill"
+                    }
+                    items.push(PaintItem.Image { rect: r, src: clean, fit: fit })
                 }
             }
             Option.None => {}

@@ -15,8 +15,9 @@ namespace raiton.paint
 
 pub enum PaintItem {
     Fill { rect: raiton.layout.Rect, color: str },
-    Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64 },
-    Image { rect: raiton.layout.Rect, src: str },
+    Gradient { rect: raiton.layout.Rect, angle: i64, start: str, end: str },
+    Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64, letter_spacing: i64, bold: bool },
+    Image { rect: raiton.layout.Rect, src: str, fit: str },
     PushClip { rect: raiton.layout.Rect },
     PopClip,
     PushOpacity { alpha: i64 },
@@ -57,7 +58,24 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_str(color)
                 out.push_byte(10)
             }
-            PaintItem.Text { rect, text, color, font_size } => {
+            PaintItem.Gradient { rect, angle, start, end } => {
+                out.push_str("gradient (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") angle=")
+                out.push_i64(angle)
+                out.push_byte(32)
+                out.push_str(start)
+                out.push_str(" -> ")
+                out.push_str(end)
+                out.push_byte(10)
+            }
+            PaintItem.Text { rect, text, color, font_size, letter_spacing, bold } => {
                 out.push_str("text (")
                 out.push_i64(rect.x)
                 out.push_byte(44)
@@ -68,6 +86,13 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_i64(rect.height)
                 out.push_str(") font=")
                 out.push_i64(font_size)
+                if bold {
+                    out.push_str(" bold")
+                }
+                if letter_spacing != 0 {
+                    out.push_str(" ls=")
+                    out.push_i64(letter_spacing)
+                }
                 out.push_byte(32)
                 out.push_str(color)
                 out.push_byte(34)
@@ -75,7 +100,7 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_byte(34)
                 out.push_byte(10)
             }
-            PaintItem.Image { rect, src } => {
+            PaintItem.Image { rect, src, fit } => {
                 out.push_str("image (")
                 out.push_i64(rect.x)
                 out.push_byte(44)
@@ -85,6 +110,11 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_byte(120)
                 out.push_i64(rect.height)
                 out.push_str(") ")
+                if fit != "fill" {
+                    out.push_str("fit=")
+                    out.push_str(fit)
+                    out.push_byte(32)
+                }
                 out.push_str(src)
                 out.push_byte(10)
             }
@@ -214,6 +244,7 @@ pub fn clip_to_damage(list: DisplayList, damage: raiton.layout.Rect) -> DisplayL
         let item = list.items[i].clone()
         let keep = match item.clone() {
             PaintItem.Fill { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.Gradient { rect, .. } => rect_intersects(rect, damage),
             PaintItem.Text { rect, .. } => rect_intersects(rect, damage),
             PaintItem.Image { rect, .. } => rect_intersects(rect, damage),
             PaintItem.PushClip { .. } => true,

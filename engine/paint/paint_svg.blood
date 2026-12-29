@@ -105,13 +105,32 @@ priv fn push_alpha_attr(mut out: std.bytes.Bytes, alpha: i64) {
     out.push_str("\">")
 }
 
+priv fn push_gradient_coords(mut out: std.bytes.Bytes, angle: i64) {
+    let a0 = angle % 360
+    let a = if a0 < 0 { a0 + 360 } else { a0 }
+    let oct = ((a + 23) / 45) % 8
+    if oct == 0 {
+        out.push_str("x1=\"0%\" y1=\"100%\" x2=\"0%\" y2=\"0%\"")
+    } else if oct == 1 || oct == 2 || oct == 3 {
+        out.push_str("x1=\"0%\" y1=\"0%\" x2=\"100%\" y2=\"100%\"")
+    } else if oct == 4 {
+        out.push_str("x1=\"0%\" y1=\"0%\" x2=\"0%\" y2=\"100%\"")
+    } else if oct == 6 {
+        out.push_str("x1=\"100%\" y1=\"0%\" x2=\"0%\" y2=\"0%\"")
+    } else {
+        out.push_str("x1=\"0%\" y1=\"100%\" x2=\"100%\" y2=\"0%\"")
+    }
+}
+
 pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
     let out = std.bytes.Bytes.new()
     let has_clip = false
+    let has_grad = false
     let scan: u64 = 0
     while scan < list.items.len() {
         match list.items[scan].clone() {
             PaintItem.PushClip { .. } => has_clip = true,
+            PaintItem.Gradient { .. } => has_grad = true,
             _ => {}
         }
         scan = scan + 1
@@ -121,9 +140,10 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
     out.push_str("\" height=\"")
     out.push_i64(height)
     out.push_str("\">")
-    if has_clip {
+    if has_clip || has_grad {
         out.push_str("<defs>")
         let clip_i: u64 = 0
+        let grad_i: u64 = 0
         let di: u64 = 0
         while di < list.items.len() {
             match list.items[di].clone() {
@@ -135,6 +155,18 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
                     out.push_str("/></clipPath>")
                     clip_i = clip_i + 1
                 }
+                PaintItem.Gradient { angle, start, end, .. } => {
+                    out.push_str("<linearGradient id=\"grad")
+                    out.push_i64(grad_i.to_i64())
+                    out.push_str("\" ")
+                    push_gradient_coords(mut out, angle)
+                    out.push_str("><stop offset=\"0%\" stop-color=\"")
+                    out.push_str(svg_color(start))
+                    out.push_str("\"/><stop offset=\"100%\" stop-color=\"")
+                    out.push_str(svg_color(end))
+                    out.push_str("\"/></linearGradient>")
+                    grad_i = grad_i + 1
+                }
                 _ => {}
             }
             di = di + 1
@@ -142,6 +174,7 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
         out.push_str("</defs>")
     }
     let clip_next: u64 = 0
+    let grad_next: u64 = 0
     let i = 0
     while i < list.items.len() {
         match list.items[i].clone() {
@@ -152,22 +185,44 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
                 out.push_str(svg_color(color))
                 out.push_str("\"/>")
             }
-            PaintItem.Text { rect, text, color, font_size } => {
+            PaintItem.Gradient { rect, .. } => {
+                out.push_str("<rect ")
+                push_rect_attrs(mut out, rect)
+                out.push_str(" fill=\"url(#grad")
+                out.push_i64(grad_next.to_i64())
+                out.push_str(")\"/>")
+                grad_next = grad_next + 1
+            }
+            PaintItem.Text { rect, text, color, font_size, letter_spacing, bold } => {
                 out.push_str("<text x=\"")
                 out.push_i64(rect.x)
                 out.push_str("\" y=\"")
                 out.push_i64(rect.y + font_size)
                 out.push_str("\" font-size=\"")
                 out.push_i64(font_size)
+                if bold {
+                    out.push_str("\" font-weight=\"bold")
+                }
+                if letter_spacing != 0 {
+                    out.push_str("\" letter-spacing=\"")
+                    out.push_i64(letter_spacing)
+                }
                 out.push_str("\" fill=\"")
                 out.push_str(svg_color(color))
                 out.push_str("\">")
                 xml_escape_into(mut out, text)
                 out.push_str("</text>")
             }
-            PaintItem.Image { rect, src } => {
+            PaintItem.Image { rect, src, fit } => {
                 out.push_str("<image ")
                 push_rect_attrs(mut out, rect)
+                if fit == "contain" || fit == "scale-down" {
+                    out.push_str(" preserveAspectRatio=\"xMidYMid meet\"")
+                } else if fit == "cover" {
+                    out.push_str(" preserveAspectRatio=\"xMidYMid slice\"")
+                } else if fit == "none" {
+                    out.push_str(" preserveAspectRatio=\"none\"")
+                }
                 out.push_str(" href=\"")
                 xml_escape_into(mut out, src)
                 out.push_str("\"/>")

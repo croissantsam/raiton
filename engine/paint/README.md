@@ -16,8 +16,15 @@ blending, clip-stack intersection, opacity groups, nearest-neighbour
 image scaling, and deterministic block-glyph text fallback; `to_svg`
 emits clipPath/opacity groups and `<image>` elements.
 
+Slice 140 adds two-stop CSS `linear-gradient()` items (`paint_gradient.blood`
+parser, raster interpolation in `raster.blood`, SVG `<linearGradient>` defs),
+`object-fit` for `<img>` (`fill`/`contain`/`cover`/`none`/`scale-down`,
+centered in the box), and text paint shaping subset (`font-weight: bold`,
+`letter-spacing`).
+
 Split: `paint.blood` (items/debug/damage/bench), `paint_display.blood`
-(traversal + stacking/clip/opacity), `paint_svg.blood` (SVG),
+(traversal + stacking/clip/opacity), `paint_gradient.blood` (linear-gradient
+parser), `paint_svg.blood` (SVG),
 `raster.blood` (RGBA backend), `raster_color.blood` (CSS colors),
 `paint_tests.blood` (inline tests). Contract: [CONTRACT.md](CONTRACT.md).
 CLI: `raiton paint` (SVG), `raiton paint-list` (debug), `raiton raster`

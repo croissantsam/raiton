@@ -173,6 +173,57 @@ test "raster draws css background image and img element" {
     assert img.pixel(1, 1) == rgba(255, 255, 255, 128)
 }
 
+test "linear gradient parses and rasterizes horizontally and in svg" {
+    match parse_linear_gradient("linear-gradient(to right, red, blue)") {
+        Option.Some(g) => assert g.angle == 90 && g.start == "red" && g.end == "blue",
+        Option.None => assert false,
+    }
+    match parse_linear_gradient("linear-gradient(180deg, #ff0000 0%, #0000ff 100%)") {
+        Option.Some(g) => assert g.angle == 180 && g.start == "#ff0000" && g.end == "#0000ff",
+        Option.None => assert false,
+    }
+    assert parse_linear_gradient("url(x.png)").is_none()
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:1px;background-image:linear-gradient(to right, red, blue)}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert serialize_debug(list).contains("gradient (")
+    let svg = to_svg(list, 20, 10)
+    assert svg.contains("<linearGradient id=\"grad0\"")
+    assert svg.contains("fill=\"url(#grad0)\"")
+    let img = rasterize(list, 10, 1)
+    assert img.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert img.pixel(9, 0) == rgba(26, 0, 229, 255)
+}
+
+test "object-fit contain letterboxes image inside box" {
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8DwHwyBNAg0AABJSQl4KKDbdwAAAABJRU5ErkJggg=="
+    let pair = paint_pair("<html><body><img id=i src=\"${png}\"></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #i{display:block;width:4px;height:2px;object-fit:contain}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert serialize_debug(list).contains("fit=contain")
+    assert to_svg(list, 20, 20).contains("preserveAspectRatio=\"xMidYMid meet\"")
+    let img = rasterize(list, 4, 2)
+    assert img.pixel(0, 0) == 0 && img.pixel(3, 1) == 0
+    assert img.pixel(1, 0) == rgba(255, 0, 0, 255)
+    assert img.pixel(2, 0) == rgba(0, 255, 0, 255)
+    assert img.pixel(1, 1) == rgba(0, 0, 255, 255)
+    let cover_pair = paint_pair("<html><body><img id=i src=\"${png}\"></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #i{display:block;width:4px;height:4px;object-fit:cover}", 20)
+    let cover_list = build_display_list(cover_pair.1, cover_pair.0, cover_pair.2)
+    let cover = rasterize(cover_list, 4, 4)
+    assert cover.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert cover.pixel(3, 0) == rgba(0, 255, 0, 255)
+    assert cover.pixel(0, 3) == rgba(0, 0, 255, 255)
+}
+
+test "text shaping carries bold and letter spacing" {
+    let pair = paint_pair("<html><body><div id=a>ab</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:40px;font-weight:bold;letter-spacing:4px}", 60)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let debug = serialize_debug(list)
+    assert debug.contains(" bold")
+    assert debug.contains("ls=4")
+    let svg = to_svg(list, 60, 20)
+    assert svg.contains("font-weight=\"bold\"")
+    assert svg.contains("letter-spacing=\"4\"")
+}
+
 test "raster text fallback draws inside clipped rect" {
     let pair = paint_pair("<html><body><div id=a>hi</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:20px;height:16px;color:black;overflow:hidden}", 40)
     let list = build_display_list(pair.1, pair.0, pair.2)

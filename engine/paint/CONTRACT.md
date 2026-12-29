@@ -7,7 +7,7 @@ subset; SVG 2 serialization; PNG/color parsing subset for raster.
 - Inputs: `raiton.layout.LayoutTree`, `raiton.dom.Document`,
   `raiton.style.ComputedStyles`; raster also consumes data URI images
   via `raiton.images`.
-- Outputs: `DisplayList` of `Fill`, `Text`, `Image`, `PushClip`,
+- Outputs: `DisplayList` of `Fill`, `Gradient`, `Text`, `Image`, `PushClip`,
   `PopClip`, `PushOpacity`, `PopOpacity` items in paint order;
   `damage_rect(old, new)` geometry diff; `clip_to_damage` filtered
   lists (clip/opacity markers retained); `to_svg` serialization;
@@ -39,9 +39,14 @@ subset; SVG 2 serialization; PNG/color parsing subset for raster.
   of non-stacking children stay in their local flow); relative offset
   and positioned paint ordering for z-index:auto non-stacking boxes are
   layout-limited; overflow clips to padding box; `background-image`
-  supports a single `url(...)` source stretched to border box;
-  `<img>` paints the border box rect (object-fit ignored); text raster
-  uses deterministic 5x7 block-glyph patterns (no shaping/kerning);
+  supports a single `url(...)` source stretched to border box or a
+  two-stop `linear-gradient()` (direction keywords/angles quantized to
+  45-degree steps; radial/repeating/multi-stop gradients unsupported);
+  `<img>` honours `object-fit` (`fill`, `contain`, `cover`, `none`,
+  `scale-down`) centered in the border box (no `object-position`);
+  text raster uses deterministic 5x7 block-glyph patterns with bold
+  stroke and `letter-spacing` (no real font loading/shaping/kerning or
+  bidi);
   SVG text baseline is rect.y + font_size; system colors map to fixed
   values; damage is geometry-only (style changes without geometry
   change report no damage — compositor work).
