@@ -335,6 +335,7 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
         Option.None => false,
     }
     if is_child {
+        dom_focus_note_removed(mut vm, child)?
         dom_ni_pre_remove(mut vm, child)?
     }
     let old_idx = if is_child { dom_child_index_in(mut vm, parent, child) } else { 0 }

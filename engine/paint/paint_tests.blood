@@ -9,7 +9,7 @@ priv fn paint_pair(html: str, css: str, vw: i64) -> (raiton.dom.Document, raiton
     }
     let sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet(css) {
         Result.Ok(s) => s,
-        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>(), scope_root: 0 },
     }
     let sheets = Vec.new<raiton.css.Stylesheet>()
     sheets.push(sheet)

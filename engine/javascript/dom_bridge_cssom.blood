@@ -16,6 +16,8 @@ const CSSOM_CSS_TEXT: str = "__raiton_cssom_css_text"
 const CSSOM_STYLE_OBJ: str = "__raiton_cssom_style_obj"
 const CSSOM_CHILDREN: str = "__raiton_cssom_children"
 const CSSOM_SHEET_RULES: str = "__raiton_cssom_sheet_rules"
+const CSSOM_OWNER_STYLE: str = "__raiton_cssom_owner_style"
+const CSSOM_BUILD_OWNER: str = "__raiton_cssom_build_owner"
 
 priv fn cssom_bytes_text(out: std.bytes.Bytes) -> str {
     match try out.to_str() {
@@ -157,6 +159,7 @@ priv fn cssom_sheet_build(mut vm: Vm, text: str) -> Value fails { JsError } {
             let i: u64 = 0
             while i < st.rules.len() {
                 if !cssom_is_charset(st.rules[i].clone()) && cssom_rule_prelude_valid(st.rules[i].clone()) {
+                    vm_hidden_set(mut vm, vm.global, "__raiton_cssom_build_index", Value.Number(mut_n.to_f64()))?
                     let robj = cssom_rule_from(mut vm, st.rules[i].clone(), 0)?
                     vm.rt.array_set(rules, mut_n, robj)?
                     mut_n = mut_n + 1
@@ -166,6 +169,7 @@ priv fn cssom_sheet_build(mut vm: Vm, text: str) -> Value fails { JsError } {
         }
         Option.None => {}
     }
+    vm_hidden_set(mut vm, vm.global, "__raiton_cssom_build_index", Value.Number(-1.0))?
     vm_define_hidden_prop(mut vm, sheet, CSSOM_SHEET_RULES, rules)?
     vm_define_hidden_prop(mut vm, sheet, "cssRules", rules)?
     vm_define_hidden_prop(mut vm, sheet, "rules", rules)?
@@ -195,7 +199,9 @@ pub fn dom_cssom_sheet_for_element(mut vm: Vm, this_val: Value, id: u64) -> Valu
     if reuse {
         return vm.rt.get_property(this_val, "__raiton_style_sheet")?
     }
+    vm_hidden_set(mut vm, vm.global, CSSOM_BUILD_OWNER, Value.Number(id.to_f64()))?
     let sheet = cssom_sheet_build(mut vm, text)?
+    vm_hidden_set(mut vm, vm.global, CSSOM_BUILD_OWNER, Value.Number(0.0))?
     if vm_is_object_like(this_val) {
         let sv = vm.rt.alloc_string(text)?
         cssom_hidden_set(mut vm, this_val, "__raiton_style_sheet", sheet)?
@@ -296,6 +302,34 @@ pub fn dom_cssom_object_try_set(mut vm: Vm, obj: Value, key: str, val: Value) ->
             Option.Some(normalized) => {
                 let nv = vm.rt.alloc_string(normalized)?
                 cssom_hidden_set(mut vm, obj, CSSOM_SELECTOR, nv)?
+                if vm.rt.has_own_property(obj, CSSOM_OWNER_STYLE)? {
+                    let own = vm.rt.get_property(obj, CSSOM_OWNER_STYLE)?
+                    let sid = match own {
+                        Value.Number(n) => n.to_u64(),
+                        _ => 0,
+                    }
+                    if sid != 0 {
+                        let style = vm.rt.get_property(obj, CSSOM_STYLE_OBJ)?
+                        let raw = cssom_decl_style_text(mut vm, style)?
+                        let decls = cssom_decl_text_normalize(raw)
+                        let full = "${normalized} { ${decls} }"
+                        let mut_n = vm.rt.get_property(obj, "__raiton_cssom_index")?
+                        let ridx = match mut_n {
+                            Value.Number(n) => if n >= 0.0 { n.to_u64() } else { 18446744073709551615u64 },
+                            _ => 18446744073709551615u64,
+                        }
+                        let old_text = dom_direct_text_content_of(mut vm, sid)
+                        let new_text = full.clone()
+                        if ridx != 18446744073709551615u64 {
+                            let swapped = cssom_replace_top_rule(old_text, ridx, full)
+                            if swapped != "" {
+                                new_text = swapped
+                            }
+                        }
+                        let node = dom_op_create_text_node(mut vm, new_text)?
+                        dom_op_replace_all(mut vm, sid, Option.Some(node))?
+                    }
+                }
             }
             Option.None => {}
         }
@@ -305,6 +339,113 @@ pub fn dom_cssom_object_try_set(mut vm: Vm, obj: Value, key: str, val: Value) ->
         return Option.Some(true)
     }
     Option.None
+}
+
+priv fn cssom_starts_charset(seg: str) -> bool {
+    let low = dom_style_lower(seg)
+    low.starts_with("@charset")
+}
+
+priv fn cssom_replace_top_rule(text: str, want: u64, replacement: str) -> str {
+    let out = ""
+    let last: u64 = 0
+    let rule_start: u64 = 0
+    let at_start = true
+    let rule_idx: u64 = 0
+    let depth: u64 = 0
+    let quote: u64 = 0
+    let comment = false
+    let changed = false
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let c = dom_str_slice(text, i, i + 1)
+        if comment {
+            if c == "*" && i + 1 < n && dom_str_slice(text, i + 1, i + 2) == "/" {
+                comment = false
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else if quote != 0 {
+            if c == "\\" && i + 1 < n {
+                i = i + 2
+            } else {
+                let matches = (quote == 1 && c == "\"") || (quote == 2 && c == "'")
+                if matches {
+                    quote = 0
+                }
+                i = i + 1
+            }
+        } else if c == "/" && i + 1 < n && dom_str_slice(text, i + 1, i + 2) == "*" {
+            if at_start && depth == 0 {
+                i = i + 2
+            } else {
+                comment = true
+                i = i + 2
+            }
+        } else if c == "\"" {
+            if at_start && depth == 0 {
+                rule_start = i
+                at_start = false
+            }
+            quote = 1
+            i = i + 1
+        } else if c == "'" {
+            if at_start && depth == 0 {
+                rule_start = i
+                at_start = false
+            }
+            quote = 2
+            i = i + 1
+        } else if c == " " || c == "\t" || c == "\n" || c == "\r" {
+            i = i + 1
+        } else {
+            if at_start && depth == 0 {
+                rule_start = i
+                at_start = false
+            }
+            if c == "{" {
+                depth = depth + 1
+                i = i + 1
+            } else if c == "}" {
+                if depth > 0 {
+                    depth = depth - 1
+                    if depth == 0 {
+                        let seg = dom_str_slice(text, rule_start, i + 1)
+                        if !cssom_starts_charset(seg) {
+                            if !changed && rule_idx == want {
+                                out = "${out}${dom_str_slice(text, last, rule_start)}${replacement}"
+                                last = i + 1
+                                changed = true
+                            }
+                            rule_idx = rule_idx + 1
+                        }
+                        at_start = true
+                    }
+                }
+                i = i + 1
+            } else if c == ";" && depth == 0 {
+                let seg = dom_str_slice(text, rule_start, i + 1)
+                if !cssom_starts_charset(seg) {
+                    if !changed && rule_idx == want {
+                        out = "${out}${dom_str_slice(text, last, rule_start)}${replacement}"
+                        last = i + 1
+                        changed = true
+                    }
+                    rule_idx = rule_idx + 1
+                }
+                at_start = true
+                i = i + 1
+            } else {
+                i = i + 1
+            }
+        }
+    }
+    if !changed {
+        return ""
+    }
+    "${out}${dom_str_slice(text, last, n)}"
 }
 
 priv fn cssom_throw(mut vm: Vm, name: str, msg: str) -> Value fails { JsError } {
@@ -333,7 +474,7 @@ priv fn cssom_sheet_insert(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Val
         Option.Some(s) => s,
         Option.None => {
             let _ = cssom_throw(mut vm, "SyntaxError", "Invalid rule.")?
-            raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() }
+            raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>(), scope_root: 0 }
         }
     }
     let found: Option<raiton.css.Rule> = Option.None
@@ -419,7 +560,7 @@ priv fn cssom_supports_impl(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErr
         if cond.starts_with("selector(") && cond.ends_with(")") {
             let inner = dom_style_trim(dom_str_slice(cond, 9, cond.len() - 1))
             let ok = match raiton.selectors.parse_selector_list_str(inner) {
-                Option.Some(list) => raiton.selectors.selector_list_is_strict(list.selectors) && !raiton.selectors.selector_has_blocked_has(list),
+                Option.Some(list) => raiton.selectors.selector_list_is_strict(list.selectors) && !raiton.selectors.selector_has_blocked_has(list) && !raiton.selectors.selector_host_arg_bad(list),
                 Option.None => false,
             }
             return Value.Boolean(ok)

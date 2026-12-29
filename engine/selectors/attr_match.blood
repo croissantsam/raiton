@@ -14,6 +14,7 @@ priv fn match_attr_value(d: raiton.dom.Document, el: u64, a: AttrSelector) -> Op
     let is_xml = node_doc_is_xml(d, el)
     match a.ns {
         Option.Some(Namespace.Named(_)) => Option.None,
+        Option.Some(Namespace.Uri { .. }) => Option.None,
         Option.Some(Namespace.Any) => {
             let ids = d.element_attribute_ids(el)
             let i: u64 = 0
@@ -128,6 +129,29 @@ priv fn match_attr(d: raiton.dom.Document, el: u64, a: AttrSelector) -> bool {
             while i < ids.len() {
                 let attr_ns = d.attribute_node_namespace(ids[i])
                 if attr_ns.is_some() {
+                    let local = d.attribute_node_local_name(ids[i])
+                    let hit = if is_xml { local == a.name } else { sel_lower(local) == sel_lower(a.name) }
+                    if hit {
+                        let actual = d.attribute_node_value(ids[i])
+                        if a.op == AttrOp.Exists || match_attr_op_value(actual, a.op, wanted, a.case_insensitive) {
+                            return true
+                        }
+                    }
+                }
+                i = i + 1
+            }
+            false
+        }
+        Option.Some(Namespace.Uri { uri, .. }) => {
+            let ids = d.element_attribute_ids(el)
+            let i: u64 = 0
+            while i < ids.len() {
+                let attr_ns = d.attribute_node_namespace(ids[i])
+                let ns_ok = match attr_ns {
+                    Option.Some(u) => u == uri,
+                    Option.None => false,
+                }
+                if ns_ok {
                     let local = d.attribute_node_local_name(ids[i])
                     let hit = if is_xml { local == a.name } else { sel_lower(local) == sel_lower(a.name) }
                     if hit {

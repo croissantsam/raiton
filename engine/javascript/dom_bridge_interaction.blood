@@ -12,6 +12,7 @@ const P_DOWN: str = "__raiton_ptr_down"
 const P_PRESSED: str = "__raiton_ptr_pressed"
 const P_PID: str = "__raiton_ptr_pid"
 const P_LAST_ORIGIN: str = "__raiton_ptr_origin"
+const P_HOVER: str = "__raiton_ptr_hover"
 const PC_MAP: str = "__raiton_capture_map"
 
 priv fn dom_interaction_first_text(mut vm: Vm, node: u64) -> Option<u64> {
@@ -62,7 +63,27 @@ priv fn dom_interaction_chain(mut vm: Vm, target: u64) -> Vec<u64> {
                 if stop {
                     break
                 }
-                mut_cur = dom_parent_of(mut vm, id)
+                let next_opt: Option<u64> = Option.None
+                match std.mem.replace(mut vm.dom_doc, Option.None) {
+                    Option.Some(d) => {
+                        match d.parent_of(id) {
+                            Option.Some(p) => {
+                                if d.is_element(p) {
+                                    next_opt = Option.Some(p)
+                                } else {
+                                    match d.shadow_host_of(p) {
+                                        Option.Some(h) => next_opt = Option.Some(h),
+                                        Option.None => {}
+                                    }
+                                }
+                            }
+                            Option.None => {}
+                        }
+                        let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                    }
+                    Option.None => {}
+                }
+                mut_cur = next_opt
             }
             Option.None => break,
         }
@@ -263,7 +284,7 @@ priv fn dom_ia_str(mut vm: Vm, obj: Value, name: str) -> str fails { JsError } {
     }
 }
 
-priv fn dom_action_pointer_event(mut vm: Vm, target: u64, typ: str, x: f64, y: f64, pid: u64, button: f64, buttons: f64) -> () fails { JsError } {
+priv fn dom_action_pointer_event_one(mut vm: Vm, target: u64, typ: str, x: f64, y: f64, pid: u64, button: f64, buttons: f64) -> () fails { JsError } {
     let w = dom_wrap_node(mut vm, target)?
     let ev = dom_event_alloc(mut vm, "MouseEvent", typ)?
     vm_hidden_set(mut vm, ev, EV_BUBBLES, Value.Boolean(true))?
@@ -275,6 +296,38 @@ priv fn dom_action_pointer_event(mut vm: Vm, target: u64, typ: str, x: f64, y: f
     vm_hidden_set(mut vm, ev, EV_BUTTONS, Value.Number(buttons))?
     vm.rt.set_property(ev, "pointerId", Value.Number(pid.to_f64()))?
     let _ = dom_dispatch_event(mut vm, w, ev)?
+    ()
+}
+
+priv fn dom_action_pointer_event(mut vm: Vm, target: u64, typ: str, x: f64, y: f64, pid: u64, button: f64, buttons: f64) -> () fails { JsError } {
+    dom_action_pointer_event_one(mut vm, target, typ, x, y, pid, button, buttons)?
+    if typ.starts_with("pointer") {
+        let mtyp = "mouse${dom_str_slice(typ, 7, typ.len())}"
+        dom_action_pointer_event_one(mut vm, target, mtyp, x, y, pid, button, buttons)?
+    }
+    ()
+}
+
+priv fn dom_action_hover_change(mut vm: Vm, new_target: Option<u64>, x: f64, y: f64, pid: u64, button: f64, buttons: f64) -> () fails { JsError } {
+    let prev = dom_interaction_ptr_num(mut vm, P_HOVER)?.to_u64()
+    let new_id = match new_target {
+        Option.Some(id) => id,
+        Option.None => 0,
+    }
+    dom_interaction_set_hover(mut vm, new_target)
+    vm_hidden_set(mut vm, vm.global, P_HOVER, Value.Number(new_id.to_f64()))?
+    if prev != new_id {
+        if prev != 0 {
+            dom_action_pointer_event(mut vm, prev, "pointerout", x, y, pid, button, buttons)?
+            dom_action_pointer_event_one(mut vm, prev, "mouseleave", x, y, pid, button, buttons)?
+            dom_action_pointer_event_one(mut vm, prev, "pointerleave", x, y, pid, button, buttons)?
+        }
+        if new_id != 0 {
+            dom_action_pointer_event(mut vm, new_id, "pointerover", x, y, pid, button, buttons)?
+            dom_action_pointer_event_one(mut vm, new_id, "mouseenter", x, y, pid, button, buttons)?
+            dom_action_pointer_event_one(mut vm, new_id, "pointerenter", x, y, pid, button, buttons)?
+        }
+    }
     ()
 }
 
@@ -361,12 +414,12 @@ priv fn dom_action_sequence_method(mut vm: Vm, args: Vec<Value>) -> Value fails 
                             }
                             let hit = dom_interaction_hit_test(mut vm, mut_x, mut_y)?
                             let target = dom_action_from_origin(mut vm, mut_origin, hit)
+                            dom_action_hover_change(mut vm, target, mut_x, mut_y, pid, 0.0, if mut_down { 1.0 } else { 0.0 })?
                             match target {
                                 Option.Some(tid) => {
-                                    dom_interaction_set_hover(mut vm, Option.Some(tid))
                                     dom_action_pointer_event(mut vm, tid, "pointermove", mut_x, mut_y, pid, 0.0, if mut_down { 1.0 } else { 0.0 })?
                                 }
-                                Option.None => dom_interaction_set_hover(mut vm, Option.None),
+                                Option.None => {}
                             }
                             if mut_down {
                                 dom_selection_pointer_drag(mut vm, target)?
@@ -392,6 +445,7 @@ priv fn dom_action_sequence_method(mut vm: Vm, args: Vec<Value>) -> Value fails 
                             match mut_target {
                                 Option.Some(tid) => {
                                     let button = dom_ia_num(mut vm, action, "button")?
+                                    let _ = dom_focus_click_focus(mut vm, tid)?
                                     dom_action_pointer_event(mut vm, tid, "pointerdown", mut_x, mut_y, pid, button, 1.0)?
                                 }
                                 Option.None => {}
@@ -415,12 +469,18 @@ priv fn dom_action_sequence_method(mut vm: Vm, args: Vec<Value>) -> Value fails 
                                 }
                                 Option.None => {}
                             }
+                            match mut_target {
+                                Option.Some(tid) => {
+                                    let button = dom_ia_num(mut vm, action, "button")?
+                                    if button == 0.0 {
+                                        dom_action_pointer_event_one(mut vm, tid, "click", mut_x, mut_y, pid, button, 0.0)?
+                                    }
+                                }
+                                Option.None => {}
+                            }
                             if dom_interaction_ptr_bool(mut vm, P_ACTIVE)? {
                                 let h2 = dom_interaction_hit_test(mut vm, mut_x, mut_y)?
-                                match h2 {
-                                    Option.Some(t2) => dom_interaction_set_hover(mut vm, Option.Some(t2)),
-                                    Option.None => {}
-                                }
+                                dom_action_hover_change(mut vm, h2, mut_x, mut_y, pid, 0.0, 0.0)?
                             }
                             let _ = mut_down
                             let _ = mut_pressed
@@ -479,6 +539,7 @@ priv fn dom_init_interaction_globals(mut vm: Vm) -> () fails { JsError } {
     vm_define_hidden_prop(mut vm, vm.global, P_PRESSED, Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, vm.global, P_PID, Value.Number(1.0))?
     vm_define_hidden_prop(mut vm, vm.global, P_LAST_ORIGIN, Value.Number(0.0))?
+    vm_define_hidden_prop(mut vm, vm.global, P_HOVER, Value.Number(0.0))?
     dom_init_s123_globals(mut vm)?
     ()
 }

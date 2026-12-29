@@ -46,6 +46,7 @@ priv fn ser_namespace(ns: Option<Namespace>) -> str {
         Option.Some(Namespace.Any) => "*|",
         Option.Some(Namespace.Empty) => "|",
         Option.Some(Namespace.Named(n)) => "${raiton.css.serialize_ident(n)}|",
+        Option.Some(Namespace.Uri { prefix, .. }) => "${raiton.css.serialize_ident(prefix)}|",
     }
 }
 
@@ -126,6 +127,7 @@ priv fn ser_simple(s: SimpleSelector) -> str {
         SimpleSelector.Universal { ns } => match ns {
             Option.Some(Namespace.Empty) => "|*",
             Option.Some(Namespace.Named(n)) => "${raiton.css.serialize_ident(n)}|*",
+            Option.Some(Namespace.Uri { prefix, .. }) => "${raiton.css.serialize_ident(prefix)}|*",
             _ => "*",
         },
         SimpleSelector.Class(name) => ".${raiton.css.serialize_ident(name)}",

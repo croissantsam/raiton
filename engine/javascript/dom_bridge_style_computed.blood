@@ -181,15 +181,20 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                 Option.None => d.root(),
             }
             let base = d.base_url(style_root)
-            let sources = raiton.style.document_stylesheets_with_preferred_root(d, style_root, "screen", preferred)
+            let sources = raiton.style.document_stylesheet_sources_with_scope(d, style_root, "screen", preferred)
             let sheets = Vec.new<raiton.css.Stylesheet>()
             let si: u64 = 0
             while si < sources.len() {
-                match sources[si].clone() {
+                let sc_root = sources[si].1
+                match sources[si].0.clone() {
                     raiton.style.SheetSource.Inline(text) => {
                         let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
                         match parsed {
-                            Option.Some(sheet) => sheets.push(sheet),
+                            Option.Some(sheet) => {
+                                let scoped = sheet
+                                scoped.set_scope(sc_root)
+                                sheets.push(scoped)
+                            },
                             Option.None => {}
                         }
                     }
@@ -198,7 +203,11 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                             Option.Some(text) => {
                                 let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
                                 match parsed {
-                                    Option.Some(sheet) => sheets.push(sheet),
+                                    Option.Some(sheet) => {
+                                let scoped = sheet
+                                scoped.set_scope(sc_root)
+                                sheets.push(scoped)
+                            },
                                     Option.None => {}
                                 }
                             }

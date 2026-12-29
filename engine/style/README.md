@@ -49,3 +49,4 @@ media filtering, nesting, full property-set coverage), `style_shadow_tests.blood
 property test over random stylesheets.
 
 Slice 134 adds `outline` shorthand expansion to `outline-color/style/width` (`style_shorthand.blood`), these three computed properties (`style_props.blood`), UA `:focus-visible { outline: auto }`, and `@supports` condition evaluation (`not`/`and`/`or`, `selector()`, known property checks) in `style_rules.blood`.
+Slice 138: stylesheet shadow scope (`scope_root`) with scoped rule filtering and `::slotted` light-element/assigned-slot allowance (`style.blood`, `style_pseudo.blood`, `style_rules.blood`, `parser.blood`); `@namespace` resolution per stylesheet; `content` property; featureless enforcement only for shadow-scoped rules; CSSOM `selectorText` propagation through style source rewrite.

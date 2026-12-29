@@ -87,6 +87,9 @@ priv fn dom_css_style_known(prop: str) -> bool {
         return true
     }
     let low = dom_style_lower(prop)
+    if low == "text-decoration" {
+        return true
+    }
     let props = raiton.style.supported_properties()
     let i: u64 = 0
     while i < props.len() {

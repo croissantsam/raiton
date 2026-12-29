@@ -48,6 +48,14 @@ pub fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option<
         let is_media = tag_is(d, el, "video") || tag_is(d, el, "audio")
         return Option.Some(is_media && d.get_attribute_null_ns(el, "__raiton_media_seeking").is_some())
     }
+    if name == "stalled" {
+        let is_media = tag_is(d, el, "video") || tag_is(d, el, "audio")
+        return Option.Some(is_media && d.get_attribute_null_ns(el, "__raiton_media_stalled").is_some())
+    }
+    if name == "buffering" {
+        let is_media = tag_is(d, el, "video") || tag_is(d, el, "audio")
+        return Option.Some(is_media && d.get_attribute_null_ns(el, "__raiton_media_buffering").is_some())
+    }
     if name == "indeterminate" {
         if tag_is(d, el, "progress") {
             return Option.Some(d.get_attribute_null_ns(el, "value").is_none())

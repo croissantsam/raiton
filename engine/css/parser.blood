@@ -39,6 +39,15 @@ pub enum Rule {
 
 pub struct Stylesheet {
     rules: Vec<Rule>,
+    scope_root: u64,
+}
+
+pub fn Stylesheet.set_scope(mut s: Stylesheet, root: u64) {
+    s.scope_root = root
+}
+
+pub fn stylesheet_scope(s: Stylesheet) -> u64 {
+    s.scope_root
 }
 
 @derive(Copy, Eq)
@@ -601,7 +610,7 @@ pub fn parse_stylesheet(input: str) -> Stylesheet fails { TokenizeError } {
 pub fn parse_stylesheet_limited(input: str, limit: u64) -> Stylesheet fails { TokenizeError } {
     let toks = tokenize_limited_preserving_comments(input, limit)?
     let p = Parser { tokens: toks, pos: 0, depth: 0, preserve_comments: false }
-    Stylesheet { rules: p.consume_stylesheet_contents() }
+    Stylesheet { rules: p.consume_stylesheet_contents(), scope_root: 0 }
 }
 
 pub fn parse_declaration_list(input: str) -> Vec<Declaration> fails { TokenizeError } {

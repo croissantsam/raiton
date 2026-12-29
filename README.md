@@ -11,7 +11,7 @@ prove it (see `KNOWN_LIMITATIONS.md`).
 
 ## Status
 
-Global project progress: [docs/PROGRESS.md](docs/PROGRESS.md) (labelled estimate, last updated slice 137).
+Global project progress: [docs/PROGRESS.md](docs/PROGRESS.md) (labelled estimate, last updated slice 138).
 
 | Milestone | State |
 |---|---|

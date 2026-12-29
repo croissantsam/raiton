@@ -121,6 +121,22 @@ priv fn cssom_rule_from(mut vm: Vm, rule: raiton.css.Rule, depth: u64) -> Value 
             let style_text = cssom_decl_text_from(all_decls)
             let obj = cssom_rule_common(mut vm, "stylerule", "")?
             vm_define_hidden_prop(mut vm, obj, CSSOM_SELECTOR, vm.rt.alloc_string(sel)?)?
+            match vm.rt.get_property(vm.global, "__raiton_cssom_build_owner")? {
+                Value.Number(n) => {
+                    if n.to_u64() != 0 {
+                        vm_define_hidden_prop(mut vm, obj, "__raiton_cssom_owner_style", Value.Number(n))?
+                        match vm.rt.get_property(vm.global, "__raiton_cssom_build_index")? {
+                            Value.Number(ix) => {
+                                if ix >= 0.0 {
+                                    vm_define_hidden_prop(mut vm, obj, "__raiton_cssom_index", Value.Number(ix))?
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
             let style = cssom_new_decl_style(mut vm, style_text)?
             vm_define_hidden_prop(mut vm, obj, CSSOM_STYLE_OBJ, style)?
             vm_define_hidden_prop(mut vm, obj, "style", style)?

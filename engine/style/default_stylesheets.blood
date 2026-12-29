@@ -39,19 +39,20 @@ pub fn document_stylesheets_with_preferred(doc: raiton.dom.Document, medium: str
     document_stylesheets_with_preferred_root(doc, doc.root(), medium, preferred)
 }
 
-pub fn document_stylesheets_with_preferred_root(doc: raiton.dom.Document, style_root: u64, medium: str, preferred: str) -> Vec<SheetSource> {
-    let out = Vec.new<SheetSource>()
+pub fn document_stylesheet_sources_with_scope(doc: raiton.dom.Document, style_root: u64, medium: str, preferred: str) -> Vec<(SheetSource, u64)> {
+    let out = Vec.new<(SheetSource, u64)>()
     let order = doc.shadow_including_preorder(style_root)
     let i = 0
     while i < order.len() {
         let el = order[i]
         if doc.is_element(el) {
+            let scope_root = ds_element_scope(doc, el)
             match doc.tag_name(el) {
                 Option.Some(tag) => {
                     if tag == "style" && ds_media_ok(doc, el, medium) {
                         let text = doc.text_content(el)
                         if text != "" {
-                            out.push(SheetSource.Inline(text))
+                            out.push((SheetSource.Inline(text), scope_root))
                         }
                     } else if tag == "link" {
                         let has_stylesheet = false
@@ -86,7 +87,7 @@ pub fn document_stylesheets_with_preferred_root(doc: raiton.dom.Document, style_
                                 match doc.get_attribute_null_ns(el, "href") {
                                     Option.Some(href) => {
                                         if href != "" {
-                                            out.push(SheetSource.External(href))
+                                            out.push((SheetSource.External(href), scope_root))
                                         }
                                     }
                                     Option.None => {}
@@ -98,6 +99,35 @@ pub fn document_stylesheets_with_preferred_root(doc: raiton.dom.Document, style_
                 Option.None => {}
             }
         }
+        i = i + 1
+    }
+    out
+}
+
+priv fn ds_element_scope(doc: raiton.dom.Document, el: u64) -> u64 {
+    let cur: Option<u64> = doc.parent_of(el)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(p) => {
+                if doc.is_shadow_root(p) {
+                    return p
+                }
+                cur = doc.parent_of(p)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    0
+}
+
+pub fn document_stylesheets_with_preferred_root(doc: raiton.dom.Document, style_root: u64, medium: str, preferred: str) -> Vec<SheetSource> {
+    let out = Vec.new<SheetSource>()
+    let scoped = document_stylesheet_sources_with_scope(doc, style_root, medium, preferred)
+    let i = 0
+    while i < scoped.len() {
+        out.push(scoped[i].0.clone())
         i = i + 1
     }
     out

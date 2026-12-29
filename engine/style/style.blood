@@ -167,7 +167,7 @@ pub fn compute_styles_for_root(doc: raiton.dom.Document, style_root: u64, author
     }
     let ua_sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet(UA_CSS) {
         Result.Ok(s) => s,
-        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>(), scope_root: 0 },
     }
     let ua_flats = Vec.new<FlatRule>()
     let ua_counter: u64 = 0
@@ -176,7 +176,24 @@ pub fn compute_styles_for_root(doc: raiton.dom.Document, style_root: u64, author
     let author_counter: u64 = 0
     let si = 0
     while si < author_sheets.len() {
-        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut author_flats, mut author_counter)
+        let start_len = author_flats.len()
+        let items = rule_items(author_sheets[si].clone())
+        let ns_map = namespace_map(items)
+        collect_rules(items, Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut author_flats, mut author_counter)
+        let sheet_scope = raiton.css.stylesheet_scope(author_sheets[si].clone())
+        let fi_sc = start_len
+        while fi_sc < author_flats.len() {
+            author_flats[fi_sc].scope_root = sheet_scope
+            fi_sc = fi_sc + 1
+        }
+        if ns_map.len() > 0 {
+            let fi2 = start_len
+            while fi2 < author_flats.len() {
+                let old_sel = author_flats[fi2].selectors.clone()
+                author_flats[fi2].selectors = raiton.selectors.resolve_namespaces(old_sel, ns_map)
+                fi2 = fi2 + 1
+            }
+        }
         si = si + 1
     }
 
@@ -660,6 +677,45 @@ priv fn set_custom(mut props: Vec<(u64, Vec<raiton.css.ComponentValue>)>, id: u6
     props.push((id, value))
 }
 
+priv fn style_node_in_scope(doc: raiton.dom.Document, el: u64, scope_root: u64) -> bool {
+    let cur: Option<u64> = Option.Some(el)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if id == scope_root {
+                    return true
+                }
+                cur = doc.parent_of(id)
+            }
+            Option.None => return false,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn style_scope_allows(doc: raiton.dom.Document, el: u64, scope_root: u64) -> bool {
+    if scope_root == 0 {
+        return true
+    }
+    match doc.shadow_host_of(scope_root) {
+        Option.Some(h) => {
+            if h == el {
+                return true
+            }
+        }
+        Option.None => {}
+    }
+    if style_node_in_scope(doc, el, scope_root) {
+        return true
+    }
+    match doc.assigned_slot_of(el) {
+        Option.Some(slot) => style_node_in_scope(doc, slot, scope_root),
+        Option.None => false,
+    }
+}
+
 priv fn apply_origin_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, by_node: Vec<Vec<(u64, Vec<raiton.css.ComponentValue>)>>, interner: raiton.core.Interner, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
     let fi = 0
     while fi < flats.len() {
@@ -668,8 +724,9 @@ priv fn apply_origin_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRul
         } else {
             container_conditions_match_nodes(doc, el, flats[fi].container.clone(), by_node, interner, defs)
         }
-        if cond_ok {
-            match raiton.selectors.match_specificity(doc, el, flats[fi].selectors) {
+        if cond_ok && style_scope_allows(doc, el, flats[fi].scope_root) {
+            let enforce = flats[fi].scope_root != 0
+            match raiton.selectors.match_specificity_mode(doc, el, flats[fi].selectors, enforce) {
                 Option.Some(spec) => {
                     let dj = 0
                     while dj < flats[fi].decls.len() {

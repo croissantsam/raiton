@@ -374,7 +374,11 @@ priv fn dom_send_keys_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsEr
     }
     let keys = dom_arg_str(mut vm, args, 1)?
     let doc = dom_node_document_id(mut vm, el)
-    if dom_focus_current(mut vm, doc) != el {
+    let el_tag = match dom_tag_name_of(mut vm, el) {
+        Option.Some(t) => dom_ascii_lower_str(t),
+        Option.None => "",
+    }
+    if el_tag != "body" && el_tag != "html" && dom_focus_current(mut vm, doc) != el {
         let _ = dom_focus_method(mut vm, "focus", el_val)?
     }
     if keys.len() > 0 {

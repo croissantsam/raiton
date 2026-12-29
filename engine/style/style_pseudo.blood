@@ -17,8 +17,9 @@ priv fn apply_pseudo_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRul
         } else {
             container_conditions_match_styles(doc, el, flats[fi].container.clone(), base_styles)
         }
-        if cond_ok {
-            match raiton.selectors.match_specificity_pseudo(doc, el, flats[fi].selectors, pseudo_name) {
+        if cond_ok && style_scope_allows(doc, el, flats[fi].scope_root) {
+            let enforce = flats[fi].scope_root != 0
+            match raiton.selectors.match_specificity_pseudo_mode(doc, el, flats[fi].selectors, pseudo_name, enforce) {
                 Option.Some(spec) => {
                     let dj = 0
                     while dj < flats[fi].decls.len() {
@@ -39,7 +40,7 @@ pub fn compute_pseudo_style(doc: raiton.dom.Document, author_sheets: Vec<raiton.
     let base_styles = compute_styles(doc, author_sheets, medium)
     let ua_sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet(UA_CSS) {
         Result.Ok(s) => s,
-        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>(), scope_root: 0 },
     }
     let ua_flats = Vec.new<FlatRule>()
     let ua_counter: u64 = 0
@@ -48,7 +49,24 @@ pub fn compute_pseudo_style(doc: raiton.dom.Document, author_sheets: Vec<raiton.
     let author_counter: u64 = 0
     let si = 0
     while si < author_sheets.len() {
-        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut author_flats, mut author_counter)
+        let start_len = author_flats.len()
+        let items = rule_items(author_sheets[si].clone())
+        let ns_map = namespace_map(items)
+        collect_rules(items, Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut author_flats, mut author_counter)
+        let sheet_scope = raiton.css.stylesheet_scope(author_sheets[si].clone())
+        let fi_sc = start_len
+        while fi_sc < author_flats.len() {
+            author_flats[fi_sc].scope_root = sheet_scope
+            fi_sc = fi_sc + 1
+        }
+        if ns_map.len() > 0 {
+            let fi2 = start_len
+            while fi2 < author_flats.len() {
+                let old_sel = author_flats[fi2].selectors.clone()
+                author_flats[fi2].selectors = raiton.selectors.resolve_namespaces(old_sel, ns_map)
+                fi2 = fi2 + 1
+            }
+        }
         si = si + 1
     }
 

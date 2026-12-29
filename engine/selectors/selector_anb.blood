@@ -99,7 +99,10 @@ priv fn parse_uint_str(s: str) -> Option<i64> {
         if c < 48 || c > 57 {
             return Option.None
         }
-        v = anb_clamp(v * 10 + (c - 48).to_i64())
+        v = v * 10 + (c - 48).to_i64()
+        if v > 2147483648 {
+            v = 2147483648
+        }
         i = i + 1
     }
     Option.Some(v)

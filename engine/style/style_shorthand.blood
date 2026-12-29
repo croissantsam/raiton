@@ -240,7 +240,7 @@ test "overflow shorthand expands to overflow-x and overflow-y" {
     }
     let sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet("#a{overflow:hidden auto}") {
         Result.Ok(s) => s,
-        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>(), scope_root: 0 },
     }
     let sheets = Vec.new<raiton.css.Stylesheet>()
     sheets.push(sheet)
@@ -333,7 +333,7 @@ test "slice 134 outline shorthand and @supports not selector" {
     }
     let sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet("#a{outline: green solid 5px; color: black} @supports not selector(:focus-visible){#a{color:red}}") {
         Result.Ok(s) => s,
-        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>(), scope_root: 0 },
     }
     let sheets = Vec.new<raiton.css.Stylesheet>()
     sheets.push(sheet)

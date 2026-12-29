@@ -371,13 +371,6 @@ priv fn complex_is_strict(c: ComplexSelector) -> bool {
                             if !selector_list_is_strict(valid) {
                                 return false
                             }
-                            let k = 0
-                            while k < valid.len() {
-                                if complex_contains_has(valid[k].clone()) {
-                                    return false
-                                }
-                                k = k + 1
-                            }
                         }
                         Option.Some(PseudoArg.SelectorList(list)) => {
                             if !selector_list_is_strict(list) {
@@ -430,8 +423,7 @@ priv fn demote_complex(c: ComplexSelector) -> ComplexSelector {
                     if name == "is" || name == "where" {
                         match arg.clone() {
                             Option.Some(PseudoArg.Forgiving { valid, raw, strict }) => {
-                                let has_complex = complex_list_has_complex(valid)
-                                SimpleSelector.PseudoClass { name: name.clone(), arg: Option.Some(PseudoArg.Forgiving { valid: demote_host_pseudo_list(valid), raw: raw, strict: strict && !has_complex }) }
+                                SimpleSelector.PseudoClass { name: name.clone(), arg: Option.Some(PseudoArg.Forgiving { valid: demote_host_pseudo_list(valid), raw: raw, strict: strict }) }
                             }
                             _ => s.clone(),
                         }
@@ -464,16 +456,6 @@ priv fn demote_simple(s: SimpleSelector) -> SimpleSelector {
     }
 }
 
-priv fn complex_list_has_complex(list: Vec<ComplexSelector>) -> bool {
-    let i = 0
-    while i < list.len() {
-        if list[i].compounds.len() > 1 {
-            return true
-        }
-        i = i + 1
-    }
-    false
-}
 
 // ---------- pseudo-element argument validation (slice 137) ----------
 
@@ -697,4 +679,70 @@ pub fn strip_nested_has_complex(c: ComplexSelector) -> ComplexSelector {
     }
     let cc = c.clone()
     ComplexSelector { compounds: compounds, combinators: cc.combinators }
+}
+
+pub fn selector_host_arg_bad(sel: SelectorList) -> bool {
+    let i = 0
+    while i < sel.selectors.len() {
+        if complex_host_arg_bad(sel.selectors[i].clone()) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn list_has_complex(list: Vec<ComplexSelector>) -> bool {
+    let i = 0
+    while i < list.len() {
+        if list[i].compounds.len() != 1 {
+            return true
+        }
+        if list[i].compounds.len() == 1 {
+            let s = list[i].compounds[0].simples
+            let k = 0
+            while k < s.len() {
+                match s[k].clone() {
+                    SimpleSelector.PseudoClass { name, arg } => {
+                        if name == "is" || name == "where" || name == "not" || name == "host" {
+                            match arg {
+                                Option.Some(PseudoArg.SelectorList(sub)) => if list_has_complex(sub) { return true },
+                                Option.Some(PseudoArg.Forgiving { valid, .. }) => if list_has_complex(valid) { return true },
+                                _ => {}
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                k = k + 1
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn complex_host_arg_bad(c: ComplexSelector) -> bool {
+    let ci = 0
+    while ci < c.compounds.len() {
+        let si = 0
+        let simples = c.compounds[ci].simples
+        while si < simples.len() {
+            match simples[si].clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    if name == "host" || name == "host-context" {
+                        match arg {
+                            Option.Some(PseudoArg.SelectorList(sub)) => if list_has_complex(sub) { return true },
+                            Option.Some(PseudoArg.Forgiving { valid, .. }) => if list_has_complex(valid) { return true },
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+            si = si + 1
+        }
+        ci = ci + 1
+    }
+    false
 }

@@ -13,6 +13,7 @@ priv struct FlatRule {
     selectors: raiton.selectors.SelectorList,
     decls: Vec<FlatDecl>,
     container: Vec<Vec<raiton.css.ComponentValue>>,
+    scope_root: u64,
 }
 
 priv fn comp_is_ws(c: raiton.css.ComponentValue) -> bool {
@@ -477,7 +478,7 @@ priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raito
                                     d = d + 1
                                 }
                                 let rule_idx = out.len()
-                                out.push(FlatRule { selectors: selectors, decls: flat_decls, container: container.clone() })
+                                out.push(FlatRule { selectors: selectors, decls: flat_decls, container: container.clone(), scope_root: 0 })
                                 // Children: nested declarations apply to this
                                 // rule; nested rules recurse with transformed
                                 // prelude as their parent components.
@@ -521,4 +522,64 @@ priv fn rule_items(sheet: raiton.css.Stylesheet) -> Vec<raiton.css.BlockItem> {
         i = i + 1
     }
     items
+}
+
+pub fn namespace_map(items: Vec<raiton.css.BlockItem>) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let i = 0
+    while i < items.len() {
+        match items[i].clone() {
+            raiton.css.BlockItem.Rule(rule) => {
+                match rule {
+                    raiton.css.Rule.At { name, prelude, .. } => {
+                        if sel_lower(name) == "namespace" {
+                            let parts = Vec.new<str>()
+                            let j = 0
+                            while j < prelude.len() {
+                                match prelude[j].clone() {
+                                    raiton.css.ComponentValue.Token(t) => {
+                                        match t {
+                                            raiton.css.Token.Ident(v) => parts.push(v),
+                                            raiton.css.Token.String(v, _) => parts.push(v),
+                                            raiton.css.Token.Url(v) => parts.push(v),
+                                            _ => {}
+                                        }
+                                    }
+                                    raiton.css.ComponentValue.Function { name, contents } => {
+                                        if sel_lower(name) == "url" {
+                                            let k = 0
+                                            while k < contents.len() {
+                                                match contents[k].clone() {
+                                                    raiton.css.ComponentValue.Token(t) => {
+                                                        match t {
+                                                            raiton.css.Token.String(v, _) => parts.push(v),
+                                                            raiton.css.Token.Ident(v) => parts.push(v),
+                                                            _ => {}
+                                                        }
+                                                    }
+                                                    _ => {}
+                                                }
+                                                k = k + 1
+                                            }
+                                        }
+                                    }
+                                    _ => {}
+                                }
+                                j = j + 1
+                            }
+                            if parts.len() >= 2 {
+                                out.push((parts[0].clone(), parts[1].clone()))
+                            } else if parts.len() == 1 {
+                                out.push(("", parts[0].clone()))
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    out
 }

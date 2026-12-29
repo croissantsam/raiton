@@ -220,6 +220,13 @@ priv fn dom_fullscreen_attr_get(mut vm: Vm, iface: str, name: str, this_val: Val
 
 priv fn dom_fs_click_sequence(mut vm: Vm, id: u64) -> () fails { JsError } {
     let w = dom_wrap_node(mut vm, id)?
+    dom_interaction_set_active(mut vm, Option.Some(id))
+    let pd = dom_event_alloc(mut vm, "MouseEvent", "pointerdown")?
+    vm_hidden_set(mut vm, pd, EV_BUBBLES, Value.Boolean(true))?
+    vm_hidden_set(mut vm, pd, EV_CANCELABLE, Value.Boolean(true))?
+    vm_hidden_set(mut vm, pd, EV_COMPOSED, Value.Boolean(true))?
+    vm_hidden_set(mut vm, pd, EV_TRUSTED, Value.Boolean(true))?
+    let _ = dom_dispatch_event(mut vm, w, pd)?
     let md = dom_event_alloc(mut vm, "MouseEvent", "mousedown")?
     vm_hidden_set(mut vm, md, EV_BUBBLES, Value.Boolean(true))?
     vm_hidden_set(mut vm, md, EV_CANCELABLE, Value.Boolean(true))?
@@ -227,6 +234,13 @@ priv fn dom_fs_click_sequence(mut vm: Vm, id: u64) -> () fails { JsError } {
     vm_hidden_set(mut vm, md, EV_TRUSTED, Value.Boolean(true))?
     let _ = dom_dispatch_event(mut vm, w, md)?
     dom_focus_click_focus(mut vm, id)?
+    dom_interaction_set_active(mut vm, Option.None)
+    let pu = dom_event_alloc(mut vm, "MouseEvent", "pointerup")?
+    vm_hidden_set(mut vm, pu, EV_BUBBLES, Value.Boolean(true))?
+    vm_hidden_set(mut vm, pu, EV_CANCELABLE, Value.Boolean(true))?
+    vm_hidden_set(mut vm, pu, EV_COMPOSED, Value.Boolean(true))?
+    vm_hidden_set(mut vm, pu, EV_TRUSTED, Value.Boolean(true))?
+    let _ = dom_dispatch_event(mut vm, w, pu)?
     let mu = dom_event_alloc(mut vm, "MouseEvent", "mouseup")?
     vm_hidden_set(mut vm, mu, EV_BUBBLES, Value.Boolean(true))?
     vm_hidden_set(mut vm, mu, EV_CANCELABLE, Value.Boolean(true))?

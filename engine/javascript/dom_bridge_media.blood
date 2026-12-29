@@ -95,8 +95,11 @@ pub fn dom_media_attr_set(mut vm: Vm, name: str, this_val: Value, args: Vec<Valu
         let s = dom_arg_str(mut vm, args, 0)?
         let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_playing")?
         let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_seeking")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_stalled")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_buffering")?
         dom_html_set_attr(mut vm, id, "src", s)?
         dom_media_schedule_event(mut vm, id, "canplay")?
+        dom_media_schedule_event(mut vm, id, "stalled")?
         return true
     }
     false
@@ -105,6 +108,8 @@ pub fn dom_media_attr_set(mut vm: Vm, name: str, this_val: Value, args: Vec<Valu
 pub fn dom_media_method(mut vm: Vm, name: str, this_val: Value, id: u64) -> Option<Value> fails { JsError } {
     if name == "play" {
         dom_html_set_bool(mut vm, id, "__raiton_media_playing", true)?
+        dom_html_set_bool(mut vm, id, "__raiton_media_stalled", true)?
+        dom_html_set_bool(mut vm, id, "__raiton_media_buffering", true)?
         dom_media_schedule_event(mut vm, id, "playing")?
         let p = vm_promise_new(mut vm)?
         vm_promise_resolve_internal(mut vm, p, Value.Undefined)?
@@ -112,11 +117,15 @@ pub fn dom_media_method(mut vm: Vm, name: str, this_val: Value, id: u64) -> Opti
     }
     if name == "pause" {
         let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_playing")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_stalled")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_buffering")?
         return Option.Some(Value.Undefined)
     }
     if name == "load" {
         let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_playing")?
         let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_seeking")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_stalled")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raiton_media_buffering")?
         vm_hidden_set(mut vm, this_val, "__raiton_media_time", Value.Number(0.0))?
         return Option.Some(Value.Undefined)
     }

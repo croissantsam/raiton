@@ -148,6 +148,27 @@ priv fn dom_focus_tab_move(mut vm: Vm, forward: bool) -> () fails { JsError } {
         return ()
     }
     let focused = dom_focus_current(mut vm, doc)
+    let marker = dom_focus_next_marker_get(mut vm)?
+    if focused == 0 && forward && marker != 0 {
+        dom_focus_next_marker_set(mut vm, 0)?
+        let mut_mk_ok = false
+        let mut_ki: u64 = 0
+        while mut_ki < candidates.len() {
+            if candidates[mut_ki] == marker {
+                mut_mk_ok = true
+            }
+            mut_ki = mut_ki + 1
+        }
+        if mut_mk_ok {
+            dom_focus_modality_set(mut vm, "keyboard")?
+            let w = dom_wrap_node(mut vm, marker)?
+            let _ = dom_focus_method(mut vm, "focus", w)?
+            return ()
+        }
+    }
+    if focused != 0 {
+        dom_focus_next_marker_set(mut vm, 0)?
+    }
     let mut_cur: i64 = -1
     let mut_fi = 0
     while mut_fi < order.len() {
@@ -265,6 +286,96 @@ priv fn dom_focus_accesskey(mut vm: Vm, key: str) -> () fails { JsError } {
             }
         }
         i = i + 1
+    }
+    ()
+}
+
+
+priv const FOCUS_NEXT_AFTER_REMOVED: str = "__raiton_focus_next_after_removed"
+
+priv fn dom_focus_next_marker_get(mut vm: Vm) -> u64 fails { JsError } {
+    match dom_hidden_or(mut vm, vm.global, FOCUS_NEXT_AFTER_REMOVED, Value.Number(0.0))? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_focus_next_marker_set(mut vm: Vm, id: u64) -> () fails { JsError } {
+    vm_hidden_set(mut vm, vm.global, FOCUS_NEXT_AFTER_REMOVED, Value.Number(id.to_f64()))?
+    ()
+}
+
+priv fn dom_focus_note_removed(mut vm: Vm, child: u64) -> () fails { JsError } {
+    let doc = dom_root_id(mut vm)
+    let focused = dom_focus_get(mut vm, doc)
+    if focused == 0 {
+        return ()
+    }
+    let mut_inside = focused == child
+    let cur: Option<u64> = Option.Some(focused)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if id == child {
+                    mut_inside = true
+                    break
+                }
+                cur = dom_parent_of(mut vm, id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    if !mut_inside {
+        return ()
+    }
+    let order = dom_preorder_of(mut vm, doc)
+    let mut_idx: i64 = -1
+    let mut_i: u64 = 0
+    while mut_i < order.len() {
+        if order[mut_i] == child {
+            mut_idx = mut_i.to_i64()
+            break
+        }
+        mut_i = mut_i + 1
+    }
+    if mut_idx < 0 {
+        return ()
+    }
+    let mut_j = (mut_idx + 1).to_u64()
+    let mut_skip = true
+    while mut_j < order.len() && mut_skip {
+        let cand = order[mut_j]
+        let mut_in_sub = false
+        let cur2: Option<u64> = Option.Some(cand)
+        let g2: u64 = 0
+        while g2 < 1000000 {
+            match cur2 {
+                Option.Some(id) => {
+                    if id == child {
+                        mut_in_sub = true
+                        break
+                    }
+                    cur2 = dom_parent_of(mut vm, id)
+                }
+                Option.None => break,
+            }
+            g2 = g2 + 1
+        }
+        if mut_in_sub {
+            mut_j = mut_j + 1
+        } else {
+            mut_skip = false
+        }
+    }
+    while mut_j < order.len() {
+        let cand = order[mut_j]
+        if dom_focus_nav_candidate(mut vm, cand) && dom_focus_element_focusable(mut vm, cand) {
+            dom_focus_next_marker_set(mut vm, cand)?
+            return ()
+        }
+        mut_j = mut_j + 1
     }
     ()
 }
