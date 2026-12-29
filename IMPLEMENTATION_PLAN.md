@@ -332,3 +332,5 @@ Slice 146 (2026-12-29) landed: HTTP/1.1 TCP client (request/response/status/head
 Slice 147 (2026-12-29) landed: JS fetch connected to the real socket transport through `Vm.fetch_drive_pending` and CLI draining; real-socket JS fetch test for chunked JSON. Tests: 614 pass. Next: cookies/cache/TLS or JPEG/WebP + pixel reftest.
 
 Slice 148 (2026-12-29) landed: pixel reftest comparison in engine paint and WPT runner (`--compare pixel`, P3 PPM diff). Tests: 618 pass, runner unit tests 14. Paint score unchanged because full WPT reftests need the wpt checkout. Next: JPEG decoder, WebP, gradient controls.
+
+Slice 149 (2026-12-29) landed: WPT reftest checkout restore script, server URL join fix, measured pixel reftests background 155/585 and images 183/509 (combined 338/1094 = 30.9%). Paint area 42 -> 39, overall 46.95 (46%). Next: JPEG decoder, WebP, gradient controls.
