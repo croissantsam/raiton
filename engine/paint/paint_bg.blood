@@ -234,8 +234,8 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
 pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i64, br: i64, bb: i64, bl: i64, pt: i64, pr: i64, pb: i64, pl: i64) -> BackgroundLayout {
     let pad = bg_inset(border, bt, br, bb, bl)
     let content = bg_inset(pad, pt, pr, pb, pl)
-    let origin = bg_box("origin", st.origin.clone(), border, pad, content)
-    let clip = bg_box("clip", st.clip.clone(), border, pad, content)
+    let origin = bg_box("origin", st.origin, border, pad, content)
+    let clip = bg_box("clip", st.clip, border, pad, content)
     let tiles = Vec.new<raiton.layout.Rect>()
     let sw0: i64 = match raiton.images.decode_data_uri(st.image.clone()) {
         Option.Some(im) => im.width().to_i64(),
