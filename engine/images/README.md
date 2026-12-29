@@ -16,3 +16,5 @@ Still planned for M6: JPEG/WebP/AVIF/GIF, sub-8-bit and interlaced PNG,
 animations, compressed BMP variants, full network image loading, and
 compositor integration.
 Contract: [CONTRACT.md](CONTRACT.md).
+
+Slice 145 adds Adam7 interlaced PNG (`png_interlace.blood`) and GIF first-frame decoding (`gif.blood`), including GIF data URIs.

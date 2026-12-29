@@ -52,3 +52,25 @@ test "invalid image inputs return none" {
     assert solid.pixel(1, 0) == 16909060
     assert Image.solid(0, 1, 1, 2, 3, 4).is_none()
 }
+
+test "interlaced png data uri decodes adam7 pixels" {
+    let uri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAAHe9q7oAAAAMElEQVR4nBXIQQ0AAAzCQCQiaVKQiIOtexwJlTSr/CizgczrF/P6RZ41gvpDCQiKA8tyJvES/XuVAAAAAElFTkSuQmCC"
+    let img = decode_data_uri(uri) ?? Image.solid(1, 1, 0, 0, 0, 0) ?? Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    assert img.width == 4 && img.height == 4
+    assert img.pixel(0, 0) == 0x000080ff
+    assert img.pixel(1, 0) == 0x500080ff
+    assert img.pixel(3, 3) == 0xf0f080ff
+}
+
+test "gif data uri decodes lzw palette pixels" {
+    let uri = "data:image/gif;base64,R0lGODlhAgACAIEAAP8AAAD/AAAA/////ywAAAAAAgACAAACBARDcQUAOw=="
+    let img = decode_data_uri(uri) ?? Image.solid(1, 1, 0, 0, 0, 0) ?? Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    assert img.width == 2 && img.height == 2
+    assert img.pixel(0, 0) == 0xff0000ff
+    assert img.pixel(1, 0) == 0x00ff00ff
+    assert img.pixel(0, 1) == 0x0000ffff
+    assert img.pixel(1, 1) == 0xffffffff
+    let trans = decode_gif(decode_base64("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")) ?? Image.solid(1, 1, 0, 0, 0, 0) ?? Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    assert trans.width == 1 && trans.height == 1 && trans.pixel(0, 0) == 0
+    assert decode_gif(decode_base64("AAAA")).is_none()
+}

@@ -137,10 +137,13 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
     let low = lower_ascii(trimmed)
     let png_prefix = "data:image/png;base64,"
     let bmp_prefix = "data:image/bmp;base64,"
+    let gif_prefix = "data:image/gif;base64,"
     let prefix = if low.starts_with(png_prefix) {
         png_prefix
     } else if low.starts_with(bmp_prefix) {
         bmp_prefix
+    } else if low.starts_with(gif_prefix) {
+        gif_prefix
     } else {
         return Option.None
     }
@@ -152,6 +155,8 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
     let bytes = decode_base64(payload)
     if prefix == bmp_prefix {
         decode_bmp(bytes)
+    } else if prefix == gif_prefix {
+        decode_gif(bytes)
     } else {
         decode_png(bytes)
     }
@@ -330,7 +335,7 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
             if compression != 0 || filter_method != 0 {
                 fail .Unsupported
             }
-            if interlace != 0 {
+            if interlace != 0 && interlace != 1 {
                 fail .Unsupported
             }
             if depth != 8 || !(color_type == 0 || color_type == 2 || color_type == 3 || color_type == 4 || color_type == 6) {
@@ -380,6 +385,11 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
         return Image { width: 0, height: 0, pixels: Vec.new<u8>() }
     }
     let raw = decode_png_zlib(idat)?
+    let mut_off = interlace
+    if mut_off == 1 {
+        let ipx = decode_png_interlaced(raw, width, height, channels, color_type, palette, trns)?
+        return Image { width: width, height: height, pixels: ipx }
+    }
     let row_bytes = width * channels
     let needed = height * (row_bytes + 1)
     if raw.len() < needed {
