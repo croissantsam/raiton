@@ -239,6 +239,9 @@ priv fn dom_fs_click_sequence(mut vm: Vm, id: u64) -> () fails { JsError } {
     vm_hidden_set(mut vm, ev, EV_COMPOSED, Value.Boolean(true))?
     vm_hidden_set(mut vm, ev, EV_TRUSTED, Value.Boolean(true))?
     let _ = dom_dispatch_event(mut vm, w, ev)?
+    if dom_form_action_tag(mut vm, id) == "select" {
+        let _ = dom_html_set_attr(mut vm, id, "open", "")?
+    }
     dom_activate_element(mut vm, id)?
     ()
 }
@@ -263,6 +266,9 @@ priv fn dom_fullscreen_method_call(mut vm: Vm, iface: str, name: str, this_val: 
     if iface == "__raiton_fullscreen" && name == "apply" {
         return Option.Some(dom_fullscreen_apply(mut vm, args)?)
     }
+    if iface == "__raiton_media" && name == "dispatch" {
+        return Option.Some(dom_media_dispatch_apply(mut vm, args)?)
+    }
     if iface == "Window" && name == "__raiton_click" {
         return Option.Some(dom_fullscreen_click_method(mut vm, args)?)
     }
@@ -273,4 +279,24 @@ priv fn dom_fullscreen_method_call(mut vm: Vm, iface: str, name: str, this_val: 
         return Option.Some(dom_fullscreen_exit_method(mut vm, this_val)?)
     }
     Option.None
+}
+
+
+pub fn dom_fullscreen_on_remove(mut vm: Vm, node: u64) -> () fails { JsError } {
+    let doc = dom_node_document_id(mut vm, node)
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let fs = d.fullscreen_element(doc)
+            let in_sub = match fs {
+                Option.Some(f) => d.preorder(node).contains(f),
+                Option.None => false,
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            if in_sub {
+                dom_fullscreen_schedule(mut vm, 0, doc, 0, Value.Undefined)?
+            }
+        }
+        Option.None => {}
+    }
+    ()
 }

@@ -34,11 +34,15 @@ priv fn anb_item(items: Vec<AnBItem>, idx: u64) -> Option<raiton.css.Token> {
     }
 }
 
+priv fn anb_clamp(v: i64) -> i64 {
+    if v > 2147483647 { 2147483647 } else if v < -2147483648 { -2147483648 } else { v }
+}
+
 priv fn anb_number_int(t: raiton.css.Token) -> Option<i64> {
     match t {
         raiton.css.Token.Number { value, integer, .. } => {
             if integer {
-                Option.Some(value.to_i64())
+                Option.Some(anb_clamp(value.to_i64()))
             } else {
                 Option.None
             }
@@ -74,7 +78,7 @@ priv fn anb_dim_int(t: raiton.css.Token) -> Option<(i64, str)> {
     match t {
         raiton.css.Token.Dimension { value, integer, unit, .. } => {
             if integer {
-                Option.Some((value.to_i64(), unit.clone()))
+                Option.Some((anb_clamp(value.to_i64()), unit.clone()))
             } else {
                 Option.None
             }
@@ -95,7 +99,7 @@ priv fn parse_uint_str(s: str) -> Option<i64> {
         if c < 48 || c > 57 {
             return Option.None
         }
-        v = v * 10 + (c - 48).to_i64()
+        v = anb_clamp(v * 10 + (c - 48).to_i64())
         i = i + 1
     }
     Option.Some(v)

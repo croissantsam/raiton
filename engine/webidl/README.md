@@ -71,3 +71,5 @@ M4d slice 129 (2026-12-29): `HTMLImageElement` gains `attribute DOMString src;` 
 Slice 135: `dom_idl_extra.blood` adds `HTMLFormElement.requestSubmit`, `HTMLElement.click`, form-control `disabled`/`readOnly`/`placeholder`/`validity` attributes and the legacy numeric `DOMException` constants (INDEX_SIZE_ERR..DATA_CLONE_ERR); interface count unchanged (117).
 
 Slice 136: `dom_idl_extra.blood` adds `HTMLElement.headingOffset`/`headingReset`, `HTMLInputElement.indeterminate`, `HTMLDialogElement.requestClose`, `HTMLSelectElement.showPicker`, `Element.insertAdjacentHTML` and `ElementInternals.states`; interface count unchanged (117).
+
+Slice 137: `dom_idl_extra.blood` adds `HTMLElement.innerText` and `HTMLMediaElement` `muted`/`paused`/`seeking`/`currentSrc`/`currentTime`/`src` attributes with `play`/`pause`/`load` operations; interface count unchanged (117).

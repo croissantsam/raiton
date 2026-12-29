@@ -37,7 +37,7 @@ test "slice 136 heading pseudo and has parser validation" {
     assert parse_selector_list_str(":has-slotted(.x)").is_some()
     assert parse_selector_list_str(":has-slotted(> .x)").is_none()
     assert parse_selector_list_str(":state(--green)").is_some()
-    assert parse_selector_list_str(":state(green)").is_none()
+    assert parse_selector_list_str(":state(green)").is_some()
 }
 
 test "slice 136 state pseudo matches custom state attribute" {

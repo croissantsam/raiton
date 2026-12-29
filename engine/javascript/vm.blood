@@ -2261,6 +2261,10 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, number_ctor, "isSafeInteger", NID_NUMBER_ISSAFEINTEGER)?
     vm_define_method(mut vm, number_ctor, "parseInt", NID_NUMBER_PARSEINT)?
     vm_define_method(mut vm, number_ctor, "parseFloat", NID_NUMBER_PARSEFLOAT)?
+    let glob_parseint = vm.rt.get_property(number_ctor, "parseInt")?
+    let glob_parsefloat = vm.rt.get_property(number_ctor, "parseFloat")?
+    vm_define_hidden_prop(mut vm, vm.global, "parseInt", glob_parseint)?
+    vm_define_hidden_prop(mut vm, vm.global, "parseFloat", glob_parsefloat)?
     vm.rt.set_property(number_ctor, "MAX_SAFE_INTEGER", Value.Number(9007199254740991.0))?
     vm.rt.set_property(number_ctor, "MIN_SAFE_INTEGER", Value.Number(-9007199254740991.0))?
     vm.rt.set_property(number_ctor, "NaN", Value.Number(std.f64.NAN))?

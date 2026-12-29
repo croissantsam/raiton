@@ -3,8 +3,8 @@ namespace raiton.selectors
 // Pseudo-class classification and argument helpers moved from
 // selectors.blood (slice 136).
 
-priv fn parse_heading_arg(contents: Vec<raiton.css.ComponentValue>) -> Option<Vec<u64>> {
-    let out = Vec.new<u64>()
+priv fn parse_heading_arg(contents: Vec<raiton.css.ComponentValue>) -> Option<Vec<i64>> {
+    let out = Vec.new<i64>()
     let i: u64 = 0
     let expect_num = true
     let got_any = false
@@ -20,10 +20,10 @@ priv fn parse_heading_arg(contents: Vec<raiton.css.ComponentValue>) -> Option<Ve
                         expect_num = true
                     }
                     raiton.css.Token.Number { value, integer, .. } => {
-                        if !expect_num || !integer || value < 1.0 || value > 1000.0 {
+                        if !expect_num || !integer {
                             return Option.None
                         }
-                        out.push(value.to_u64())
+                        out.push(value.to_i64())
                         expect_num = false
                         got_any = true
                     }
@@ -67,7 +67,7 @@ priv fn parse_state_arg(contents: Vec<raiton.css.ComponentValue>) -> Option<str>
                 match t {
                     raiton.css.Token.Whitespace(_) => {}
                     raiton.css.Token.Ident(x) => {
-                        if seen || !x.starts_with("--") {
+                        if seen {
                             return Option.None
                         }
                         out = x
@@ -139,19 +139,40 @@ priv fn validate_pseudo_placement(compounds: Vec<CompoundSelector>, allow_pseudo
             return false
         }
         // After a pseudo-element, only pseudo-classes/elements may follow.
-        let seen_pe = false
+        let seen_pe = ""
+        let second_pe = false
         let j = 0
         while j < comp.simples.len() {
             match comp.simples[j].clone() {
-                SimpleSelector.PseudoElement { .. } => {
-                    if seen_pe {
+                SimpleSelector.PseudoElement { name, .. } => {
+                    if seen_pe != "" {
+                        if seen_pe != "part" || second_pe {
+                            return false
+                        }
+                        second_pe = true
+                    } else {
+                        seen_pe = name
+                    }
+                    if second_pe && j + 1 != comp.simples.len() {
                         return false
                     }
-                    seen_pe = true
                 }
-                SimpleSelector.PseudoClass { .. } => {}
+                SimpleSelector.PseudoClass { name, .. } => {
+                    if seen_pe == "slotted" {
+                        return false
+                    }
+                    if seen_pe == "part" {
+                        if !(name == "focus" || name == "hover" || name == "focus-within" || name == "disabled" || name == "checked" || name == "lang" || name == "dir" || name == "state" || name == "is" || name == "where") {
+                            return false
+                        }
+                    } else if seen_pe != "" {
+                        if name == "state" {
+                            return false
+                        }
+                    }
+                }
                 _ => {
-                    if seen_pe {
+                    if seen_pe != "" {
                         return false
                     }
                 }
@@ -161,4 +182,519 @@ priv fn validate_pseudo_placement(compounds: Vec<CompoundSelector>, allow_pseudo
         idx = idx + 1
     }
     true
+}
+
+
+// ---------- forgiving selector list parsing (slice 137) ----------
+
+priv fn raw_comp_text(c: raiton.css.ComponentValue) -> str {
+    let out = std.bytes.Bytes.new()
+    match c {
+        raiton.css.ComponentValue.Token(t) => {
+            match t {
+                raiton.css.Token.String(v, quote) => out.push_str(raiton.css.serialize_string_with_quote(v, quote)),
+                raiton.css.Token.Whitespace(_) => out.push_byte(32),
+                other => out.push_str(raiton.css.serialize_token(other)),
+            }
+        }
+        raiton.css.ComponentValue.SimpleBlock { opening, contents } => {
+            out.push_str(raiton.css.serialize_token(opening))
+            let i = 0
+            while i < contents.len() {
+                out.push_str(raw_comp_text(contents[i].clone()))
+                i = i + 1
+            }
+            match opening {
+                raiton.css.Token.LeftParen => out.push_byte(41),
+                raiton.css.Token.LeftSquare => out.push_byte(93),
+                _ => out.push_byte(125),
+            }
+        }
+        raiton.css.ComponentValue.Function { name, contents } => {
+            out.push_str(raiton.css.serialize_ident(name))
+            out.push_byte(40)
+            let i = 0
+            while i < contents.len() {
+                out.push_str(raw_comp_text(contents[i].clone()))
+                i = i + 1
+            }
+            out.push_byte(41)
+        }
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn comps_trim_raw(comps: Vec<raiton.css.ComponentValue>) -> str {
+    let raw = raw_comp_text_of(comps)
+    let bs = std.bytes.of_str(raw)
+    let a: u64 = 0
+    let b = bs.len()
+    while a < b && (bs[a] == 32 || bs[a] == 9 || bs[a] == 10 || bs[a] == 13) {
+        a = a + 1
+    }
+    while b > a && (bs[b - 1] == 32 || bs[b - 1] == 9 || bs[b - 1] == 10 || bs[b - 1] == 13) {
+        b = b - 1
+    }
+    let out = std.bytes.Bytes.new()
+    let i = a
+    let mut_i = i
+    while mut_i < b {
+        out.push_byte(bs[mut_i])
+        mut_i = mut_i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn raw_comp_text_of(comps: Vec<raiton.css.ComponentValue>) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < comps.len() {
+        out.push_str(raw_comp_text(comps[i].clone()))
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn comps_split_commas(contents: Vec<raiton.css.ComponentValue>) -> Vec<Vec<raiton.css.ComponentValue>> {
+    let out = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let cur = Vec.new<raiton.css.ComponentValue>()
+    let mut_cur = cur
+    let i = 0
+    while i < contents.len() {
+        match contents[i].clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Comma) => {
+                out.push(mut_cur)
+                mut_cur = Vec.new<raiton.css.ComponentValue>()
+            }
+            other => mut_cur.push(other),
+        }
+        i = i + 1
+    }
+    out.push(mut_cur)
+    out
+}
+
+priv fn comps_trim_ws(comps: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    let a: u64 = 0
+    let b = comps.len()
+    while a < b && comp_is_ws(comps[a].clone()) {
+        a = a + 1
+    }
+    let mut_b = b
+    while mut_b > a && comp_is_ws(comps[mut_b - 1].clone()) {
+        mut_b = mut_b - 1
+    }
+    comps.slice(a, mut_b)
+}
+
+pub fn parse_forgiving_pseudo_arg(move contents: Vec<raiton.css.ComponentValue>, force_false: bool) -> PseudoArg {
+    let branches = comps_split_commas(contents)
+    let valid = Vec.new<ComplexSelector>()
+    let mut_valid = valid
+    let raw_parts = Vec.new<str>()
+    let mut_raw_parts = raw_parts
+    let has_invalid = false
+    let mut_has_invalid = has_invalid
+    let i = 0
+    while i < branches.len() {
+        let br = comps_trim_ws(branches[i].clone())
+        let raw = comps_trim_raw(br)
+        mut_raw_parts.push(raw)
+        if br.len() == 0 {
+            mut_has_invalid = true
+        } else {
+            let sub = Cursor { comps: br, pos: 0 }
+            match parse_selector_list_from(mut sub, false) {
+                Option.Some(list) => {
+                    let mut_j = 0
+                    let list_sel = list.selectors
+                    while mut_j < list_sel.len() {
+                        mut_valid.push(list_sel[mut_j].clone())
+                        mut_j = mut_j + 1
+                    }
+                }
+                Option.None => {
+                    mut_has_invalid = true
+                }
+            }
+        }
+        i = i + 1
+    }
+    let raw_out = std.bytes.Bytes.new()
+    let k = 0
+    while k < mut_raw_parts.len() {
+        if k > 0 {
+            raw_out.push_str(", ")
+        }
+        raw_out.push_str(mut_raw_parts[k].clone())
+        k = k + 1
+    }
+    let raw_text = match try raw_out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+    PseudoArg.Forgiving { valid: mut_valid, raw: raw_text, strict: !mut_has_invalid && !force_false }
+}
+
+pub fn selector_list_is_strict(list: Vec<ComplexSelector>) -> bool {
+    let i = 0
+    while i < list.len() {
+        if !complex_is_strict(list[i].clone()) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn complex_is_strict(c: ComplexSelector) -> bool {
+    let ci = 0
+    while ci < c.compounds.len() {
+        let si = 0
+        while si < c.compounds[ci].simples.len() {
+            match c.compounds[ci].simples[si].clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    match arg {
+                        Option.Some(PseudoArg.Forgiving { valid, strict, .. }) => {
+                            if !strict {
+                                return false
+                            }
+                            if !selector_list_is_strict(valid) {
+                                return false
+                            }
+                            let k = 0
+                            while k < valid.len() {
+                                if complex_contains_has(valid[k].clone()) {
+                                    return false
+                                }
+                                k = k + 1
+                            }
+                        }
+                        Option.Some(PseudoArg.SelectorList(list)) => {
+                            if !selector_list_is_strict(list) {
+                                return false
+                            }
+                        }
+                        Option.Some(PseudoArg.RelativeList(rels)) => {
+                            let k = 0
+                            while k < rels.len() {
+                                if !complex_is_strict(rels[k].complex.clone()) {
+                                    return false
+                                }
+                                k = k + 1
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            si = si + 1
+        }
+        ci = ci + 1
+    }
+    true
+}
+
+pub fn demote_host_pseudo_list(list: Vec<ComplexSelector>) -> Vec<ComplexSelector> {
+    let out = Vec.new<ComplexSelector>()
+    let i = 0
+    while i < list.len() {
+        out.push(demote_complex(list[i].clone()))
+        i = i + 1
+    }
+    out
+}
+
+priv fn demote_complex(c: ComplexSelector) -> ComplexSelector {
+    let compounds = Vec.new<CompoundSelector>()
+    let mut_compounds = compounds
+    let ci = 0
+    while ci < c.compounds.len() {
+        let simples = Vec.new<SimpleSelector>()
+        let mut_simples = simples
+        let si = 0
+        while si < c.compounds[ci].simples.len() {
+            let s = c.compounds[ci].simples[si].clone()
+            let ns = match s.clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    if name == "is" || name == "where" {
+                        match arg.clone() {
+                            Option.Some(PseudoArg.Forgiving { valid, raw, strict }) => {
+                                let has_complex = complex_list_has_complex(valid)
+                                SimpleSelector.PseudoClass { name: name.clone(), arg: Option.Some(PseudoArg.Forgiving { valid: demote_host_pseudo_list(valid), raw: raw, strict: strict && !has_complex }) }
+                            }
+                            _ => s.clone(),
+                        }
+                    } else {
+                        demote_simple(s)
+                    }
+                }
+                _ => demote_simple(s),
+            }
+            mut_simples.push(ns)
+            si = si + 1
+        }
+        mut_compounds.push(CompoundSelector { simples: mut_simples })
+        ci = ci + 1
+    }
+    let cc = c.clone()
+    ComplexSelector { compounds: mut_compounds, combinators: cc.combinators }
+}
+
+priv fn demote_simple(s: SimpleSelector) -> SimpleSelector {
+    match s.clone() {
+        SimpleSelector.PseudoClass { name, arg } => {
+            match arg.clone() {
+                Option.Some(PseudoArg.SelectorList(list)) => SimpleSelector.PseudoClass { name: name, arg: Option.Some(PseudoArg.SelectorList(demote_host_pseudo_list(list))) },
+                Option.Some(PseudoArg.Forgiving { valid, raw, strict }) => SimpleSelector.PseudoClass { name: name, arg: Option.Some(PseudoArg.Forgiving { valid: demote_host_pseudo_list(valid), raw: raw, strict: strict }) },
+                _ => s.clone(),
+            }
+        }
+        _ => s,
+    }
+}
+
+priv fn complex_list_has_complex(list: Vec<ComplexSelector>) -> bool {
+    let i = 0
+    while i < list.len() {
+        if list[i].compounds.len() > 1 {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// ---------- pseudo-element argument validation (slice 137) ----------
+
+pub fn valid_part_arg(contents: Vec<raiton.css.ComponentValue>) -> bool {
+    let got = false
+    let i = 0
+    while i < contents.len() {
+        match contents[i].clone() {
+            raiton.css.ComponentValue.Token(t) => {
+                match t {
+                    raiton.css.Token.Whitespace(_) => {}
+                    raiton.css.Token.Ident(v) => {
+                        if v == "" { return false }
+                        got = true
+                    }
+                    _ => return false,
+                }
+            }
+            _ => return false,
+        }
+        i = i + 1
+    }
+    got
+}
+
+pub fn valid_slotted_arg(move contents: Vec<raiton.css.ComponentValue>) -> bool {
+    if contents.len() == 0 {
+        return false
+    }
+    let sub = Cursor { comps: contents, pos: 0 }
+    match parse_selector_list_from(mut sub, false) {
+        Option.Some(list) => {
+            if list.selectors.len() != 1 {
+                return false
+            }
+            let c = list.selectors[0]
+            c.compounds.len() == 1
+        }
+        Option.None => false,
+    }
+}
+
+pub fn forgiving_part_adjust(move arg: PseudoArg) -> PseudoArg {
+    match arg {
+        PseudoArg.Forgiving { valid, raw, strict } => {
+            let ok = true
+            let i = 0
+            while i < valid.len() {
+                if !part_branch_allowed(valid[i].clone()) {
+                    ok = false
+                }
+                i = i + 1
+            }
+            let final_strict = strict && ok
+            PseudoArg.Forgiving { valid: valid, raw: raw, strict: final_strict }
+        }
+        other => other,
+    }
+}
+
+priv fn part_branch_allowed(c: ComplexSelector) -> bool {
+    if c.compounds.len() != 1 {
+        return false
+    }
+    let simples = c.compounds[0].simples
+    if simples.len() == 0 {
+        return false
+    }
+    let i = 0
+    while i < simples.len() {
+        match simples[i].clone() {
+            SimpleSelector.PseudoClass { name, .. } => {
+                if !(name == "focus" || name == "hover" || name == "focus-within" || name == "disabled" || name == "checked" || name == "lang" || name == "dir" || name == "state") {
+                    return false
+                }
+            }
+            _ => return false,
+        }
+        i = i + 1
+    }
+    true
+}
+
+pub fn host_arg_valid(list: Vec<ComplexSelector>) -> bool {
+    let i = 0
+    while i < list.len() {
+        if list[i].compounds.len() != 1 {
+            return false
+        }
+        let si = 0
+        let simples = list[i].compounds[0].simples
+        while si < simples.len() {
+            match simples[si].clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    if name == "not" || name == "has" {
+                        match arg {
+                            Option.Some(PseudoArg.SelectorList(sub)) => {
+                                let k = 0
+                                while k < sub.len() {
+                                    if sub[k].compounds.len() != 1 {
+                                        return false
+                                    }
+                                    k = k + 1
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+            si = si + 1
+        }
+        i = i + 1
+    }
+    true
+}
+
+pub fn complex_contains_has(c: ComplexSelector) -> bool {
+    let ci = 0
+    while ci < c.compounds.len() {
+        let si = 0
+        while si < c.compounds[ci].simples.len() {
+            match c.compounds[ci].simples[si].clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    if name == "has" {
+                        return true
+                    }
+                    match arg {
+                        Option.Some(PseudoArg.SelectorList(list)) => {
+                            let k = 0
+                            while k < list.len() {
+                                if complex_contains_has(list[k].clone()) { return true }
+                                k = k + 1
+                            }
+                        }
+                        Option.Some(PseudoArg.Forgiving { valid, .. }) => {
+                            let k = 0
+                            while k < valid.len() {
+                                if complex_contains_has(valid[k].clone()) { return true }
+                                k = k + 1
+                            }
+                        }
+                        Option.Some(PseudoArg.RelativeList(rels)) => {
+                            let k = 0
+                            while k < rels.len() {
+                                if complex_contains_has(rels[k].complex.clone()) { return true }
+                                k = k + 1
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            si = si + 1
+        }
+        ci = ci + 1
+    }
+    false
+}
+
+// Drop invalid nested :has() branches from forgiving lists when parsing
+// the argument of an outer :has() (Selectors 4 forgiving behavior).
+pub fn strip_nested_has_list(list: Vec<ComplexSelector>) -> Vec<ComplexSelector> {
+    let out = Vec.new<ComplexSelector>()
+    let i = 0
+    while i < list.len() {
+        let c = list[i].clone()
+        if !complex_contains_has(c) {
+            out.push(c)
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn strip_nested_has_complex(c: ComplexSelector) -> ComplexSelector {
+    let compounds = Vec.new<CompoundSelector>()
+    let ci = 0
+    while ci < c.compounds.len() {
+        let simples = Vec.new<SimpleSelector>()
+        let si = 0
+        let cs = c.compounds[ci].simples
+        while si < cs.len() {
+            let s = match cs[si].clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    match arg.clone() {
+                        Option.Some(PseudoArg.Forgiving { valid, raw, strict }) => {
+                            let filtered = strip_nested_has_list(valid)
+                            SimpleSelector.PseudoClass { name: name, arg: Option.Some(PseudoArg.Forgiving { valid: filtered, raw: raw, strict: strict && filtered.len() == valid.len() }) }
+                        }
+                        Option.Some(PseudoArg.SelectorList(list)) => {
+                            let mapped = Vec.new<ComplexSelector>()
+                            let k = 0
+                            while k < list.len() {
+                                mapped.push(strip_nested_has_complex(list[k].clone()))
+                                k = k + 1
+                            }
+                            SimpleSelector.PseudoClass { name: name, arg: Option.Some(PseudoArg.SelectorList(mapped)) }
+                        }
+                        Option.Some(PseudoArg.RelativeList(rels)) => {
+                            let mapped = Vec.new<RelativeSelector>()
+                            let k = 0
+                            while k < rels.len() {
+                                mapped.push(RelativeSelector { leading: rels[k].leading, complex: strip_nested_has_complex(rels[k].complex.clone()) })
+                                k = k + 1
+                            }
+                            SimpleSelector.PseudoClass { name: name, arg: Option.Some(PseudoArg.RelativeList(mapped)) }
+                        }
+                        _ => cs[si].clone(),
+                    }
+                }
+                _ => cs[si].clone(),
+            }
+            simples.push(s)
+            si = si + 1
+        }
+        compounds.push(CompoundSelector { simples: simples })
+        ci = ci + 1
+    }
+    let cc = c.clone()
+    ComplexSelector { compounds: compounds, combinators: cc.combinators }
 }

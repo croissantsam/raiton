@@ -125,7 +125,7 @@ test "every element gets the supported property set" {
     let d = pair.0
     let styles = pair.1
     let props = supported_properties()
-    assert props.len() == 76
+    assert props.len() == 78
     let order = d.preorder(d.root())
     let i = 0
     while i < order.len() {

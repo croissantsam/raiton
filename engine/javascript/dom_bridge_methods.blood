@@ -222,6 +222,13 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     if iface == "HTMLDialogElement" && (name == "show" || name == "close" || name == "showModal" || name == "requestClose") {
         return dom_dialog_method(mut vm, name, this_val)?
     }
+    if iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" {
+        let mid = dom_require_this_node(mut vm, this_val)?
+        match dom_media_method(mut vm, name, this_val, mid)? {
+            Option.Some(v) => return v,
+            Option.None => {}
+        }
+    }
     if iface == "HTMLSelectElement" && name == "showPicker" {
         let id = dom_require_this_node(mut vm, this_val)?
         dom_op_set_attribute(mut vm, id, "open", "")?

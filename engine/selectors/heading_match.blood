@@ -25,7 +25,7 @@ priv fn heading_attr_u64(v: str) -> u64 {
 }
 
 priv fn heading_base_level(d: raiton.dom.Document, el: u64) -> u64 {
-    let tag = d.tag_name(el) ?? ""
+    let tag = sel_lower(d.local_name(el) ?? (d.tag_name(el) ?? ""))
     if tag == "h1" { return 1 }
     if tag == "h2" { return 2 }
     if tag == "h3" { return 3 }
@@ -80,7 +80,7 @@ priv fn heading_matches(d: raiton.dom.Document, el: u64, arg: Option<PseudoArg>)
         Option.Some(PseudoArg.Heading(levels)) => {
             let i = 0
             while i < levels.len() {
-                if levels[i] == lvl {
+                if levels[i] == lvl.to_i64() {
                     return true
                 }
                 i = i + 1
@@ -195,7 +195,8 @@ priv fn validate_has_relative_list(rels: Vec<RelativeSelector>) -> Option<Vec<Re
         if has_direct_nested(rel.complex) {
             return Option.None
         }
-        let complex = block_forgiven_complex(rel.complex)
+        let stripped = strip_nested_has_complex(rel.complex)
+        let complex = block_forgiven_complex(stripped)
         out.push(RelativeSelector { leading: rel.leading, complex: complex })
         i = i + 1
     }
@@ -228,6 +229,15 @@ priv fn complex_has_blocked_has(c: ComplexSelector) -> bool {
                             let k = 0
                             while k < list.len() {
                                 if complex_has_blocked_has(list[k].clone()) {
+                                    return true
+                                }
+                                k = k + 1
+                            }
+                        }
+                        Option.Some(PseudoArg.Forgiving { valid, .. }) => {
+                            let k = 0
+                            while k < valid.len() {
+                                if complex_has_blocked_has(valid[k].clone()) {
                                     return true
                                 }
                                 k = k + 1

@@ -117,6 +117,9 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, this_val: Value, args: Vec<Value>,
         let id = dom_op_create_document(mut vm)?
         return dom_wrap_node(mut vm, id)?
     }
+    if iface == "CSSStyleSheet" {
+        return dom_cssom_new_sheet(mut vm, "")?
+    }
     if iface == "DOMParser" {
         return dom_domparser_ctor(mut vm)?
     }
@@ -218,7 +221,7 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         }
         return Value.Undefined
     }
-    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLFormElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLFormElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
         match dom_html_attr_get(mut vm, iface, name, this_val)? {
             Option.Some(v) => return v,
             Option.None => {}
@@ -366,6 +369,10 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
                 Option.None => return Value.Null,
             }
         }
+        let s = dom_text_content_of(mut vm, id)
+        return vm.rt.alloc_string(s)?
+    }
+    if name == "innerText" && kind == "element" {
         let s = dom_text_content_of(mut vm, id)
         return vm.rt.alloc_string(s)?
     }
@@ -771,7 +778,7 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         }
         return ()
     }
-    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || dom_form_iface(iface) {
         if dom_html_attr_set(mut vm, iface, name, this_val, args)? {
             return ()
         }
@@ -795,6 +802,12 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
             let s = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
             dom_op_set_character_data(mut vm, id, s)?
         }
+        return ()
+    }
+    if name == "innerText" && kind == "element" {
+        let text = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+        let tid = dom_op_create_text_node(mut vm, text)?
+        dom_op_replace_all(mut vm, id, Option.Some(tid))?
         return ()
     }
     if name == "textContent" {

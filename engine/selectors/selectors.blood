@@ -45,6 +45,7 @@ pub struct AttrSelector {
     op: AttrOp,
     value: Option<str>,
     case_insensitive: bool,
+    case_sensitive: bool,
 }
 
 pub struct AnPlusB {
@@ -60,7 +61,8 @@ pub enum PseudoArg {
     LangValue(str),
     DirValue(str),
     StateValue(str),
-    Heading(Vec<u64>),
+    Heading(Vec<i64>),
+    Forgiving { valid: Vec<ComplexSelector>, raw: str, strict: bool },
 }
 
 pub enum SimpleSelector {
@@ -99,7 +101,7 @@ priv struct Cursor {
     pos: u64,
 }
 
-priv fn sel_lower(s: str) -> str {
+pub fn sel_lower(s: str) -> str {
     let data = std.bytes.of_str(s)
     let out = std.bytes.Bytes.new()
     let i = 0
@@ -267,7 +269,7 @@ priv fn parse_attr_selector(move contents: Vec<raiton.css.ComponentValue>) -> Op
     }
     cur.skip_ws()
     if cur.at_end() {
-        return Option.Some(AttrSelector { ns: ns, name: name.clone(), op: AttrOp.Exists, value: Option.None, case_insensitive: false })
+        return Option.Some(AttrSelector { ns: ns, name: name.clone(), op: AttrOp.Exists, value: Option.None, case_insensitive: false, case_sensitive: false })
     }
     let op: AttrOp = match cur.peek_token() {
         Option.Some(t) => {
@@ -320,6 +322,7 @@ priv fn parse_attr_selector(move contents: Vec<raiton.css.ComponentValue>) -> Op
     }
     cur.skip_ws()
     let ci = false
+    let cs = false
     if !cur.at_end() {
         match cur.peek_token() {
             Option.Some(t) => {
@@ -329,6 +332,7 @@ priv fn parse_attr_selector(move contents: Vec<raiton.css.ComponentValue>) -> Op
                             ci = true
                             cur.advance()
                         } else if sel_eq_ci(m, "s") {
+                            cs = true
                             cur.advance()
                         } else {
                             return Option.None
@@ -344,7 +348,7 @@ priv fn parse_attr_selector(move contents: Vec<raiton.css.ComponentValue>) -> Op
     if !cur.at_end() {
         return Option.None
     }
-    Option.Some(AttrSelector { ns: ns, name: name.clone(), op: op, value: Option.Some(value), case_insensitive: ci })
+    Option.Some(AttrSelector { ns: ns, name: name.clone(), op: op, value: Option.Some(value), case_insensitive: ci, case_sensitive: cs })
 }
 
 // ---------- nth argument ----------
@@ -439,7 +443,7 @@ priv fn Cursor.is_ns_type_start(c: Cursor) -> bool {
 }
 
 
-priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
+priv fn parse_pseudo_simple(mut cur: Cursor, after_part: bool, after_slotted: bool) -> Option<SimpleSelector> {
     // cur.pos at ':' component.
     cur.advance()
     match cur.peek_comp() {
@@ -453,6 +457,9 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                                 raiton.css.ComponentValue.Token(raiton.css.Token.Ident(n)) => {
                                     cur.advance()
                                     let lower = sel_lower(n)
+                                    if lower == "part" || lower == "slotted" || lower == "highlight" || lower == "cue" {
+                                        return Option.None
+                                    }
                                     if is_known_pseudo_element(lower) || is_webkit_pseudo_element(lower) {
                                         return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.None })
                                     }
@@ -461,6 +468,18 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                                 raiton.css.ComponentValue.Function { name, contents } => {
                                     cur.advance()
                                     let lower = sel_lower(name)
+                                    if lower == "part" {
+                                        if !valid_part_arg(contents) {
+                                            return Option.None
+                                        }
+                                        return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.Some(contents) })
+                                    }
+                                    if lower == "slotted" {
+                                        if !valid_slotted_arg(contents.clone()) {
+                                            return Option.None
+                                        }
+                                        return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.Some(contents) })
+                                    }
                                     if is_known_pseudo_element(lower) || is_webkit_pseudo_element(lower) {
                                         return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.Some(contents) })
                                     }
@@ -475,6 +494,9 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                 raiton.css.ComponentValue.Token(raiton.css.Token.Ident(n)) => {
                     cur.advance()
                     let lower = sel_lower(n)
+                    if after_slotted {
+                        return Option.None
+                    }
                     if is_legacy_pseudo_element(lower) {
                         return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.None })
                     }
@@ -486,6 +508,12 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                 raiton.css.ComponentValue.Function { name, contents } => {
                     cur.advance()
                     let lower = sel_lower(name)
+                    if after_slotted {
+                        return Option.None
+                    }
+                    if after_part && lower == "has" {
+                        return Option.None
+                    }
                     if is_nth_pseudo(lower) {
                         match parse_nth_arg(contents) {
                             Option.Some(ab) => {
@@ -494,7 +522,14 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                             Option.None => return Option.None,
                         }
                     }
-                    if lower == "not" || lower == "is" || lower == "where" {
+                    if lower == "is" || lower == "where" {
+                        let farg = parse_forgiving_pseudo_arg(contents, false)
+                        if after_part {
+                            return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(forgiving_part_adjust(farg)) })
+                        }
+                        return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(farg) })
+                    }
+                    if lower == "not" {
                         let sub = Cursor { comps: contents, pos: 0 }
                         match parse_selector_list_from(mut sub, false) {
                             Option.Some(list) => {
@@ -567,7 +602,11 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                         let sub = Cursor { comps: contents, pos: 0 }
                         match parse_selector_list_from(mut sub, false) {
                             Option.Some(list) => {
-                                return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(PseudoArg.SelectorList(list.selectors)) })
+                                if !host_arg_valid(list.selectors) {
+                                    return Option.None
+                                }
+                                let demoted = demote_host_pseudo_list(list.selectors)
+                                return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(PseudoArg.SelectorList(demoted)) })
                             }
                             Option.None => return Option.None,
                         }
@@ -627,11 +666,7 @@ priv fn parse_dir_arg(move contents: Vec<raiton.css.ComponentValue>) -> Option<s
     if !cur.at_end() {
         return Option.None
     }
-    if v == "ltr" || v == "rtl" || v == "auto" {
-        Option.Some(v)
-    } else {
-        Option.None
-    }
+    Option.Some(v)
 }
 
 
@@ -676,7 +711,7 @@ priv fn parse_ns_type(mut cur: Cursor) -> Option<SimpleSelector> {
     }
 }
 
-priv fn parse_simple(mut cur: Cursor, first: bool) -> Option<SimpleSelector> {
+priv fn parse_simple(mut cur: Cursor, first: bool, after_part: bool, after_slotted: bool) -> Option<SimpleSelector> {
     match cur.peek_comp() {
         Option.Some(comp) => {
             match comp {
@@ -739,7 +774,7 @@ priv fn parse_simple(mut cur: Cursor, first: bool) -> Option<SimpleSelector> {
                         Option.None => Option.None,
                     }
                 }
-                raiton.css.ComponentValue.Token(raiton.css.Token.Colon) => parse_pseudo_simple(mut cur),
+                raiton.css.ComponentValue.Token(raiton.css.Token.Colon) => parse_pseudo_simple(mut cur, after_part, after_slotted),
                 _ => Option.None,
             }
         }
@@ -769,13 +804,26 @@ priv fn parse_compound(mut cur: Cursor) -> Option<CompoundSelector> {
             Option.None => {}
         }
         let first = simples.is_empty()
+        let after_part = false
+        let after_slotted = false
+        let qi = 0
+        while qi < simples.len() {
+            match simples[qi].clone() {
+                SimpleSelector.PseudoElement { name, .. } => {
+                    if name == "part" { after_part = true }
+                    if name == "slotted" { after_slotted = true }
+                }
+                _ => {}
+            }
+            qi = qi + 1
+        }
         let simple = if first && cur.is_ns_type_start() {
             match parse_ns_type(mut cur) {
                 Option.Some(s) => s,
                 Option.None => return Option.None,
             }
         } else {
-            match parse_simple(mut cur, first) {
+            match parse_simple(mut cur, first, after_part, after_slotted) {
                 Option.Some(s) => s,
                 Option.None => return Option.None,
             }

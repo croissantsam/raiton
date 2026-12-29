@@ -42,19 +42,31 @@ priv fn dom_interaction_first_text(mut vm: Vm, node: u64) -> Option<u64> {
 
 priv fn dom_interaction_chain(mut vm: Vm, target: u64) -> Vec<u64> {
     let chain = Vec.new<u64>()
-    let cur: Option<u64> = Option.Some(target)
+    let mut_cur: Option<u64> = Option.Some(target)
     let guard: u64 = 0
-    while guard < 1000000 {
-        match cur {
+    let mut_guard = guard
+    while mut_guard < 1000000 {
+        match mut_cur {
             Option.Some(id) => {
+                let stop = match std.mem.replace(mut vm.dom_doc, Option.None) {
+                    Option.Some(d) => {
+                        let s = d.is_modal_dialog(id) || d.is_popover_open(id)
+                        let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                        s
+                    }
+                    Option.None => false,
+                }
                 if dom_node_kind_of(mut vm, id) == "element" {
                     chain.push(id)
                 }
-                cur = dom_parent_of(mut vm, id)
+                if stop {
+                    break
+                }
+                mut_cur = dom_parent_of(mut vm, id)
             }
             Option.None => break,
         }
-        guard = guard + 1
+        mut_guard = mut_guard + 1
     }
     chain
 }

@@ -513,6 +513,9 @@ pub fn Document.remove_child(mut d: Document, parent: u64, child: u64) -> () fai
     d.nodes[child] = move cnode
     add_transient_observers(mut d, child, parent)
     if !d.form_reset_suppressed {
+        d.clear_top_layer_in_subtree(child)
+    }
+    if !d.form_reset_suppressed {
         d.reset_form_owners_on_remove(child)
     }
     queue_tree_mutation_record(mut d, parent, Vec.new<u64>(), Vec.filled<u64>(1, child), prev_sib, next_sib)

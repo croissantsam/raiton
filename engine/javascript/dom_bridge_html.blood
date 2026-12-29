@@ -475,9 +475,13 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         return Option.None
     }
-    if iface == "HTMLMediaElement" {
+    if iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" {
         if name == "networkState" {
             return Option.Some(dom_hidden_or(mut vm, this_val, "__raiton_media_network_state", Value.Number(0.0))?)
+        }
+        match dom_media_attr_get(mut vm, name, this_val, id)? {
+            Option.Some(v) => return Option.Some(v),
+            Option.None => {}
         }
         return Option.None
     }
@@ -737,6 +741,11 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         let s = dom_arg_str(mut vm, args, 0)?
         dom_html_set_attr(mut vm, id, "placeholder", s)?
         return true
+    }
+    if iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" {
+        if dom_media_attr_set(mut vm, name, this_val, args, id)? {
+            return true
+        }
     }
     if iface == "HTMLOptionElement" {
         if name == "selected" {

@@ -71,6 +71,7 @@ priv fn property_defs() -> Vec<PropDef> {
     defs.push(PropDef { name: "border-left-color", inherited: false, initial: "currentcolor" })
     defs.push(PropDef { name: "background-color", inherited: false, initial: "transparent" })
     defs.push(PropDef { name: "outline-color", inherited: false, initial: "currentcolor" })
+    defs.push(PropDef { name: "accent-color", inherited: false, initial: "auto" })
     defs.push(PropDef { name: "outline-style", inherited: false, initial: "none" })
     defs.push(PropDef { name: "outline-width", inherited: false, initial: "medium" })
     defs.push(PropDef { name: "background-image", inherited: false, initial: "none" })
@@ -89,5 +90,6 @@ priv fn property_defs() -> Vec<PropDef> {
     defs.push(PropDef { name: "animation", inherited: false, initial: "none" })
     defs.push(PropDef { name: "animation-delay", inherited: false, initial: "0s" })
     defs.push(PropDef { name: "transition", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "will-change", inherited: false, initial: "auto" })
     defs
 }

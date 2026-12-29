@@ -1,5 +1,34 @@
 namespace raiton.javascript
 
+priv fn dom_style_diron(d: raiton.dom.Document, el: u64, current: str) -> str {
+    let cur: Option<u64> = Option.Some(el)
+    while true {
+        match cur {
+            Option.Some(id) => {
+                let ln = raiton.selectors.sel_lower(d.local_name(id) ?? "")
+                match d.get_attribute_null_ns(id, "dir") {
+                    Option.Some(v) => {
+                        let low = raiton.selectors.sel_lower(v)
+                        if low == "ltr" || low == "rtl" {
+                            return low
+                        }
+                        if low == "auto" {
+                            return current.clone()
+                        }
+                    }
+                    Option.None => {}
+                }
+                if ln == "input" && raiton.selectors.sel_lower(d.get_attribute_null_ns(id, "type") ?? "") == "tel" {
+                    return "ltr"
+                }
+                cur = d.parent_of(id)
+            }
+            Option.None => return "ltr",
+        }
+    }
+    "ltr"
+}
+
 // Style sheet wrapper, data/CSS URL loading, pseudo names and
 // getComputedStyle (split from dom_bridge_style.blood, slice 133).
 
@@ -208,6 +237,12 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                         Option.None => "",
                     }
                     let val = dom_style_serialize_value(prop, raw)
+                    if prop == "direction" && raw == "ltr" {
+                        let dv = dom_style_diron(d, el, raw)
+                        if dv != "ltr" {
+                            val = dv
+                        }
+                    }
                     if prop == "left" || prop == "transform" || prop == "opacity" {
                         match dom_transition_value(mut vm, el, "", prop)? {
                             Option.Some(tv) => { val = tv }
@@ -231,6 +266,29 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
                     out.push((prop.clone(), val))
                     pi = pi + 1
                 }
+                let color_val = "rgb(0, 0, 0)"
+                let top_color = "rgb(0, 0, 0)"
+                let fi: u64 = 0
+                while fi < out.len() {
+                    if out[fi].0 == "color" {
+                        color_val = out[fi].1.clone()
+                    }
+                    if out[fi].0 == "border-top-color" {
+                        top_color = out[fi].1.clone()
+                    }
+                    fi = fi + 1
+                }
+                let bi: u64 = 0
+                while bi < out.len() {
+                    if out[bi].1 == "currentcolor" {
+                        out[bi] = (out[bi].0.clone(), color_val.clone())
+                    }
+                    bi = bi + 1
+                }
+                if top_color == "currentcolor" {
+                    top_color = color_val.clone()
+                }
+                out.push(("border-color", top_color))
                 let customs = styles.custom_properties(el)
                 let cki: u64 = 0
                 while cki < customs.len() {

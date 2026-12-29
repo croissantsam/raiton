@@ -64,7 +64,10 @@ priv fn ser_attr_op(op: AttrOp) -> str {
 priv fn ser_attr(a: AttrSelector) -> str {
     let out = std.bytes.Bytes.new()
     out.push_str("[")
-    out.push_str(ser_namespace(a.ns))
+    match a.ns {
+        Option.Some(Namespace.Empty) => {}
+        _ => out.push_str(ser_namespace(a.ns)),
+    }
     out.push_str(raiton.css.serialize_ident(a.name))
     out.push_str(ser_attr_op(a.op))
     match a.value {
@@ -72,6 +75,8 @@ priv fn ser_attr(a: AttrSelector) -> str {
             out.push_str(raiton.css.serialize_string(v))
             if a.case_insensitive {
                 out.push_str(" i")
+            } else if a.case_sensitive {
+                out.push_str(" s")
             }
         }
         Option.None => {}
@@ -84,6 +89,7 @@ priv fn ser_pseudo_arg(name: str, arg: PseudoArg) -> str {
     match arg {
         PseudoArg.AnPlusB(ab) => ":${name}(${serialize_anb(ab)})",
         PseudoArg.SelectorList(list) => ":${name}(${ser_complex_list(list)})",
+        PseudoArg.Forgiving { raw, .. } => ":${name}(${raw})",
         PseudoArg.RelativeList(rels) => {
             let parts = Vec.new<str>()
             let i: u64 = 0
@@ -134,7 +140,7 @@ priv fn ser_simple(s: SimpleSelector) -> str {
             }
         },
         SimpleSelector.PseudoElement { name, arg } => match arg {
-            Option.Some(contents) => ":${name}(${raiton.css.serialize_components(contents)})",
+            Option.Some(contents) => "::${name}(${raiton.css.serialize_components(contents)})",
             Option.None => match name {
                 "before" => "::before",
                 "after" => "::after",

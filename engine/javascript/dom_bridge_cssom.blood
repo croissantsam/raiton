@@ -133,9 +133,17 @@ priv fn cssom_rule_prelude_valid(rule: raiton.css.Rule) -> bool {
     }
 }
 
+pub fn dom_cssom_new_sheet(mut vm: Vm, text: str) -> Value fails { JsError } {
+    cssom_sheet_build(mut vm, text)?
+}
+
 priv fn cssom_sheet_build(mut vm: Vm, text: str) -> Value fails { JsError } {
     let sheet = vm.rt.alloc_object()?
-    vm.rt.set_prototype(sheet, vm.object_proto)?
+    let sproto = match vm.rt.get_property(vm.global, "__raiton_cssom_cssstylesheet_proto")? {
+        Value.Object(_) => vm.rt.get_property(vm.global, "__raiton_cssom_cssstylesheet_proto")?,
+        _ => vm.object_proto,
+    }
+    vm.rt.set_prototype(sheet, sproto)?
     vm_define_hidden_prop(mut vm, sheet, CSSOM_KIND, vm.rt.alloc_string("sheet")?)?
     let rules = vm.rt.alloc_array()?
     let parsed: Option<raiton.css.Stylesheet> = match try raiton.css.parse_stylesheet(text) {
@@ -221,6 +229,14 @@ pub fn dom_cssom_read_object(mut vm: Vm, obj: Value, key: str) -> Option<Value> 
     if !vm_is_object_like(obj) {
         return Option.None
     }
+    if key == "adoptedStyleSheets" {
+        if vm.rt.has_own_property(obj, "__raiton_adopted_sheets")? {
+            return Option.Some(vm.rt.get_property(obj, "__raiton_adopted_sheets")?)
+        }
+        let arr = vm.rt.alloc_array()?
+        vm_define_hidden_prop(mut vm, obj, "__raiton_adopted_sheets", arr)?
+        return Option.Some(arr)
+    }
     if key == "styleSheets" && vm.rt.has_own_property(obj, "__raiton_node")? {
         match vm.rt.get_property(obj, "__raiton_node")? {
             Value.Number(n) => {
@@ -230,6 +246,11 @@ pub fn dom_cssom_read_object(mut vm: Vm, obj: Value, key: str) -> Option<Value> 
                 }
             }
             _ => {}
+        }
+    }
+    if key == "adoptedStyleSheets" {
+        if vm.rt.has_own_property(obj, "__raiton_adopted_sheets")? {
+            return Option.Some(vm.rt.get_property(obj, "__raiton_adopted_sheets")?)
         }
     }
     if !vm.rt.has_own_property(obj, CSSOM_KIND)? {
@@ -259,6 +280,13 @@ pub fn dom_cssom_read_object(mut vm: Vm, obj: Value, key: str) -> Option<Value> 
 
 pub fn dom_cssom_object_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> Option<bool> fails { JsError } {
     if !vm_is_object_like(obj) || !vm.rt.has_own_property(obj, CSSOM_KIND)? {
+        return Option.None
+    }
+    if key == "adoptedStyleSheets" {
+        vm_define_hidden_prop(mut vm, obj, "__raiton_adopted_sheets", val)?
+        return Option.Some(true)
+    }
+    if !vm.rt.has_own_property(obj, CSSOM_KIND)? {
         return Option.None
     }
     let kind = cssom_hidden_string(mut vm, obj, CSSOM_KIND)?
@@ -391,7 +419,7 @@ priv fn cssom_supports_impl(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErr
         if cond.starts_with("selector(") && cond.ends_with(")") {
             let inner = dom_style_trim(dom_str_slice(cond, 9, cond.len() - 1))
             let ok = match raiton.selectors.parse_selector_list_str(inner) {
-                Option.Some(list) => !raiton.selectors.selector_has_blocked_has(list),
+                Option.Some(list) => raiton.selectors.selector_list_is_strict(list.selectors) && !raiton.selectors.selector_has_blocked_has(list),
                 Option.None => false,
             }
             return Value.Boolean(ok)
@@ -421,6 +449,15 @@ pub fn dom_cssom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value,
     if iface == "CSSStyleSheet" && name == "deleteRule" {
         return Option.Some(cssom_sheet_delete(mut vm, this_val, args)?)
     }
+    if iface == "CSSStyleSheet" && name == "replaceSync" {
+        let text = dom_arg_str(mut vm, args, 0)?
+        let fresh = cssom_sheet_build(mut vm, text)?
+        let rules = vm.rt.get_property(fresh, CSSOM_SHEET_RULES)?
+        vm_define_hidden_prop(mut vm, this_val, CSSOM_SHEET_RULES, rules)?
+        vm_define_hidden_prop(mut vm, this_val, "cssRules", rules)?
+        vm_define_hidden_prop(mut vm, this_val, "rules", rules)?
+        return Option.Some(Value.Undefined)
+    }
     Option.None
 }
 
@@ -439,6 +476,17 @@ pub fn dom_cssom_init_globals(mut vm: Vm) -> () fails { JsError } {
     let dfn = vm_make_native(mut vm, dom_member_nid(didx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, dfn, "length", Value.Number(1.0))?
     vm_define_hidden_prop(mut vm, vm.global, "__raiton_cssom_delete_fn", dfn)?
+    let sheet_proto = dom_blank_object(mut vm)?
+    let scidx = dom_add_member(mut vm, "CSSStyleSheet", "constructor")
+    let scfn = vm_make_native(mut vm, dom_member_nid(scidx, DOM_KIND_CTOR))?
+    vm_define_hidden_prop(mut vm, scfn, "prototype", sheet_proto)?
+    vm_define_hidden_prop(mut vm, sheet_proto, "constructor", scfn)?
+    vm_define_hidden_prop(mut vm, vm.global, "CSSStyleSheet", scfn)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_cssom_cssstylesheet_proto", sheet_proto)?
+    let rsidx = dom_add_member(mut vm, "CSSStyleSheet", "replaceSync")
+    let rsfn = vm_make_native(mut vm, dom_member_nid(rsidx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, rsfn, "length", Value.Number(1.0))?
+    vm_define_hidden_prop(mut vm, sheet_proto, "replaceSync", rsfn)?
     let nested_proto = dom_blank_object(mut vm)?
     let cidx = dom_add_member(mut vm, "CSSNestedDeclarations", "constructor")
     let cf = vm_make_native(mut vm, dom_member_nid(cidx, DOM_KIND_CTOR))?

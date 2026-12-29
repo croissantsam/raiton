@@ -86,6 +86,21 @@ pub fn Document.set_active_elements(mut d: Document, ids: Vec<u64>) {
     d.active_elements = ids.clone()
 }
 
+pub fn Document.hovered_elements(d: Document) -> Vec<u64> {
+    d.hovered_elements.clone()
+}
+
+pub fn Document.clear_top_layer_in_subtree(mut d: Document, node: u64) {
+    let order = d.preorder(node)
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        remove_id(mut d.modal_dialogs, id)
+        remove_id(mut d.open_popovers, id)
+        i = i + 1
+    }
+}
+
 pub fn Document.is_active(d: Document, el: u64) -> bool {
     d.active_elements.contains(el)
 }

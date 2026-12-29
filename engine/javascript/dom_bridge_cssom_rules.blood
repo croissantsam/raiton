@@ -104,7 +104,12 @@ priv fn cssom_rule_common(mut vm: Vm, kind: str, text: str) -> Value fails { JsE
     vm_define_hidden_prop(mut vm, obj, CSSOM_CSS_TEXT, vm.rt.alloc_string(text)?)?
     let children = cssom_empty_rules_array(mut vm)?
     vm_define_hidden_prop(mut vm, obj, CSSOM_CHILDREN, children)?
+    vm_define_hidden_prop(mut vm, obj, CSSOM_SHEET_RULES, children)?
     vm_define_hidden_prop(mut vm, obj, "cssRules", children)?
+    let ins_fn = vm.rt.get_property(vm.global, "__raiton_cssom_insert_fn")?
+    vm_define_hidden_prop(mut vm, obj, "insertRule", ins_fn)?
+    let del_fn = vm.rt.get_property(vm.global, "__raiton_cssom_delete_fn")?
+    vm_define_hidden_prop(mut vm, obj, "deleteRule", del_fn)?
     obj
 }
 
@@ -179,6 +184,40 @@ priv fn cssom_rule_from(mut vm: Vm, rule: raiton.css.Rule, depth: u64) -> Value 
             vm_define_hidden_prop(mut vm, obj, CSSOM_STYLE_OBJ, style)?
             vm_define_hidden_prop(mut vm, obj, "style", style)?
             vm_define_hidden_prop(mut vm, obj, "__raiton_cssom_at_name", vm.rt.alloc_string(name)?)?
+            let arr = vm.rt.get_property(obj, "cssRules")?
+            let n: u64 = 0
+            let mut_n = n
+            match block {
+                Option.Some(items) => {
+                    let i: u64 = 0
+                    while i < items.len() {
+                        match items[i].clone() {
+                            raiton.css.BlockItem.Rule(child) => {
+                                let valid = match child.clone() {
+                                    raiton.css.Rule.Qualified { prelude, .. } => {
+                                        let txt = dom_style_trim(raiton.css.serialize_components(prelude))
+                                        if txt.starts_with("&") {
+                                            let rest = dom_style_trim(dom_str_slice(txt, 1, txt.len()))
+                                            rest == "" || raiton.selectors.parse_selector_list_str(rest).is_some()
+                                        } else {
+                                            raiton.selectors.parse_selector_list(prelude).is_some()
+                                        }
+                                    }
+                                    _ => true,
+                                }
+                                if valid {
+                                    let cobj = cssom_rule_from(mut vm, child, depth + 1)?
+                                    vm.rt.array_set(arr, mut_n, cobj)?
+                                    mut_n = mut_n + 1
+                                }
+                            }
+                            _ => {}
+                        }
+                        i = i + 1
+                    }
+                }
+                Option.None => {}
+            }
             obj
         }
         raiton.css.Rule.NestedDeclarations(decls) => {

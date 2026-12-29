@@ -33,6 +33,21 @@ pub fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option<
             Option.None => return Option.Some(false),
         }
     }
+    if name == "muted" {
+        return Option.Some(d.get_attribute_null_ns(el, "muted").is_some())
+    }
+    if name == "playing" {
+        let is_media = tag_is(d, el, "video") || tag_is(d, el, "audio")
+        return Option.Some(is_media && d.get_attribute_null_ns(el, "__raiton_media_playing").is_some())
+    }
+    if name == "paused" {
+        let is_media = tag_is(d, el, "video") || tag_is(d, el, "audio")
+        return Option.Some(is_media && d.get_attribute_null_ns(el, "__raiton_media_playing").is_none())
+    }
+    if name == "seeking" {
+        let is_media = tag_is(d, el, "video") || tag_is(d, el, "audio")
+        return Option.Some(is_media && d.get_attribute_null_ns(el, "__raiton_media_seeking").is_some())
+    }
     if name == "indeterminate" {
         if tag_is(d, el, "progress") {
             return Option.Some(d.get_attribute_null_ns(el, "value").is_none())

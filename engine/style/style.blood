@@ -171,12 +171,12 @@ pub fn compute_styles_for_root(doc: raiton.dom.Document, style_root: u64, author
     }
     let ua_flats = Vec.new<FlatRule>()
     let ua_counter: u64 = 0
-    collect_rules(rule_items(ua_sheet), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), mut ua_flats, mut ua_counter)
+    collect_rules(rule_items(ua_sheet), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut ua_flats, mut ua_counter)
     let author_flats = Vec.new<FlatRule>()
     let author_counter: u64 = 0
     let si = 0
     while si < author_sheets.len() {
-        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), mut author_flats, mut author_counter)
+        collect_rules(rule_items(author_sheets[si].clone()), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut author_flats, mut author_counter)
         si = si + 1
     }
 

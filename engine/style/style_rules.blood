@@ -82,33 +82,83 @@ priv fn media_matches(prelude: Vec<raiton.css.ComponentValue>, medium: str) -> b
     false
 }
 
+priv fn nest_has_amp(c: raiton.css.ComponentValue) -> bool {
+    match c {
+        raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 38,
+        raiton.css.ComponentValue.SimpleBlock { contents, .. } => {
+            let i = 0
+            while i < contents.len() {
+                if nest_has_amp(contents[i].clone()) { return true }
+                i = i + 1
+            }
+            false
+        }
+        raiton.css.ComponentValue.Function { contents, .. } => {
+            let i = 0
+            while i < contents.len() {
+                if nest_has_amp(contents[i].clone()) { return true }
+                i = i + 1
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+priv fn comps_copy(v: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    v.clone()
+}
+
+priv fn nest_replace_amp(items: Vec<raiton.css.ComponentValue>, pcomps: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    let out = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < items.len() {
+        let c = items[i].clone()
+        match c.clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => {
+                if cp == 38 {
+                    out.push(raiton.css.ComponentValue.Token(raiton.css.Token.Colon))
+                    out.push(raiton.css.ComponentValue.Function { name: "is", contents: comps_copy(pcomps) })
+                } else {
+                    out.push(c.clone())
+                }
+            }
+            raiton.css.ComponentValue.SimpleBlock { opening, contents } => {
+                let inner = nest_replace_amp(contents, pcomps)
+                out.push(raiton.css.ComponentValue.SimpleBlock { opening: opening, contents: inner })
+            }
+            raiton.css.ComponentValue.Function { name, contents } => {
+                let inner = nest_replace_amp(contents, pcomps)
+                out.push(raiton.css.ComponentValue.Function { name: name, contents: inner })
+            }
+            _ => out.push(c.clone()),
+        }
+        i = i + 1
+    }
+    out
+}
+
 priv fn nest_transform(parent: Option<Vec<raiton.css.ComponentValue>>, child: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
     match parent {
         Option.None => child,
         Option.Some(pcomps) => {
+            let has_amp = false
+            let ai = 0
+            while ai < child.len() {
+                if nest_has_amp(child[ai].clone()) {
+                    has_amp = true
+                }
+                ai = ai + 1
+            }
+            if has_amp {
+                return nest_replace_amp(child, pcomps)
+            }
             let out = Vec.new<raiton.css.ComponentValue>()
-            let is_func = raiton.css.ComponentValue.Function { name: "is", contents: pcomps.clone() }
+            let is_func = raiton.css.ComponentValue.Function { name: "is", contents: comps_copy(pcomps) }
             let colon_tok = raiton.css.ComponentValue.Token(raiton.css.Token.Colon)
             let i: u64 = 0
             while i < child.len() && comp_is_ws(child[i].clone()) {
                 i = i + 1
-            }
-            let is_amp = match i < child.len() {
-                true => match child[i].clone() {
-                    raiton.css.ComponentValue.Token(raiton.css.Token.Delim(cp)) => cp == 38,
-                    _ => false,
-                },
-                false => false,
-            }
-            if is_amp {
-                out.push(colon_tok.clone())
-                out.push(is_func)
-                let k: u64 = i + 1
-                while k < child.len() {
-                    out.push(child[k].clone())
-                    k = k + 1
-                }
-                return out
             }
             let is_comb = match i < child.len() {
                 true => match child[i].clone() {
@@ -131,7 +181,6 @@ priv fn nest_transform(parent: Option<Vec<raiton.css.ComponentValue>>, child: Ve
         }
     }
 }
-
 
 priv fn supports_split_ident(items: Vec<raiton.css.ComponentValue>, word: str) -> Vec<Vec<raiton.css.ComponentValue>> {
     let parts = Vec.new<Vec<raiton.css.ComponentValue>>()
@@ -298,7 +347,59 @@ priv fn supports_matches(prelude: Vec<raiton.css.ComponentValue>) -> bool {
     supports_eval(prelude)
 }
 
-priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raiton.css.ComponentValue>>, medium: str, container: Vec<Vec<raiton.css.ComponentValue>>, mut out: Vec<FlatRule>, mut counter: u64) {
+priv fn scope_start_from_prelude(prelude: Vec<raiton.css.ComponentValue>) -> Option<Vec<raiton.css.ComponentValue>> {
+    let i = 0
+    while i < prelude.len() {
+        match prelude[i].clone() {
+            raiton.css.ComponentValue.SimpleBlock { opening: raiton.css.Token.LeftParen, contents } => {
+                if contents.len() > 0 {
+                    return Option.Some(contents)
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn scope_replace_items(items: Vec<raiton.css.ComponentValue>, scope: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.ComponentValue> {
+    let out = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < items.len() {
+        let c = items[i].clone()
+        match c.clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Colon) => {
+                let is_scope = if i + 1 < items.len() {
+                    match items[i + 1].clone() {
+                        raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => sel_lower(v) == "scope",
+                        _ => false,
+                    }
+                } else {
+                    false
+                }
+                if is_scope {
+                    out.push(raiton.css.ComponentValue.Token(raiton.css.Token.Colon))
+                    out.push(raiton.css.ComponentValue.Function { name: "is", contents: scope.clone() })
+                    i = i + 2
+                    continue
+                }
+                out.push(c.clone())
+            }
+            raiton.css.ComponentValue.SimpleBlock { opening, contents } => {
+                out.push(raiton.css.ComponentValue.SimpleBlock { opening: opening, contents: scope_replace_items(contents, scope) })
+            }
+            raiton.css.ComponentValue.Function { name, contents } => {
+                out.push(raiton.css.ComponentValue.Function { name: name, contents: scope_replace_items(contents, scope) })
+            }
+            _ => out.push(c.clone()),
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raiton.css.ComponentValue>>, medium: str, container: Vec<Vec<raiton.css.ComponentValue>>, scope: Option<Vec<raiton.css.ComponentValue>>, mut out: Vec<FlatRule>, mut counter: u64) {
     let idx = 0
     while idx < items.len() {
         match items[idx].clone() {
@@ -311,7 +412,7 @@ priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raito
                             if media_matches(prelude, medium) {
                                 match block {
                                     Option.Some(inner) => {
-                                        collect_rules(inner, parent, medium, container, mut out, mut counter)
+                                        collect_rules(inner, parent, medium, container, scope, mut out, mut counter)
                                     }
                                     Option.None => {}
                                 }
@@ -320,7 +421,7 @@ priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raito
                             if supports_matches(prelude) {
                                 match block {
                                     Option.Some(inner) => {
-                                        collect_rules(inner, parent, medium, container, mut out, mut counter)
+                                        collect_rules(inner, parent, medium, container, scope, mut out, mut counter)
                                     }
                                     Option.None => {}
                                 }
@@ -328,7 +429,7 @@ priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raito
                         } else if lname == "layer" {
                             match block {
                                 Option.Some(inner) => {
-                                    collect_rules(inner, parent, medium, container, mut out, mut counter)
+                                    collect_rules(inner, parent, medium, container, scope, mut out, mut counter)
                                 }
                                 Option.None => {}
                             }
@@ -337,14 +438,35 @@ priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raito
                             next.push(prelude)
                             match block {
                                 Option.Some(inner) => {
-                                    collect_rules(inner, parent, medium, next, mut out, mut counter)
+                                    collect_rules(inner, parent, medium, next, scope, mut out, mut counter)
+                                }
+                                Option.None => {}
+                            }
+                        } else if lname == "scope" {
+                            let next = match scope_start_from_prelude(prelude) {
+                                Option.Some(s) => Option.Some(s),
+                                Option.None => Option.Some(Vec.new<raiton.css.ComponentValue>()),
+                            }
+                            match block {
+                                Option.Some(inner) => {
+                                    collect_rules(inner, parent, medium, container, next, mut out, mut counter)
                                 }
                                 Option.None => {}
                             }
                         }
                     }
                     raiton.css.Rule.Qualified { prelude, declarations, children } => {
-                        let transformed = nest_transform(parent, prelude)
+                        let scoped_prelude = match scope {
+                            Option.Some(sc) => {
+                                if sc.len() > 0 {
+                                    scope_replace_items(prelude, sc)
+                                } else {
+                                    prelude
+                                }
+                            }
+                            Option.None => prelude,
+                        }
+                        let transformed = nest_transform(parent, scoped_prelude)
                         match raiton.selectors.parse_selector_list(transformed.clone()) {
                             Option.Some(selectors) => {
                                 let flat_decls = Vec.new<FlatDecl>()
@@ -374,7 +496,7 @@ priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raito
                                         child_rule => {
                                             let wrapped = Vec.new<raiton.css.BlockItem>()
                                             wrapped.push(raiton.css.BlockItem.Rule(child_rule))
-                                            collect_rules(wrapped, child_parent, medium, container, mut out, mut counter)
+                                            collect_rules(wrapped, child_parent, medium, container, scope, mut out, mut counter)
                                         }
                                     }
                                     cidx = cidx + 1

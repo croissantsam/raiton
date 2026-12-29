@@ -11,6 +11,19 @@ priv fn dom_popover_set_state(mut vm: Vm, id: u64, on: bool) {
         }
         Option.None => {}
     }
+    let hov: Option<u64> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let hs = d.hovered_elements()
+            let first: Option<u64> = if hs.len() > 0 { Option.Some(hs[0]) } else { Option.None }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            first
+        }
+        Option.None => Option.None,
+    }
+    match hov {
+        Option.Some(t) => dom_interaction_set_hover(mut vm, Option.Some(t)),
+        Option.None => {}
+    }
 }
 
 priv fn dom_popover_is_open(mut vm: Vm, id: u64) -> bool {

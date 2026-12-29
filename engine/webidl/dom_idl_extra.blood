@@ -161,6 +161,7 @@ interface ElementInternals {
 };
 
 interface HTMLElement : Element {
+  attribute DOMString innerText;
   attribute DOMString title;
   attribute DOMString lang;
   attribute DOMString dir;
@@ -209,6 +210,15 @@ interface HTMLMediaElement : HTMLElement {
   const unsigned short NETWORK_LOADING = 2;
   const unsigned short NETWORK_NO_SOURCE = 3;
   readonly attribute unsigned short networkState;
+  attribute boolean muted;
+  readonly attribute boolean paused;
+  readonly attribute boolean seeking;
+  readonly attribute DOMString currentSrc;
+  attribute double currentTime;
+  attribute DOMString src;
+  any play();
+  undefined pause();
+  undefined load();
 };
 interface HTMLAudioElement : HTMLMediaElement {};
 interface HTMLBaseElement : HTMLElement {};
