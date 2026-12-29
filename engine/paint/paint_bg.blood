@@ -237,11 +237,11 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     let origin = bg_box("origin", st.origin, border, pad, content)
     let clip = bg_box("clip", st.clip, border, pad, content)
     let tiles = Vec.new<raiton.layout.Rect>()
-    let sw0: i64 = match raiton.images.decode_data_uri(st.image.clone()) {
+    let sw0: i64 = match raiton.images.decode_data_uri(st.image) {
         Option.Some(im) => im.width().to_i64(),
         Option.None => 0,
     }
-    let sh0: i64 = match raiton.images.decode_data_uri(st.image.clone()) {
+    let sh0: i64 = match raiton.images.decode_data_uri(st.image) {
         Option.Some(im) => im.height().to_i64(),
         Option.None => 0,
     }
