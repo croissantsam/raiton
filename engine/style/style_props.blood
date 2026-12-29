@@ -93,5 +93,6 @@ priv fn property_defs() -> Vec<PropDef> {
     defs.push(PropDef { name: "transition", inherited: false, initial: "none" })
     defs.push(PropDef { name: "will-change", inherited: false, initial: "auto" })
     defs.push(PropDef { name: "object-fit", inherited: false, initial: "fill" })
+    defs.push(PropDef { name: "object-position", inherited: false, initial: "50% 50%" })
     defs
 }

@@ -155,16 +155,34 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
                     out.push_str("/></clipPath>")
                     clip_i = clip_i + 1
                 }
-                PaintItem.Gradient { angle, start, end, .. } => {
-                    out.push_str("<linearGradient id=\"grad")
-                    out.push_i64(grad_i.to_i64())
-                    out.push_str("\" ")
-                    push_gradient_coords(mut out, angle)
-                    out.push_str("><stop offset=\"0%\" stop-color=\"")
-                    out.push_str(svg_color(start))
-                    out.push_str("\"/><stop offset=\"100%\" stop-color=\"")
-                    out.push_str(svg_color(end))
-                    out.push_str("\"/></linearGradient>")
+                PaintItem.Gradient { angle, stops, radial, .. } => {
+                    if radial {
+                        out.push_str("<radialGradient id=\"grad")
+                        out.push_i64(grad_i.to_i64())
+                        out.push_str("\" cx=\"50%\" cy=\"50%\" r=\"70%\">")
+                    } else {
+                        out.push_str("<linearGradient id=\"grad")
+                        out.push_i64(grad_i.to_i64())
+                        out.push_str("\" ")
+                        push_gradient_coords(mut out, angle)
+                        out.push_byte(62)
+                    }
+                    let n = stops.len()
+                    let si: u64 = 0
+                    while si < n {
+                        let off = si.to_i64() * 100 / (n - 1).to_i64()
+                        out.push_str("<stop offset=\"")
+                        out.push_i64(off)
+                        out.push_str("%\" stop-color=\"")
+                        out.push_str(svg_color(stops[si].clone()))
+                        out.push_str("\"/>")
+                        si = si + 1
+                    }
+                    if radial {
+                        out.push_str("</radialGradient>")
+                    } else {
+                        out.push_str("</linearGradient>")
+                    }
                     grad_i = grad_i + 1
                 }
                 _ => {}
@@ -213,13 +231,21 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
                 xml_escape_into(mut out, text)
                 out.push_str("</text>")
             }
-            PaintItem.Image { rect, src, fit } => {
+            PaintItem.Image { rect, src, fit, pos } => {
                 out.push_str("<image ")
                 push_rect_attrs(mut out, rect)
+                let xalign = if pos.contains("left") { "xMin" } else if pos.contains("right") { "xMax" } else { "xMid" }
+                let yalign = if pos.contains("top") { "YMin" } else if pos.contains("bottom") { "YMax" } else { "YMid" }
                 if fit == "contain" || fit == "scale-down" {
-                    out.push_str(" preserveAspectRatio=\"xMidYMid meet\"")
+                    out.push_str(" preserveAspectRatio=\"")
+                    out.push_str(xalign)
+                    out.push_str(yalign)
+                    out.push_str(" meet\"")
                 } else if fit == "cover" {
-                    out.push_str(" preserveAspectRatio=\"xMidYMid slice\"")
+                    out.push_str(" preserveAspectRatio=\"")
+                    out.push_str(xalign)
+                    out.push_str(yalign)
+                    out.push_str(" slice\"")
                 } else if fit == "none" {
                     out.push_str(" preserveAspectRatio=\"none\"")
                 }

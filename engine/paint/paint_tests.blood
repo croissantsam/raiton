@@ -175,11 +175,11 @@ test "raster draws css background image and img element" {
 
 test "linear gradient parses and rasterizes horizontally and in svg" {
     match parse_linear_gradient("linear-gradient(to right, red, blue)") {
-        Option.Some(g) => assert g.angle == 90 && g.start == "red" && g.end == "blue",
+        Option.Some(g) => assert g.angle == 90 && std.text.join(g.stops, ",") == "red,blue" && !g.radial,
         Option.None => assert false,
     }
     match parse_linear_gradient("linear-gradient(180deg, #ff0000 0%, #0000ff 100%)") {
-        Option.Some(g) => assert g.angle == 180 && g.start == "#ff0000" && g.end == "#0000ff",
+        Option.Some(g) => assert g.angle == 180 && std.text.join(g.stops, ",") == "#ff0000,#0000ff",
         Option.None => assert false,
     }
     assert parse_linear_gradient("url(x.png)").is_none()
@@ -241,4 +241,36 @@ test "raster text fallback draws inside clipped rect" {
         y = y + 1
     }
     assert lit > 0
+}
+
+test "multi-stop radial gradient and object-position paint" {
+    match parse_linear_gradient("linear-gradient(to right, red, lime, blue)") {
+        Option.Some(g) => assert g.stops.len() == 3 && std.text.join(g.stops, ",") == "red,lime,blue",
+        Option.None => assert false,
+    }
+    match parse_radial_gradient("radial-gradient(circle, red, blue)") {
+        Option.Some(g) => assert g.radial && std.text.join(g.stops, ",") == "red,blue",
+        Option.None => assert false,
+    }
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:1px;background-image:linear-gradient(to right, red, lime, blue)}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 10, 1)
+    assert img.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert img.pixel(5, 0) == rgba(0, 255, 0, 255)
+    assert img.pixel(9, 0) == rgba(0, 51, 204, 255)
+    let rpair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:5px;height:5px;background-image:radial-gradient(circle, red, blue)}", 20)
+    let rlist = build_display_list(rpair.1, rpair.0, rpair.2)
+    assert serialize_debug(rlist).contains("radial")
+    assert to_svg(rlist, 20, 20).contains("<radialGradient")
+    let rimg = rasterize(rlist, 5, 5)
+    assert rimg.pixel(0, 0) == rgba(0, 0, 255, 255)
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8DwHwyBNAg0AABJSQl4KKDbdwAAAABJRU5ErkJggg=="
+    let op = paint_pair("<html><body><img id=i src=\"${png}\"></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #i{display:block;width:4px;height:2px;object-fit:contain;object-position:left center}", 20)
+    let olist = build_display_list(op.1, op.0, op.2)
+    assert serialize_debug(olist).contains("pos=left center")
+    assert to_svg(olist, 20, 20).contains("xMinYMid meet")
+    let oimg = rasterize(olist, 4, 2)
+    assert oimg.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert oimg.pixel(1, 0) == rgba(0, 255, 0, 255)
+    assert oimg.pixel(2, 0) == 0 && oimg.pixel(3, 1) == 0
 }

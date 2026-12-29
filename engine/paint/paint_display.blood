@@ -313,9 +313,13 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     }
     let bg_raw = style_text(styles, el, "background-image")
     let gradient_used = false
-    match raiton.paint.parse_linear_gradient(bg_raw) {
+    let gspec = match raiton.paint.parse_linear_gradient(bg_raw) {
+        Option.Some(g) => Option.Some(g),
+        Option.None => raiton.paint.parse_radial_gradient(bg_raw),
+    }
+    match gspec {
         Option.Some(g) => {
-            items.push(PaintItem.Gradient { rect: box.rect, angle: g.angle, start: g.start, end: g.end })
+            items.push(PaintItem.Gradient { rect: box.rect, angle: g.angle, stops: g.stops, radial: g.radial })
             gradient_used = true
         }
         Option.None => {}
@@ -323,7 +327,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     if !gradient_used {
         let bg_image = css_url(bg_raw)
         if bg_image != "" {
-            items.push(PaintItem.Image { rect: box.rect, src: bg_image, fit: "fill" })
+            items.push(PaintItem.Image { rect: box.rect, src: bg_image, fit: "fill", pos: "50% 50%" })
         }
     }
     let bt = border_used_width(styles, el, "top")
@@ -355,7 +359,9 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
                     } else {
                         "fill"
                     }
-                    items.push(PaintItem.Image { rect: r, src: clean, fit: fit })
+                    let pos_raw = lower_text(trim_text(style_text(styles, el, "object-position")))
+                    let pos = if pos_raw.is_empty() { "50% 50%" } else { pos_raw }
+                    items.push(PaintItem.Image { rect: r, src: clean, fit: fit, pos: pos })
                 }
             }
             Option.None => {}

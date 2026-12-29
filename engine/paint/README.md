@@ -29,3 +29,5 @@ parser), `paint_svg.blood` (SVG),
 `paint_tests.blood` (inline tests). Contract: [CONTRACT.md](CONTRACT.md).
 CLI: `raiton paint` (SVG), `raiton paint-list` (debug), `raiton raster`
 (ASCII P6-style P3 PPM).
+
+Slice 144 adds multi-stop and radial gradients plus `object-position` alignment across the display list, rasterizer and SVG output.

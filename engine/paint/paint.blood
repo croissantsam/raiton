@@ -15,9 +15,9 @@ namespace raiton.paint
 
 pub enum PaintItem {
     Fill { rect: raiton.layout.Rect, color: str },
-    Gradient { rect: raiton.layout.Rect, angle: i64, start: str, end: str },
+    Gradient { rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool },
     Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64, letter_spacing: i64, bold: bool },
-    Image { rect: raiton.layout.Rect, src: str, fit: str },
+    Image { rect: raiton.layout.Rect, src: str, fit: str, pos: str },
     PushClip { rect: raiton.layout.Rect },
     PopClip,
     PushOpacity { alpha: i64 },
@@ -58,7 +58,7 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_str(color)
                 out.push_byte(10)
             }
-            PaintItem.Gradient { rect, angle, start, end } => {
+            PaintItem.Gradient { rect, angle, stops, radial } => {
                 out.push_str("gradient (")
                 out.push_i64(rect.x)
                 out.push_byte(44)
@@ -67,12 +67,18 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_i64(rect.width)
                 out.push_byte(120)
                 out.push_i64(rect.height)
-                out.push_str(") angle=")
+                out.push_str(") ")
+                if radial {
+                    out.push_str("radial ")
+                }
+                out.push_str("angle=")
                 out.push_i64(angle)
-                out.push_byte(32)
-                out.push_str(start)
-                out.push_str(" -> ")
-                out.push_str(end)
+                let gi: u64 = 0
+                while gi < stops.len() {
+                    out.push_byte(32)
+                    out.push_str(stops[gi].clone())
+                    gi = gi + 1
+                }
                 out.push_byte(10)
             }
             PaintItem.Text { rect, text, color, font_size, letter_spacing, bold } => {
@@ -100,7 +106,7 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_byte(34)
                 out.push_byte(10)
             }
-            PaintItem.Image { rect, src, fit } => {
+            PaintItem.Image { rect, src, fit, pos } => {
                 out.push_str("image (")
                 out.push_i64(rect.x)
                 out.push_byte(44)
@@ -113,6 +119,11 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 if fit != "fill" {
                     out.push_str("fit=")
                     out.push_str(fit)
+                    out.push_byte(32)
+                }
+                if pos != "50% 50%" && !pos.is_empty() {
+                    out.push_str("pos=")
+                    out.push_str(pos)
                     out.push_byte(32)
                 }
                 out.push_str(src)
