@@ -67,6 +67,10 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
         Value.Null => fail .TypeError,
         Value.Undefined => fail .TypeError,
         Value.Object(_) => {
+            match vm_ta_get_prop(mut vm, obj, key)? {
+                Option.Some(tv) => return tv,
+                Option.None => (),
+            }
             if key == "length" {
                 match vm_coll_intrinsic_length(mut vm, obj)? {
                     Option.Some(cn) => return Value.Number(cn.to_f64()),
@@ -107,6 +111,10 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
                     }
                     _ => (),
                 }
+            }
+            match vm_ta_lazy_global(mut vm, obj, key)? {
+                Option.Some(gv) => return gv,
+                Option.None => (),
             }
             dom_legacy_read_chain(mut vm, obj, key)?
         }
@@ -165,6 +173,9 @@ priv fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails
 priv fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
     let key = vm_to_key(vm, key_val)?
     vm_private_brand_check(vm, obj, key)?
+    if vm_ta_set_prop(mut vm, obj, key, val)? {
+        return ()
+    }
     if vm_collection_try_set(mut vm, obj, key, val, false)? {
         return ()
     }

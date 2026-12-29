@@ -1,0 +1,26 @@
+namespace raiton.javascript
+
+// M4b slice 142: ArrayBuffer and typed-array subset tests.
+
+test "typed array uint8 basics and conversions" {
+    assert vm_eval_str("let a = new Uint8Array(3); a[0] = 257; a[1] = -1; a[2] = 3.9; return a.length + ':' + a[0] + ':' + a[1] + ':' + a[2];")? == "3:1:255:3"
+    assert vm_eval_bool("let a = new Uint8Array([1, 2, 3]); return a instanceof Uint8Array && a.buffer instanceof ArrayBuffer && a.byteLength === 3 && a.byteOffset === 0 && Object.prototype.toString.call(a) === '[object Uint8Array]' && ArrayBuffer.isView(a) && !ArrayBuffer.isView([]);")?
+    assert vm_eval_str("let a = new Int8Array([127, 128, -129]); let b = new Uint8ClampedArray([-5, 300, 2.6]); return a.join(',') + '|' + b.join(',');")? == "127,-128,127|0,255,3"
+}
+
+test "typed array multi-byte and float views" {
+    assert vm_eval_str("let a = new Uint16Array([65535, 256]); let b = new Int16Array([-1, 32768]); let c = new Uint32Array([4294967295]); let d = new Int32Array([-2]); return a.join(',') + '|' + b.join(',') + '|' + c.join(',') + '|' + d.join(',');")? == "65535,256|-1,-32768|4294967295|-2"
+    assert vm_eval_bool("let f = new Float32Array([1.5, 1.1]); let g = new Float64Array([1.1]); return f[0] === 1.5 && f[1] !== 1.1 && Math.abs(f[1] - 1.1) < 0.000001 && g[0] === 1.1;")?
+}
+
+test "typed array shared buffers views and slicing" {
+    assert vm_eval_str("let buf = new ArrayBuffer(4); let a = new Uint8Array(buf); a.set([1,2,3,4]); let b = new Uint16Array(buf); let c = new Uint8Array(buf, 2, 2); c[1] = 9; return a.join(',') + '|' + b.join(',') + '|' + c.join(',') + '|' + buf.byteLength + '|' + buf.slice(1, 3).byteLength;")? == "1,2,3,9|513,2307|3,9|4|2"
+    assert vm_eval_str("let a = new Uint8Array([1,2,3,4]); let s = a.subarray(1, 3); s[0] = 9; let c = a.slice(0, 2); c[1] = 7; return a.join(',') + '|' + s.join(',') + '|' + c.join(',');")? == "1,9,3,4|9,3|1,7"
+    assert vm_eval_bool("let a = new Uint8Array([1,2,3,4]); return a.indexOf(3) === 2 && a.indexOf(9) === -1 && a.includes(4) && !a.includes(9) && a.includes(NaN) === false;")?
+}
+
+test "typed array fill map forEach from of iteration" {
+    assert vm_eval_str("let a = new Uint8Array(5); a.fill(7, 1, 4); return a.join(',') + '|' + a.fill(2).join(',');")? == "0,7,7,7,0|2,2,2,2,2"
+    assert vm_eval_str("let a = new Uint8Array([1,2,3]); let b = a.map(function(x) { return x * 2; }); let s = 0; a.forEach(function(x) { s += x; }); return b.join(',') + '|' + s;")? == "2,4,6|6"
+    assert vm_eval_str("let a = Uint8Array.from([1,2,3], function(x) { return x + 1; }); let b = Int16Array.of(4, -5, 6); let out = ''; for (let x of a) { out += x; } return out + '|' + b.join(',') + '|' + Array.from(a).join(',');")? == "234|4,-5,6|2,3,4"
+}

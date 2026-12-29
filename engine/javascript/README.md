@@ -155,3 +155,7 @@ Slice 134: focus-visible state sync from keyboard/pointer/programmatic focus (`d
 Slice 138: active/hover/pointer timing and shadow-host chains (`dom_bridge_interaction.blood`, `dom_bridge_fullscreen.blood`), focus marker on removal (`dom_bridge_focus_nav.blood`), media loading markers (`dom_bridge_media.blood`), CSSOM `selectorText` rewrite preserving sibling rules (`dom_bridge_cssom.blood`, `dom_bridge_cssom_rules.blood`), shadow-scoped stylesheet parsing (`dom_bridge_style_computed.blood`).
 
 Slice 139: closed selector timeouts (`has-complexity` and `target-pseudo-in-has`) with lazy live-collection refresh, O(1) append/remove range/lifecycle/frame bookkeeping, window named-id lookup cache, and 64 MiB default heap; added style epoch invalidation (`dom_style_epoch_bump` in `dom_bridge_style_computed.blood`, called from tree/attribute/state/event/location/custom-element mutations) and a per-element `getComputedStyle` cache used with ancestor-only `compute_styles_for_target`. `blood test` 583.
+
+Slice 141 adds `vm_symbol.blood` (first-class Symbol values) and
+`vm_typed_array.blood` (ArrayBuffer and typed arrays, lazily installed on
+global access); both dispatch through `vm_extra.blood` native ids 4100-4299.

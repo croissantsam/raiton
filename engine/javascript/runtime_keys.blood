@@ -8,6 +8,9 @@ namespace raiton.javascript
 
 priv fn rt_is_internal_key(key: str) -> bool {
     let bytes = std.bytes.of_str(key)
+    if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
+        return true
+    }
     if bytes.len() < 9 {
         return false
     }
@@ -35,6 +38,44 @@ pub fn Runtime.own_property_keys(rt: Runtime, target: Value) -> Vec<str> fails {
             let entries = rt.functions[h.index()].properties.entries()
             for e in entries {
                 if !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.String(h) => {
+            if rt_string_valid(rt, h) {
+                fail .TypeError
+            }
+            fail .InvalidHandle
+        }
+        _ => fail .TypeError,
+    }
+    out
+}
+
+pub fn Runtime.own_symbol_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.objects[h.index()].properties.entries()
+            for e in entries {
+                let bytes = std.bytes.of_str(e.0)
+                if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.Function(h) => {
+            if !rt_function_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.functions[h.index()].properties.entries()
+            for e in entries {
+                let bytes = std.bytes.of_str(e.0)
+                if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
                     out.push(e.0.clone())
                 }
             }

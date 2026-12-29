@@ -1,17 +1,230 @@
 namespace raiton.javascript
 
-// Symbol namespace markers (M4b slice 9/34). Split from vm.blood so the
-// oversized VM file does not grow. Symbol values are marker strings:
-// "iterator" and "unscopables" are well-known symbol keys. Primitive
-// symbols, Symbol.for and other well-known symbols remain unimplemented
-// (KNOWN_LIMITATIONS.md).
+// First-class Symbol subset (M4b slice 141). Symbols are internal objects
+// carrying a hidden identity marker and a property key string. Property
+// access converts them through vm_to_key so computed symbol keys work;
+// typeof reports "symbol". Well-known symbols map to the historical
+// "@@name" key strings used by iterators and DOM bridge internals.
+// Unique symbols stay alive through the per-VM symbol table so
+// Object.getOwnPropertySymbols can map keys back to symbol values.
 
-priv fn vm_init_symbol_namespace(mut vm: Vm, symbol_obj: Value) -> () fails { JsError } {
-    let sym_iter = vm.rt.alloc_string("@@iterator")?
-    vm.rt.set_property(symbol_obj, "iterator", sym_iter)?
-    let sym_unscopables = vm.rt.alloc_string("@@unscopables")?
-    vm.rt.set_property(symbol_obj, "unscopables", sym_unscopables)?
-    let sym_tag = vm.rt.alloc_string("@@toStringTag")?
-    vm.rt.set_property(symbol_obj, "toStringTag", sym_tag)?
+const SYM_IS: str = "__raiton_symbol"
+const SYM_KEY: str = "__raiton_symbol_key"
+const SYM_DESC: str = "__raiton_symbol_desc"
+const SYM_REGKEY: str = "__raiton_symbol_regkey"
+const SYM_PROTO: str = "__raiton_symbol_proto"
+const SYM_TABLE: str = "__raiton_symbol_table"
+const SYM_REGISTRY: str = "__raiton_symbol_registry"
+const SYM_NEXT: str = "__raiton_symbol_next"
+
+const NID_SYMBOL_CTOR: u64 = 4100
+const NID_SYMBOL_FOR: u64 = 4101
+const NID_SYMBOL_KEYFOR: u64 = 4102
+const NID_SYMBOL_TOSTRING: u64 = 4103
+const NID_SYMBOL_VALUEOF: u64 = 4104
+const NID_SYMBOL_DESCRIPTION: u64 = 4105
+const NID_OBJECT_GET_OWN_SYMBOLS: u64 = 4106
+
+priv fn vm_symbol_is(vm: Vm, v: Value) -> bool fails { JsError } {
+    if !vm_is_object_like(v) {
+        return false
+    }
+    vm.rt.has_own_property(v, SYM_IS)?
+}
+
+priv fn vm_symbol_key(vm: Vm, v: Value) -> Option<str> fails { JsError } {
+    if !vm_symbol_is(vm, v)? {
+        return Option.None
+    }
+    match vm.rt.get_property(v, SYM_KEY)? {
+        Value.String(_) => Option.Some(vm.rt.string_value(vm.rt.get_property(v, SYM_KEY)?)?),
+        _ => Option.None,
+    }
+}
+
+priv fn vm_symbol_require(vm: Vm, v: Value) -> () fails { JsError } {
+    if !vm_symbol_is(vm, v)? {
+        fail .TypeError
+    }
+}
+
+priv fn vm_symbol_table_add(mut vm: Vm, key: str, sym: Value) -> () fails { JsError } {
+    let kv = vm.rt.alloc_string(key)?
+    let tbl = vm.rt.get_property(vm.global, SYM_TABLE)?
+    vm_define_hidden_prop(mut vm, tbl, key, sym)?
+    let _ = kv
     ()
+}
+
+priv fn vm_symbol_make(mut vm: Vm, desc: Option<str>, key: str) -> Value fails { JsError } {
+    let proto = vm.rt.get_property(vm.global, SYM_PROTO)?
+    let o = vm.rt.alloc_object()?
+    vm.rt.set_prototype(o, proto)?
+    vm_define_hidden_prop(mut vm, o, SYM_IS, Value.Boolean(true))?
+    let kv = vm.rt.alloc_string(key)?
+    vm_define_hidden_prop(mut vm, o, SYM_KEY, kv)?
+    let dv = match desc {
+        Option.Some(s) => vm.rt.alloc_string(s)?,
+        Option.None => Value.Undefined,
+    }
+    vm_define_hidden_prop(mut vm, o, SYM_DESC, dv)?
+    vm_symbol_table_add(mut vm, key, o)?
+    o
+}
+
+priv fn vm_symbol_next_key(mut vm: Vm) -> str fails { JsError } {
+    let cur = match vm.rt.get_property(vm.global, SYM_NEXT)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+    let next = cur + 1
+    vm_define_hidden_prop(mut vm, vm.global, SYM_NEXT, Value.Number(next.to_f64()))?
+    "@@sym:${next}"
+}
+
+priv fn vm_symbol_desc_from_args(mut vm: Vm, args: Vec<Value>) -> Option<str> fails { JsError } {
+    if args.len() == 0 {
+        return Option.None
+    }
+    match args[0] {
+        Value.Undefined => Option.None,
+        _ => {
+            let sv = vm_to_string_value(mut vm, args[0])?
+            Option.Some(vm.rt.string_value(sv)?)
+        }
+    }
+}
+
+priv fn vm_init_symbol_builtin(mut vm: Vm, object_proto: Value) -> Value fails { JsError } {
+    let proto = vm.rt.alloc_object()?
+    vm.rt.set_prototype(proto, object_proto)?
+    let table = vm.rt.alloc_object()?
+    vm.rt.set_prototype(table, Value.Null)?
+    let registry = vm.rt.alloc_object()?
+    vm.rt.set_prototype(registry, Value.Null)?
+    vm_define_hidden_prop(mut vm, vm.global, SYM_PROTO, proto)?
+    vm_define_hidden_prop(mut vm, vm.global, SYM_TABLE, table)?
+    vm_define_hidden_prop(mut vm, vm.global, SYM_REGISTRY, registry)?
+    vm_define_hidden_prop(mut vm, vm.global, SYM_NEXT, Value.Number(0.0))?
+    let ctor = vm_define_ctor(mut vm, "Symbol", NID_SYMBOL_CTOR, proto)?
+    vm_define_method(mut vm, ctor, "for", NID_SYMBOL_FOR)?
+    vm_define_method(mut vm, ctor, "keyFor", NID_SYMBOL_KEYFOR)?
+    vm_define_method(mut vm, proto, "toString", NID_SYMBOL_TOSTRING)?
+    vm_define_method(mut vm, proto, "valueOf", NID_SYMBOL_VALUEOF)?
+    let dget = vm_make_native(mut vm, NID_SYMBOL_DESCRIPTION)?
+    let drec = PropertyRecord {
+        value: Value.Undefined,
+        getter: dget,
+        setter: Value.Undefined,
+        accessor: true,
+        writable: false,
+        enumerable: false,
+        configurable: true,
+    }
+    vm.rt.define_property(proto, "description", drec)?
+    let wells = [("iterator", "@@iterator"), ("asyncIterator", "@@asyncIterator"), ("toStringTag", "@@toStringTag"), ("unscopables", "@@unscopables"), ("match", "@@match"), ("matchAll", "@@matchAll"), ("replace", "@@replace"), ("search", "@@search"), ("split", "@@split"), ("hasInstance", "@@hasInstance"), ("isConcatSpreadable", "@@isConcatSpreadable"), ("species", "@@species"), ("toPrimitive", "@@toPrimitive")]
+    for w in wells {
+        let wname = w.0.clone()
+        let wkey = w.1.clone()
+        let sym = vm_symbol_make(mut vm, Option.Some(wname.clone()), wkey)?
+        let rec = PropertyRecord {
+            value: sym,
+            getter: Value.Undefined,
+            setter: Value.Undefined,
+            accessor: false,
+            writable: false,
+            enumerable: false,
+            configurable: false,
+        }
+        vm.rt.define_property(ctor, wname, rec)?
+    }
+    let object_ctor = vm.rt.get_property(vm.global, "Object")?
+    vm_define_method(mut vm, object_ctor, "getOwnPropertySymbols", NID_OBJECT_GET_OWN_SYMBOLS)?
+    ctor
+}
+
+priv fn vm_symbol_to_string(mut vm: Vm, sym: Value) -> str fails { JsError } {
+    vm_symbol_require(vm, sym)?
+    let d = vm.rt.get_property(sym, SYM_DESC)?
+    match d {
+        Value.String(_) => {
+            let s = vm.rt.string_value(d)?
+            "Symbol(${s})"
+        }
+        _ => "Symbol()",
+    }
+}
+
+priv fn vm_symbol_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    if id == NID_SYMBOL_CTOR {
+        match construct_obj {
+            Option.Some(_) => fail .TypeError,
+            Option.None => {}
+        }
+        let desc = vm_symbol_desc_from_args(mut vm, args)?
+        let key = vm_symbol_next_key(mut vm)?
+        return vm_symbol_make(mut vm, desc, key)?
+    }
+    if id == NID_SYMBOL_FOR {
+        let key = if args.len() > 0 {
+            let sv = vm_to_string_value(mut vm, args[0])?
+            vm.rt.string_value(sv)?
+        } else {
+            "undefined"
+        }
+        let reg = vm.rt.get_property(vm.global, SYM_REGISTRY)?
+        if vm.rt.has_own_property(reg, key)? {
+            return vm.rt.get_property(reg, key)?
+        }
+        let sym_key = vm_symbol_next_key(mut vm)?
+        let desc_key = key.clone()
+        let sym = vm_symbol_make(mut vm, Option.Some(desc_key), sym_key)?
+        vm_define_hidden_prop(mut vm, sym, SYM_REGKEY, vm.rt.alloc_string(key)?)?
+        vm_define_hidden_prop(mut vm, reg, key, sym)?
+        return sym
+    }
+    if id == NID_SYMBOL_KEYFOR {
+        let arg = if args.len() > 0 { args[0] } else { Value.Undefined }
+        vm_symbol_require(vm, arg)?
+        if vm.rt.has_own_property(arg, SYM_REGKEY)? {
+            return vm.rt.get_property(arg, SYM_REGKEY)?
+        }
+        return Value.Undefined
+    }
+    if id == NID_SYMBOL_TOSTRING {
+        let s = vm_symbol_to_string(mut vm, this_val)?
+        return vm.rt.alloc_string(s)?
+    }
+    if id == NID_SYMBOL_VALUEOF {
+        vm_symbol_require(vm, this_val)?
+        return this_val
+    }
+    if id == NID_SYMBOL_DESCRIPTION {
+        vm_symbol_require(vm, this_val)?
+        return vm.rt.get_property(this_val, SYM_DESC)?
+    }
+    if id == NID_OBJECT_GET_OWN_SYMBOLS {
+        if args.len() == 0 {
+            fail .TypeError
+        }
+        let target = args[0]
+        match target {
+            Value.Null => fail .TypeError,
+            Value.Undefined => fail .TypeError,
+            _ => {}
+        }
+        let out = vm_new_array(mut vm)?
+        let keys = vm.rt.own_symbol_keys(target)?
+        let table = vm.rt.get_property(vm.global, SYM_TABLE)?
+        let oi: u64 = 0
+        for k in keys {
+            if vm.rt.has_own_property(table, k)? {
+                let sv = vm.rt.get_property(table, k)?
+                vm.rt.array_set(out, oi, sv)?
+                oi = oi + 1
+            }
+        }
+        return out
+    }
+    fail .Unsupported { feature: "symbol native" }
 }

@@ -10,7 +10,10 @@ priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
     }
     match vm.rt.find_descriptor(env, name)? {
         Option.Some(desc) => vm_read_descriptor(mut vm, env, desc)?,
-        Option.None => dom_env_missing_global(mut vm, name)?,
+        Option.None => match vm_ta_lazy_global(mut vm, env, name)? {
+            Option.Some(tv) => tv,
+            Option.None => dom_env_missing_global(mut vm, name)?,
+        },
     }
 }
 

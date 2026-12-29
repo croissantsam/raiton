@@ -319,6 +319,10 @@ priv fn vm_to_key(vm: Vm, v: Value) -> str fails { JsError } {
         Value.Number(n) => vm_num_str(n),
         Value.String(_) => vm.rt.string_value(v)?,
         Value.Object(_) => {
+            match vm_symbol_key(vm, v)? {
+                Option.Some(k) => return k,
+                Option.None => {}
+            }
             if vm.rt.is_boxed(v) {
                 let bv = vm.rt.boxed_value(v)?
                 return vm_to_key(vm, bv)?
@@ -435,7 +439,7 @@ priv fn vm_typeof(mut vm: Vm, v: Value) -> Value fails { JsError } {
         Value.Number(_) => "number",
         Value.String(_) => "string",
         Value.Function(_) => "function",
-        Value.Object(_) => "object",
+        Value.Object(_) => if vm_symbol_is(vm, v)? { "symbol" } else { "object" },
     }
     vm.rt.alloc_string(name)?
 }
@@ -2405,10 +2409,7 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, vm.global, "clearTimeout", NID_CLEAR_TIMEOUT)?
     vm_define_method(mut vm, vm.global, "setInterval", NID_SET_INTERVAL)?
     vm_define_method(mut vm, vm.global, "clearInterval", NID_CLEAR_INTERVAL)?
-    let symbol_obj = vm.rt.alloc_object()?
-    vm.rt.set_prototype(symbol_obj, object_proto)?
-    vm_init_symbol_namespace(mut vm, symbol_obj)?
-    vm.rt.set_property(vm.global, "Symbol", symbol_obj)?
+    vm_init_extra_builtins(mut vm, object_proto)?
     let math_obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(math_obj, object_proto)?
     vm.rt.set_property(math_obj, "E", Value.Number(2.718281828459045))?
@@ -3503,7 +3504,12 @@ priv fn vm_object_tag(mut vm: Vm, v: Value) -> str fails { JsError } {
         Value.String(_) => "String",
         Value.Function(_) => "Function",
         Value.Object(_) => {
-            if vm.rt.is_array(v) {
+            let ta_tag_name = vm_ta_tag(vm, v)?
+            if !ta_tag_name.is_empty() {
+                ta_tag_name
+            } else if vm_symbol_is(vm, v)? {
+                "Symbol"
+            } else if vm.rt.is_array(v) {
                 "Array"
             } else if vm.rt.is_weak_map(v) {
                 "WeakMap"
@@ -5274,6 +5280,9 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     }
     if id >= NID_PROXY_CTOR && id <= NID_PROXY_CALL_FALLBACK {
         return vm_proxy_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
+    if id >= 4100 && id < 5000 {
+        return vm_extra_native_call(mut vm, id, this_val, args, construct_obj)?
     }
     if id == NID_EVAL {
         return vm_eval_native(mut vm, args)?
@@ -8981,7 +8990,7 @@ test "vm for-of statements and iterator protocol" {
     assert vm_eval_bool("try { for (let x of {}) {} return false; } catch (e) { return e instanceof TypeError; }")?
     assert vm_eval_bool("try { for (let x of { [Symbol.iterator]: function() { return 1; } }) {} return false; } catch (e) { return e instanceof TypeError; }")?
     assert vm_eval_bool("try { for (let x of { [Symbol.iterator]: function() { return { next: 1 }; } }) {} return false; } catch (e) { return e instanceof TypeError; }")?
-    assert vm_eval_bool("return typeof Symbol.iterator === 'string' && Symbol.iterator === Symbol.iterator && typeof [][Symbol.iterator] === 'function' && typeof ''[Symbol.iterator] === 'function';")?
+    assert vm_eval_bool("return typeof Symbol.iterator === 'symbol' && Symbol.iterator === Symbol.iterator && typeof [][Symbol.iterator] === 'function' && typeof ''[Symbol.iterator] === 'function';")?
 }
 
 test "vm Array iterator helpers" {
