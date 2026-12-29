@@ -119,19 +119,6 @@ priv fn descendant_elements(d: raiton.dom.Document, el: u64) -> Vec<u64> {
     }
     out
 }
-priv fn related_forward(d: raiton.dom.Document, el: u64, comb: Combinator) -> Vec<u64> {
-    match comb {
-        Combinator.Child => element_children(d, el),
-        Combinator.Descendant => descendant_elements(d, el),
-        Combinator.AdjacentSibling => {
-            match next_element_sibling(d, el) {
-                Option.Some(s) => Vec.filled<u64>(1, s),
-                Option.None => Vec.new<u64>(),
-            }
-        }
-        Combinator.GeneralSibling => following_element_siblings(d, el),
-    }
-}
 priv fn find_attr_up(d: raiton.dom.Document, el: u64, name: str) -> Option<str> {
     let cur: Option<u64> = Option.Some(el)
     while true {
@@ -148,31 +135,6 @@ priv fn find_attr_up(d: raiton.dom.Document, el: u64, name: str) -> Option<str> 
         }
     }
     Option.None
-}
-priv fn class_contains(actual: str, wanted: str) -> bool {
-    let data = std.bytes.of_str(actual)
-    let cur = std.bytes.Bytes.new()
-    let i = 0
-    let found = false
-    while i <= data.len() {
-        let done = i == data.len() || data[i] == 32 || data[i] == 9 || data[i] == 10
-        if done {
-            if cur.len() > 0 {
-                let token = match try cur.to_str() {
-                    Result.Ok(t) => t,
-                    Result.Err(_) => "",
-                }
-                if token == wanted {
-                    found = true
-                }
-                cur = std.bytes.Bytes.new()
-            }
-        } else {
-            cur.push_byte(data[i])
-        }
-        i = i + 1
-    }
-    found
 }
 priv fn cmp_value(actual: str, wanted: str, ci: bool) -> (str, str) {
     if ci {
@@ -401,7 +363,51 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
         }
     }
     if name == "host" {
-        return d.shadow_root_of(el).is_some()
+        if d.shadow_root_of(el).is_none() {
+            return false
+        }
+        match arg {
+            Option.Some(PseudoArg.SelectorList(list)) => {
+                let i = 0
+                while i < list.len() {
+                    if matches_complex_scoped(d, el, list[i].clone(), scope) {
+                        return true
+                    }
+                    i = i + 1
+                }
+                return false
+            }
+            _ => return true,
+        }
+    }
+    if name == "host-context" {
+        if d.shadow_root_of(el).is_none() {
+            return false
+        }
+        match arg {
+            Option.Some(PseudoArg.SelectorList(list)) => {
+                let cur: Option<u64> = Option.Some(el)
+                while true {
+                    match cur {
+                        Option.Some(id) => {
+                            if d.is_element(id) {
+                                let i = 0
+                                while i < list.len() {
+                                    if matches_complex_scoped(d, id, list[i].clone(), scope) {
+                                        return true
+                                    }
+                                    i = i + 1
+                                }
+                            }
+                            cur = d.parent_of(id)
+                        }
+                        Option.None => return false,
+                    }
+                }
+                false
+            }
+            _ => return false,
+        }
     }
     if name == "empty" {
         let kids = d.children_of(el)
@@ -474,17 +480,32 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
             _ => return false,
         }
     }
+    if name == "has-blocked" {
+        return false
+    }
+    if name == "heading" {
+        return heading_matches(d, el, arg)
+    }
     if name == "has" {
+        return match_has_pseudo(d, el, arg, scope, false)
+    }
+    if name == "state" {
         match arg {
-            Option.Some(PseudoArg.RelativeList(rels)) => {
-                let i = 0
-                while i < rels.len() {
-                    if has_match(d, el, rels[i].clone(), scope) {
-                        return true
+            Option.Some(PseudoArg.StateValue(wanted)) => {
+                match d.get_attribute_null_ns(el, "data-raiton-state") {
+                    Option.Some(v) => {
+                        let parts = v.split(" ")
+                        let i = 0
+                        while i < parts.len() {
+                            if parts[i] == wanted {
+                                return true
+                            }
+                            i = i + 1
+                        }
+                        return false
                     }
-                    i = i + 1
+                    Option.None => return false,
                 }
-                return false
             }
             _ => return false,
         }
@@ -528,19 +549,47 @@ priv fn match_simple(d: raiton.dom.Document, el: u64, s: SimpleSelector, scope: 
         SimpleSelector.Universal { ns } => ns_matches(d, el, ns),
         SimpleSelector.Class(name) => {
             match d.get_attribute_null_ns(el, "class") {
-                Option.Some(v) => class_contains(v, name),
+                Option.Some(v) => class_contains(v, name, doc_is_quirks(d, el)),
+                Option.None => false,
+            }
+        }
+        SimpleSelector.ClassPrefix(name) => {
+            match d.get_attribute_null_ns(el, "class") {
+                Option.Some(v) => class_prefix_contains(v, name, doc_is_quirks(d, el)),
                 Option.None => false,
             }
         }
         SimpleSelector.Id(name) => {
             match d.get_attribute_null_ns(el, "id") {
-                Option.Some(v) => v == name,
+                Option.Some(v) => {
+                    if doc_is_quirks(d, el) {
+                        sel_lower(v) == sel_lower(name)
+                    } else {
+                        v == name
+                    }
+                }
                 Option.None => false,
             }
         }
         SimpleSelector.Attr(a) => match_attr(d, el, a),
         SimpleSelector.PseudoClass { name, arg } => match_pseudo(d, el, name, arg, scope),
-        SimpleSelector.PseudoElement { .. } => false,
+        SimpleSelector.PseudoElement { name, arg } => {
+            if name != "slotted" {
+                return false
+            }
+            if d.assigned_slot_of(el).is_none() {
+                return false
+            }
+            match arg {
+                Option.Some(contents) => {
+                    match parse_selector_list(contents.clone()) {
+                        Option.Some(list) => matches_selector(d, el, list),
+                        Option.None => false,
+                    }
+                }
+                Option.None => false,
+            }
+        }
     }
 }
 
@@ -548,9 +597,20 @@ priv fn match_compound(d: raiton.dom.Document, el: u64, c: CompoundSelector, sco
     if !d.is_element(el) {
         return false
     }
+    let host_ctx = compound_has_host(c)
     let i = 0
     while i < c.simples.len() {
-        if !match_simple(d, el, c.simples[i].clone(), scope) {
+        let hit = match c.simples[i].clone() {
+            SimpleSelector.PseudoClass { name, arg } => {
+                if name == "has" {
+                    match_has_pseudo(d, el, arg, scope, host_ctx)
+                } else {
+                    match_simple(d, el, SimpleSelector.PseudoClass { name: name, arg: arg }, scope)
+                }
+            }
+            other => match_simple(d, el, other, scope),
+        }
+        if !hit {
             return false
         }
         i = i + 1
@@ -574,7 +634,13 @@ priv fn match_from(d: raiton.dom.Document, el: u64, compounds: Vec<CompoundSelec
                         match_from(d, p, compounds, combinators, idx - 1, scope)
                     } else {
                         match d.shadow_host_of(p) {
-                            Option.Some(h) => match_from(d, h, compounds, combinators, idx - 1, scope),
+                            Option.Some(h) => {
+                                if compound_has_host(compounds[idx - 1]) && match_from(d, h, compounds, combinators, idx - 1, scope) {
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
                             Option.None => false,
                         }
                     }
@@ -593,7 +659,7 @@ priv fn match_from(d: raiton.dom.Document, el: u64, compounds: Vec<CompoundSelec
                         if !d.is_element(p) {
                             match d.shadow_host_of(p) {
                                 Option.Some(h) => {
-                                    if match_from(d, h, compounds, combinators, idx - 1, scope) {
+                                    if compound_has_host(compounds[idx - 1]) && match_from(d, h, compounds, combinators, idx - 1, scope) {
                                         return true
                                     }
                                 }
@@ -644,27 +710,6 @@ priv fn chain_exists(d: raiton.dom.Document, current: u64, sel: ComplexSelector,
     while i < cands.len() {
         let cand = cands[i]
         if match_compound(d, cand, sel.compounds[idx + 1], scope) && chain_exists(d, cand, sel, idx + 1, scope) {
-            return true
-        }
-        i = i + 1
-    }
-    false
-}
-
-priv fn has_match(d: raiton.dom.Document, scope_el: u64, rel: RelativeSelector, outer_scope: Option<u64>) -> bool {
-    let eff = match outer_scope {
-        Option.Some(s) => Option.Some(s),
-        Option.None => Option.Some(scope_el),
-    }
-    let leading = match rel.leading {
-        Option.Some(c) => c,
-        Option.None => Combinator.Descendant,
-    }
-    let cands = related_forward(d, scope_el, leading)
-    let i = 0
-    while i < cands.len() {
-        let cand = cands[i]
-        if match_compound(d, cand, rel.complex.compounds[0], eff) && chain_exists(d, cand, rel.complex, 0, eff) {
             return true
         }
         i = i + 1
@@ -743,6 +788,7 @@ priv fn simple_specificity(s: SimpleSelector) -> (u64, u64, u64) {
     match s {
         SimpleSelector.Id(_) => (1, 0, 0),
         SimpleSelector.Class(_) => (0, 1, 0),
+        SimpleSelector.ClassPrefix(_) => (0, 1, 0),
         SimpleSelector.Attr(_) => (0, 1, 0),
         SimpleSelector.Type { .. } => (0, 0, 1),
         SimpleSelector.Universal { .. } => (0, 0, 0),
@@ -757,7 +803,7 @@ priv fn simple_specificity(s: SimpleSelector) -> (u64, u64, u64) {
                     _ => return (0, 1, 0),
                 }
             }
-            if name == "has" {
+            if name == "has" || name == "has-blocked" {
                 match arg {
                     Option.Some(PseudoArg.RelativeList(rels)) => {
                         let complexes = Vec.new<ComplexSelector>()

@@ -120,6 +120,115 @@ priv fn dom_build_fragment_in(move mut_d: raiton.dom.Document, src: raiton.dom.D
     }
 }
 
+priv fn dom_insert_adjacent_html_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+    dom_require_argc(mut vm, args, 2)?
+    let position = dom_arg_str(mut vm, args, 0)?
+    let where = dom_ascii_lower(position)
+    let valid = where == "beforebegin" || where == "afterbegin" || where == "beforeend" || where == "afterend"
+    if !valid {
+        let ex = dom_make_exception(mut vm, "SyntaxError", "Invalid position.")?
+        fail .Thrown { value: ex }
+    }
+    let html = dom_arg_str(mut vm, args, 1)?
+    let boundary = where == "beforebegin" || where == "afterend"
+    let parent: Option<u64> = if boundary {
+        dom_parent_of(mut vm, id)
+    } else {
+        Option.Some(id)
+    }
+    let target_parent = match parent {
+        Option.Some(p) => p,
+        Option.None => return Value.Undefined,
+    }
+    let reference: Option<u64> = if where == "beforebegin" {
+        Option.Some(id)
+    } else if where == "afterbegin" {
+        let kids = dom_children_of(mut vm, id)
+        if kids.is_empty() {
+            Option.None
+        } else {
+            Option.Some(kids[0])
+        }
+    } else if where == "afterend" {
+        let kids = dom_children_of(mut vm, target_parent)
+        let i = 0
+        let next: Option<u64> = Option.None
+        while i < kids.len() {
+            if kids[i] == id {
+                if i + 1 < kids.len() {
+                    next = Option.Some(kids[i + 1])
+                }
+                i = kids.len()
+            } else {
+                i = i + 1
+            }
+        }
+        next
+    } else {
+        Option.None
+    }
+    let ctx_ns = match dom_namespace_uri_of(mut vm, id) {
+        Option.Some(n) => n,
+        Option.None => raiton.dom.HTML_NAMESPACE,
+    }
+    let ctx_tag = match dom_tag_name_of(mut vm, id) {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    let parsed: Result<raiton.dom.Document, raiton.html.TokenizeError> = try raiton.dom.parse_fragment_in_context(html, ctx_ns, ctx_tag)
+    let src = match parsed {
+        Result.Ok(d) => d,
+        Result.Err(_) => return Value.Undefined,
+    }
+    let kids = Vec.new<u64>()
+    let frag_id: u64 = 0
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let built = dom_build_fragment_in(move d, src)
+            let mut_d = built.0
+            let mut_res: Result<(), raiton.dom.DomError> = Result.Ok(())
+            match built.1 {
+                Result.Ok(frag) => {
+                    frag_id = frag
+                    let cs = mut_d.children_of(frag)
+                    let ci = 0
+                    while ci < cs.len() {
+                        kids.push(cs[ci])
+                        ci = ci + 1
+                    }
+                }
+                Result.Err(e) => mut_res = Result.Err(e),
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            mut_res
+        }
+        Option.None => {
+            dom_fragment_parse_failure(mut vm)?
+            Result.Ok(())
+        }
+    }
+    match outcome {
+        Result.Ok(_) => {
+            if frag_id != 0 {
+                let n = kids.len()
+                let i = 0
+                while i < n {
+                    dom_op_pre_insert(mut vm, kids[i], target_parent, reference)?
+                    i = i + 1
+                }
+                dom_done_mutate(mut vm)?
+            }
+        }
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+    Value.Undefined
+}
+
 priv fn dom_fragment_parse_failure(mut vm: Vm) -> () fails { JsError } {
     let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
     fail .Thrown { value: ex }

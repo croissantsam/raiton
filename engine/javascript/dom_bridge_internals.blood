@@ -87,10 +87,6 @@ priv fn dom_attach_internals_method(mut vm: Vm, this_val: Value) -> Value fails 
         let ex = dom_make_exception(mut vm, "NotSupportedError", "Element is not a custom element.")?
         fail .Thrown { value: ex }
     }
-    if !dom_ce_is_form_associated(mut vm, wrapper)? {
-        let ex = dom_make_exception(mut vm, "NotSupportedError", "Custom element is not form-associated.")?
-        fail .Thrown { value: ex }
-    }
     if vm.rt.has_own_property(wrapper, "__raiton_internals")? {
         let ex = dom_make_exception(mut vm, "InvalidStateError", "ElementInternals already attached.")?
         fail .Thrown { value: ex }
@@ -130,12 +126,119 @@ priv fn dom_internals_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value 
     if name == "validity" {
         return dom_hidden_or(mut vm, internals, "__raiton_internals_validity", Value.Undefined)?
     }
+    if name == "states" {
+        let out = dom_internals_states_get(mut vm, internals)?
+        return out
+    }
     if name == "validationMessage" {
         let valid = dom_hidden_or(mut vm, internals, "__raiton_internals_valid", Value.Boolean(true))?
         match valid {
             Value.Boolean(true) => return vm.rt.alloc_string("")?,
             _ => return dom_hidden_or(mut vm, internals, "__raiton_internals_message", vm.rt.alloc_string("")?)?,
         }
+    }
+    Value.Undefined
+}
+
+priv fn dom_internals_states_get(mut vm: Vm, internals: Value) -> Value fails { JsError } {
+    if vm.rt.has_own_property(internals, "__raiton_states")? {
+        return vm.rt.get_property(internals, "__raiton_states")?
+    }
+    let node = dom_hidden_or(mut vm, internals, "__raiton_internals_node", Value.Number(0.0))?
+    let o = dom_blank_object(mut vm)?
+    vm_define_hidden_prop(mut vm, o, "__raiton_states_node", node)?
+    let names = Vec.new<str>()
+    names.push("add")
+    names.push("delete")
+    names.push("clear")
+    names.push("contains")
+    let i: u64 = 0
+    while i < names.len() {
+        let mname = names[i].clone()
+        let idx = dom_add_member(mut vm, "CustomStateSet", mname)
+        let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+        vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
+        vm_define_hidden_prop(mut vm, o, mname, f)?
+        i = i + 1
+    }
+    vm_define_hidden_prop(mut vm, internals, "__raiton_states", o)?
+    o
+}
+
+priv fn dom_states_tokens(text: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    if text == "" {
+        return out
+    }
+    let parts = text.split(" ")
+    let i = 0
+    while i < parts.len() {
+        if parts[i] != "" {
+            out.push(parts[i].clone())
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn dom_states_join(tokens: Vec<str>) -> str {
+    let s = ""
+    let i = 0
+    while i < tokens.len() {
+        if i == 0 {
+            s = tokens[i].clone()
+        } else {
+            s = "${s} ${tokens[i]}"
+        }
+        i = i + 1
+    }
+    s
+}
+
+priv fn dom_states_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let node_val = dom_hidden_or(mut vm, this_val, "__raiton_states_node", Value.Number(0.0))?
+    let id = match node_val {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+    if id == 0 {
+        return Value.Undefined
+    }
+    let current = match dom_get_attribute_null_ns_of(mut vm, id, "data-raiton-state") {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+    let tokens = dom_states_tokens(current)
+    if name == "clear" {
+        dom_op_remove_attribute(mut vm, id, "data-raiton-state")?
+        return Value.Undefined
+    }
+    let item = dom_arg_str(mut vm, args, 0)?
+    if name == "contains" {
+        return Value.Boolean(tokens.contains(item))
+    }
+    if name == "add" {
+        if !tokens.contains(item) {
+            tokens.push(item)
+            dom_op_set_attribute(mut vm, id, "data-raiton-state", dom_states_join(tokens))?
+        }
+        return Value.Undefined
+    }
+    if name == "delete" {
+        let kept = Vec.new<str>()
+        let i = 0
+        while i < tokens.len() {
+            if tokens[i] != item {
+                kept.push(tokens[i].clone())
+            }
+            i = i + 1
+        }
+        if kept.is_empty() {
+            dom_op_remove_attribute(mut vm, id, "data-raiton-state")?
+        } else {
+            dom_op_set_attribute(mut vm, id, "data-raiton-state", dom_states_join(kept))?
+        }
+        return Value.Undefined
     }
     Value.Undefined
 }

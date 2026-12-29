@@ -801,6 +801,7 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     dom_init_focus_globals(mut vm)?
     dom_init_interaction_globals(mut vm)?
     dom_init_console_globals(mut vm)?
+    dom_init_history_globals(mut vm)?
     dom_init_window_open_globals(mut vm)?
     dom_init_post_message_globals(mut vm)?
     dom_init_url_globals(mut vm)?

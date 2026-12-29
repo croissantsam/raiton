@@ -390,7 +390,11 @@ priv fn cssom_supports_impl(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErr
         let cond = dom_style_trim(dom_arg_str(mut vm, args, 0)?)
         if cond.starts_with("selector(") && cond.ends_with(")") {
             let inner = dom_style_trim(dom_str_slice(cond, 9, cond.len() - 1))
-            return Value.Boolean(raiton.selectors.parse_selector_list_str(inner).is_some())
+            let ok = match raiton.selectors.parse_selector_list_str(inner) {
+                Option.Some(list) => !raiton.selectors.selector_has_blocked_has(list),
+                Option.None => false,
+            }
+            return Value.Boolean(ok)
         }
         if cond.starts_with("(") && cond.ends_with(")") {
             let inner = dom_style_trim(dom_str_slice(cond, 1, cond.len() - 1))

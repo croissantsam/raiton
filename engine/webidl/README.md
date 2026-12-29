@@ -69,3 +69,5 @@ Benchmark: `bench_webidl_parse` (~7824 ns/iter, 2.2 MiB, `--samples 3`).
 M4d slice 129 (2026-12-29): `HTMLImageElement` gains `attribute DOMString src;` (still 117 interfaces); `Element.requestFullscreen`, `Document.exitFullscreen`/`fullscreenElement` and fullscreen event handler attributes from slice 128 remain in `dom_idl_extra.blood`; upstream `webidl/` + `idlharness` still NOTRUN.
 
 Slice 135: `dom_idl_extra.blood` adds `HTMLFormElement.requestSubmit`, `HTMLElement.click`, form-control `disabled`/`readOnly`/`placeholder`/`validity` attributes and the legacy numeric `DOMException` constants (INDEX_SIZE_ERR..DATA_CLONE_ERR); interface count unchanged (117).
+
+Slice 136: `dom_idl_extra.blood` adds `HTMLElement.headingOffset`/`headingReset`, `HTMLInputElement.indeterminate`, `HTMLDialogElement.requestClose`, `HTMLSelectElement.showPicker`, `Element.insertAdjacentHTML` and `ElementInternals.states`; interface count unchanged (117).

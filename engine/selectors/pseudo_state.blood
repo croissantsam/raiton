@@ -3,12 +3,22 @@ namespace raiton.selectors
 // State pseudo-class helpers for open/modal/popover-open/defined
 // (M4d slice 72 split out of match.blood to keep file sizes under 1000).
 
-priv fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option<bool> {
+pub fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option<bool> {
     if name == "open" {
         return Option.Some(d.get_attribute_null_ns(el, "open").is_some())
     }
     if name == "modal" {
-        return Option.Some(tag_is(d, el, "dialog") && d.is_modal_dialog(el))
+        if tag_is(d, el, "dialog") && d.is_modal_dialog(el) {
+            return Option.Some(true)
+        }
+        let doc = match d.owner_of(el) {
+            Option.Some(o) => o,
+            Option.None => d.root(),
+        }
+        match d.fullscreen_element(doc) {
+            Option.Some(f) => return Option.Some(f == el),
+            Option.None => return Option.Some(false),
+        }
     }
     if name == "popover-open" {
         return Option.Some(d.is_popover_open(el))
@@ -24,6 +34,14 @@ priv fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option
         }
     }
     if name == "indeterminate" {
+        if tag_is(d, el, "progress") {
+            return Option.Some(d.get_attribute_null_ns(el, "value").is_none())
+        }
+        if tag_is(d, el, "input") {
+            if d.get_attribute_null_ns(el, "__raiton_indeterminate").is_some() {
+                return Option.Some(true)
+            }
+        }
         return Option.Some(raiton.dom.Document.radio_matches_indeterminate(d, el))
     }
     if name == "defined" {

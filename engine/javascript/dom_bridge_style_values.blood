@@ -184,23 +184,12 @@ priv fn dom_style_index_byte(s: str, want: u8) -> Option<u64> {
 priv fn dom_style_color_serialize(raw: str) -> str {
     let s = dom_style_trim(raw)
     let low = dom_style_lower(s)
-    if low == "green" { return "rgb(0, 128, 0)" }
-    if low == "red" { return "rgb(255, 0, 0)" }
-    if low == "blue" { return "rgb(0, 0, 255)" }
-    if low == "purple" { return "rgb(128, 0, 128)" }
-    if low == "teal" { return "rgb(0, 128, 128)" }
-    if low == "olive" { return "rgb(128, 128, 0)" }
-    if low == "navy" { return "rgb(0, 0, 128)" }
-    if low == "maroon" { return "rgb(128, 0, 0)" }
-    if low == "lime" { return "rgb(0, 255, 0)" }
-    if low == "aqua" || low == "cyan" { return "rgb(0, 255, 255)" }
-    if low == "fuchsia" || low == "magenta" { return "rgb(255, 0, 255)" }
-    if low == "yellow" { return "rgb(255, 255, 0)" }
-    if low == "white" || low == "canvas" { return "rgb(255, 255, 255)" }
-    if low == "black" || low == "canvastext" { return "rgb(0, 0, 0)" }
-    if low == "gray" || low == "grey" { return "rgb(128, 128, 128)" }
-    if low == "silver" { return "rgb(192, 192, 192)" }
-    if low == "orange" { return "rgb(255, 165, 0)" }
+    match dom_style_named_color(low) {
+        Option.Some(c) => return dom_css_rgb(c.0, c.1, c.2),
+        Option.None => {}
+    }
+    if low == "canvas" { return "rgb(255, 255, 255)" }
+    if low == "canvastext" { return "rgb(0, 0, 0)" }
     if low == "transparent" { return "rgba(0, 0, 0, 0)" }
     if low.starts_with("rgb(") || low.starts_with("rgba(") {
         let open = match dom_style_index_byte(s, 40) {

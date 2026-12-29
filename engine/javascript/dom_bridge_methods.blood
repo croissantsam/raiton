@@ -125,8 +125,11 @@ priv fn dom_query_one_id(mut vm: Vm, root: u64, selector: raiton.selectors.Selec
 }
 
 priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
-    if iface == "__console" {
+    if iface == "__console" || iface == "__history" {
         return Value.Undefined
+    }
+    if iface == "CustomStateSet" {
+        return dom_states_method_call(mut vm, name, this_val, args)?
     }
     match dom_s123_method_call(mut vm, iface, name, this_val, args)? {
         Option.Some(v) => return v,
@@ -216,8 +219,13 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         let id = dom_require_this_node(mut vm, this_val)?
         return dom_input_set_selection(mut vm, this_val, id, args)?
     }
-    if iface == "HTMLDialogElement" && (name == "show" || name == "close" || name == "showModal") {
+    if iface == "HTMLDialogElement" && (name == "show" || name == "close" || name == "showModal" || name == "requestClose") {
         return dom_dialog_method(mut vm, name, this_val)?
+    }
+    if iface == "HTMLSelectElement" && name == "showPicker" {
+        let id = dom_require_this_node(mut vm, this_val)?
+        dom_op_set_attribute(mut vm, id, "open", "")?
+        return Value.Undefined
     }
     if iface == "NodeIterator" {
         return dom_ni_method_call(mut vm, name, this_val, args)?

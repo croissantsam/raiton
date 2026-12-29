@@ -53,6 +53,7 @@ test "complex selector structure and combinators" {
     }
     match c.compounds[0].simples[1].clone() {
         SimpleSelector.Class(n) => assert n == "item",
+        SimpleSelector.ClassPrefix(_) => assert false,
         _ => assert false,
     }
     assert c.compounds[1].simples.len() == 3

@@ -291,6 +291,14 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         if name == "hidden" || name == "autofocus" || name == "inert" {
             return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, name)))
         }
+        if name == "headingOffset" {
+            let s = dom_html_attr_string(mut vm, id, "headingoffset")
+            let v = dom_style_u64(s)
+            return Option.Some(Value.Number(v.to_f64()))
+        }
+        if name == "headingReset" {
+            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "headingreset")))
+        }
         return Option.None
     }
     if iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" {
@@ -372,6 +380,9 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         if name == "checked" {
             return Option.Some(dom_input_checked_get(mut vm, id))
+        }
+        if name == "indeterminate" {
+            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "__raiton_indeterminate")))
         }
         if name == "validity" {
             return Option.Some(dom_input_validity(mut vm, id)?)
@@ -794,6 +805,22 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
             dom_html_set_bool(mut vm, id, name, v)?
             return true
         }
+        if name == "headingOffset" {
+            let v = dom_style_u64(dom_arg_str(mut vm, args, 0)?)
+            if v == 0 {
+                dom_html_set_attr(mut vm, id, "headingoffset", "")?
+            } else {
+                dom_html_set_attr(mut vm, id, "headingoffset", "${v}")?
+                let _ = dom_op_remove_attribute(mut vm, id, "headingoffset")?
+                dom_html_set_attr(mut vm, id, "headingoffset", "${v}")?
+            }
+            return true
+        }
+        if name == "headingReset" {
+            let v = vm_truthy(vm, dom_arg(args, 0))?
+            dom_html_set_bool(mut vm, id, "headingreset", v)?
+            return true
+        }
         return false
     }
     if iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" {
@@ -841,6 +868,11 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "required" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
             dom_html_set_bool(mut vm, id, "required", v)?
+            return true
+        }
+        if name == "indeterminate" {
+            let v = vm_truthy(vm, dom_arg(args, 0))?
+            dom_html_set_bool(mut vm, id, "__raiton_indeterminate", v)?
             return true
         }
         return false

@@ -123,6 +123,7 @@ interface Element : Node {
   boolean webkitMatchesSelector(DOMString selectors);
   Element? insertAdjacentElement(DOMString position, Element element);
   undefined insertAdjacentText(DOMString position, DOMString data);
+  undefined insertAdjacentHTML(DOMString position, DOMString text);
   undefined moveBefore(Node node, Node? child);
   ShadowRoot attachShadow(any init);
   DOMRect getBoundingClientRect();
@@ -148,6 +149,7 @@ interface ValidityState {
 };
 
 interface ElementInternals {
+  readonly attribute any states;
   readonly attribute HTMLFormElement? form;
   readonly attribute boolean willValidate;
   readonly attribute ValidityState validity;
@@ -165,6 +167,8 @@ interface HTMLElement : Element {
   attribute boolean hidden;
   attribute boolean autofocus;
   attribute boolean inert;
+  attribute unsigned long headingOffset;
+  attribute boolean headingReset;
   undefined focus();
   undefined blur();
   undefined click();
@@ -244,6 +248,7 @@ interface HTMLDialogElement : HTMLElement {
   undefined show();
   undefined showModal();
   undefined close();
+  undefined requestClose(optional DOMString returnValue);
 };
 interface HTMLDirectoryElement : HTMLElement {};
 interface HTMLDivElement : HTMLElement {};
@@ -288,6 +293,7 @@ interface HTMLInputElement : HTMLElement {
   attribute DOMString name;
   attribute DOMString value;
   attribute boolean checked;
+  attribute boolean indeterminate;
   readonly attribute ValidityState validity;
   attribute boolean required;
   readonly attribute unsigned long selectionStart;
@@ -342,6 +348,7 @@ interface HTMLScriptElement : HTMLElement {
   attribute DOMString type;
 };
 interface HTMLSelectElement : HTMLElement {
+  undefined showPicker();
   readonly attribute HTMLFormElement? form;
   readonly attribute unsigned long length;
   readonly attribute HTMLCollection options;

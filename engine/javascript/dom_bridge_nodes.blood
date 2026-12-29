@@ -915,6 +915,9 @@ priv fn dom_extra_method_call(mut vm: Vm, iface: str, name: str, this_val: Value
         if name == "insertAdjacentElement" || name == "insertAdjacentText" {
             return Option.Some(dom_insert_adjacent_method(mut vm, name, this_val, args)?)
         }
+        if name == "insertAdjacentHTML" {
+            return Option.Some(dom_insert_adjacent_html_method(mut vm, this_val, args)?)
+        }
         if name == "moveBefore" {
             return Option.Some(dom_move_before_method(mut vm, this_val, args)?)
         }

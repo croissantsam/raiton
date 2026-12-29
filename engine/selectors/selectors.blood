@@ -59,12 +59,15 @@ pub enum PseudoArg {
     RelativeList(Vec<RelativeSelector>),
     LangValue(str),
     DirValue(str),
+    StateValue(str),
+    Heading(Vec<u64>),
 }
 
 pub enum SimpleSelector {
     Type { ns: Option<Namespace>, name: str },
     Universal { ns: Option<Namespace> },
     Class(str),
+    ClassPrefix(str),
     Id(str),
     Attr(AttrSelector),
     PseudoClass { name: str, arg: Option<PseudoArg> },
@@ -195,26 +198,6 @@ priv fn token_ident(t: raiton.css.Token) -> Option<str> {
 }
 
 // ---------- pseudo-class classification ----------
-
-priv fn is_legacy_pseudo_element(name: str) -> bool {
-    name == "before" || name == "after" || name == "first-line" || name == "first-letter"
-}
-
-priv fn is_known_pseudo_element(name: str) -> bool {
-    name == "before" || name == "after" || name == "first-line" || name == "first-letter" || name == "selection" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "file-selector-button" || name == "cue" || name == "cue-region" || name == "part" || name == "slotted" || name == "highlight" || name == "target-text" || name == "spelling-error" || name == "grammar-error" || name == "details-content"
-}
-
-priv fn is_webkit_pseudo_element(name: str) -> bool {
-    name.starts_with("-webkit-") && name.len() > 8
-}
-
-priv fn is_simple_pseudo_class(name: str) -> bool {
-    name == "root" || name == "empty" || name == "first-child" || name == "last-child" || name == "only-child" || name == "first-of-type" || name == "last-of-type" || name == "only-of-type" || name == "link" || name == "visited" || name == "any-link" || name == "local-link" || name == "hover" || name == "active" || name == "focus" || name == "focus-visible" || name == "focus-within" || name == "target" || name == "target-within" || name == "scope" || name == "defined" || name == "host" || name == "enabled" || name == "disabled" || name == "checked" || name == "default" || name == "indeterminate" || name == "required" || name == "optional" || name == "read-only" || name == "read-write" || name == "placeholder-shown" || name == "autofill" || name == "valid" || name == "invalid" || name == "user-valid" || name == "user-invalid" || name == "in-range" || name == "out-of-range" || name == "open" || name == "fullscreen" || name == "modal" || name == "paused" || name == "playing" || name == "seeking" || name == "buffering" || name == "stalled" || name == "muted" || name == "locked" || name == "popover-open" || name == "current" || name == "past" || name == "future"
-}
-
-priv fn is_nth_pseudo(name: str) -> bool {
-    name == "nth-child" || name == "nth-last-child" || name == "nth-of-type" || name == "nth-last-of-type" || name == "nth-col" || name == "nth-last-col"
-}
 
 // ---------- attribute selector ----------
 
@@ -524,7 +507,42 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                         let sub = Cursor { comps: contents, pos: 0 }
                         match parse_relative_list_from(mut sub) {
                             Option.Some(rels) => {
-                                return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(PseudoArg.RelativeList(rels)) })
+                                let checked = validate_has_relative_list(rels)
+                                match checked {
+                                    Option.Some(rels2) => return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(PseudoArg.RelativeList(rels2)) }),
+                                    Option.None => return Option.None,
+                                }
+                            }
+                            Option.None => return Option.None,
+                        }
+                    }
+                    if lower == "heading" {
+                        match parse_heading_arg(contents) {
+                            Option.Some(levels) => {
+                                return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(PseudoArg.Heading(levels)) })
+                            }
+                            Option.None => return Option.None,
+                        }
+                    }
+                    if lower == "has-slotted" {
+                        if contents.len() == 0 {
+                            return Option.None
+                        }
+                        let sub = Cursor { comps: contents, pos: 0 }
+                        match parse_selector_list_from(mut sub, false) {
+                            Option.Some(list) => {
+                                if selector_list_has_child_combinator(list.selectors) {
+                                    return Option.None
+                                }
+                                return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(PseudoArg.SelectorList(list.selectors)) })
+                            }
+                            Option.None => return Option.None,
+                        }
+                    }
+                    if lower == "state" {
+                        match parse_state_arg(contents) {
+                            Option.Some(v) => {
+                                return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(PseudoArg.StateValue(v)) })
                             }
                             Option.None => return Option.None,
                         }
@@ -616,6 +634,7 @@ priv fn parse_dir_arg(move contents: Vec<raiton.css.ComponentValue>) -> Option<s
     }
 }
 
+
 priv fn parse_ns_type(mut cur: Cursor) -> Option<SimpleSelector> {
     let ns: Namespace = match cur.peek_token() {
         Option.Some(t) => {
@@ -678,14 +697,27 @@ priv fn parse_simple(mut cur: Cursor, first: bool) -> Option<SimpleSelector> {
                     }
                     if cp == 46 {
                         cur.advance()
-                        match cur.peek_token() {
-                            Option.Some(t) => {
-                                match token_ident(t) {
-                                    Option.Some(n) => {
+                        match cur.peek_comp() {
+                            Option.Some(c) => {
+                                match c {
+                                    raiton.css.ComponentValue.Token(raiton.css.Token.Ident(n)) => {
                                         cur.advance()
+                                        // Class prefix selector (Selectors 5): a dash-terminated
+                                        // identifier immediately followed by '*'.
+                                        if n.ends_with("-") {
+                                            match cur.peek_token() {
+                                                Option.Some(t) => {
+                                                    if token_delim(t, 42) {
+                                                        cur.advance()
+                                                        return Option.Some(SimpleSelector.ClassPrefix(n))
+                                                    }
+                                                }
+                                                Option.None => {}
+                                            }
+                                        }
                                         return Option.Some(SimpleSelector.Class(n))
                                     }
-                                    Option.None => return Option.None,
+                                    _ => return Option.None,
                                 }
                             }
                             Option.None => return Option.None,
@@ -757,61 +789,6 @@ priv fn parse_compound(mut cur: Cursor) -> Option<CompoundSelector> {
     }
 }
 
-priv fn tok_is_unit(t: raiton.css.Token, other: raiton.css.Token) -> bool {
-    match (t, other) {
-        (raiton.css.Token.Comma, raiton.css.Token.Comma) => true,
-        (raiton.css.Token.Whitespace(_), raiton.css.Token.Whitespace(_)) => true,
-        _ => false,
-    }
-}
-
-priv fn compound_has_pseudo_element(c: CompoundSelector) -> bool {
-    let i = 0
-    while i < c.simples.len() {
-        match c.simples[i].clone() {
-            SimpleSelector.PseudoElement { .. } => return true,
-            _ => {}
-        }
-        i = i + 1
-    }
-    false
-}
-
-priv fn validate_pseudo_placement(compounds: Vec<CompoundSelector>, allow_pseudo_elements: bool) -> bool {
-    let idx = 0
-    while idx < compounds.len() {
-        let comp = compounds[idx].clone()
-        let has_pe = compound_has_pseudo_element(comp)
-        if has_pe && !allow_pseudo_elements {
-            return false
-        }
-        if has_pe && idx != compounds.len() - 1 {
-            return false
-        }
-        // After a pseudo-element, only pseudo-classes/elements may follow.
-        let seen_pe = false
-        let j = 0
-        while j < comp.simples.len() {
-            match comp.simples[j].clone() {
-                SimpleSelector.PseudoElement { .. } => {
-                    if seen_pe {
-                        return false
-                    }
-                    seen_pe = true
-                }
-                SimpleSelector.PseudoClass { .. } => {}
-                _ => {
-                    if seen_pe {
-                        return false
-                    }
-                }
-            }
-            j = j + 1
-        }
-        idx = idx + 1
-    }
-    true
-}
 
 priv fn parse_complex(mut cur: Cursor, allow_pseudo_elements: bool) -> Option<ComplexSelector> {
     cur.skip_ws()

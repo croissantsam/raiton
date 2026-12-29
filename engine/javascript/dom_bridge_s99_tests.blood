@@ -12,7 +12,7 @@ test "slice 99 form-associated custom elements and ElementInternals" {
 test "slice 99 attachInternals errors and form attribute owner" {
     let js = "let out = []; function cap(fn) { try { fn(); out.push('none'); } catch (e) { out.push(e.name); } } class Plain extends HTMLElement {} customElements.define('plain-x', Plain); class Fa extends HTMLElement { static formAssociated = true; } customElements.define('fa-x', Fa); cap(() => document.createElement('div').attachInternals()); cap(() => document.createElement('plain-x').attachInternals()); let c = document.createElement('fa-x'); let i = c.attachInternals(); cap(() => c.attachInternals()); let span = document.createElement('span'); span.id = 'm'; let form = document.createElement('form'); form.id = 'm'; c.setAttribute('form', 'm'); document.body.append(span, form, c); out.push(i.form === null); span.remove(); out.push(i.form === form); c.removeAttribute('form'); out.push(i.form === form); cap(() => i.setValidity({ valueMissing: true })); cap(() => new ElementInternals()); let host = document.createElement('div'); document.body.append(host); let root = host.attachShadow({ mode: 'open' }); root.innerHTML = '<form id=\"sf\"></form><fa-x form=\"sf\"></fa-x>'; let sc = root.querySelector('fa-x'); out.push(sc.attachInternals().form.id); return out.join('|');"
     let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
-    assert r == "NotSupportedError|NotSupportedError|InvalidStateError|true|true|false|TypeError|TypeError|sf"
+    assert r == "NotSupportedError|none|InvalidStateError|true|true|false|TypeError|TypeError|sf"
 }
 
 test "slice 99 form attribute and disabled callbacks" {

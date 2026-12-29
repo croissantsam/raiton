@@ -101,19 +101,37 @@ priv fn ser_pseudo_arg(name: str, arg: PseudoArg) -> str {
             }
         }
         PseudoArg.DirValue(v) => ":${name}(${v})",
+        PseudoArg.StateValue(v) => ":${name}(${raiton.css.serialize_ident(v)})",
+        PseudoArg.Heading(levels) => {
+            let parts = Vec.new<str>()
+            let i: u64 = 0
+            while i < levels.len() {
+                parts.push("${levels[i]}")
+                i = i + 1
+            }
+            ":${name}(${ser_join_list(parts, ", ")})"
+        }
     }
 }
 
 priv fn ser_simple(s: SimpleSelector) -> str {
     match s {
         SimpleSelector.Type { ns, name } => "${ser_namespace(ns)}${raiton.css.serialize_ident(name)}",
-        SimpleSelector.Universal { ns } => "${ser_namespace(ns)}*",
+        SimpleSelector.Universal { ns } => match ns {
+            Option.Some(Namespace.Empty) => "|*",
+            Option.Some(Namespace.Named(n)) => "${raiton.css.serialize_ident(n)}|*",
+            _ => "*",
+        },
         SimpleSelector.Class(name) => ".${raiton.css.serialize_ident(name)}",
+        SimpleSelector.ClassPrefix(name) => ".${raiton.css.serialize_ident(name)}*",
         SimpleSelector.Id(name) => "#${raiton.css.serialize_ident(name)}",
         SimpleSelector.Attr(a) => ser_attr(a),
-        SimpleSelector.PseudoClass { name, arg } => match arg {
-            Option.Some(a) => ser_pseudo_arg(name, a),
-            Option.None => ":${name}",
+        SimpleSelector.PseudoClass { name, arg } => {
+            let out_name = if name == "has-blocked" { "has" } else { name }
+            match arg {
+                Option.Some(a) => ser_pseudo_arg(out_name, a),
+                Option.None => ":${out_name}",
+            }
         },
         SimpleSelector.PseudoElement { name, arg } => match arg {
             Option.Some(contents) => ":${name}(${raiton.css.serialize_components(contents)})",
@@ -132,7 +150,20 @@ priv fn ser_compound(c: CompoundSelector) -> str {
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
     while i < c.simples.len() {
-        out.push_str(ser_simple(c.simples[i].clone()))
+        let simple = c.simples[i].clone()
+        // Canonical serialization omits a universal selector when the compound
+        // has other simple selectors (e.g. `*:has(.a)` -> `:has(.a)`).
+        let omit = c.simples.len() > 1 && match simple {
+            SimpleSelector.Universal { ns } => match ns {
+                Option.None => true,
+                Option.Some(Namespace.Any) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+        if !omit {
+            out.push_str(ser_simple(simple))
+        }
         i = i + 1
     }
     ser_text_of(out)

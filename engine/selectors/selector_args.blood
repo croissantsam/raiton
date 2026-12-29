@@ -1,0 +1,164 @@
+namespace raiton.selectors
+
+// Pseudo-class classification and argument helpers moved from
+// selectors.blood (slice 136).
+
+priv fn parse_heading_arg(contents: Vec<raiton.css.ComponentValue>) -> Option<Vec<u64>> {
+    let out = Vec.new<u64>()
+    let i: u64 = 0
+    let expect_num = true
+    let got_any = false
+    while i < contents.len() {
+        match comp_token(contents[i].clone()) {
+            Option.Some(t) => {
+                match t {
+                    raiton.css.Token.Whitespace(_) => {}
+                    raiton.css.Token.Comma => {
+                        if expect_num || !got_any {
+                            return Option.None
+                        }
+                        expect_num = true
+                    }
+                    raiton.css.Token.Number { value, integer, .. } => {
+                        if !expect_num || !integer || value < 1.0 || value > 1000.0 {
+                            return Option.None
+                        }
+                        out.push(value.to_u64())
+                        expect_num = false
+                        got_any = true
+                    }
+                    _ => return Option.None,
+                }
+            }
+            Option.None => return Option.None,
+        }
+        i = i + 1
+    }
+    if got_any && !expect_num {
+        Option.Some(out)
+    } else {
+        Option.None
+    }
+}
+
+priv fn selector_list_has_child_combinator(list: Vec<ComplexSelector>) -> bool {
+    let i = 0
+    while i < list.len() {
+        let j = 0
+        while j < list[i].combinators.len() {
+            match list[i].combinators[j] {
+                Combinator.Child => return true,
+                _ => {}
+            }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn parse_state_arg(contents: Vec<raiton.css.ComponentValue>) -> Option<str> {
+    let out = ""
+    let seen = false
+    let i: u64 = 0
+    while i < contents.len() {
+        match comp_token(contents[i].clone()) {
+            Option.Some(t) => {
+                match t {
+                    raiton.css.Token.Whitespace(_) => {}
+                    raiton.css.Token.Ident(x) => {
+                        if seen || !x.starts_with("--") {
+                            return Option.None
+                        }
+                        out = x
+                        seen = true
+                    }
+                    _ => return Option.None,
+                }
+            }
+            Option.None => return Option.None,
+        }
+        i = i + 1
+    }
+    if seen {
+        Option.Some(out)
+    } else {
+        Option.None
+    }
+}
+
+priv fn is_legacy_pseudo_element(name: str) -> bool {
+    name == "before" || name == "after" || name == "first-line" || name == "first-letter"
+}
+
+priv fn is_known_pseudo_element(name: str) -> bool {
+    name == "before" || name == "after" || name == "first-line" || name == "first-letter" || name == "selection" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "file-selector-button" || name == "cue" || name == "cue-region" || name == "part" || name == "slotted" || name == "highlight" || name == "target-text" || name == "spelling-error" || name == "grammar-error" || name == "details-content"
+}
+
+priv fn is_webkit_pseudo_element(name: str) -> bool {
+    name.starts_with("-webkit-") && name.len() > 8
+}
+
+priv fn is_simple_pseudo_class(name: str) -> bool {
+    name == "heading" || name == "has-slotted" || name == "root" || name == "empty" || name == "first-child" || name == "last-child" || name == "only-child" || name == "first-of-type" || name == "last-of-type" || name == "only-of-type" || name == "link" || name == "visited" || name == "any-link" || name == "local-link" || name == "hover" || name == "active" || name == "focus" || name == "focus-visible" || name == "focus-within" || name == "target" || name == "target-within" || name == "scope" || name == "defined" || name == "host" || name == "enabled" || name == "disabled" || name == "checked" || name == "default" || name == "indeterminate" || name == "required" || name == "optional" || name == "read-only" || name == "read-write" || name == "placeholder-shown" || name == "autofill" || name == "valid" || name == "invalid" || name == "user-valid" || name == "user-invalid" || name == "in-range" || name == "out-of-range" || name == "open" || name == "fullscreen" || name == "modal" || name == "paused" || name == "playing" || name == "seeking" || name == "buffering" || name == "stalled" || name == "muted" || name == "locked" || name == "popover-open" || name == "current" || name == "past" || name == "future"
+}
+
+priv fn is_nth_pseudo(name: str) -> bool {
+    name == "nth-child" || name == "nth-last-child" || name == "nth-of-type" || name == "nth-last-of-type" || name == "nth-col" || name == "nth-last-col"
+}
+
+priv fn tok_is_unit(t: raiton.css.Token, other: raiton.css.Token) -> bool {
+    match (t, other) {
+        (raiton.css.Token.Comma, raiton.css.Token.Comma) => true,
+        (raiton.css.Token.Whitespace(_), raiton.css.Token.Whitespace(_)) => true,
+        _ => false,
+    }
+}
+
+priv fn compound_has_pseudo_element(c: CompoundSelector) -> bool {
+    let i = 0
+    while i < c.simples.len() {
+        match c.simples[i].clone() {
+            SimpleSelector.PseudoElement { .. } => return true,
+            _ => {}
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn validate_pseudo_placement(compounds: Vec<CompoundSelector>, allow_pseudo_elements: bool) -> bool {
+    let idx = 0
+    while idx < compounds.len() {
+        let comp = compounds[idx].clone()
+        let has_pe = compound_has_pseudo_element(comp)
+        if has_pe && !allow_pseudo_elements {
+            return false
+        }
+        if has_pe && idx != compounds.len() - 1 {
+            return false
+        }
+        // After a pseudo-element, only pseudo-classes/elements may follow.
+        let seen_pe = false
+        let j = 0
+        while j < comp.simples.len() {
+            match comp.simples[j].clone() {
+                SimpleSelector.PseudoElement { .. } => {
+                    if seen_pe {
+                        return false
+                    }
+                    seen_pe = true
+                }
+                SimpleSelector.PseudoClass { .. } => {}
+                _ => {
+                    if seen_pe {
+                        return false
+                    }
+                }
+            }
+            j = j + 1
+        }
+        idx = idx + 1
+    }
+    true
+}

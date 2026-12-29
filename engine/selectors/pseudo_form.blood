@@ -44,14 +44,24 @@ priv fn sel_form_control_disabled(d: raiton.dom.Document, el: u64) -> bool {
     if d.get_attribute_null_ns(el, "disabled").is_some() {
         return true
     }
-    if tag_is(d, el, "option") {
-        match d.parent_of(el) {
-            Option.Some(p) => {
-                if tag_is(d, p, "optgroup") && d.get_attribute_null_ns(p, "disabled").is_some() {
-                    return true
+    if tag_is(d, el, "option") || tag_is(d, el, "optgroup") {
+        let up: Option<u64> = d.parent_of(el)
+        while true {
+            match up {
+                Option.Some(p) => {
+                    if tag_is(d, p, "select") {
+                        if d.get_attribute_null_ns(p, "disabled").is_some() {
+                            return true
+                        }
+                        up = Option.None
+                    } else if tag_is(d, p, "optgroup") && d.get_attribute_null_ns(p, "disabled").is_some() {
+                        return true
+                    } else {
+                        up = d.parent_of(p)
+                    }
                 }
+                Option.None => break,
             }
-            Option.None => {}
         }
     }
     let cur: Option<u64> = d.parent_of(el)
