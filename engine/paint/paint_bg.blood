@@ -1,0 +1,290 @@
+namespace raiton.paint
+
+// Background layout (slice 150): background-origin/clip boxes, intrinsic
+// background-size (auto/cover/contain/lengths/percentages), position and
+// repeat tiling. Emits one image tile per painted rectangle.
+
+pub struct BackgroundLayout {
+    tiles: Vec<raiton.layout.Rect>,
+    clip: raiton.layout.Rect,
+}
+
+priv fn bg_lower(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn bg_trim(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn bg_inset(r: raiton.layout.Rect, t: i64, rr: i64, b: i64, l: i64) -> raiton.layout.Rect {
+    let w = r.width - l - rr
+    let h = r.height - t - b
+    raiton.layout.Rect {
+        x: r.x + l,
+        y: r.y + t,
+        width: if w < 0 { 0 } else { w },
+        height: if h < 0 { 0 } else { h },
+    }
+}
+
+priv fn bg_box(name: str, raw: str, border: raiton.layout.Rect, pad: raiton.layout.Rect, content: raiton.layout.Rect) -> raiton.layout.Rect {
+    let v = bg_lower(bg_trim(raw))
+    if v == "border-box" && name == "clip" {
+        return border
+    }
+    if v == "content-box" {
+        return content
+    }
+    if v == "padding-box" || v == "border-box" {
+        return pad
+    }
+    if name == "clip" {
+        return border
+    }
+    pad
+}
+
+priv fn bg_tokens(raw: str) -> Vec<str> {
+    let b = std.bytes.of_str(raw)
+    let out = Vec.new<str>()
+    let start: u64 = 0
+    let i: u64 = 0
+    while i <= b.len() {
+        let sep = i == b.len() || b[i] == 32 || b[i] == 9 || b[i] == 10 || b[i] == 13
+        if sep {
+            if i > start {
+                match try std.text.from_utf8_slice(b.slice(start, i).view_of()) {
+                    Result.Ok(v) => out.push(v),
+                    Result.Err(_) => {}
+                }
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+// Parse a number token already lowercased/trimmed; return per-mille of
+// `base` for percentages, or px value for px tokens. Prefix `pct` flag.
+priv fn bg_len(tok: str, base: i64) -> i64 {
+    if tok == "auto" || tok.is_empty() {
+        return -999999999
+    }
+    let b = std.bytes.of_str(tok)
+    if b.len() == 0 {
+        return -999999999
+    }
+    let sign: i64 = 1
+    let i: u64 = 0
+    if b[i] == 43 || b[i] == 45 {
+        if b[i] == 45 {
+            sign = -1
+        }
+        i = i + 1
+    }
+    let whole: i64 = 0
+    let frac: i64 = 0
+    let div: i64 = 1
+    let dot = false
+    let saw = false
+    while i < b.len() && ((b[i] >= 48 && b[i] <= 57) || b[i] == 46) {
+        if b[i] == 46 {
+            dot = true
+        } else {
+            saw = true
+            if dot {
+                if div < 10000 {
+                    frac = frac * 10 + (b[i] - 48).to_i64()
+                    div = div * 10
+                }
+            } else {
+                whole = whole * 10 + (b[i] - 48).to_i64()
+            }
+        }
+        i = i + 1
+    }
+    if !saw {
+        return -999999999
+    }
+    let unit = match try std.text.from_utf8_slice(b.slice(i, b.len()).view_of()) {
+        Result.Ok(v) => bg_lower(v),
+        Result.Err(_) => "",
+    }
+    let num = whole * 1000 + frac * 1000 / div
+    if unit == "%" {
+        return sign * (base * num / 100000)
+    }
+    sign * (num / 1000)
+}
+
+priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64) -> (i64, i64) {
+    let toks = bg_tokens(bg_lower(bg_trim(raw)))
+    if toks.len() == 0 {
+        return (sw, sh)
+    }
+    let t0 = toks[0].clone()
+    if t0 == "cover" || t0 == "contain" {
+        if sw <= 0 || sh <= 0 {
+            return (ow, oh)
+        }
+        let wide = ow * sh >= oh * sw
+        if t0 == "cover" {
+            if wide {
+                return (oh * sw / sh, oh)
+            }
+            return (ow, ow * sh / sw)
+        }
+        if wide {
+            return (ow, ow * sh / sw)
+        }
+        return (oh * sw / sh, oh)
+    }
+    let w = bg_len(t0, ow)
+    let t1 = if toks.len() > 1 { toks[1].clone() } else { "auto" }
+    let h = bg_len(t1, oh)
+    if w == -999999999 && h == -999999999 {
+        return (sw, sh)
+    }
+    if w == -999999999 {
+        return (if sh > 0 { h * sw / sh } else { ow }, h)
+    }
+    if h == -999999999 {
+        return (w, if sw > 0 { w * sh / sw } else { oh })
+    }
+    (w, h)
+}
+
+priv fn bg_pos_axis(tok: str, free: i64, axis: i64) -> i64 {
+    let t = bg_lower(bg_trim(tok))
+    if t == "left" || t == "top" {
+        return 0
+    }
+    if t == "right" || t == "bottom" {
+        return free
+    }
+    if t == "center" {
+        return free * 50 / 100
+    }
+    let v = bg_len(t, 100000)
+    if v == -999999999 {
+        return 0
+    }
+    if t.ends_with("%") {
+        free * v / 100000
+    } else {
+        v
+    }
+}
+
+priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -> (i64, i64) {
+    let toks = bg_tokens(bg_lower(bg_trim(raw)))
+    let freex = ow - iw
+    let freey = oh - ih
+    if toks.len() == 0 {
+        return (ox, oy)
+    }
+    let t0 = toks[0].clone()
+    if toks.len() == 1 {
+        if t0 == "top" || t0 == "bottom" {
+            return (ox + freex * 50 / 100, oy + bg_pos_axis(t0, freey, 1))
+        }
+        return (ox + bg_pos_axis(t0, freex, 0), oy + freey * 50 / 100)
+    }
+    (ox + bg_pos_axis(t0, freex, 0), oy + bg_pos_axis(toks[1].clone(), freey, 1))
+}
+
+pub fn layout_background(image: str, size_raw: str, pos_raw: str, repeat_raw: str, origin_raw: str, clip_raw: str, border: raiton.layout.Rect, bt: i64, br: i64, bb: i64, bl: i64, pt: i64, pr: i64, pb: i64, pl: i64) -> BackgroundLayout {
+    let pad = bg_inset(border, bt, br, bb, bl)
+    let content = bg_inset(pad, pt, pr, pb, pl)
+    let origin = bg_box("origin", origin_raw, border, pad, content)
+    let clip = bg_box("clip", clip_raw, border, pad, content)
+    let tiles = Vec.new<raiton.layout.Rect>()
+    let sw0: i64 = match raiton.images.decode_data_uri(image) {
+        Option.Some(im) => im.width().to_i64(),
+        Option.None => 0,
+    }
+    let sh0: i64 = match raiton.images.decode_data_uri(image) {
+        Option.Some(im) => im.height().to_i64(),
+        Option.None => 0,
+    }
+    if sw0 <= 0 || sh0 <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
+        return BackgroundLayout { tiles: tiles, clip: clip }
+    }
+    let (iw, ih) = bg_size(size_raw, origin.width, origin.height, sw0, sh0)
+    if iw <= 0 || ih <= 0 {
+        return BackgroundLayout { tiles: tiles, clip: clip }
+    }
+    let (px, py) = bg_pos(pos_raw, origin.x, origin.y, origin.width, origin.height, iw, ih)
+    let rtoks = bg_tokens(bg_lower(bg_trim(repeat_raw)))
+    let r0 = if rtoks.len() > 0 { rtoks[0].clone() } else { "repeat" }
+    let r1 = if rtoks.len() > 1 { rtoks[1].clone() } else { r0.clone() }
+    let first_x = r0 != "no-repeat" && r0 != "repeat-y"
+    let first_y = r0 != "no-repeat" && r0 != "repeat-x"
+    let rep_x = if rtoks.len() > 1 { r1 != "no-repeat" && r1 != "repeat-y" } else { first_x }
+    let rep_y = if rtoks.len() > 1 { r1 != "no-repeat" && r1 != "repeat-x" } else { first_y }
+    let start_x = if rep_x {
+        px - ((px - clip.x + iw - 1) / iw) * iw
+    } else {
+        px
+    }
+    let start_y = if rep_y {
+        py - ((py - clip.y + ih - 1) / ih) * ih
+    } else {
+        py
+    }
+    let y: i64 = start_y
+    let rows: i64 = 0
+    while y < clip.y + clip.height && rows < 1024 {
+        let x: i64 = start_x
+        let cols: i64 = 0
+        while x < clip.x + clip.width && cols < 1024 {
+            let l = max_i64(x, clip.x)
+            let t = max_i64(y, clip.y)
+            let rr = min_i64(x + iw, clip.x + clip.width)
+            let bb2 = min_i64(y + ih, clip.y + clip.height)
+            if rr > l && bb2 > t {
+                tiles.push(raiton.layout.Rect { x: l, y: t, width: rr - l, height: bb2 - t })
+            }
+            if !rep_x {
+                break
+            }
+            x = x + iw
+            cols = cols + 1
+        }
+        if !rep_y {
+            break
+        }
+        y = y + ih
+        rows = rows + 1
+    }
+    BackgroundLayout { tiles: tiles, clip: clip }
+}

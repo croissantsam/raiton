@@ -2281,3 +2281,5 @@ Slice 147 limits: JS `fetch` real requests are queued and run by `Vm.fetch_drive
 Slice 148 limits: pixel reftest comparison is implemented, but the WPT runner has not been re-baselined against a full `wpt/` checkout in this environment; `--compare svg` remains available for the old SVG-equality oracle. Comparison tolerance and diff details are reported per pairwise check, not yet persisted into baselines.
 
 Slice 149: WPT reftests now run end to end from an ignored sparse checkout restored by `sh tools/wpt/fetch_reftest_wpt.sh`; measured pixel pass ratios are background 155/585 and images 183/509 at zero tolerance. JPEG/WebP decoders and advanced gradient controls remain unimplemented, which accounts for many failures.
+
+Slice 150: WPT runner inlines relative raster `src` attributes (`png/gif/bmp/jpeg/webp`) into temporary sibling copies; CSS `url(...)` backgrounds remain unresolved for local files, SVG images are not decoded, dashed border paint is solid, and animations/clip-text/image-set are not painted. Background layout supports one layer.

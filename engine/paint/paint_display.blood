@@ -307,11 +307,33 @@ priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Docu
 }
 
 priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, box: raiton.layout.Box, mut items: Vec<PaintItem>) {
+    let bt = border_used_width(styles, el, "top")
+    let br = border_used_width(styles, el, "right")
+    let bb = border_used_width(styles, el, "bottom")
+    let bl = border_used_width(styles, el, "left")
+    let r = box.rect
+    let pr_raw = lower_text(trim_text(style_text(styles, el, "padding-right")))
+    let pt_raw = lower_text(trim_text(style_text(styles, el, "padding-top")))
+    let pb_raw = lower_text(trim_text(style_text(styles, el, "padding-bottom")))
+    let pl_raw = lower_text(trim_text(style_text(styles, el, "padding-left")))
+    let pt = if pt_raw.is_empty() || pt_raw == "0" { 0 } else { parse_px_int(pt_raw) }
+    let pr = if pr_raw.is_empty() || pr_raw == "0" { 0 } else { parse_px_int(pr_raw) }
+    let pb = if pb_raw.is_empty() || pb_raw == "0" { 0 } else { parse_px_int(pb_raw) }
+    let pl = if pl_raw.is_empty() || pl_raw == "0" { 0 } else { parse_px_int(pl_raw) }
     let bg = style_text(styles, el, "background-color")
-    if bg != "" && lower_text(trim_text(bg)) != "transparent" {
-        items.push(PaintItem.Fill { rect: box.rect, color: bg })
-    }
     let bg_raw = style_text(styles, el, "background-image")
+    let bg_origin = style_text(styles, el, "background-origin")
+    let bg_clip = style_text(styles, el, "background-clip")
+    let bg_layout = raiton.paint.layout_background(
+        if css_url(bg_raw).is_empty() { "none" } else { css_url(bg_raw) },
+        style_text(styles, el, "background-size"),
+        style_text(styles, el, "background-position"),
+        style_text(styles, el, "background-repeat"),
+        bg_origin, bg_clip,
+        box.rect, bt, br, bb, bl, pt, pr, pb, pl)
+    if bg != "" && lower_text(trim_text(bg)) != "transparent" {
+        items.push(PaintItem.Fill { rect: bg_layout.clip, color: bg })
+    }
     let gradient_used = false
     let gspec = match raiton.paint.parse_linear_gradient(bg_raw) {
         Option.Some(g) => Option.Some(g),
@@ -327,14 +349,14 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     if !gradient_used {
         let bg_image = css_url(bg_raw)
         if bg_image != "" {
-            items.push(PaintItem.Image { rect: box.rect, src: bg_image, fit: "fill", pos: "50% 50%" })
+            let ti: u64 = 0
+            while ti < bg_layout.tiles.len() {
+                let tr = bg_layout.tiles[ti]
+                items.push(PaintItem.Image { rect: tr, src: bg_image.clone(), fit: "fill", pos: "0 0" })
+                ti = ti + 1
+            }
         }
     }
-    let bt = border_used_width(styles, el, "top")
-    let br = border_used_width(styles, el, "right")
-    let bb = border_used_width(styles, el, "bottom")
-    let bl = border_used_width(styles, el, "left")
-    let r = box.rect
     if bt > 0 {
         items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y, width: r.width, height: bt }, color: border_color(styles, el, "top") })
     }
@@ -348,8 +370,9 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x + r.width - br, y: r.y + bt, width: br, height: r.height - bt - bb }, color: border_color(styles, el, "right") })
     }
     let tag = lower_text(trim_text(box.tag))
-    if tag == "img" && r.width > 0 && r.height > 0 {
-        match doc.get_attribute(el, "src") {
+    if (tag == "img" || tag == "embed" || tag == "object") && r.width > 0 && r.height > 0 {
+        let attr = if tag == "object" { "data" } else { "src" }
+        match doc.get_attribute(el, attr) {
             Option.Some(src) => {
                 let clean = trim_text(src)
                 if clean != "" {
