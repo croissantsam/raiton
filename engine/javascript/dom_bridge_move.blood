@@ -3,7 +3,60 @@ namespace raiton.javascript
 // DOM bridge: ParentNode.moveBefore (M4d slice 32).
 // Split from dom_bridge_nodes.blood to keep files under the size limit.
 
+priv fn dom_move_has_text(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c != 32 && c != 9 && c != 10 && c != 13 {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// Old-parent slot for selection reset: nearest following sibling with
+// visible text, else nearest preceding one (whitespace-only nodes skipped).
+priv fn dom_move_slot_sibling(mut vm: Vm, kids: Vec<u64>, idx: u64, node: u64) -> Option<u64> {
+    let i: u64 = idx + 1
+    while i < kids.len() {
+        let cand = kids[i]
+        if cand != node && dom_move_has_text(dom_text_content_of(mut vm, cand)) {
+            return Option.Some(cand)
+        }
+        i = i + 1
+    }
+    if idx > 0 {
+        let j: u64 = idx
+        while j > 0 {
+            j = j - 1
+            let cand = kids[j]
+            if cand != node && dom_move_has_text(dom_text_content_of(mut vm, cand)) {
+                return Option.Some(cand)
+            }
+        }
+    }
+    Option.None
+}
+
 priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64>) -> () fails { JsError } {
+    let state0 = dom_move_state_preserving(mut vm, node, parent)?
+    let require0 = dom_move_require_same_root(mut vm, state0)
+    dom_move_validate(mut vm, node, parent, child, require0)?
+    let nav_frames = dom_navigation_subtree_frames(mut vm, node)?
+    dom_move_set_disconnecting(mut vm, true)
+    let abort_res: Result<(), JsError> = try dom_navigation_abort_frames(mut vm, nav_frames)
+    dom_move_set_disconnecting(mut vm, false)
+    abort_res?
+    let state1 = dom_move_state_preserving(mut vm, node, parent)?
+    let require1 = if state1 { true } else { require0 }
+    dom_move_validate(mut vm, node, parent, child, require1)?
+    if !state1 {
+        dom_op_pre_insert(mut vm, node, parent, child)?
+        dom_interaction_refresh(mut vm)?
+        return ()
+    }
     dom_transition_prepare(mut vm, node)?
     let old_parent = dom_parent_of(mut vm, node)
     match old_parent {
@@ -13,6 +66,14 @@ priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64
     let old_idx = match old_parent {
         Option.Some(p) => dom_child_index_in(mut vm, p, node),
         Option.None => 0,
+    }
+    let mut_slot: Option<u64> = Option.None
+    match old_parent {
+        Option.Some(p) => {
+            let kids = dom_children_of(mut vm, p)
+            mut_slot = dom_move_slot_sibling(mut vm, kids, old_idx, node)
+        }
+        Option.None => {}
     }
     match dom_select_nearest(mut vm, node) {
         Option.Some(sel) => dom_select_materialize(mut vm, sel)?,
@@ -38,7 +99,12 @@ priv fn dom_op_move_before(mut vm: Vm, node: u64, parent: u64, child: Option<u64
             }
             dom_select_after_move(mut vm, node)?
             dom_transition_after(mut vm, node)?
+            dom_img_after_move(mut vm, node, old_parent, parent)?
             dom_refresh_and_schedule(mut vm)?
+            dom_slotchange_after_move(mut vm, old_parent, node, parent)?
+            dom_ce_after_move(mut vm, node)?
+            dom_selection_after_move(mut vm, node, mut_slot)?
+            dom_interaction_refresh(mut vm)?
         }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?

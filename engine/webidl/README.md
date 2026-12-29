@@ -49,7 +49,11 @@ interfaces); M4d slice 69 adds `DOMRect` and `Element.getBoundingClientRect()`
 `Animation`, `AnimationPlayState`, and `Element.animate()` (115 interfaces);
 M4d slice 79 adds `HTMLLinkElement.href`, `rel` and readonly `sheet` (115
 interfaces); M4d slice 81 adds `Element.getAnimations()` and
-`Animation.commitStyles()` (115 interfaces); upstream WPT `webidl/` +
+`Animation.commitStyles()` (115 interfaces); M4d slice 99 adds
+`ValidityState`, `ElementInternals`, `HTMLElement.attachInternals()` and
+`HTMLFormElement.reset()` (117 interfaces); M4d slice 101 adds
+`Element.customElementRegistry` and `ShadowRoot.customElementRegistry`
+(117 interfaces); upstream WPT `webidl/` +
 `idlharness` remain NOTRUN.
 
 Files: `model.blood` (model, limits), `parser.blood` (tokenizer, parser,
@@ -61,3 +65,7 @@ subset, limits, and `KNOWN_LIMITATIONS.md` for grammar/binding gaps.
 Tests: inline `test` blocks in `parser.blood` and `binding.blood`;
 prefix and adversarial corpora in `tests/fuzz/fuzz_tests.blood`.
 Benchmark: `bench_webidl_parse` (~7824 ns/iter, 2.2 MiB, `--samples 3`).
+
+M4d slice 129 (2026-12-29): `HTMLImageElement` gains `attribute DOMString src;` (still 117 interfaces); `Element.requestFullscreen`, `Document.exitFullscreen`/`fullscreenElement` and fullscreen event handler attributes from slice 128 remain in `dom_idl_extra.blood`; upstream `webidl/` + `idlharness` still NOTRUN.
+
+Slice 135: `dom_idl_extra.blood` adds `HTMLFormElement.requestSubmit`, `HTMLElement.click`, form-control `disabled`/`readOnly`/`placeholder`/`validity` attributes and the legacy numeric `DOMException` constants (INDEX_SIZE_ERR..DATA_CLONE_ERR); interface count unchanged (117).

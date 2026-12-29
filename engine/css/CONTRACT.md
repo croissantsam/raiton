@@ -40,3 +40,7 @@ Spec: CSS Syntax Module Level 3 (§3 preprocessing, §4 tokenization,
 - Required tests: spec-example token/parser cases in module test
   blocks; seeded property (total tokenization + fixed-point
   serialization); every-prefix fuzz. WPT browser harness NOTRUN.
+
+Slice 132: custom-property computed serialization lives in `serialize_custom.blood` (inserts `/**/` between merging components, unquoted `url(...)`); parser drops ambiguous custom-property preludes and uses compact unicode-range serialization; tokenizer maps JS lone-surrogate sentinels to U+FFFD.
+
+Slice 133: `Parser` tracks component nesting and caps it at `MAX_COMPONENT_DEPTH = 256`; deeper opening blocks/functions are consumed as plain tokens so adversarial unclosed brackets cannot overflow the native stack. Slice 133 baseline: css/css-syntax floor 492.

@@ -51,8 +51,12 @@ Missing, documented simplifications:
 - Serialization is a subset (§9): hash tokens serialize their value
   raw, url tokens serialize in quoted `url("...")` form (reparsing
   yields a function token, stable from the second round).
-- WPT `css/css-syntax/` tests are browser testharness files and are
-  NOTRUN; current evidence is spec-derived tests + property/fuzz.
+- WPT `css/css-syntax/` testharness files are now run with a baseline
+  (61 PASS tests / 419 FAIL, floor 61): failures are mostly CSSOM rule
+  and `CSSStyleRule.style` objects (TypeError), missing `CSS.supports`
+  (ReferenceError), `CSSStyleDeclaration.setProperty` value validation
+  and computed value serialization, plus charset fixtures needing
+  non-UTF-8 decoding; see `tools/wpt/README.md`.
 
 ## Selectors (`engine/selectors`)
 
@@ -110,15 +114,30 @@ Missing, documented simplifications:
 
 ## Paint (`engine/paint`)
 
-- Rasterization is an SVG serialization stub; there is no pixel
-  rasterizer, image decoding/painting, gradients, or opacity.
-- Border corners are square (horizontal edges span full width);
-  no clipping stacks or stacking contexts (normal flow only).
-- Damage tracking is geometry-only: style/color changes that do
-  not move boxes report no damage. Style-change invalidation is
-  compositor work (M6).
-- System colors map to fixed SVG names (canvastext→black,
-  linktext→blue, canvas→white).
+- M3 slice 131 adds a real RGBA raster backend (`rasterize`,
+  `raiton raster` P3 PPM output) with source-over blending, clip stacks,
+  opacity groups, nearest-neighbour image scaling, CSS color parsing
+  (named/hex/rgb/rgba) and deterministic block-glyph text fallback.
+  There is still no font shaping/kerning, gradients, blend modes, GPU/
+  compositor backend, or retained-mode damage re-rasterization.
+- Images: `<img src>` and CSS `background-image: url(...)` emit image
+  items stretched to the element box (object-fit ignored); only
+  `data:image/png;base64,` sources decode and draw. Decoder limits:
+  PNG 8-bit non-interlaced color types 0/2/4/6, no palette, no
+  interlace, no JPEG/WebP/AVIF/animations, 4096 px side / 16 MiB limit.
+- Clipping: overflow hidden/clip/scroll/auto clips children to the
+  padding box; no scrollbars/scroll offsets, no clip-path. Stacking
+  contexts cover root, positioned numeric z-index, fixed/sticky and
+  opacity < 1; nested stacking descendants are hoisted only from direct
+  child boxes of the context (descendants of non-stacking children stay
+  in local flow). Relative offsets and positioned z-index:auto ordering
+  remain layout-limited. Border corners are square.
+- SVG serialization emits clipPath groups, opacity groups and `<image>`;
+  damage tracking is geometry-only: style/color changes that do not
+  move boxes report no damage. Style-change invalidation is compositor
+  work (M6).
+- System colors map to fixed values (canvastext→black, linktext→blue,
+  canvas→white); unknown CSS colors fall back to black in raster.
 
 ## WebIDL (`engine/webidl`)
 
@@ -646,7 +665,7 @@ Missing, documented simplifications:
   insertion setting `HTMLMediaElement.networkState` to `NETWORK_NO_SOURCE`.
   Interfaces 110; upstream `dom/nodes` baseline 2978 PASS, 52 FAIL, 715
   TIMEOUT, floor 2978; total tests 363. Limits: CSS rule list has only
-  `length` (no rule objects or CSSOM mutation), external CSS loading is
+  CSSOM rule/style objects, `insertRule`/`deleteRule` and `CSS.supports` exist; external CSS loading is
   data: only, default-style preferred title state is a single global value,
   media support is minimal, and script execution remains shared-realm and
   bridge-insertion-only.
@@ -1248,6 +1267,352 @@ Missing, documented simplifications:
   decoding for non-UTF-8 encodings is not implemented; charset sniffing is
   limited to the local `encoding.py?label=` source case, not HTTP headers,
   `<meta charset>` or BOM detection.
+  M4d slice 93 fixes parser and VM gaps exposed by `dom/nodes`: the HTML
+  builder keeps whitespace after head elements in `head` instead of `body`,
+  so `body.firstChild` matches browsers (`Node-properties.html` now passes
+  726/726); object ToString calls the object's `toString` method for
+  `String(obj)` and `+` string concatenation (fixes `String(location)`);
+  `String.fromCodePoint` is added with UTF-16 `charCodeAt`/`codePointAt`
+  indexing (lone surrogate sentinels map back to surrogate units);
+  fragment parsing with a `template` context keeps its children in the
+  result, fixing `template.innerHTML`; the compiler hoists function
+  declarations to their enclosing block (with the sloppy Annex B outer
+  binding) so closures in loops capture per-iteration bindings; and
+  processing-instruction attribute values reject lone surrogates while
+  HTML tokenizer PI data replaces U+0000 with U+FFFD
+  (`ProcessingInstruction-attributes.html` now passes 754/754). HTML
+  tokenizer PI scanning moved to `engine/html/tokenizer_pi.blood` and compiler
+  hoisting helpers moved to `engine/javascript/bytecode_hoist.blood`.
+  `crashtests/adopt-shadow-host-with-live-collection.html` now runs without
+  error (NOTRUN: no tests registered). `dom/nodes` baseline at
+  `--timeout 60` is 13001 PASS, 9 FAIL, 10 TIMEOUT (floor 13001); file
+  status PASS 344, FAIL 3, ERROR 25, TIMEOUT 5, NOTRUN 74; total tests 484.
+  M4d slice 94 adds unicode regexp mode: flag `u`, `\u{...}` code-point
+  escapes, code-point class ranges up to U+10FFFF matched on UTF-8 scalars,
+  and catchable JS errors for unsupported regexp features. `RegExp`
+  compiler/matcher moved to `engine/javascript/regexp_match.blood` and VM
+  exception dispatch to `engine/javascript/vm_error_handling.blood`.
+  `name-validation.html` passes 5/5; `dom/nodes` baseline at
+  `--timeout 60` is 13006 PASS, 9 FAIL, 10 TIMEOUT (floor 13006); file
+  status PASS 345, FAIL 3, ERROR 24, TIMEOUT 5, NOTRUN 74; total tests 485.
+  Limits: regexp backreferences, lookaround, named groups, property
+  escapes and flags `s/y/d/v` remain unsupported (now catchable JS errors
+  instead of uncatchable failures); unicode case folding is ASCII-only;
+  M4d slice 95 makes String `slice`, `substring`, `substr`, `indexOf`,
+  `lastIndexOf`, `includes`, `startsWith`, `endsWith`, `charAt`, `at`, and
+  `split("")` use UTF-16 code-unit indices; string and regexp `replace`/
+  `replaceAll` accept callable replacements (matched text, captures,
+  UTF-16 offset, whole string); `Array.prototype.filter` works on
+  array-like objects (`arguments`, DOM collections); and the WPT harness
+  adds `generate_tests`. `dom/nodes/case.html` passes 285/285;
+  `dom/nodes` baseline at `--timeout 60` is 13345 PASS, 9 FAIL, 10 TIMEOUT
+  (floor 13345); file status PASS 354, FAIL 3, ERROR 14, TIMEOUT 6,
+  NOTRUN 74; total tests 497.
+  Limits: `padStart`/`padEnd` still measure UTF-8 bytes and string
+  iterators treat astral/non-BMP scalars as one code point (expected),
+  while raw byte-oriented regexp match offsets (`String.match` indices,
+  `lastIndex`) stay UTF-8 bytes; JS `arguments` is the slice 66 snapshot
+  object (no `callee`, no mapped parameters); custom elements and
+  Navigation API interception remain missing, so several `moveBefore`
+  files stay ERROR/TIMEOUT. M4d slice 96 adds parser-level class lowering
+  (`parser_class.blood`): class declarations/expressions, `extends`
+  with `Object.setPrototypeOf`, `constructor`/`super()`/`super.method()`
+  calls, prototype and static methods via `Object.defineProperty`,
+  static/instance fields, and `instanceof` use existing function/object
+  semantics. Limits: no class getters/setters or private members; class
+  declarations lower to `let` bindings (no TDZ/hoisting); `super.prop`
+  reads other than method calls return a bound function and `super`
+  property assignment is unsupported; constructors are callable without
+  `new`; extending native DOM interfaces is still incomplete because
+  native constructors do not support `super.call(this)` and
+  `customElements` is missing, so custom-element WPT files now reach
+  runtime ReferenceError/TypeError instead of syntax errors. M4d slice 97
+  adds a minimal global `customElements` registry (`define`/`get`/
+  `getName` in `dom_bridge_custom.blood`), synchronous construction/upgrade
+  of autonomous and customized built-in elements (HTMLElement and a subset
+  of HTML* base constructors), connected/disconnected/connectedMove
+  reactions on insertion, removal and `moveBefore`, and `performance.now()`
+  as a monotonic counter. Limits: no form-associated custom elements or
+  `ElementInternals`/`attachInternals`; no scoped registries or
+  `new CustomElementRegistry()`; no `whenDefined` or `adoptedCallback`;
+  no `slotchange` events; registries are top-level only (not per iframe
+  realm); and only the listed HTML* constructors can be extended in
+  `super()`. M4d slice 98 adds object-literal
+  getters/setters (`get name() {}`, `set name(v) {}`) and accessor
+  property lookup through prototype chains. Objects containing accessors
+  are lowered in `parser_literals.blood` to an arrow IIFE using
+  `Object.defineProperty` with enumerable/configurable accessor
+  descriptors; property lookup and `Array.prototype.indexOf` honor
+  tampered prototype/own `length` getters on NodeList. `dom/nodes` baseline
+  at `--timeout 60` is 13333 PASS, 21 FAIL, 10 TIMEOUT (floor 13333); file
+  status PASS 351, FAIL 6, ERROR 14, TIMEOUT 6, NOTRUN 74; total tests 490.
+  Limits: object-literal accessor lowering uses `Object.assign` for spread
+  (so a spread into an accessor-bearing object may invoke setters rather
+  than CreateDataProperty); class/static getters/setters remain
+  unsupported; `NodeList-static-length-getter-tampered-1/2/3.html` still
+  time out at 60s because their 1e5-iteration helpers exceed the timeout. M4d slice 99 adds form-associated
+  custom elements: `static formAssociated`, `HTMLElement.attachInternals()`
+  returning an `ElementInternals` with dynamic `form`, `willValidate`,
+  `validity`, `validationMessage`, `setFormValue`, `setValidity`,
+  `checkValidity` and `reportValidity`; `Document.form_owner_custom`
+  resolves form content attributes and ancestor forms inside document and
+  shadow trees; `HTMLFormElement.reset()` calls `formResetCallback`;
+  form owner and disabled-state changes call `formAssociatedCallback` and
+  `formDisabledCallback` on insertion, removal, `moveBefore`, `form`
+  attribute changes and disabled fieldset attribute changes. `dom/nodes`
+  baseline at `--timeout 60` is 13345 PASS, 9 FAIL, 10 TIMEOUT (floor
+  13345); file status PASS 354, FAIL 3, ERROR 14, TIMEOUT 6, NOTRUN 74;
+  total tests 497. Limits: `HTMLFormElement.elements` does not include
+  form-associated custom elements; no form submission/serialization or
+  `FormData` custom value contribution; `formStateRestoreCallback` is not
+  fired (no session restore); `setValidity` does not fire `invalid`
+  events and has no anchor support; validity is not integrated with
+  `form.checkValidity()`; form owner callbacks are not fired when a form
+  `id` changes; only the listed `ElementInternals` members exist.
+  M4d slice 100 adds asynchronous `slotchange` events: `dom_bridge_slotchange.blood`
+  detects assignment changes from tree insertion/removal/replace/moveBefore/innerHTML,
+  `slot` attribute changes and `HTMLSlotElement.name` changes, compares per-slot
+  assigned-node snapshots, and queues trusted bubbling events as coalesced 0ms
+  virtual-clock timer tasks; direct slot child-list mutations always signal the slot.
+  `moveBefore/slotchange-events.html` passes 4/4. Limits: events are timer tasks
+  rather than spec microtask signals; child-list mutations under a slot always fire
+  one event even when `assignedNodes()` is unchanged; slot notification scans shadow
+  root slot candidates conservatively.
+  M4d slice 101 adds scoped custom element registries: `new CustomElementRegistry()`,
+  per-registry definition maps for `define`/`get`/`getName`, `createElement`/
+  `createElementNS` and `attachShadow` `customElementRegistry` options,
+  `Element.customElementRegistry`, `ShadowRoot.customElementRegistry`, registry-
+  scoped upgrade of matching elements, and `:defined` state for custom element
+  names. `moveBefore/moveBefore-custom-element-registry.html` passes 4/4.
+  Limits: one defining registry is recorded per constructor; parser-created
+  elements inherit the nearest shadow root registry at wrap time; no
+  `whenDefined` or declarative shadow root registry option.
+  M4d slice 102 fixes destructured parameter defaults (`{a = 1} = {}`,
+  `[x] = []` in function declarations, expressions, methods and arrows)
+  and adds `async` method shorthand in object literals and classes
+  (lowered to `AsyncFunction`/`AsyncFunctionPattern` chunks). Inline tests
+  `parser_s102_tests.blood`. The upstream `/resources/testdriver.js` now
+  parses, so the 9 `JavaScript syntax error` files in `dom/nodes` run
+  instead of ERROR: 7 become FAIL/TIMEOUT because `test_driver` actions,
+  `get_computed_role`, hover/selection and radio-button-group behavior are
+  not implemented; `moveBefore-radio-groups.html` gains 1 pass. Remaining
+  limits: class/static getters and setters are still unsupported; no
+  `test_driver.Actions`/WebDriver actions or `get_computed_role`.
+  M4d slice 103 adds class/static getters and setters,
+  `CustomElementRegistry.whenDefined` (constructor resolution, multiple
+  waiters, rejected `SyntaxError` for invalid names), form-associated
+  custom elements in `HTMLFormElement.elements`, `checkValidity()` using
+  `ElementInternals` validity, and `invalid` events from form validation
+  and `ElementInternals.checkValidity`/`reportValidity`. Inline tests
+  `dom_bridge_s103_tests.blood`; total tests 502. Limits: no class private
+  members or `super` accessor dispatch; `FormData` still does not include
+  form-associated custom element values; `form.reportValidity()` is still
+  not exposed and no validation anchor support.
+  M4d slice 104 adds VM/collection hot-path fixes: GC root resync window is
+  256 instructions for top-level and nested execution; integer key conversion
+  avoids the float formatter; environment reads/writes use own-data fast
+  paths; legacy collections keep fast indexed/length slots keyed by a
+  `length` mutation version. `Element-classlist.html` passes 1420/1420 in
+  about 31-38s (was ~58s). Limits: property maps and interpreter dispatch
+  remain the main CPU cost; full `dom/nodes` baseline was not rerun, floor
+  remains 13345.
+  M4d slice 105 adds form-associated custom element values to
+  `new FormData(form)`, exposes `HTMLFormElement.reportValidity()`, and
+  fires `invalid` at invalid required controls during form validation.
+  Inline tests `dom_bridge_s105_tests.blood`; total tests 504. Limits: custom
+  values are strings only (no `File` or entry-list form values) and
+  `reportValidity` does not focus or scroll the invalid control.
+  M4d slice 106 adds `super.prop` getter/setter dispatch through the parent
+  prototype chain and receiver-correct `super.method(args)` calls. Inline
+  tests `parser_s106_tests.blood`; total tests 506. Limits: compound
+  assignment and update expressions on `super.prop`, optional calls, static
+  `super` constructor lookups remain unsupported; class private members are
+  implemented in slice 107.
+  M4d slice 107 adds private class fields, methods, getters/setters, static
+  members, `this.#x`/`obj.#x` access and `#x in obj`, lowered to per-class
+  mangled non-enumerable properties. Inline tests `parser_s107_tests.blood`.
+  M4d slice 109 splits `parser.blood` and `lexer.blood` into topic files
+  below 1000 lines; tests unchanged. M4d slice 108 adds private brand checks:
+  wrong receivers throw `TypeError` via `vm_private_brand_check` in
+  `vm_property.blood`, and undeclared private names fail with `SyntaxError` at
+  parse time; inline tests `parser_s108_tests.blood`. M4d slice 110 makes
+  `#x in obj` throw `TypeError` for a non-instance and lets nested classes
+  use an outer class private name; inline tests `parser_s110_tests.blood`;
+  total tests 512. M4d slice 111 adds `super.x` compound assignment and
+  prefix/postfix updates, plus static `super.foo` lookup on the constructor;
+  inline tests `parser_s111_tests.blood`. M4d slice 112 makes logical `super`
+  assignments short-circuit and lets nested classes use outer private names
+  declared later in the class; inline tests `parser_s112_tests.blood`; total
+  tests 516. Limits: mangled field/brand/backing keys remain visible through
+  name-enumeration APIs and can be forged; privacy is not a security
+  boundary.
+- **Parser-time MutationObserver WPT is blocked by the test harness.**
+  `dom/nodes/MutationObserver-document.html` fails 3 tests. The harness
+  concatenates page scripts and runs them after the whole document parses,
+  so an observer created in one script cannot see later parser insertions.
+  Supporting it needs incremental parser script execution (an architecture
+  change, ADR required).
+- **WPT `dom/traversal` is added to CI as a second upstream testharness
+  suite.** Baseline: 1610 PASS, 0 FAIL, 0 TIMEOUT (18 files; all pass).
+  M4d slice 114 fixed TreeWalker children/siblings/next/previous semantics;
+  M4d slice 115 fixed TreeWalker/NodeIterator recursive-filter
+  `InvalidStateError`, active-flag reset, NodeIterator candidate-reference
+  traversal and pointer adjustment, `pointerBeforeReferenceNode`,
+  `Symbol.toStringTag`/DOM interface tags, `globalThis`, and builder
+  placement. M4d slice 116 fixed detached-realm filter callbacks and
+  classic inline/iframe script globals. M4d slice 117 lets the local WPT
+  runner accept static `<iframe>` markup and dispatches window `load`;
+  initial parsed iframes connect before page scripts and named child
+  windows are exposed on the parent window; a minimal `Proxy.revocable`
+  subset provides revoked proxy `TypeError` behavior. M4d slice 118 adds
+  a minimal global `console` object (`engine/javascript/dom_bridge_console.blood`)
+  with no-op methods (log/info/warn/error/debug/..., inherited by child
+  windows). This unblocks `common/gc.js` (`console.warn`), so
+  `attr-identity-preserved-across-gc.html` and
+  `node-realm-preserved-across-gc.html` pass; `dom/nodes` baseline at
+  `--timeout 60` is 14185 PASS, 42 FAIL, 10 TIMEOUT (floor 14185); file
+  status PASS 370, FAIL 15, ERROR 6, TIMEOUT 8, NOTRUN 52; total tests
+  518. Limits: console output is discarded (no logging backend, no
+  formatting or counters). M4d slice 119 adds HTML radio button groups:
+  `engine/dom/radio.blood` stores radio checkedness in the Document arena
+  and computes group membership on demand (same tree root, same name,
+  same form owner); checking a radio unchecks the other group members;
+  `HTMLInputElement.checked` and `HTMLInputElement.validity` (with
+  `valueMissing` for required radio groups) are bound, and `:checked`,
+  `:indeterminate`, `:valid`, `:invalid` use the group state. This fixes
+  `moveBefore/moveBefore-radio-groups.html` (9/9 pass); `dom/nodes`
+  baseline at `--timeout 60` is 14193 PASS, 34 FAIL, 10 TIMEOUT (floor
+  14193); total tests 521. Limits: `HTMLFormElement.checkValidity()` still
+  checks required inputs by value attribute rather than radio groups; the
+  `checked` content attribute does not sync defaultChecked/checkedness
+  changes; checkbox `indeterminate` property and radio group change/input
+  events are not implemented.
+  M4d slice 120 adds `Element.setHTMLUnsafe` and
+  `ShadowRoot.setHTMLUnsafe` with declarative shadow roots in fragment
+  parsing: `engine/dom/builder.blood` adds
+  `parse_fragment_in_context_unsafe` and an allow-declarative-shadow-roots
+  flag; `dom_build_fragment_in` copies shadow roots and shadow-tree
+  children so parsed templates attach to their fragment hosts. `innerHTML`
+  still ignores declarative shadow root templates (per HTML spec).
+  Limits: a declarative shadow template that is a direct child of the
+  `setHTMLUnsafe` context element is not attached to the real target
+  element; `moveBefore-shadow-root.html` still fails 4 of 5 tests because
+  layout/style invalidation for hidden hosts, slot fallback state,
+  assigned-node layout and animation preservation across shadow-tree
+  moves are incomplete.
+  M4d slice 121 adds per-realm custom element registries: each
+  browsing-context document/window (top-level and iframe) gets its own
+  `customElements` object; node-document realm registry lookup drives
+  `Document.createElement` defaults, parsing and upgrade; innerHTML and
+  outerHTML run custom element upgrade on inserted subtrees;
+  `node-realm-mixed-across-adoption.html` passes 4/4. Limits: detached
+  documents without a browsing context fall back to the top-level realm
+  registry; per-window `CustomElementRegistry` constructor identity is
+  still shared; WPT `dom/nodes` baseline at `--timeout 60` is 14199 PASS,
+  33 FAIL, 10 TIMEOUT (floor 14199); total tests 525. The three
+  `NodeList-static-length-getter-tampered-1/2/3.html` tests in `dom/nodes`
+  still exceed 60s at load average ~13 (heavy 1e5 loops), so they stay
+  TIMEOUT.
+  M4d slice 122 adds Selection API plus local testdriver
+  `Actions`/`action_sequence` pointer support: `testdriver-vendor.js`
+  shim maps `Actions.send()` to `window.__raiton_action_sequence`;
+  pointer move/down/up with element and viewport origins dispatch
+  pointer events, drive hover/active chains (`:hover`/`:active`),
+  pointer capture, and text-drag selection; `LayoutTree.hit_test`,
+  `Element.clientWidth`/`clientHeight`, single-token `background`
+  shorthand expansion, and moveBefore selection reset plus hover/active
+  refresh are implemented. `active-style-update.html`,
+  `hover-style-update.html`, `pointer-events.html` and
+  `selection-preserve.html` now pass. Limits: action sequence supports
+  only a single pointer source with move/down/up/pause (no keyboard
+  `send_keys`, wheel, touch, pen or multi-pointer); hover/active update
+  only on action sequence and moveBefore refresh, not OS pointer motion;
+  pointer capture releases on insertBefore/pre-insert only (not explicit
+  removal); selection drag and range updates use a simplified element
+  text model, and Selection lacks `extend`, `modify`, `containsNode`,
+  `deleteFromDocument`, `getComposedRanges` and shadow selection. WPT
+  `dom/nodes` baseline at `--timeout 60` is 14209 PASS, 23 FAIL,
+  10 TIMEOUT (floor 14209); total tests 529. `moveBefore-shadow-root.html`
+  remains 1 of 5 passing, and the 3 NodeList tampered files stay TIMEOUT.
+  M4d slice 123 adds WebDriver `get_computed_role`, keyboard/wheel
+  `action_sequence` sources, `test_driver.send_keys`, local `fetch` and
+  meta-referrer post-insertion handling: `dom_bridge_role.blood` computes
+  explicit `role` or an HTML-AAM subset (including `header`/`footer`
+  becoming `sectionheader`/`sectionfooter` inside sectioning content or an
+  ancestor with article/complementary/main/navigation/region role);
+  `dom_bridge_input_actions.blood` handles focused-element keyDown/keyUp
+  and input events, date ArrowUp/ArrowDown stepping, editable
+  input/textarea value edits, and wheel scroll events with hidden scroll
+  offsets; `dom_bridge_fetch.blood` resolves local VM resources and the
+  WPT echo-referrer endpoint with captured referrer, applying `<meta
+  name=referrer content=no-referrer>` in post-connection steps;
+  `HTMLMetaElement.name` and `HTMLTextAreaElement.value` are reflected.
+  `role-updates-after-move.html`, `change-event.window.js` and
+  `Node-append-meta-referrer-and-script-from-fragment.html` now pass. WPT
+  `dom/nodes` baseline at `--timeout 60` is 14214 PASS, 18 FAIL,
+  10 TIMEOUT (floor 14214); total tests 534. Limits: computed role covers
+  common HTML elements and header/footer scoping, not the full
+  HTML-AAM/ARIA table or accessibility tree; keyboard input lacks
+  shortcuts, IME composition, caret/selection editing and textarea change
+  events; wheel actions dispatch `wheel` events and track hidden scroll
+  offsets without real scrolling/layout movement; `send_keys` supports
+  input/textarea and date ArrowUp/ArrowDown only; `fetch` has no network,
+  headers, streaming or Response members besides `text`;
+  referrer policy handling covers only `no-referrer`; fetch document URL
+  is the top-level document, not iframe-specific.
+  M4d slice 124 adds image maps, area focusability and
+  `Document`/`ShadowRoot.elementFromPoint`: `dom_bridge_image_map.blood`
+  resolves `img[usemap]` to the first `map[name]` in the same tree,
+  hit-tests `area` elements with `rect`, `circle`, `poly`/`polygon` and
+  `default` shapes relative to the image rect, retargets shadow-tree hits
+  to their host for document scopes, and restricts `area.focus()` to
+  areas whose map is used by an image in the same tree;
+  `engine/layout/layout_dimensions.blood` splits length resolution from
+  `layout.blood` and applies `img` `width`/`height` attributes as
+  presentational hints when CSS width/height is `auto`.
+  `moveBefore-image-map.html` now passes 3/3. WPT `dom/nodes` baseline at
+  `--timeout 60` is 14217 PASS, 15 FAIL, 10 TIMEOUT (floor 14217); total
+  tests 538. Limits: only `elementFromPoint` is implemented (no
+  `elementsFromPoint`); image maps cover `img` with a leading-`#` `usemap`
+  in the same tree, areas require `href` and support only
+  `rect`/`circle`/`poly`/`default` shapes; image dimension attributes are
+  integer pixels for `img` only; area focusability checks `href` and a
+  same-tree map/image association, not tabindex or full focus order.
+  M4d slice 125 adds iframe navigation abort/disconnect semantics for
+  `moveBefore`: `engine/javascript/dom_bridge_navigation.blood` adds a
+  per-window `navigation` EventTarget subset (`navigate()` with pending
+  `finished`/`committed` Promises, `intercept({handler})`, `navigateerror`),
+  `dom_navigation_abort_frame(s)` rejects pending promises and dispatches
+  `navigateerror` on removal/moved-subtree disconnect, `Document.check_move_before`
+  takes `require_same_root`, and `dom_op_move_before` validates, aborts active
+  navigation, revalidates, then performs a state-preserving move or falls back
+  to pre-insert. `dom_op_remove_child` sets a transient disconnecting flag
+  while abort callbacks run; ordinary detached-parent moves still throw.
+  `moveBefore-into-disconnecting-subtree-iframe.tentative.html` passes 5/5.
+  Limits: Navigation API subset has no real URL navigation/history/commit
+  timing or intercept rejection/error semantics.
+  M4d slice 126 fixes slot assignment and layout filtering:
+  `Document.shadow_slot_assignment`/`set_shadow_slot_assignment` store manual
+  slotting (declarative `shadowrootslotassignment=manual`, copied by fragment
+  parsing, exposed as `ShadowRoot.slotAssignment`), manual roots assign no
+  slots/nodes, only the first same-name slot receives assigned nodes, and
+  layout renders assigned slot nodes or fallback and only assigned light
+  children of hosts with slots. The first test of `moveBefore-shadow-root.html`
+  now passes (2/5). M4d slice 127 completes the shadow-root move state tests:
+  computed styles apply animations to `opacity` as well as `left`/`transform`,
+  `Element.getAnimations()` caches animation/transition objects on the element
+  wrapper so identity survives repeated calls and moves, opacity transitions
+  are tracked, layout uses slot fallback content when no light children are
+  assigned, `offsetWidth`/`offsetHeight` are exposed, window event handler
+  properties (`window.onload` etc.) run on window events, and iframe load
+  deferral only re-dispatches when no listener existed before load. The
+  five tests of `moveBefore-shadow-root.html` now pass 5/5. `dom/nodes`
+  baseline is 14243 PASS / 3 FAIL / 3 TIMEOUT files (floor 14243; 0 ERROR files),
+  total tests 551. Limits: CSS animation computed values still cover a small
+  property subset, transitions cover left/transform/opacity only, and window
+  event handler properties have approximate listener ordering.
+
+
 - **WPT `webidl/` + `idlharness` suites are NOTRUN.** Local parser and
   binding tests use representative DOM-like fragments, not the full WPT
   IDL corpus. The local WPT runner subset executes a local IDL fixture
@@ -1382,8 +1747,11 @@ Missing, documented simplifications:
     microtasks/timers, `WeakMap`/`WeakSet` with ephemeron weak-key GC,
     `Promise.any`/`allSettled`/`AggregateError`, Math helpers, and Date
     setters below). Missing: standard-library objects
-    `BigInt`, `Proxy`, `Reflect`, typed arrays,
-    and generators; `Symbol` is not a first-class primitive type (only
+    `BigInt`, `Reflect`, typed arrays,
+    and generators; `Proxy` has only a minimal `Proxy.revocable` subset
+    (revoked calls and property reads throw TypeError; active proxies
+    forward calls/reads without handler traps; no Proxy constructor or
+    traps); `Symbol` is not a first-class primitive type (only
     `Symbol.iterator` as the marker string `"@@iterator"`); Map/Set/
     string iterators snapshot their contents on creation while Array
     iterators stay live; Map/Set lack group
@@ -1448,14 +1816,15 @@ Missing, documented simplifications:
     pay allocation cost (measured in `bench_eval_js`). Unqualified
     assignment to an undeclared name creates a global property
     (sloppy-mode behavior).
-  - `this` is simplified: plain calls pass `undefined` as `this` (sloppy
-    mode would use the global object); strict mode is partial: a leading
+  - `this` is simplified: plain calls in non-strict functions coerce
+    `undefined`/`null` to the global object (slice 115), but primitive
+    `this` values are not boxed; strict mode is partial: a leading
     `"use strict"` directive in a script/function/arrow block enables
     strict TypeError on failed property assignment and member delete
     (`SetPropertyStrict`/`DeletePropertyStrict`), but other strict rules
-    (early errors, undeclared-name assignment, `this` coercion, assign to
-    frozen objects in strict mode, delete of unqualified names) are not
-    implemented. `arguments`, `new.target`, `super`, and function
+    (early errors, undeclared-name assignment, primitive `this` boxing,
+    assign to frozen objects in strict mode, delete of unqualified names)
+    are not implemented. `arguments`, `new.target`, `super`, and function
     `name`/`length` properties are not provided. Arrow functions capture
     the creating `this`.
   - Operators/coercions are a core subset: `+` concatenates when either
@@ -1648,8 +2017,9 @@ Missing, documented simplifications:
   end tag (diverges from spec for `<b><p></b></p>`-style cases).
 - The tree builder (now `builder.blood`) inserts implied `html`/`head`/
   `body` elements: fragments get html > head + body, top-level head-only
-  elements (base, link, meta, title, style, script, ...) go to head, and
-  other top-level nodes go to body; explicit `<html>` without head/body
+  elements (base, link, meta, title, style, script, ...) go to head only
+  before body content starts; later ones go to body, and other top-level
+  nodes go to body; explicit `<html>` without head/body
   gets the missing element(s). `innerHTML` uses `parse_fragment` (no
   implied wrappers). Elements carry an interned namespace id
   (`HTML_NAMESPACE` by default; `createElementNS` stores the given
@@ -1685,10 +2055,15 @@ Missing, documented simplifications:
   intersectsNode, stringifier `text` (UTF-16 code unit offsets),
   deleteContents, extractContents, cloneContents, insertNode,
   surroundContents. Gaps:
-  - live-range adjustment on DOM tree mutations/insertions is NOT
-    done: ranges are not registered with the Document, so tree edits
-    can leave a Range's boundary points out of date (insertNode still
-    updates a collapsed range's end as §5.6 requires).
+  - slice 132 adds live-range adjustment for bridge-created Range
+    wrappers: `dom_bridge_ranges_live.blood` applies DOM pre-remove,
+    insertion (including DocumentFragment counts), replace/replace-all,
+    CharacterData replace-data and splitText boundary steps on JS
+    tree/CharacterData mutations (Node/ParentNode/Document methods,
+    textContent/data setters, CharacterData operations, splitText,
+    moveBefore, normalize). Direct engine `raiton.dom.Range` value
+    objects used outside the bridge are still not registered with the
+    Document; `insertNode` keeps its local collapsed-range update.
   - extractContents/cloneContents return a DocumentFragment node in
     the same Document arena; cloning a Document node is rejected.
   - `Document.insert_before` is a pre-insert subset (container
@@ -1729,8 +2104,9 @@ Missing, documented simplifications:
   tests) and reftests via strict SVG-equality (see `tools/wpt/`).
   Not implemented: testharness.js/idlharness.js execution (needs
   the M4 JS runtime), HTTPS serving, trickle pipes, print-reftests,
-  and pixel comparison (no rasterizer yet). The SVG oracle is
-  stricter than visual equality — text fragmentation/whitespace
+  and pixel comparison (the `raiton raster` backend exists since
+  slice 131, but reftest comparison still uses the SVG oracle). The SVG
+  oracle is stricter than visual equality — text fragmentation/whitespace
   differences count as FAIL even when pixels would match.
 - JavaScript has lexer/parser/AST/value model, runtime/GC slice 1, and
   M4b slices 2–8 (bytecode, compiler, stack VM/evaluation, exceptions,
@@ -1747,3 +2123,128 @@ Missing, documented simplifications:
   network, canvas, WebGL and browser-API modules do
   not exist yet. Marketing-level claims about unimplemented areas are
   prohibited by §2.2.
+
+## Current WPT closeout (2026-12-29, slice 130)
+
+`dom/nodes` baseline at `--timeout 60`: **14249 PASS / 0 FAIL / 0 TIMEOUT
+files, 53 NOTRUN files, 0 ERROR files**, floor 14249
+(`tools/wpt/testharness-nodes-baseline.json`). Every runnable test passes:
+`MutationObserver-document.html` passes 4/4 through local-runner parser replay
+and parser-time MutationObserver checkpoints; the three
+`NodeList-static-length-getter-tampered-1/2/3.html` stress files pass under
+WPT `<meta name=timeout content=long>` metadata (10x timeout) plus fast
+collection indexed reads; `remove-and-adopt-thcrash.html` passes after
+parser-created scripts with external or non-empty inline source are marked already
+started so moving/adopting them does not re-execute them; empty scripts still
+run when text is appended.
+
+`dom/collections` baseline at `--timeout 60`: **60 PASS / 0 FAIL / 0 TIMEOUT /
+1 NOTRUN, 0 ERROR**, floor 60
+(`tools/wpt/testharness-upstream-baseline.json`).
+`HTMLCollection-detached-root-gc.html` passes 5/5 via the harness
+`TestUtils.gc` bridge (`__raiton_gc`) and the resumed-async-continuation
+promise GC root fix; `childnodes-messagechannel-crash.html` is NOTRUN (no
+tests registered). `dom/traversal` stays 1610 PASS / 0 FAIL / 0 TIMEOUT,
+18/18 files, floor 1610.
+
+Remaining limits for these suites:
+
+- Parser-time mutation support for `MutationObserver-document.html` is a
+  local-runner replay (detach/re-attach parsed body nodes and script text with
+  hidden microtask checkpoints between script stages), not incremental
+  tokenizer/tree-builder script execution inside the engine. Parser-created
+  script elements with external or non-empty inline source are marked already started
+  by the runner before execution; empty scripts still execute when text is appended.
+- `NodeList-static-length-getter-tampered-1/2/3.html` still take about 60s
+  each because the stress loops are linear; the runner honors WPT
+  `timeout=long` (10x `--timeout`). Fast collection indexed reads and the
+  earlier index fast path only reduce a small part of the cost.
+- The 53 `dom/nodes` NOTRUN files register no testharness tests (crash
+  regression pages, fixture/support HTML, and reftest-like pages with no
+  assertions). They are not skipped passing tests; the runner reports NOTRUN
+  for pages with zero registered tests:
+
+- `dom/nodes/DOMImplementation-createDocument-with-null-browsing-context-crash.html`
+- `dom/nodes/DOMImplementation-createHTMLDocument-with-null-browsing-context-crash.html`
+- `dom/nodes/Document-createElement-namespace-tests/bare_mathml.html`
+- `dom/nodes/Document-createElement-namespace-tests/bare_svg.html`
+- `dom/nodes/Document-createElement-namespace-tests/bare_xhtml.html`
+- `dom/nodes/Document-createElement-namespace-tests/empty.html`
+- `dom/nodes/Document-createElement-namespace-tests/mathml.html`
+- `dom/nodes/Document-createElement-namespace-tests/minimal_html.html`
+- `dom/nodes/Document-createElement-namespace-tests/svg.html`
+- `dom/nodes/Document-createElement-namespace-tests/xhtml.html`
+- `dom/nodes/Document-createElement-namespace-tests/xhtml_ns_changed.html`
+- `dom/nodes/Document-createElement-namespace-tests/xhtml_ns_removed.html`
+- `dom/nodes/MutationObserver-nested-crash.html`
+- `dom/nodes/Node-cloneNode-on-inactive-document-crash.html`
+- `dom/nodes/Node-parentNode-iframe.html`
+- `dom/nodes/ParentNode-querySelector-All-content.html`
+- `dom/nodes/crashtests/adopt-shadow-host-with-live-collection.html`
+- `dom/nodes/crashtests/attribute-index-when-no-attributes.html`
+- `dom/nodes/crashtests/childNodes-last_visited-unwrap-crash.html`
+- `dom/nodes/crashtests/document-replaceChild-input-documentElement.html`
+- `dom/nodes/crashtests/documentElement-remove-descendant-query.html`
+- `dom/nodes/crashtests/insertBefore-blur-adoptNode-crash.html`
+- `dom/nodes/crashtests/multiple-append-mutated-in-unload-document.https.html`
+- `dom/nodes/crashtests/multiple-append-mutated-in-unload.https.html`
+- `dom/nodes/crashtests/replaceChild-host-including-ancestor-crash.html`
+- `dom/nodes/crashtests/replaceWith-blur-cross-document-crash.html`
+- `dom/nodes/getElementsByClassNameFrame.htm`
+- `dom/nodes/insertBefore-iframe-crash.html`
+- `dom/nodes/moveBefore/chrome-338071841-crash.html`
+- `dom/nodes/moveBefore/chrome-433696404-crash.html`
+- `dom/nodes/moveBefore/chrome-573058979-crash.html`
+- `dom/nodes/moveBefore/focus-preserve-render.html`
+- `dom/nodes/moveBefore/input-moveBefore-crash.html`
+- `dom/nodes/moveBefore/moveBefore-as-flex-item.html`
+- `dom/nodes/moveBefore/moveBefore-iframe-crash.html`
+- `dom/nodes/moveBefore/moveBefore-image-map-crash.html`
+- `dom/nodes/moveBefore/moveBefore-img-usemap-crash.html`
+- `dom/nodes/moveBefore/moveBefore-input-list-target-inserted-crash.html`
+- `dom/nodes/moveBefore/moveBefore-input-list-target-removed-crash.html`
+- `dom/nodes/moveBefore/moveBefore-legend-input-crash.html`
+- `dom/nodes/moveBefore/moveBefore-optgroup-crash.html`
+- `dom/nodes/moveBefore/moveBefore-out-of-flow-sibling-crash.html`
+- `dom/nodes/moveBefore/moveBefore-range-iframe-crash.html`
+- `dom/nodes/moveBefore/moveBefore-select-hr-crash.html`
+- `dom/nodes/moveBefore/moveBefore-shadow-pseudo-element-adopt-crash.html`
+- `dom/nodes/moveBefore/moveBefore-slot.html`
+- `dom/nodes/moveBefore/moveBefore-slotted-element-crash.html`
+- `dom/nodes/moveBefore/moveBefore-slotted-text-crash.html`
+- `dom/nodes/moveBefore/moveBefore-subframe-count-crash.html`
+- `dom/nodes/node-appendchild-crash.html`
+- `dom/nodes/query-target-in-load-event.part.html`
+- `dom/nodes/remove-from-shadow-host-and-adopt-into-iframe.html`
+- `dom/nodes/replaceWith-document-element-crash.html`
+
+Wider project gaps (not in this slice): M4b remainder (Symbol/Proxy/Reflect,
+typed arrays, generators, locale/Date/regexp, Test262 runner); M4d WPT suites
+beyond `dom/collections`, `dom/nodes`, `dom/traversal`, `css/css-syntax`
+(floor 461) and `css/selectors` (floor 4374); CSSOM remaining at-rules /
+stylesheet mutation subtleties and full property validation; M3 font shaping,
+flex/grid, full image formats and compositor; M5–M9 not started. Local WPT
+checkout is sparse (`dom/collections`, `dom/nodes`, `dom/traversal`,
+`css/css-syntax`, `css/selectors`, `common`, `resources`).
+
+Slice 132 (2026-12-29): CSSOM `document.styleSheets`, cached style-element
+sheets, indexed `CSSRule`/`CSSStyleRule.style` declaration objects,
+`insertRule`/`deleteRule`, selectorText validation, at-rule/nested rule
+wrappers, `CSS.supports(prop, value)` and `(prop: value)` conditions; basic
+`setProperty` validation and canonical value serialization for
+`css/css-syntax` (decimal cleanup, focused width/margin/line-height/opacity/
+z-index/unicode-range/background-image checks, custom-property component
+normalization and `/**/` insertion, surrogate sentinel preprocessing);
+`css/selectors` baseline added (576 files, PASS 4374 / FAIL 1239 /
+TIMEOUT 49, floor 4374); M2 bridge live-range adjustment completed for tree
+and CharacterData mutations. New split files: `dom_bridge_cssom_rules.blood`,
+`dom_bridge_cssom_urange.blood`, `dom_bridge_char_ops.blood`,
+`dom_bridge_xml_name.blood`; `dom_bridge_nodes.blood` reduced below 1000 and
+the CSSOM topic files are under 500 lines. Remaining css-syntax failures:
+charset fixtures and two serialization edge files (see baseline).
+
+Slice 133 (2026-12-29): css-syntax triage and fixes: Number.prototype.toString radix 2..36 works for integer safe-range values via `vm_number_radix.blood` (fractional/out-of-range radix values still fail `Unsupported`); CSS component value nesting is capped at 256 (`MAX_COMPONENT_DEPTH` in `engine/css/parser.blood`), matching the need to reject/ignore deeper blocks instead of overflowing the stack. `css/css-syntax` baseline floor is 492. Remaining css-syntax failures are triaged: 15 windows-1251/1250/1252 charset fixtures require single-byte CSS/HTML decoding (current engine decodes as UTF-8), 4 UTF-16 page fixtures fail to start the JS VM (`could not start JavaScript VM`), `non-ascii-codepoints.html` hits a JS execution failure (fixture has a missing comma in its JS array literal after `[0x203f, 0x2040]`), and `custom-property-rule-ambiguity.html` + `serialize-consecutive-tokens.html` need original custom-property interior comment, quote style and whitespace preservation (currently comments are dropped by the tokenizer and strings serialize double-quoted). `css/selectors` triage is in `tools/wpt/selectors-triage.md`: 68 ERROR files are mostly missing sparse-checkout `css/support/parsing-testcommon.js` scripts; 13 TIMEOUT files are async/timer or `:has()` complexity. `dom_bridge_style.blood` split into `dom_bridge_style_values.blood` and `dom_bridge_style_computed.blood`.
+
+Slice 134 limits: CSS/HTML byte decoding in the preloader covers windows-1250/1251/1252, UTF-8 lossy (U+FFFD), UTF-16 LE/BE BOM and BOMless UTF-16 fallback; other WHATWG single-byte/multi-byte encodings, HTTP header parsing beyond `charset=`, `<meta http-equiv>` and encoding changes during HTML parsing are not implemented. `@supports` evaluates `not`/`and`/`or`, `selector(...)` and known-property conditions only; value-range/declaration syntax conditions beyond property support are conservative. `:focus-visible` uses a simplified keyboard/pointer/programmatic modality heuristic plus texty input/contenteditable fallback; selection-based heuristics, shadow/top-layer focus boundaries, accesskey and script-focus timeline edge cases remain. The `outline` shorthand recognizes color/style/width tokens without `currentcolor` resolution or full value validation.
+
+Slice 135 limits: focus cluster implements the testharness-observable focus timeline with document-order Tab traversal (positive tabindex groups are not ordered first), single printable ASCII `accesskey` matching with Alt/Ctrl/Meta activation (no keypress click synthesis or localized keys), first focusable shadow descendant for `delegatesFocus` and blur-on-clearing-cleared date/time fields in the send_keys path; `:focus-within` stops at modal dialog/popover top-layer boundaries but other top-layer types and full focus-navigation scope edge cases are simplified. Vendor-prefixed pseudo-elements accept only `-webkit-` names with length > 8 (single-colon vendor pseudo-classes are rejected), serialize lowercased with CSS ident escaping, and CSSOM filtering applies only to top-level invalid selector preludes; nested invalid rules and full CSSOM value validation remain. Form-state validation checks type/required/min/max/minlength/maxlength and simple type patterns; `pattern`, `step`, `tooLong`/`tooShort`, `<select>` selectedness validation and custom validity beyond the subset are not implemented. `:user-valid`/`:user-invalid` use committed interaction heuristics (checkbox/radio immediate; text/date/time after blur or invalidation commit), without full browser UI validation or submission navigation. `navigator` is a minimal stub (`userAgent` only).

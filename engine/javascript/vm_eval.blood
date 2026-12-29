@@ -25,6 +25,17 @@ priv fn vm_eval_append_chunks(mut vm: Vm, compiled: Bytecode) -> u64 {
             k = k + 1
         }
         chunk.constants = new_consts
+        let code_len = chunk.code.len()
+        let ii: u64 = 0
+        while ii < code_len {
+            match chunk.code[ii] {
+                Instr.DeclareFunction { name, chunk: cidx } => {
+                    chunk.code[ii] = Instr.DeclareFunction { name: name.clone(), chunk: cidx + offset }
+                }
+                _ => {}
+            }
+            ii = ii + 1
+        }
         vm.bc.chunks.push(chunk)
         ci = ci + 1
     }
@@ -151,3 +162,60 @@ priv fn vm_eval_native(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } 
     vm_eval_run(mut vm, src)?
 }
 
+
+// Run a classic script's top-level chunk with `env` as its global
+// environment. Unlike the Function-constructor path used by earlier inline
+// script code, top-level `function` and `var` declarations land on `env`
+// (slice 116: iframe subframe scripts that define globals).
+pub fn Vm.eval_script_global(mut vm: Vm, env: Value, src: str) -> Value fails { JsError } {
+    let compiled_opt: Option<Bytecode> = vm_eval_compile(mut vm, src)?
+    let compiled = match compiled_opt {
+        Option.None => fail .SyntaxError { offset: 0 },
+        Option.Some(c) => c,
+    }
+    let offset = vm_eval_append_chunks(mut vm, compiled)
+    let max_depth = vm.rt.config().max_stack_depth
+    if max_depth == 0 || vm.frames.len() >= max_depth {
+        fail .ResourceLimit { kind: "stack", limit: max_depth }
+    }
+    vm.frames.push(VmFrame {
+        chunk: offset,
+        ip: 0,
+        env: env,
+        var_env: env,
+        this_val: env,
+        stack_base: vm.stack.len(),
+        is_construct: false,
+        new_obj: Value.Undefined,
+        handlers: Vec.new<VmHandler>(),
+        async_promise: Option.None,
+    })
+    let base = vm.frames.len() - 1
+    let saved_stop = vm.stop_depth
+    let saved_floor = vm.sync_floor
+    vm.stop_depth = base
+    vm.sync_floor = base
+    let res: Result<Value, JsError> = try vm_execute(mut vm)
+    vm.stop_depth = saved_stop
+    vm.sync_floor = saved_floor
+    let susp_res: Option<Value> = vm.suspended_result
+    let _ = std.mem.replace(mut vm.suspended_result, Option.None)
+    match susp_res {
+        Option.Some(p) => return p,
+        Option.None => {}
+    }
+    match res {
+        Result.Ok(v) => v,
+        Result.Err(e) => match e {
+            JsError.Thrown { value } => fail .Thrown { value: value },
+            JsError.TypeError => fail .TypeError,
+            JsError.ReferenceError => fail .ReferenceError,
+            JsError.RangeError => fail .RangeError,
+            JsError.SyntaxError { offset } => fail .SyntaxError { offset: offset },
+            JsError.ResourceLimit { kind, limit } => fail .ResourceLimit { kind: kind.clone(), limit: limit },
+            JsError.HostError { code } => fail .HostError { code: code },
+            JsError.InvalidHandle => fail .InvalidHandle,
+            JsError.Unsupported { feature } => fail .Unsupported { feature: feature.clone() },
+        },
+    }
+}

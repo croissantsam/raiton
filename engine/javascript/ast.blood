@@ -118,6 +118,7 @@ pub struct ObjectProperty {
     pub key: PropertyKey,
     pub value: Expr,
     pub shorthand: bool,
+    pub kind: str,
 }
 
 pub struct TemplateElement {

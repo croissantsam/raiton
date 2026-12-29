@@ -73,32 +73,7 @@ priv fn sel_control_invalid(d: raiton.dom.Document, el: u64) -> bool {
     if !(tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) {
         return false
     }
-    if d.get_attribute_null_ns(el, "required").is_none() {
-        return false
-    }
-    if tag_is(d, el, "input") {
-        match d.get_attribute_null_ns(el, "value") {
-            Option.Some(v) => return v == "",
-            Option.None => return true,
-        }
-    }
-    if tag_is(d, el, "textarea") {
-        match d.get_attribute_null_ns(el, "value") {
-            Option.Some(v) => return v == "",
-            Option.None => return true,
-        }
-    }
-    // select: required is invalid only without a selected option (single
-    // select falls back to its first option, so treat any option as valid).
-    let order = d.preorder(el)
-    let i: u64 = 1
-    while i < order.len() {
-        if tag_is(d, order[i], "option") {
-            return false
-        }
-        i = i + 1
-    }
-    true
+    !sel_control_valid(d, el)
 }
 
 priv fn sel_descendant_invalid(d: raiton.dom.Document, el: u64) -> bool {

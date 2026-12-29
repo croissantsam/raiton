@@ -175,7 +175,7 @@ priv fn anim_offset(prelude: Vec<raiton.css.ComponentValue>) -> Option<f64> {
     let i: u64 = 0
     while i < prelude.len() {
         match prelude[i].clone() {
-            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => {}
+            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace(_)) => {}
             raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
                 let low = sel_lower(v)
                 if low == "from" {

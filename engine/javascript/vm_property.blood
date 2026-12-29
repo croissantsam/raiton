@@ -1,0 +1,206 @@
+namespace raiton.javascript
+
+// M4d slice 104: property read/write moved from vm.blood.
+
+priv fn vm_private_brand_key(key: str) -> Option<str> {
+    if !key.starts_with("__raiton_priv_") {
+        return Option.None
+    }
+    let bs = std.bytes.of_str(key)
+    let mut_out = "__raiton_brand_"
+    let i: u64 = 14
+    let found = false
+    let running = true
+    while i < bs.len() && running {
+        let b = bs[i]
+        if b == 95 {
+            running = false
+        } else {
+            found = true
+            mut_out.push_byte(b & 127)
+        }
+        i = i + 1
+    }
+    if !found {
+        return Option.None
+    }
+    Option.Some(mut_out)
+}
+
+priv fn vm_private_brand_check(vm: Vm, obj: Value, key: str) -> () fails { JsError } {
+    match vm_private_brand_key(key) {
+        Option.Some(brand) => {
+            let ok = false
+            match obj {
+                Value.Object(_) => ok = vm.rt.has_own_property(obj, brand)?,
+                Value.Function(_) => ok = vm.rt.has_own_property(obj, brand)?,
+                _ => (),
+            }
+            if !ok {
+                fail .TypeError
+            }
+        },
+        Option.None => (),
+    }
+}
+
+priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails { JsError } {
+    // Hot path for DOM collection indexed reads: collections are never
+    // Proxy objects, so bypass the proxy property-read hook and avoid
+    // per-access string/key work in large loops.
+    match key_val {
+        Value.Number(n) => {
+            match vm.rt.collection_item_at(obj, n) {
+                Option.Some(v) => return v,
+                Option.None => (),
+            }
+        }
+        _ => (),
+    }
+    match vm_proxy_get_hook(mut vm, obj, key_val)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
+    let key = vm_to_key(vm, key_val)?
+    vm_private_brand_check(vm, obj, key)?
+    match obj {
+        Value.Null => fail .TypeError,
+        Value.Undefined => fail .TypeError,
+        Value.Object(_) => {
+            if key == "length" {
+                match vm_coll_intrinsic_length(mut vm, obj)? {
+                    Option.Some(cn) => return Value.Number(cn.to_f64()),
+                    Option.None => (),
+                }
+            }
+            if vm.rt.is_array(obj) {
+                if key == "length" {
+                    let n = vm.rt.array_length(obj)?
+                    return Value.Number(n.to_f64())
+                }
+                match vm_array_index(key) {
+                    Option.Some(i) => {
+                        if vm.rt.array_has_index(obj, i)? {
+                            return vm.rt.array_get(obj, i)?
+                        }
+                    }
+                    Option.None => (),
+                }
+            }
+            if vm.rt.is_boxed(obj) {
+                match vm.rt.boxed_value(obj)? {
+                    Value.String(_) => {
+                        let bs = vm_to_key(vm, obj)?
+                        let units = vm_utf16_len(bs)
+                        if key == "length" {
+                            return Value.Number(units.to_f64())
+                        }
+                        match vm_array_index(key) {
+                            Option.Some(i) => {
+                                if i < units {
+                                    let piece = raiton.dom.slice_utf16(bs, i, i + 1)
+                                    return vm.rt.alloc_string(piece)?
+                                }
+                            }
+                            Option.None => (),
+                        }
+                    }
+                    _ => (),
+                }
+            }
+            dom_legacy_read_chain(mut vm, obj, key)?
+        }
+        Value.Function(_) => vm_read_chain(mut vm, obj, obj, key)?,
+        Value.String(_) => {
+            let s = vm.rt.string_value(obj)?
+            let units = vm_utf16_len(s)
+            if key == "length" {
+                return Value.Number(units.to_f64())
+            }
+            match vm_array_index(key) {
+                Option.Some(i) => {
+                    if i < units {
+                        return vm.rt.alloc_string(raiton.dom.slice_utf16(s, i, i + 1))?
+                    }
+                }
+                Option.None => (),
+            }
+            vm_read_chain(mut vm, obj, vm.string_proto, key)?
+        }
+        Value.Number(_) => vm_read_chain(mut vm, obj, vm.number_proto, key)?,
+        Value.Boolean(_) => vm_read_chain(mut vm, obj, vm.boolean_proto, key)?,
+    }
+}
+
+priv fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails { JsError } {
+    if key == "length" {
+        vm.rt.note_length_write()
+    }
+    match vm.rt.find_descriptor(obj, key)? {
+        Option.Some(desc) => {
+            if desc.accessor {
+                let setter = desc.setter
+                if vm_is_callable(setter) {
+                    let sargs = Vec.new<Value>()
+                    sargs.push(val)
+                    let _ = vm_call_sync(mut vm, setter, obj, sargs)?
+                }
+                return ()
+            }
+            if !desc.writable {
+                return ()
+            }
+        }
+        Option.None => {
+            if !vm.rt.is_extensible(obj)? {
+                return ()
+            }
+        }
+    }
+    vm.rt.set_property(obj, key, val)?
+}
+
+// M4d slice 108: set path moved from vm.blood to hold private brand checks.
+
+priv fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
+    let key = vm_to_key(vm, key_val)?
+    vm_private_brand_check(vm, obj, key)?
+    if vm_collection_try_set(mut vm, obj, key, val, false)? {
+        return ()
+    }
+    match obj {
+        Value.Null => fail .TypeError,
+        Value.Undefined => fail .TypeError,
+        Value.Object(_) => {
+            if vm.rt.is_array(obj) {
+                if key == "length" {
+                    fail .Unsupported { feature: "array length assignment" }
+                }
+                match vm_array_index(key) {
+                    Option.Some(i) => {
+                        vm.rt.array_set(obj, i, val)?
+                        return ()
+                    }
+                    Option.None => (),
+                }
+            }
+            vm_write_chain(mut vm, obj, key, val)?
+        }
+        Value.Function(_) => vm_write_chain(mut vm, obj, key, val)?,
+        Value.String(_) => (),
+        Value.Number(_) => (),
+        Value.Boolean(_) => (),
+    }
+}
+
+
+pub fn vm_private_in(mut vm: Vm, left: Value, right: Value) -> bool fails { JsError } {
+    match left {
+        Value.String(_) => {
+            let key = vm_to_key(vm, left)?
+            vm_private_brand_check(vm, right, key)?
+        },
+        _ => (),
+    }
+    vm_has_property(mut vm, right, left)?
+}

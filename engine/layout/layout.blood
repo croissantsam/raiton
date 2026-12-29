@@ -60,6 +60,38 @@ pub fn LayoutTree.rect_at(t: LayoutTree, id: u64) -> Option<Rect> {
     }
 }
 
+priv fn hit_walk(t: LayoutTree, id: u64, x: i64, y: i64, inherited: Option<u64>) -> Option<u64> {
+    if id >= t.boxes.len() {
+        return Option.None
+    }
+    let box = t.boxes[id].clone()
+    if x < box.rect.x || y < box.rect.y || x >= box.rect.x + box.rect.width || y >= box.rect.y + box.rect.height {
+        return Option.None
+    }
+    let cur = match box.element {
+        Option.Some(e) => Option.Some(e),
+        Option.None => inherited,
+    }
+    let i = box.children.len()
+    while i > 0 {
+        i = i - 1
+        match hit_walk(t, box.children[i], x, y, cur) {
+            Option.Some(hit) => return Option.Some(hit),
+            Option.None => {}
+        }
+    }
+    cur
+}
+
+// Deepest element box containing the viewport point (hit testing for
+// pointer input). Returns None when the point is outside all boxes.
+pub fn LayoutTree.hit_test(t: LayoutTree, x: i64, y: i64) -> Option<u64> {
+    if t.boxes.is_empty() {
+        return Option.None
+    }
+    hit_walk(t, t.root, x, y, Option.None)
+}
+
 pub fn LayoutTree.find_by_element(t: LayoutTree, el: u64) -> Vec<u64> {
     let out = Vec.new<u64>()
     let i = 0
@@ -348,10 +380,6 @@ priv fn resolve_len_value(len: Len, cb_width: i64) -> i64 {
         Len.Length(v) => v,
         Len.Percent(p) => cb_width * p / 10000,
     }
-}
-
-priv fn prop_len(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, prop: str) -> Len {
-    parse_len(styles, doc, el, style_text(styles, el, prop))
 }
 
 priv fn border_width_px(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, prop: str) -> i64 {
@@ -716,8 +744,12 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
 }
 
 pub fn layout_document(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, viewport_width: i64) -> LayoutTree {
+    layout_document_root(doc, doc.root(), styles, viewport_width)
+}
+
+pub fn layout_document_root(doc: raiton.dom.Document, doc_id: u64, styles: raiton.style.ComputedStyles, viewport_width: i64) -> LayoutTree {
     let b = Builder { boxes: Vec.new<Box>() }
-    match doc.document_element() {
+    match doc.document_element_of(doc_id) {
         Option.Some(root_el) => {
             if display_of(styles, root_el) == "none" {
                 let rid = b.new_box(BoxKind.AnonymousBlock, Option.None, "", "")

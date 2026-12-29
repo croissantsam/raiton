@@ -15,7 +15,7 @@ priv fn anb_items(tokens: Vec<raiton.css.Token>) -> Vec<AnBItem> {
     let i = 0
     while i < tokens.len() {
         match tokens[i].clone() {
-            raiton.css.Token.Whitespace => saw_ws = true,
+            raiton.css.Token.Whitespace(_) => saw_ws = true,
             t => {
                 items.push(AnBItem { token: t, ws_before: saw_ws })
                 saw_ws = false
@@ -241,6 +241,9 @@ priv fn parse_an_plus_b_tokens(tokens: Vec<raiton.css.Token>) -> Option<(i64, i6
                         Option.Some(v) => {
                             if sel_eq_ci(v, "n-") {
                                 return Option.Some((1, -signed_v))
+                            }
+                            if sel_eq_ci(v, "-n-") {
+                                return Option.Some((-1, -signed_v))
                             }
                         }
                         Option.None => {}

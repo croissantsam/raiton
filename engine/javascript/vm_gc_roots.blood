@@ -97,6 +97,10 @@ priv fn vm_roots_push(mut vm: Vm) {
         vm.rt.push_host_root(f.var_env)
         vm.rt.push_host_root(f.this_val)
         vm.rt.push_host_root(f.new_obj)
+        match f.async_promise {
+            Option.Some(ap) => vm.rt.push_host_root(ap),
+            Option.None => {}
+        }
         let hi: u64 = 0
         while hi < f.handlers.len() {
             vm.rt.push_host_root(f.handlers[hi].env)

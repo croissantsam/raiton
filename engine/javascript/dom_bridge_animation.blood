@@ -48,8 +48,12 @@ priv fn dom_anim_sheet_text(mut vm: Vm, base: str, href: str) -> Option<raiton.c
 }
 
 priv fn dom_anim_collect_sheets(mut vm: Vm, d: raiton.dom.Document) -> Vec<raiton.css.Stylesheet> {
-    let base = d.base_url(d.root())
-    let sources = raiton.style.document_stylesheets_with_preferred(d, "screen", "")
+    dom_anim_collect_sheets_root(mut vm, d, d.root())
+}
+
+priv fn dom_anim_collect_sheets_root(mut vm: Vm, d: raiton.dom.Document, style_root: u64) -> Vec<raiton.css.Stylesheet> {
+    let base = d.base_url(style_root)
+    let sources = raiton.style.document_stylesheets_with_preferred_root(d, style_root, "screen", "")
     let sheets = Vec.new<raiton.css.Stylesheet>()
     let si: u64 = 0
     while si < sources.len() {
@@ -86,13 +90,28 @@ priv fn dom_anim_current_spec(mut vm: Vm, el: u64) -> Option<raiton.style.Animat
     }
 }
 
-// Element.getAnimations(): one Animation object per running CSS animation
-// (slice 81). Identity is not cached between calls.
+// Element.getAnimations(): one Animation object per running CSS animation or
+// transition (slice 81). Cached on the element wrapper so callers observe a
+// stable object identity across repeated calls and state-preserving moves.
+const ANIM_CSS_OBJ: str = "__raiton_css_anim_obj"
+const TRANS_CSS_OBJ: str = "__raiton_css_trans_obj"
+
+priv fn dom_cached_animation(mut vm: Vm, w: Value, id: u64, key: str) -> Value fails { JsError } {
+    if vm.rt.has_own_property(w, key)? {
+        return vm.rt.get_property(w, key)?
+    }
+    let obj = dom_animation_new(mut vm, "")?
+    vm_define_hidden_prop(mut vm, obj, ANIM_ELEM, Value.Number(id.to_f64()))?
+    vm_define_hidden_prop(mut vm, w, key, obj)?
+    obj
+}
+
 priv fn dom_element_get_animations(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
     let out = vm_new_array(mut vm)?
     let added = false
+    let w = dom_wrap_node(mut vm, id)?
     match dom_anim_current_spec(mut vm, id) {
         Option.Some(spec) => {
             let sheets = match std.mem.replace(mut vm.dom_doc, Option.None) {
@@ -104,8 +123,7 @@ priv fn dom_element_get_animations(mut vm: Vm, this_val: Value) -> Value fails {
                 Option.None => Vec.new<raiton.css.Stylesheet>(),
             }
             if raiton.style.has_keyframes(sheets, spec.name) {
-                let obj = dom_animation_new(mut vm, "")?
-                vm_define_hidden_prop(mut vm, obj, ANIM_ELEM, Value.Number(id.to_f64()))?
+                let obj = dom_cached_animation(mut vm, w, id, ANIM_CSS_OBJ)?
                 vm.rt.array_set(out, 0, obj)?
                 added = true
             }
@@ -113,8 +131,7 @@ priv fn dom_element_get_animations(mut vm: Vm, this_val: Value) -> Value fails {
         Option.None => {}
     }
     if !added && dom_transition_has_active(mut vm, id)? {
-        let obj = dom_animation_new(mut vm, "")?
-        vm_define_hidden_prop(mut vm, obj, ANIM_ELEM, Value.Number(id.to_f64()))?
+        let obj = dom_cached_animation(mut vm, w, id, TRANS_CSS_OBJ)?
         vm.rt.array_set(out, 0, obj)?
     }
     out
@@ -143,6 +160,7 @@ priv fn dom_animation_commit_styles(mut vm: Vm, this_val: Value) -> Value fails 
                     let names = Vec.new<str>()
                     names.push("left")
                     names.push("transform")
+                    names.push("opacity")
                     let i: u64 = 0
                     while i < names.len() {
                         let prop = names[i].clone()

@@ -114,3 +114,18 @@ Specs: CSS Cascade 5 (core cascade algorithm), CSS Values 4
   Limits: only single shorthand entries, no comma lists, no longhand
   expansion, timing is linear or 0.5 (`steps(1, jump-both)`) only, no
   initial/start values from keyframes or transitions events.
+
+M4d slice 122 (2026-12-29): `style_shorthand.blood` adds single-token
+`background: <color>` expansion to `background-color` via
+`apply_named_shorthand` (dispatch shared with `inset`). Limits:
+multi-token `background` values (images, positions, repeat) are not
+expanded.
+
+M4d slice 128-129 (2026-12-29): `compute_styles_for_root(doc, style_root, sheets, medium)` computes styles for arbitrary document roots; `document_stylesheets_with_preferred_root(doc, style_root, medium, preferred)` scopes stylesheet collection to a child document; inline style tests moved to `style_tests.blood` keeping `style.blood` under the size limit.
+
+M3 slice 131: `style_shorthand.blood` also expands `overflow: <x> [<y>]`
+into `overflow-x` / `overflow-y` in the same cascade slot (used by paint
+clipping stacks). Multi-token `overflow` values beyond one/two keywords
+remain unexpanded.
+
+Slice 132: `ComputedStyles.custom_properties` exposes serialized custom properties via `raiton.css.serialize_custom_components`.

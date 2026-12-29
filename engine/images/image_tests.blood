@@ -1,0 +1,34 @@
+namespace raiton.images
+
+// Inline tests for the minimal PNG/base64 image decoder (M3/M6 subset).
+
+test "base64 decodes padded data" {
+    let bytes = decode_base64("aGVsbG8=")
+    assert bytes.len() == 5
+    assert bytes[0] == 104 && bytes[1] == 101 && bytes[2] == 108 && bytes[3] == 108 && bytes[4] == 111
+}
+
+test "png rgba data uri decodes pixels" {
+    let uri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8DwHwyBNAg0AABJSQl4KKDbdwAAAABJRU5ErkJggg=="
+    let img = decode_data_uri(uri) ?? Image.solid(1, 1, 0, 0, 0, 0) ?? Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    assert img.width == 2 && img.height == 2
+    assert img.pixel(0, 0) == 4278190335
+    assert img.pixel(1, 0) == 16711935
+    assert img.pixel(0, 1) == 65535
+    assert img.pixel(1, 1) == 4294967168
+    assert img.pixel(-1, 0) == 0 && img.pixel(2, 0) == 0
+}
+
+test "png rgb data uri decodes with opaque alpha" {
+    let img = decode_png(decode_base64("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPgEpEDAABoAD1UCKP3AAAAAElFTkSuQmCC")) ?? Image.solid(1, 1, 0, 0, 0, 0) ?? Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    assert img.width == 1 && img.height == 1
+    assert img.pixel(0, 0) == 169090815
+}
+
+test "invalid image inputs return none" {
+    assert decode_png(decode_base64("AAAA")).is_none()
+    assert decode_data_uri("data:image/jpeg;base64,AAAA").is_none()
+    let solid = Image.solid(2, 1, 1, 2, 3, 4) ?? Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    assert solid.pixel(1, 0) == 16909060
+    assert Image.solid(0, 1, 1, 2, 3, 4).is_none()
+}

@@ -128,7 +128,7 @@ priv fn comp_token(c: raiton.css.ComponentValue) -> Option<raiton.css.Token> {
 
 priv fn comp_is_ws(c: raiton.css.ComponentValue) -> bool {
     match c {
-        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => true,
+        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace(_)) => true,
         _ => false,
     }
 }
@@ -170,7 +170,7 @@ priv fn Cursor.skip_ws(mut c: Cursor) -> bool {
     let saw = false
     while c.pos < c.comps.len() {
         match c.comps[c.pos].clone() {
-            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace(_)) => {
                 saw = true
                 c.pos = c.pos + 1
             }
@@ -202,6 +202,10 @@ priv fn is_legacy_pseudo_element(name: str) -> bool {
 
 priv fn is_known_pseudo_element(name: str) -> bool {
     name == "before" || name == "after" || name == "first-line" || name == "first-letter" || name == "selection" || name == "placeholder" || name == "marker" || name == "backdrop" || name == "file-selector-button" || name == "cue" || name == "cue-region" || name == "part" || name == "slotted" || name == "highlight" || name == "target-text" || name == "spelling-error" || name == "grammar-error" || name == "details-content"
+}
+
+priv fn is_webkit_pseudo_element(name: str) -> bool {
+    name.starts_with("-webkit-") && name.len() > 8
 }
 
 priv fn is_simple_pseudo_class(name: str) -> bool {
@@ -318,7 +322,7 @@ priv fn parse_attr_selector(move contents: Vec<raiton.css.ComponentValue>) -> Op
         Option.Some(t) => {
             let v: Option<str> = match t.clone() {
                 raiton.css.Token.Ident(x) => Option.Some(x),
-                raiton.css.Token.String(x) => Option.Some(x),
+                raiton.css.Token.String(x, _) => Option.Some(x),
                 _ => Option.None,
             }
             match v {
@@ -466,7 +470,7 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                                 raiton.css.ComponentValue.Token(raiton.css.Token.Ident(n)) => {
                                     cur.advance()
                                     let lower = sel_lower(n)
-                                    if is_known_pseudo_element(lower) {
+                                    if is_known_pseudo_element(lower) || is_webkit_pseudo_element(lower) {
                                         return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.None })
                                     }
                                     Option.None
@@ -474,7 +478,7 @@ priv fn parse_pseudo_simple(mut cur: Cursor) -> Option<SimpleSelector> {
                                 raiton.css.ComponentValue.Function { name, contents } => {
                                     cur.advance()
                                     let lower = sel_lower(name)
-                                    if is_known_pseudo_element(lower) {
+                                    if is_known_pseudo_element(lower) || is_webkit_pseudo_element(lower) {
                                         return Option.Some(SimpleSelector.PseudoElement { name: lower, arg: Option.Some(contents) })
                                     }
                                     Option.None
@@ -566,7 +570,7 @@ priv fn parse_lang_arg(move contents: Vec<raiton.css.ComponentValue>) -> Option<
         Option.Some(t) => {
             let value: Option<str> = match t.clone() {
                 raiton.css.Token.Ident(x) => Option.Some(x),
-                raiton.css.Token.String(x) => Option.Some(x),
+                raiton.css.Token.String(x, _) => Option.Some(x),
                 _ => Option.None,
             }
             match value {
@@ -756,7 +760,7 @@ priv fn parse_compound(mut cur: Cursor) -> Option<CompoundSelector> {
 priv fn tok_is_unit(t: raiton.css.Token, other: raiton.css.Token) -> bool {
     match (t, other) {
         (raiton.css.Token.Comma, raiton.css.Token.Comma) => true,
-        (raiton.css.Token.Whitespace, raiton.css.Token.Whitespace) => true,
+        (raiton.css.Token.Whitespace(_), raiton.css.Token.Whitespace(_)) => true,
         _ => false,
     }
 }
@@ -789,7 +793,12 @@ priv fn validate_pseudo_placement(compounds: Vec<CompoundSelector>, allow_pseudo
         let j = 0
         while j < comp.simples.len() {
             match comp.simples[j].clone() {
-                SimpleSelector.PseudoElement { .. } => seen_pe = true,
+                SimpleSelector.PseudoElement { .. } => {
+                    if seen_pe {
+                        return false
+                    }
+                    seen_pe = true
+                }
                 SimpleSelector.PseudoClass { .. } => {}
                 _ => {
                     if seen_pe {

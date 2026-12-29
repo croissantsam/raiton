@@ -1,0 +1,270 @@
+namespace raiton.javascript
+
+// Sequential focus navigation (Tab / Shift+Tab), accesskey activation,
+// and shadow host delegatesFocus redirection (M4d slice 135). Focus moves
+// through focusable light-tree elements in document order with keyboard
+// modality so :focus-visible matches. Limits: positive tabindex ordering
+// uses document order, and accesskey matching is ASCII single key.
+
+priv fn dom_focus_shadow_delegate(mut vm: Vm, host: u64) -> u64 fails { JsError } {
+    match dom_shadow_root_of_host_id(mut vm, host) {
+        Option.Some(root) => {
+            let wv = dom_wrap_node(mut vm, root)?
+            let delegates = match dom_hidden_or(mut vm, wv, "__raiton_delegates_focus", Value.Boolean(false))? {
+                Value.Boolean(b) => b,
+                _ => false,
+            }
+            if !delegates {
+                return 0
+            }
+            let order = dom_preorder_of(mut vm, root)
+            let i: u64 = 1
+            while i < order.len() {
+                let el = order[i]
+                if dom_focus_nav_candidate(mut vm, el) && dom_focus_element_focusable(mut vm, el) {
+                    return el
+                }
+                i = i + 1
+            }
+            0
+        }
+        Option.None => 0,
+    }
+}
+
+priv fn dom_focus_delegated_target(mut vm: Vm, host: u64) -> u64 fails { JsError } {
+    dom_focus_shadow_delegate(mut vm, host)?
+}
+
+priv fn dom_focus_parse_tabindex(value: str) -> Option<i64> {
+    let bs = std.bytes.of_str(value)
+    let mut_i: u64 = 0
+    while mut_i < bs.len() && (bs[mut_i] == 32 || bs[mut_i] == 9 || bs[mut_i] == 10 || bs[mut_i] == 13) {
+        mut_i = mut_i + 1
+    }
+    if mut_i >= bs.len() {
+        return Option.None
+    }
+    let mut_neg = false
+    if bs[mut_i] == 45 {
+        mut_neg = true
+        mut_i = mut_i + 1
+    } else if bs[mut_i] == 43 {
+        mut_i = mut_i + 1
+    }
+    if mut_i >= bs.len() {
+        return Option.None
+    }
+    let mut_val: i64 = 0
+    let digits: u64 = 0
+    let mut_digits = digits
+    while mut_i < bs.len() {
+        let c = bs[mut_i]
+        if c < 48 || c > 57 {
+            return Option.None
+        }
+        mut_val = mut_val * 10 + (c - 48).to_i64()
+        mut_digits = mut_digits + 1
+        mut_i = mut_i + 1
+    }
+    if mut_digits == 0 {
+        return Option.None
+    }
+    if mut_neg {
+        mut_val = 0 - mut_val
+    }
+    Option.Some(mut_val)
+}
+
+priv fn dom_focus_nav_candidate(mut vm: Vm, id: u64) -> bool {
+    if dom_node_kind_of(mut vm, id) != "element" {
+        return false
+    }
+    let tag = match dom_tag_name_of(mut vm, id) {
+        Option.Some(t) => dom_ascii_lower_str(t),
+        Option.None => "",
+    }
+    if tag == "input" {
+        let typ = match dom_get_attribute_null_ns_of(mut vm, id, "type") {
+            Option.Some(t) => dom_ascii_lower_str(t),
+            Option.None => "text",
+        }
+        if typ == "hidden" {
+            return false
+        }
+    }
+    let disabled = dom_get_attribute_null_ns_of(mut vm, id, "disabled").is_some()
+    if disabled && (tag == "input" || tag == "button" || tag == "select" || tag == "textarea" || tag == "option" || tag == "optgroup" || tag == "fieldset") {
+        return false
+    }
+    match dom_get_attribute_null_ns_of(mut vm, id, "tabindex") {
+        Option.Some(s) => match dom_focus_parse_tabindex(s) {
+            Option.Some(v) => return v >= 0,
+            Option.None => return false,
+        },
+        Option.None => {}
+    }
+    if tag == "button" || tag == "input" || tag == "select" || tag == "textarea" || tag == "summary" || tag == "iframe" {
+        return true
+    }
+    if tag == "a" || tag == "area" {
+        return dom_get_attribute_null_ns_of(mut vm, id, "href").is_some()
+    }
+    let cur: Option<u64> = Option.Some(id)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(cid) => {
+                match dom_get_attribute_null_ns_of(mut vm, cid, "contenteditable") {
+                    Option.Some(v) => if v != "false" {
+                        return true
+                    },
+                    Option.None => {}
+                }
+                cur = dom_parent_of(mut vm, cid)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_focus_tab_move(mut vm: Vm, forward: bool) -> () fails { JsError } {
+    let doc = dom_root_id(mut vm)
+    let order = dom_preorder_of(mut vm, doc)
+    let candidates = Vec.new<u64>()
+    let positions = Vec.new<u64>()
+    let i: u64 = 0
+    while i < order.len() {
+        let id = order[i]
+        if dom_focus_nav_candidate(mut vm, id) && dom_focus_element_focusable(mut vm, id) {
+            candidates.push(id)
+            positions.push(i)
+        }
+        i = i + 1
+    }
+    if candidates.is_empty() {
+        return ()
+    }
+    let focused = dom_focus_current(mut vm, doc)
+    let mut_cur: i64 = -1
+    let mut_fi = 0
+    while mut_fi < order.len() {
+        if order[mut_fi] == focused {
+            mut_cur = mut_fi.to_i64()
+            break
+        }
+        mut_fi = mut_fi + 1
+    }
+    let mut_target: u64 = 0
+    if forward {
+        let mut_j = 0
+        while mut_j < candidates.len() {
+            if positions[mut_j].to_i64() > mut_cur {
+                mut_target = candidates[mut_j]
+                break
+            }
+            mut_j = mut_j + 1
+        }
+        if mut_target == 0 {
+            mut_target = candidates[0]
+        }
+    } else {
+        let mut_j = candidates.len()
+        while mut_j > 0 {
+            mut_j = mut_j - 1
+            if positions[mut_j].to_i64() < mut_cur {
+                mut_target = candidates[mut_j]
+                break
+            }
+        }
+        if mut_target == 0 {
+            mut_target = candidates[candidates.len() - 1]
+        }
+    }
+    if mut_target == 0 || mut_target == focused {
+        return ()
+    }
+    dom_focus_modality_set(mut vm, "keyboard")?
+    let w = dom_wrap_node(mut vm, mut_target)?
+    let _ = dom_focus_method(mut vm, "focus", w)?
+    ()
+}
+
+priv fn dom_focus_ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let bs = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < bs.len() {
+        let c = bs[i]
+        if c >= 65 && c <= 90 {
+            out.push_byte(c + 32)
+        } else {
+            out.push_byte(c)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => s,
+    }
+}
+
+priv fn dom_focus_accesskey(mut vm: Vm, key: str) -> () fails { JsError } {
+    let wanted = dom_focus_ascii_lower(key)
+    if wanted.len() != 1 {
+        return ()
+    }
+    let doc = dom_root_id(mut vm)
+    let order = dom_preorder_of(mut vm, doc)
+    let i: u64 = 0
+    while i < order.len() {
+        let el = order[i]
+        if dom_node_kind_of(mut vm, el) == "element" {
+            match dom_get_attribute_null_ns_of(mut vm, el, "accesskey") {
+                Option.Some(raw) => {
+                    let bs = std.bytes.of_str(raw)
+                    let mut_start: u64 = 0
+                    let mut_matched = false
+                    while mut_start < bs.len() {
+                        while mut_start < bs.len() && (bs[mut_start] == 32 || bs[mut_start] == 9 || bs[mut_start] == 10 || bs[mut_start] == 13) {
+                            mut_start = mut_start + 1
+                        }
+                        let mut_end = mut_start
+                        while mut_end < bs.len() && !(bs[mut_end] == 32 || bs[mut_end] == 9 || bs[mut_end] == 10 || bs[mut_end] == 13) {
+                            mut_end = mut_end + 1
+                        }
+                        if mut_end > mut_start {
+                            let tok = std.bytes.Bytes.new()
+                            let kk = mut_start
+                            let mut_k = kk
+                            while mut_k < mut_end {
+                                tok.push_byte(bs[mut_k])
+                                mut_k = mut_k + 1
+                            }
+                            let t = match try tok.to_str() {
+                                Result.Ok(v) => v,
+                                Result.Err(_) => "",
+                            }
+                            if dom_focus_ascii_lower(t) == wanted {
+                                mut_matched = true
+                                break
+                            }
+                        }
+                        mut_start = mut_end
+                    }
+                    if mut_matched && dom_focus_nav_candidate(mut vm, el) && dom_focus_element_focusable(mut vm, el) {
+                        dom_focus_modality_set(mut vm, "keyboard")?
+                        let w = dom_wrap_node(mut vm, el)?
+                        let _ = dom_focus_method(mut vm, "focus", w)?
+                        return ()
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    ()
+}

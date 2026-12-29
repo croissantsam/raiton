@@ -20,7 +20,22 @@ priv fn dom_is_window_object(mut vm: Vm, v: Value) -> bool fails { JsError } {
 priv fn dom_is_event_target_value(mut vm: Vm, v: Value) -> bool fails { JsError } {
     match dom_node_id(mut vm, v)? {
         Option.Some(_) => true,
-        Option.None => dom_is_window_object(mut vm, v)?,
+        Option.None => {
+            if dom_is_window_object(mut vm, v)? {
+                return true
+            }
+            if !vm_is_object_like(v) {
+                return false
+            }
+            if vm.rt.has_own_property(v, "__raiton_event_target")? {
+                match vm.rt.get_property(v, "__raiton_event_target")? {
+                    Value.Boolean(b) => b,
+                    _ => false,
+                }
+            } else {
+                false
+            }
+        }
     }
 }
 
@@ -56,6 +71,21 @@ priv fn dom_dispatch_window_event_value(mut vm: Vm, w: Value, ev: Value) -> Valu
     dom_invoke_listeners(mut vm, w, ev, ev_type, true, 2.0)?
     if !dom_event_flag(mut vm, ev, EV_STOP_IMM)? {
         dom_invoke_listeners(mut vm, w, ev, ev_type, false, 2.0)?
+    }
+    let hname = "on${ev_type}"
+    if !dom_event_flag(mut vm, ev, EV_STOP_IMM)? && vm_is_object_like(w) && vm.rt.has_own_property(w, hname)? {
+        let h = vm.rt.get_property(w, hname)?
+        if vm_is_callable(h) {
+            vm_hidden_set(mut vm, ev, EV_CURRENT, w)?
+            vm_hidden_set(mut vm, ev, EV_PHASE, Value.Number(2.0))?
+            let hargs = Vec.new<Value>()
+            hargs.push(ev)
+            let hr = vm_call_sync(mut vm, h, w, hargs)?
+            match hr {
+                Value.Boolean(b) => if !b { dom_event_set_flag(mut vm, ev, EV_DEFAULT, true)? },
+                _ => {}
+            }
+        }
     }
     let prevented = dom_event_flag(mut vm, ev, EV_DEFAULT)?
     vm_hidden_set(mut vm, ev, EV_CURRENT, Value.Null)?
@@ -203,7 +233,8 @@ priv fn dom_unload_pre_insert_path(mut vm: Vm, node: u64, parent: u64, reference
         Option.Some(op) => {
             if op != parent {
                 let frames = dom_subtree_connected_frames(mut vm, node)?
-                if frames.len() > 0 {
+                let nav_frames = dom_navigation_subtree_frames(mut vm, node)?
+                if frames.len() > 0 || nav_frames.len() > 0 {
                     active = true
                     oldp = op
                 }

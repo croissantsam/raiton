@@ -2394,3 +2394,477 @@ M4d slice 92 — encoding labels and iframe charset (2026-12-28):
   `inputEncoding`. Tests in `dom_bridge_s92_tests.blood`. Limits: actual
   byte decoding, HTTP charset, meta charset sniffing and BOM detection are
   not implemented.
+
+Slice 94 (M4d, 2026-12-28):
+- RegExp parser stays in `regexp.blood`; compiler/matcher moved to
+  `regexp_match.blood`. VM exception dispatch moved from `vm.blood` to
+  `vm_error_handling.blood`.
+- `RegexProgram` gains `pub unicode: bool`; flag `u` is accepted (duplicate
+  `u` is a `SyntaxError`). In unicode mode `rx_parse_atom`,
+  `rx_parse_class_atom`, and `rx_parse_class` accept `\u{...}` escapes
+  (1-6 hex digits, value at most U+10FFFF, closing brace required) and
+  code-point ranges; `rx_decode_utf8` decodes one scalar for `.` and
+  `Class` matching (`rx_class_matches_cp`). Without `u`, class ranges
+  above 255 still fail `Unsupported { feature: "unicode regexp class" }`.
+- `vm_handle_error` turns `JsError.Unsupported` into a catchable JS
+  `Error` whose message is the feature name when an unwind handler exists;
+  otherwise it re-fails `JsError.Unsupported`.
+- Tests: `regexp_s94_tests.blood` (WPT name-validation pattern, astral
+  code points, catchable property escape); upstream
+  `dom/nodes/name-validation.html` PASS 5/5.
+
+Slice 95 (M4d, 2026-12-28):
+- New `vm_string_methods.blood`: UTF-16-aware `slice`/`substring`/
+  `substr`/`indexOf`/`lastIndexOf`/`includes`/`startsWith`/`endsWith`/
+  `charAt`/`at`/`split("")` using `raiton.dom.slice_utf16` and
+  `utf16_len_of_str`; callable `replace`/`replaceAll` arguments (matched
+  text, captures, UTF-16 offset, whole string); moved
+  `vm_expand_replacement`/`vm_string_replace` out of `vm.blood`.
+- `vm_array_like.blood` `vm_array_filter` accepts arguments objects and
+  DOM collections (`Array.prototype.filter.call`).
+- WPT harness adds sync `generate_tests`; `dom/nodes/case.html` PASS
+  285/285 with UTF-16 `slice` and replacement callbacks.
+
+Slice 96 (M4d, 2026-12-28):
+- New `parser_class.blood` lowers class declarations and expressions in
+  the parser (new `Parser.class_seq` / `super_name` fields; object literal
+  parsing moved to `parser_literals.blood`). A class becomes an IIFE that
+  defines a constructor function, prototype/static methods with
+  `Object.defineProperty` (`writable`/`configurable`), static and
+  instance fields, and `extends` prototypes with `Object.setPrototypeOf`.
+- `super(...)` lowers to `__super.call(this, ...)`; `super.name(...)`
+  lowers to `__super.prototype.name.bind(this)`. `super` in a statement
+  position is accepted as an expression start in `parser.blood`.
+- Tests: `class_s96_tests.blood`; upstream `dom/nodes` baseline 13322
+  PASS, 23 FAIL, 10 TIMEOUT at 60s timeout, floor 13322. Limits: no class
+  getters/setters/private members, class declarations are `let` bindings,
+  `super.prop` value reads return a bound function, constructors are
+  callable without `new`, and native DOM class extension/custom elements
+  remain out of scope.
+
+Slice 97 (M4d, 2026-12-28):
+- New `dom_bridge_custom.blood`: global `customElements` (CustomElementRegistry
+  `define`/`get`/`getName`), constructor/prototype metadata, synchronous
+  construction on `createElement`/`new` and upgrade on `define`,
+  hidden per-wrapper connected state, and connected/disconnected/
+  connectedMove reactions on insert, remove and `moveBefore`.
+- `dom_wrap_node` uses a custom constructor prototype and runs its
+  constructor; `dom_ctor_call` accepts derived custom element `super()`
+  calls for HTMLElement and a small HTML* base set; class lowering now
+  defines `prototype.constructor`; `performance.now()` returns a
+  monotonic counter.
+- Tests: `dom_bridge_s97_tests.blood`; upstream `dom/nodes` baseline
+  13332 PASS, 21 FAIL, 10 TIMEOUT at 60s timeout, floor 13332
+  (`Node-appendChild-cereactions-vs-script.window.js`,
+  `custom-element-move-reactions.html`,
+  `Node-appendChild-script-and-custom-from-fragment.html`,
+  `Node-moveBefore.html` custom test now pass). Limits: no
+  form-associated elements/ElementInternals, scoped registries,
+  whenDefined/adoptedCallback, slotchange, or per-window registries.
+
+Slice 98 (M4d, 2026-12-28):
+- Object-literal `get`/`set` accessors (`ObjectProperty.kind`) parse in
+  `parser_literals.blood`; an object literal with accessors lowers to an
+  arrow IIFE that creates an object and calls `Object.defineProperty` for
+  each property (accessors: `get`/`set` plus `enumerable: true`,
+  `configurable: true`; data properties: `value`, `writable: true`,
+  `enumerable: true`, `configurable: true`), using `Object.assign` for
+  spread. Objects without accessors keep the existing `Expr.Object`
+  bytecode path.
+- `get`/`set` followed by a key and `(` are accessors; `get(){}`,
+  `get:`, shorthand `get`, and `set` forms keep their existing meanings.
+- Tests: `parser_s98_tests.blood`, `dom_bridge_s98_tests.blood`;
+  upstream `dom/nodes/NodeList-static-length-getter-tampered-indexOf-2.html`
+  passes; upstream `dom/nodes` baseline 13333 PASS, 21 FAIL, 10 TIMEOUT at
+  60s timeout, floor 13333. Limits: no class/static getters/setters;
+  accessor-bearing object spread uses `Object.assign`; getter-tampered
+  1e5-loop WPT files stay TIMEOUT.
+
+Slice 99 (M4d, 2026-12-28):
+- `dom_bridge_internals.blood`: `static formAssociated` custom elements,
+  `HTMLElement.attachInternals()` (one per element; NotSupportedError when
+  not a form-associated custom element, InvalidStateError on repeat) and
+  `ElementInternals` (`form` dynamic owner, `willValidate`, `validity`,
+  `validationMessage`, `setFormValue`, `setValidity`, `checkValidity`,
+  `reportValidity`). `Document.form_owner_custom` in
+  `engine/dom/form_owner.blood` resolves `form` content attribute or
+  nearest ancestor form in the element's tree root (document or shadow
+  root).
+- `dom_bridge_custom.blood` calls `formAssociatedCallback` and
+  `formDisabledCallback` when form owner or disabled state changes on
+  insertion/removal/`moveBefore`; `dom_bridge_attr_ops.blood` updates them
+  on `form`/`disabled` attribute changes. `HTMLFormElement.reset()` calls
+  `formResetCallback` on custom controls owned by the form. IDL adds
+  `ElementInternals`, `ValidityState`, `HTMLElement.attachInternals()` and
+  `HTMLFormElement.reset()`.
+- Tests: `dom_bridge_s99_tests.blood` (3 tests); upstream
+  `dom/nodes/moveBefore/form-associated-custom-element-reset.html` PASS 4/4;
+  upstream `dom/nodes` baseline 13345 PASS, 9 FAIL, 10 TIMEOUT at 60s
+  timeout, floor 13345. Limits: no custom entries in `form.elements`, form
+  submission/FormData state contribution, `formStateRestoreCallback`,
+  invalid events, validation anchors, or callbacks on form `id` changes.
+
+Slice 100 (M4d, 2026-12-28):
+`engine/javascript/dom_bridge_slotchange.blood` adds asynchronous `slotchange`
+events. Tree insertion/removal/replace/moveBefore, innerHTML/outerHTML,
+`slot` attribute and `HTMLSlotElement.name` mutations call slot notification
+hooks; each slot compares its assigned-node snapshot (`dom_slot_assigned_nodes`)
+and queues one trusted bubbling `Event("slotchange")` as a coalesced 0ms
+virtual-clock timer task (`__slotchange` native task). Direct slot child-list
+mutations force a slot notification even when assigned nodes are unchanged.
+`moveBefore/slotchange-events.html` passes 4/4; inline tests
+`dom_bridge_s100_tests.blood`; upstream `dom/nodes` baseline 13341 PASS,
+13 FAIL, 10 TIMEOUT at 60s timeout, floor 13341; total tests 495. Limits:
+events are timer tasks rather than spec microtask signals; conservative slot
+candidate scans inside shadow roots.
+
+Slice 101 (M4d, 2026-12-28):
+`engine/javascript/dom_bridge_scoped.blood` adds scoped custom element
+registries. `new CustomElementRegistry()` creates an independent registry
+with its own `define`/`get`/`getName` map; `createElement`/`createElementNS`
+and `attachShadow` accept a `customElementRegistry` option; elements record
+the registry used at creation time in a hidden node map, exposed by
+`Element.customElementRegistry`, and moving never changes it;
+`ShadowRoot.customElementRegistry` returns the shadow root registry or null.
+Registry-scoped upgrade walks matching elements whose effective registry is
+the defining registry; `:defined` matches non-custom names and marked
+defined custom elements. `moveBefore/moveBefore-custom-element-registry.html`
+passes 4/4; inline tests `dom_bridge_s101_tests.blood`; upstream `dom/nodes`
+baseline 13345 PASS, 9 FAIL, 10 TIMEOUT at 60s timeout, floor 13345; total
+tests 497. Limits: one registry is recorded per constructor; parser-created
+elements inherit the nearest shadow root registry at wrap time; no
+`whenDefined` or declarative shadow root registry option.
+
+Slice 102 (M4d, 2026-12-28):
+`parse_binding_pattern` now applies a trailing `= default` after array and
+object binding patterns when defaults are allowed, so function declarations,
+expressions, methods and arrows accept `{a = 1} = {}` and `[x] = []`
+parameters. Object literals and class bodies accept `async` method shorthand
+(`async m() {}`), lowered to `AsyncFunction`/`AsyncFunctionPattern` chunks
+with `async`/`get`/`set` key disambiguation. Inline tests
+`parser_s102_tests.blood`; upstream `/resources/testdriver.js` parses so the
+9 syntax-error `dom/nodes` files now execute (5 ERROR files remain: 4 missing
+fullscreen script and `moveBefore-image-map-crash.html`). Limits: class/static
+getters and setters remain unsupported; `test_driver.Actions` and
+`get_computed_role` are not implemented.
+
+Slice 103 (M4d, 2026-12-28):
+Class bodies support `get`/`set` accessors (instance and static), lowered
+to accessor descriptors via `Object.defineProperty`. `CustomElementRegistry`
+adds `whenDefined(name)` with pending waiter arrays per registry, immediate
+resolution for defined names, and rejected `SyntaxError` promises for invalid
+names. `HTMLFormElement.elements` includes defined form-associated custom
+elements, `HTMLFormElement.checkValidity()` includes their internals validity,
+and `invalid` events fire from form validation and
+`ElementInternals.checkValidity`/`reportValidity`. Inline tests
+`dom_bridge_s103_tests.blood`; total tests 502. Limits: no class private
+members; custom `FormData` entries still omitted; no declarative shadow root
+`whenDefined` integration.
+
+Slice 104 (M4d, 2026-12-28):
+VM hot-path and collection performance work. `vm_execute` now resyncs GC roots
+every 256 instructions for both top-level and nested execution instead of
+syncing the top-level roots on every instruction (the previous 16-instruction
+nested window is wider but bounded by the same temp-root design).
+`vm_num_str` formats non-negative safe integers without the fixed-float
+formatter. Variable lookups use `Runtime.env_get_own_data` and
+`Runtime.env_set_own_data` fast paths (single own-property pass; accessors,
+missing names and frozen properties fall back to the full lookup). Legacy
+collection objects keep `coll_items`, `coll_len_getter`, `coll_proto` and
+`coll_len_version` slots: numeric indexed reads and the intrinsic `length`
+getter bypass descriptor walks and native calls when no `length` mutation or
+prototype change has happened; tampered own/prototype `length` and changed
+prototypes fall back to the descriptor path. `vm_arraylike_length` and
+`vm_arraylike_get` use the same slots. `len_version` increments on
+`define_property("length")` and VM writes to `length`. `Element-classlist.html`
+passes 1420/1420 in about 31-38s (was 58s); inline tests unchanged (502).
+To follow the file-size rule, touched code moved out of the oversized files
+into `vm_keys.blood`, `vm_property.blood`, `vm_env.blood`,
+`vm_execute.blood`, `runtime_fast.blood` and `runtime_define.blood`;
+`vm.blood` shrinks from 9692 to 9381 lines and `runtime.blood` from 3574 to
+3340. `blood bench --samples 3` on a loaded host (load average about 43):
+`bench_dom_bridge` median 229818 ns/iter, `bench_eval_js` median 114090
+ns/iter; no clean pre-change baseline was measured. Limits: VM bytecode dispatch and environment property maps remain the
+remaining hot cost; full `dom/nodes` baseline not rerun for this slice.
+
+Slice 105 (M4d, 2026-12-28):
+`new FormData(form)` adds entries for form-associated custom elements with
+a non-null `ElementInternals.setFormValue` value (the `name` attribute is
+the key, disabled elements are skipped, non-string values convert with
+`vm_to_key`). `HTMLFormElement.reportValidity()` is exposed in
+`engine/webidl/dom_idl.blood` and shares `dom_form_check_validity`. Form
+constraint validation now fires `invalid` at invalid required controls as
+well as at custom elements with invalid internals. Inline tests
+`dom_bridge_s105_tests.blood`; total tests 504. Limits: custom element
+values are stored as strings (no `File`/`FormData` entry lists), and
+`reportValidity` does not scroll or focus the first invalid control.
+
+Slice 106 (M4d, 2026-12-28):
+`super.prop` lowers through per-class helper functions that walk the parent
+prototype chain, read data properties or call getters with `this`, call
+setters on assignment, and define an own property for writable data
+properties. `super.method(args)` now calls the looked-up method with `this`.
+Inline tests `parser_s106_tests.blood`; total tests 506. Limits: compound
+assignments (`super.x += 1`), `++`/`--`, optional calls and static `super`
+lookups on the constructor itself remain unsupported; class private members
+(`#x`, `#x in obj`) are still absent.
+
+Slice 107 (M4d, 2026-12-28):
+Private class members. The lexer emits `#name` identifiers; the parser
+mangles private names per class scope into non-enumerable own field
+properties (defined with `Object.defineProperty`), prototype methods and
+get/set accessors, static private members, `this.#x`/`obj.#x` reads and
+writes, and `#x in obj` as an `in` check on the mangled key. Nested classes
+use a class-id stack. `parse_identifier_primary` and `suffix_loop` moved
+from `parser.blood` to `parser_members.blood` so `parser.blood` shrank
+from 2338 to 2174 lines. Inline tests `parser_s107_tests.blood`; lexer test
+updated; total tests 508. Limits: no private brand or undeclared-name
+checks (wrong receiver returns undefined and unknown `#name` inside a class
+is accepted); mangled keys are visible through property-descriptor and
+name-enumeration APIs; no private `#x` in classes without private names
+declaration validation.
+
+Slice 108 (M4d, 2026-12-28):
+Private member hardening. Each class with private members gets a hidden
+non-enumerable brand property on its constructor and on each instance.
+Private field reads/writes are enforced centrally in `vm_property.blood`
+(`vm_private_brand_check`) for keys with the `__raiton_priv_` prefix:
+missing brand fails with `TypeError`, including plain objects and the
+wrong class. Private fields lower to brand-checked prototype/constructor
+accessors backed by non-enumerable slots; private methods and accessors
+are wrapped with a brand check (`...args` forwarding). Declared private
+names are tracked per class stack; an undeclared `#name` used in a class
+now fails with `SyntaxError`. New helper code moved to `parser_private.blood`
+(104 lines); `parser_class.blood` is 617 lines. Inline tests
+`parser_s108_tests.blood` (2 tests); total tests 510. Remaining limits:
+`#x in obj` still checks the key without brand enforcement, a nested class
+cannot refer to an outer class private name, and mangled/brand/backing keys
+remain visible through name-enumeration APIs. Privacy is not a security
+boundary.
+
+Slice 109 (M4d, 2026-12-28):
+File-size split. `parser.blood` (2178 lines) is split into `parser.blood`
+(core and binding patterns, 433), `parser_statements.blood` (545),
+`parser_expressions.blood` (493) and `parser_tests.blood` (707).
+`lexer.blood` (1362 lines) is split into `lexer.blood` (495),
+`lexer_tokens.blood` (557) and `lexer_tests.blood` (314). `vm_set_property`
+moved from `vm.blood` into `vm_property.blood` so `vm.blood` did not grow.
+All touched parser/lexer files are below the 1000-line hard limit. Inline
+tests are unchanged; total tests 510.
+
+Slice 110 (M4d, 2026-12-28):
+Private member gaps closed. The `in` operator now calls `vm_private_in`
+(in `vm_property.blood`): for a string key with the `__raiton_priv_`
+prefix it runs `vm_private_brand_check`, so `#x in obj` throws `TypeError`
+for an object without the class brand. The parser resolves a private name
+used in a nested class against enclosing class declaration stacks
+(`class_private_use_key` in `parser_private.blood`), so a nested class can
+read and write an outer class private member. Inline tests
+`parser_s110_tests.blood` (2 tests); slice 107 test updated for the `in`
+`TypeError`; total tests 512. Limit: the outer private name must be declared
+before the nested class that uses it.
+
+Slice 111 (M4d, 2026-12-28):
+Class `super` follow-ups. `parse_super_expression` now lowers compound
+assignments (`super.x += rhs` and other assignment operators) to a
+`__super_op` helper, and postfix/prefix `super.x++`/`--super.x` to a
+`__super_upd` helper. Prefix updates route through
+`parse_super_update_prefix` from `parse_unary_inner`. A `super_static`
+parser flag is set while parsing static method bodies and static field
+initializers; static `super.foo` reads/writes use `__super_sget` /
+`__super_sset` on the parent constructor, and static `super.m()` calls keep
+the derived constructor as receiver. Inline tests `parser_s111_tests.blood`
+(2 tests); total tests 514. Limit: logical assignment `&&=`, `||=`, `??=`
+evaluate the right side eagerly before the helper call.
+
+Slice 112 (M4d, 2026-12-28):
+Class correctness follow-ups. Logical `super` assignments (`&&=`, `||=`, `??=`)
+lower to a `__super_lop` helper with an arrow thunk for the right side, so
+the right side runs only when needed and the key is evaluated once.
+`class_prescan_private` in `parser_private.blood` lexes the direct class
+body at class entry and records private member declarations before method
+bodies parse, so a nested class can refer to an outer private declared later
+and inner private names resolve with shadowing. Inline tests
+`parser_s112_tests.blood` (2 tests); total tests 516.
+
+
+Slice 115 (M4d, 2026-12-28):
+Traversal conformance. `dom_bridge_tree_walker.blood` implements spec
+traverse-children, traverse-siblings, previousNode and nextNode (including
+`currentNode` outside the walker root), raw filter status mapping and the
+per-walker active flag: recursive filtering throws `InvalidStateError` and
+the flag resets on thrown exceptions. `dom_bridge_node_iterator.blood`
+implements candidate-reference traversal and spec pre-remove pointer
+adjustment for reference and candidate pointers (self-removal during
+filtering and removal of ancestors); the IDL attribute is
+`pointerBeforeReferenceNode`. `dom_bridge_util.blood` adds
+`dom_call_filter_active`. `vm_symbol.blood`/`vm.blood` add
+`Symbol.toStringTag` lookup in `Object.prototype.toString`; DOM interface
+prototypes define `@@toStringTag`; `globalThis` aliases the global object
+in window globals and iframe windows. `engine/dom/builder.blood` ignores
+whitespace under `html` before `head` and routes text after `body` into
+`body`. WPT harness adds `assert_readonly`/`assert_throws_exactly`.
+Traversal baseline 1604 PASS / 1 FAIL / 0 TIMEOUT (16/18 files pass,
+1 NOTRUN); remaining failure needs cross-realm iframe browsing contexts.
+Total tests 516.
+
+Slice 115 also updates `this` binding for calls: non-strict functions coerce
+an `undefined`/`null` receiver to the global object, while strict functions
+keep `undefined`. Primitive receivers are not boxed (documented limit).
+
+Slice 116 (M4d, 2026-12-28):
+Classic inline/iframe scripts execute their top-level chunk via
+`Vm.eval_script_global` with the target window as global environment, so
+top-level `function` and `var` declarations become properties on that
+window. Appended eval/script chunks relocate `DeclareFunction` chunk
+indices. Traversal filter callbacks whose realm Window document is not
+fully active (detached iframe) throw `TypeError` before the active flag is
+set and before the filter runs. Traversal baseline 1605 PASS / 0 FAIL / 0
+TIMEOUT (17/18 files pass; only the inline-`<iframe>` cross-realm file is
+NOTRUN). Total tests 516.
+
+Slice 117 (M4d, 2026-12-28):
+The local WPT runner accepts static `<iframe>` markup and the harness
+dispatches window `load` after starting tests. Initial parsed frame/iframe
+elements connect before page scripts run, and named child windows are
+exposed on the parent window (cleaned up on refresh). `vm_proxy.blood`
+adds a minimal `Proxy.revocable` subset: revoked proxy calls and property
+reads throw TypeError; active proxies forward calls and reads to the
+target without handler traps; Proxy constructor and traps are unsupported.
+Native function/property helpers moved from `vm.blood` to
+`vm_native_helpers.blood`. Traversal baseline 1610 PASS / 0 FAIL / 0
+TIMEOUT (18/18 files pass). Total tests 516.
+
+Slice 118 (M4d, 2026-12-29):
+A minimal global `console` object (`dom_bridge_console.blood`) exposes
+no-op methods (`log`, `info`, `warn`, `error`, `debug`, `trace`, `dir`,
+`dirxml`, `table`, `group`, `groupCollapsed`, `groupEnd`, `clear`,
+`count`, `countReset`, `time`, `timeLog`, `timeEnd`, `assert`). The
+object is defined on the top-level global and inherited by child
+windows; output is discarded (no logging backend). This unblocks WPT
+`common/gc.js`, fixing `attr-identity-preserved-across-gc.html` and
+`node-realm-preserved-across-gc.html`. `dom/nodes` baseline at 60s
+timeout is 14185 PASS / 42 FAIL / 10 TIMEOUT, floor 14185; total tests
+518.
+
+Slice 119 (M4d, 2026-12-29):
+HTML radio button groups. `engine/dom/radio.blood` stores radio
+checkedness in `Document.radio_checked` and computes group membership on
+demand (same tree root, same name value, same form owner). Checking a
+radio unchecks the other members of its group. `Document.is_radio_input`,
+`radio_is_checked`, `radio_set_checked`, `radio_group_members`,
+`radio_group_has_checked`, `radio_matches_indeterminate` and
+`radio_value_missing` are public DOM helpers. The bridge binds
+`HTMLInputElement.checked` and `HTMLInputElement.validity` (ValidityState
+with `valueMissing` and `valid` for required radio groups).
+`engine/selectors` matches `:checked` from radio checkedness,
+`:indeterminate` from an empty checked group, and `:valid`/`:invalid`
+from group validity. `moveBefore-radio-groups.html` passes 9/9; `dom/nodes`
+baseline at 60s timeout is 14193 PASS / 34 FAIL / 10 TIMEOUT, floor 14193;
+total tests 521. Limits: `HTMLFormElement.checkValidity()` does not use
+radio group validity; the `checked` content attribute does not sync
+checkedness (only default state); checkbox `indeterminate` and radio
+group events are not implemented.
+
+Slice 120 (M4d, 2026-12-29):
+`Element.setHTMLUnsafe(DOMString)` and `ShadowRoot.setHTMLUnsafe(DOMString)`
+parse fragments with declarative shadow roots enabled
+(`engine/dom.parse_fragment_in_context_unsafe`). `dom_build_fragment_in`
+traverses shadow-including preorder, attaches parsed shadow roots to the
+copied hosts and copies their children. `innerHTML` still uses the
+non-declarative fragment parser. Limits: declarative template directly
+under the `setHTMLUnsafe` context element is not attached to the target;
+shadow-root layout/style invalidation remains partial
+(`moveBefore-shadow-root.html` 1 of 5 tests pass).
+
+Slice 121 (M4d, 2026-12-29):
+Per-realm custom element registries. Each browsing-context document and
+its window (top-level and iframe) has its own `customElements` object;
+elements resolve the effective registry from their node document when no
+explicit/scoped registry was stored. `Document.createElement` defaults to
+the document's realm registry; `define` upgrades matching elements in the
+registry's document; `innerHTML`/`outerHTML`/`setHTMLUnsafe` run custom
+element upgrade after insertion. `node-realm-mixed-across-adoption.html`
+passes 4/4. Limits: detached documents without a browsing context fall
+back to the top-level realm registry. `dom/nodes` baseline at 60s timeout
+is 14199 PASS / 33 FAIL / 10 TIMEOUT, floor 14199; total tests 525.
+
+Slice 122 (M4d, 2026-12-29):
+Selection API plus local testdriver `Actions`/`action_sequence` pointer
+support. `dom_bridge_selection.blood` owns per-window Selection state
+(anchor/focus node and offsets, range count, `getRangeAt`, `collapse`,
+`setBaseAndExtent`, `removeAllRanges`, `selectAllChildren`,
+`addRange`/`removeRange`, `isCollapsed`, `type`, and moveBefore reset to
+the old-parent slot text); `dom_bridge_interaction.blood` owns hit
+testing (`LayoutTree.hit_test`), pointer action sequences, hover/active
+chain setters and refresh, pointer capture, pointer event dispatch and
+testdriver synchronization. `dom_bridge_move.blood` resets selection
+and refreshes hover/active after `moveBefore`; pointer capture releases
+on non-move insertion. `dom_bridge_methods.blood` dispatches Selection
+methods from `dom_method_call`, Element pointer capture methods and
+Window `getSelection` / `__raiton_action_sequence`. `dom_bridge_members.blood`
+adds Selection attribute getters and Element `clientWidth`/`clientHeight`.
+`dom_bridge_geometry.blood` adds `dom_element_client_metric`. Limits:
+one pointer source with move/down/up/pause only, element or viewport
+origins; no keyboard/wheel/touch/pen/multi-pointer; simplified visual
+selection model and Selection method subset; hover/active refresh only
+on action sequence and moveBefore. `dom/nodes` baseline at 60s timeout is
+14209 PASS / 23 FAIL / 10 TIMEOUT, floor 14209; total tests 529.
+
+Slice 123 (M4d, 2026-12-29):
+`dom_bridge_role.blood` implements `test_driver.get_computed_role` via
+`window.__raiton_computed_role`, using the first explicit `role` token or
+a small HTML-AAM subset; `header`/`footer` map to banner/contentinfo
+outside scoping context and sectionheader/sectionfooter inside
+article/aside/main/nav/section or an ancestor with role
+article/complementary/main/navigation/region. `dom_bridge_input_actions.blood`
+extends the action sequence with `key` (keyDown/keyUp) and `wheel`
+(scroll) sources and adds `window.__raiton_send_keys`: key events go to
+the focused element (or body), editable input/textarea values change and
+fire `input`, date inputs step ArrowUp/ArrowDown by day, wheel events
+bubble/cancel and update hidden scroll offsets. `dom_bridge_fetch.blood`
+adds global `fetch` and Response `.text()` over preloaded VM resources
+and the WPT echo-referrer endpoint; `dom_meta_referrer_apply` records
+`<meta name=referrer>` content on the window during post-connection and
+fetch captures the document URL or empty referrer for `no-referrer`.
+`dom_bridge_lifecycle.blood` calls meta referrer handling;
+`dom_bridge_html.blood` and `dom_idl_extra.blood` add `HTMLMetaElement.name`
+and `HTMLTextAreaElement.value`. `dom_bridge_extra_globals.blood` holds
+init and dispatch glue so `dom_bridge_methods.blood` stays under
+1000 lines. Limits: computed role subset, keyboard shortcuts/IME/caret
+absent, wheel has no real scrolling geometry, send_keys editable subset,
+fetch local-only with no headers/streaming and referrer policy only
+`no-referrer`. `dom/nodes` baseline at 60s timeout is 14214 PASS /
+18 FAIL / 10 TIMEOUT, floor 14214; total tests 534.
+
+Slice 124 (M4d, 2026-12-29):
+`dom_bridge_image_map.blood` implements `img[usemap]` association with
+the first `map[name]` in the same tree, area hit testing (`rect`,
+`circle`, `poly`/`polygon`, `default`, relative to the image rect),
+`area.focus()` gating on `href` plus a same-tree image using the map,
+and `elementFromPoint` on `Document`/`ShadowRoot` with shadow retargeting
+to the scope/host. `engine/layout/layout_dimensions.blood` (split from
+`layout.blood`) applies `img` `width`/`height` attributes as
+presentational hints when CSS width/height is `auto`, and `dom_idl`
+adds `elementFromPoint` to Document and ShadowRoot. Limits: no
+`elementsFromPoint`, integer-pixel `img` dimension hints only, image map
+shapes/href subset. Slice 125 adds per-window `navigation` subset
+(`navigate` pending `finished`/`committed`, `intercept({handler})`,
+`navigateerror` on abort), `Document.check_move_before` with
+`require_same_root`, disconnecting flag allowing moveBefore inside
+disconnecting subtrees, and pre-insert fallback when state preserving is not
+possible. Slice 126 adds `ShadowRoot.slotAssignment`, declarative manual slot
+assignment storage, first-slot-only assignment, and slot-aware layout
+filtering. Slice 127 adds CSS animation opacity values, stable cached
+`getAnimations` objects, opacity transitions, window `on*` handler dispatch,
+`offsetWidth`/`offsetHeight` and listener-aware iframe load deferral.
+`dom/nodes` baseline at 60s timeout is 14243 PASS / 3 FAIL / 3 TIMEOUT files
+(floor 14243; 0 ERROR files); total tests 551.
+
+Slice 128-129 (2026-12-29): minimal Fullscreen API (`dom_bridge_fullscreen.blood`, `engine/dom/top_layer.blood`, `dom_bridge_geometry.blood`, `:fullscreen` in `engine/selectors/pseudo_state.blood`, `webidl/dom_idl_extra.blood`): `Element.requestFullscreen()`/`Document.exitFullscreen()` schedule a 0ms task, propagate `fullscreenElement` up child-window `__raiton_frame_elem` chains, dispatch `fullscreenchange` on changed documents, and resolve after event dispatch; visible fullscreen elements lay out at `(0,0,800,600)` and hidden chains at zero. Trusted clicks use local `testdriver` `click` -> `Window.__raiton_click`; cross-origin `contentDocument` returns null by owner/child URL origin. Child-document computed styles/transitions use the element's owner document root. JS fixes: parameter default initializers run before body `var`/function hoisting; named function expressions self-bind through a scope. Child windows expose a realm-bound `Function` constructor; MutationObserver callback exceptions call the callback realm window's `onerror`. Slice 129: `HTMLImageElement.src` reflects the `src` attribute (IDL extra); `dom_bridge_img.blood` schedules `load` after insertion/src changes and on relevant `<picture>` moves; live collections store creation-document HTMLness and include root document id in cache keys; `.window.js` runner mirror copies test resources; frame windows sort by creation sequence; `layout_document_root(doc, doc_id, styles, width)` lays out child documents. Limits: Fullscreen API has no fullscreenEnabled/exit errors/feedback/transient-activation checks, no `::backdrop`; image load events are synchronous virtual tasks without network decoding.
+
+Slice 130 (2026-12-29): local-runner parser replay for `MutationObserver-document.html` detaches/re-attaches parsed body nodes and script text with hidden `__raiton_microtask_checkpoint` checkpoints between script stages, delivering parser-time mutation records without incremental tokenizer execution; builder places top-level head elements after `body` content in `body`; VM roots resumed async continuation promises during GC (`vm_gc_roots.blood`), marks parser-created scripts with source already started when moved, adds fast collection indexed reads (`Runtime.collection_item_at`), and exposes hidden `__raiton_gc` for harness `TestUtils.gc`. Runner honors WPT `<meta name=timeout content=long>` with a 10x timeout so `NodeList-static-length-getter-tampered-1/2/3.html` pass at about 60s (fast indexed reads shave only ~1s; the loops are still linear). `dom/nodes` baseline at 60s timeout is 14249 PASS / 0 FAIL / 0 TIMEOUT files (53 NOTRUN fixtures/crash pages, 0 ERROR), floor 14249; `dom/collections` 60 PASS / 0 FAIL (1 NOTRUN), floor 60; total tests 551.
+
+Slice 132 contract: CSSOM rule/style declaration objects validate and canonicalize values through `dom_bridge_cssom_values.blood`; invalid declarations are ignored and keep prior values; `CSS.supports` uses the same property-value validator; bridge live Range wrappers track DOM tree and CharacterData mutations per DOM Standard boundary steps.
+
+Slice 133: Number.prototype.toString with integer radix 2..36 converts integer values in the safe integer range; fractional values with non-10 radix are still rejected as unsupported. CSSStyleDeclaration helpers are split across style topic files with the same namespace and contracts.

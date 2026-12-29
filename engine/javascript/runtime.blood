@@ -120,6 +120,11 @@ priv struct HeapObjectSlot {
     weak: bool,
     extensible: bool,
     frozen: bool,
+    collection: bool,
+    coll_items: Value,
+    coll_len_getter: Value,
+    coll_proto: Value,
+    coll_len_version: u64,
 }
 
 priv struct HeapFunctionSlot {
@@ -156,6 +161,7 @@ pub struct Runtime {
     gc_scope: bool,
     auto_gc: bool,
     heap_bytes: u64,
+    len_version: u64,
 }
 
 pub fn Runtime.new(config: RuntimeConfig) -> Runtime {
@@ -174,6 +180,7 @@ pub fn Runtime.new(config: RuntimeConfig) -> Runtime {
         gc_scope: false,
         auto_gc: true,
         heap_bytes: 0,
+        len_version: 0,
     }
 }
 
@@ -433,6 +440,11 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         })
         0
     } else {
@@ -458,6 +470,11 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         }
         g
     }
@@ -492,6 +509,11 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         })
         0
     } else {
@@ -517,6 +539,11 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         }
         g
     }
@@ -551,6 +578,11 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         })
         0
     } else {
@@ -576,6 +608,11 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         }
         g
     }
@@ -610,6 +647,11 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         })
         0
     } else {
@@ -635,6 +677,11 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         }
         g
     }
@@ -669,6 +716,11 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         })
         0
     } else {
@@ -694,6 +746,11 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             weak: false,
             extensible: true,
             frozen: false,
+            collection: false,
+            coll_items: Value.Undefined,
+            coll_len_getter: Value.Undefined,
+            coll_proto: Value.Undefined,
+            coll_len_version: 0,
         }
         g
     }
@@ -1965,87 +2022,6 @@ pub fn Runtime.delete_property(mut rt: Runtime, target: Value, key: str) -> bool
 
 // Low-level descriptor install used by Object.defineProperty/Object.create
 // after the VM validates descriptor compatibility.
-pub fn Runtime.define_property(mut rt: Runtime, target: Value, key: str, move desc: PropertyRecord) -> () fails { JsError } {
-    must_validate(rt, desc.value)?
-    must_validate(rt, desc.getter)?
-    must_validate(rt, desc.setter)?
-    let is_object = rt_target_is_object(rt, target)?
-    if is_object {
-        let h: Handle = match target {
-            Value.Object(hh) => hh,
-            _ => Handle { index: 0, generation: 0 },
-        }
-        if rt.objects[h.index()].frozen {
-            fail .TypeError
-        }
-        let existed = rt.objects[h.index()].properties.contains(key)
-        if !existed {
-            if !rt.objects[h.index()].extensible {
-                fail .TypeError
-            }
-            let cost: u64 = PROPERTY_BYTES + std.bytes.of_str(key).len()
-            rt_temp_root(mut rt, target)
-            rt_temp_root(mut rt, desc.value)
-            rt_temp_root(mut rt, desc.getter)
-            rt_temp_root(mut rt, desc.setter)
-            let reserved: Result<(), JsError> = try reserve_heap(mut rt, cost)
-            match reserved {
-                Result.Ok(_) => {
-                    rt.objects[h.index()].bytes = rt.objects[h.index()].bytes + cost
-                }
-                Result.Err(_) => {
-                    rt_temp_pop(mut rt)
-                    rt_temp_pop(mut rt)
-                    rt_temp_pop(mut rt)
-                    rt_temp_pop(mut rt)
-                    fail .ResourceLimit { kind: "heap", limit: rt.config.heap_limit_bytes }
-                }
-            }
-            rt_temp_pop(mut rt)
-            rt_temp_pop(mut rt)
-            rt_temp_pop(mut rt)
-            rt_temp_pop(mut rt)
-        }
-        rt.objects[h.index()].properties.insert(move key.clone(), move desc)
-    } else {
-        let h: Handle = match target {
-            Value.Function(hh) => hh,
-            _ => Handle { index: 0, generation: 0 },
-        }
-        if rt.functions[h.index()].frozen {
-            fail .TypeError
-        }
-        let existed = rt.functions[h.index()].properties.contains(key)
-        if !existed {
-            if !rt.functions[h.index()].extensible {
-                fail .TypeError
-            }
-            let cost: u64 = PROPERTY_BYTES + std.bytes.of_str(key).len()
-            rt_temp_root(mut rt, target)
-            rt_temp_root(mut rt, desc.value)
-            rt_temp_root(mut rt, desc.getter)
-            rt_temp_root(mut rt, desc.setter)
-            let reserved: Result<(), JsError> = try reserve_heap(mut rt, cost)
-            match reserved {
-                Result.Ok(_) => {
-                    rt.functions[h.index()].bytes = rt.functions[h.index()].bytes + cost
-                }
-                Result.Err(_) => {
-                    rt_temp_pop(mut rt)
-                    rt_temp_pop(mut rt)
-                    rt_temp_pop(mut rt)
-                    rt_temp_pop(mut rt)
-                    fail .ResourceLimit { kind: "heap", limit: rt.config.heap_limit_bytes }
-                }
-            }
-            rt_temp_pop(mut rt)
-            rt_temp_pop(mut rt)
-            rt_temp_pop(mut rt)
-            rt_temp_pop(mut rt)
-        }
-        rt.functions[h.index()].properties.insert(move key.clone(), move desc)
-    }
-}
 
 pub fn Runtime.is_extensible(rt: Runtime, target: Value) -> bool fails { JsError } {
     match rt_target_is_object(rt, target)? {
@@ -3239,7 +3215,6 @@ test "runtime automatic GC reclaims garbage and heap byte limit returns Resource
     }
     assert live_kind_ok == 1
 }
-
 
 test "runtime map and set storage, key equality, clear and GC edges" {
     let rt = Runtime.new(RuntimeConfig.new(4096, 64, 4096, 4096, 256))

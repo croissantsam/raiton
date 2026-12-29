@@ -81,13 +81,18 @@ priv fn dom_transition_snapshot(mut vm: Vm, el: u64) -> str {
     let payload = ""
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
-            let sheets = dom_anim_collect_sheets(mut vm, d)
+            let style_root = match d.owner_of(el) {
+                Option.Some(o) => o,
+                Option.None => d.root(),
+            }
+            let sheets = dom_anim_collect_sheets_root(mut vm, d, style_root)
             let pseudo_sheets = sheets.clone()
-            let styles = raiton.style.compute_styles(d, sheets, "screen")
+            let styles = raiton.style.compute_styles_for_root(d, style_root, sheets, "screen")
             let ts = trans_opt_text(styles.get_text(el, "transition"))
             let left = trans_opt_text(styles.get_text(el, "left"))
             let tr = trans_opt_text(styles.get_text(el, "transform"))
-            payload = "left@|${left}|${ts};transform@|${tr}|${ts}"
+            let op = trans_opt_text(styles.get_text(el, "opacity"))
+            payload = "left@|${left}|${ts};transform@|${tr}|${ts};opacity@|${op}|${ts}"
             if raiton.style.pseudo_element_supported("before") {
                 let props = raiton.style.compute_pseudo_style(d, pseudo_sheets, "screen", el, "before")
                 let pl = ""

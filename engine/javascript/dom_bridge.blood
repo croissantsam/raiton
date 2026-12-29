@@ -296,7 +296,11 @@ priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Opt
     if dom_unload_pre_insert_path(mut vm, child, parent, reference)? {
         return ()
     }
+    if dom_parent_of(mut vm, child).is_some() {
+        dom_pointer_release_subtree(mut vm, child)?
+    }
     let roots = dom_roots_for_insert(mut vm, child)
+    let live_info = dom_live_range_tree_insert_info(mut vm, parent, child, reference)
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -311,7 +315,10 @@ priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Opt
     }
     match outcome {
         Result.Ok(_) => {
+            dom_live_range_tree_insert_finish(mut vm, live_info)?
+            dom_focus_clear_for_removed(mut vm, child)
             dom_refresh_and_schedule(mut vm)?
+            dom_slotchange_after_insert(mut vm, parent, child)?
             dom_lifecycle_after_insert(mut vm, roots)?
         }
         Result.Err(e) => {
@@ -329,7 +336,9 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
     if is_child {
         dom_ni_pre_remove(mut vm, child)?
     }
+    let old_idx = if is_child { dom_child_index_in(mut vm, parent, child) } else { 0 }
     let unload_frames = dom_subtree_connected_frames(mut vm, child)?
+    let nav_frames = dom_navigation_subtree_frames(mut vm, child)?
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -344,9 +353,18 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
     }
     match outcome {
         Result.Ok(_) => {
+            if is_child {
+                dom_live_range_adjust_remove(mut vm, child, parent, old_idx)?
+            }
             dom_focus_clear_for_removed(mut vm, child)
+            dom_move_set_disconnecting(mut vm, true)
+            let abort_res: Result<(), JsError> = try dom_navigation_abort_frames(mut vm, nav_frames)
+            dom_move_set_disconnecting(mut vm, false)
+            abort_res?
             dom_fire_unload_frames(mut vm, unload_frames)?
             dom_refresh_and_schedule(mut vm)?
+            dom_slotchange_after_remove(mut vm, parent, child)?
+            dom_ce_after_remove(mut vm, child)?
             dom_lifecycle_after_remove(mut vm, parent)?
         }
         Result.Err(e) => {
@@ -357,6 +375,10 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
 }
 
 priv fn dom_op_set_text_data(mut vm: Vm, id: u64, data: str) -> () fails { JsError } {
+    let old_len = match dom_character_data_of(mut vm, id) {
+        Option.Some(s) => raiton.dom.utf16_len_of_str(s),
+        Option.None => 0,
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -370,7 +392,10 @@ priv fn dom_op_set_text_data(mut vm: Vm, id: u64, data: str) -> () fails { JsErr
         }
     }
     match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Ok(_) => {
+            dom_live_range_replace_data(mut vm, id, 0, old_len, raiton.dom.utf16_len_of_str(data))?
+            dom_done_mutate(mut vm)?
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }
@@ -379,6 +404,10 @@ priv fn dom_op_set_text_data(mut vm: Vm, id: u64, data: str) -> () fails { JsErr
 }
 
 priv fn dom_op_set_comment_data(mut vm: Vm, id: u64, data: str) -> () fails { JsError } {
+    let old_len = match dom_character_data_of(mut vm, id) {
+        Option.Some(s) => raiton.dom.utf16_len_of_str(s),
+        Option.None => 0,
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -392,7 +421,10 @@ priv fn dom_op_set_comment_data(mut vm: Vm, id: u64, data: str) -> () fails { Js
         }
     }
     match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Ok(_) => {
+            dom_live_range_replace_data(mut vm, id, 0, old_len, raiton.dom.utf16_len_of_str(data))?
+            dom_done_mutate(mut vm)?
+        }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }
@@ -561,9 +593,24 @@ priv fn dom_wrap_node(mut vm: Vm, id: u64) -> Value fails { JsError } {
     } else {
         dom_proto_name_for_kind(kind)
     }
-    let base = match dom_proto_lookup(vm, pname) {
-        Option.Some(p) => p,
-        Option.None => vm.object_proto,
+    let custom_ctor: Option<Value> = Option.None
+    if kind == "element" {
+        custom_ctor = dom_ce_lookup_node(mut vm, id)?
+    }
+    let base = match custom_ctor {
+        Option.Some(c) => {
+            let pk = vm.rt.alloc_string("prototype")?
+            let pr = vm_get_property(mut vm, c, pk)?
+            if vm_is_object_like(pr) {
+                pr
+            } else {
+                vm.object_proto
+            }
+        }
+        Option.None => match dom_proto_lookup(vm, pname) {
+            Option.Some(p) => p,
+            Option.None => vm.object_proto,
+        },
     }
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, base)?
@@ -571,6 +618,14 @@ priv fn dom_wrap_node(mut vm: Vm, id: u64) -> Value fails { JsError } {
     vm.rt.set_property(cache, key, o)?
     if kind == "element" {
         dom_inline_init(mut vm, o, id)?
+    }
+    match custom_ctor {
+        Option.Some(c) => {
+            dom_ce_mark_wrapper(mut vm, o, c)?
+            let noargs = Vec.new<Value>()
+            let _ = vm_call_sync(mut vm, c, o, noargs)?
+        }
+        Option.None => {}
     }
     o
 }
@@ -674,6 +729,8 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
             }
         }
         vm.rt.set_prototype(proto, base)?
+        let tag = vm.rt.alloc_string(name)?
+        vm_define_hidden_prop(mut vm, proto, "@@toStringTag", tag)?
         if name == "NodeList" || name == "HTMLCollection" {
             let iter_fn = vm.rt.get_property(vm.array_proto, "@@iterator")?
             vm_define_hidden_prop(mut vm, proto, "@@iterator", iter_fn)?
@@ -742,13 +799,17 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     }
     dom_init_style_globals(mut vm)?
     dom_init_focus_globals(mut vm)?
+    dom_init_interaction_globals(mut vm)?
+    dom_init_console_globals(mut vm)?
     dom_init_window_open_globals(mut vm)?
     dom_init_post_message_globals(mut vm)?
     dom_init_url_globals(mut vm)?
     dom_init_blob_globals(mut vm)?
     dom_init_xhr_globals(mut vm)?
+    dom_init_fullscreen_globals(mut vm)?
     dom_init_unscopables(mut vm)?
     dom_init_performance_globals(mut vm)?
+    dom_init_ce_globals(mut vm)?
 
     let root = dom_root_id(mut vm)
     let document_val = dom_wrap_node(mut vm, root)?
@@ -756,6 +817,10 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     vm_define_hidden_prop(mut vm, global, "document", document_val)?
     vm_define_hidden_prop(mut vm, global, "window", global)?
     vm_define_hidden_prop(mut vm, global, "self", global)?
+    vm_define_hidden_prop(mut vm, global, "globalThis", global)?
+    vm_define_hidden_prop(mut vm, global, "top", global)?
+    vm_define_hidden_prop(mut vm, global, "innerWidth", Value.Number(800.0))?
+    vm_define_hidden_prop(mut vm, global, "innerHeight", Value.Number(600.0))?
     let frames_obj = dom_blank_object(mut vm)?
     vm_define_hidden_prop(mut vm, frames_obj, "length", Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, frames_obj, "__raiton_frame_count", Value.Number(0.0))?
@@ -763,6 +828,12 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     vm_define_hidden_prop(mut vm, global, "frames", frames_obj)?
     let location_obj = dom_location_for(mut vm, root)?
     vm_define_hidden_prop(mut vm, global, "location", location_obj)?
+    let nav_obj = dom_blank_object(mut vm)?
+    vm_define_hidden_prop(mut vm, nav_obj, "userAgent", vm.rt.alloc_string("Mozilla/5.0 (X11; Linux x86_64) Raiton/0.0")?)?
+    vm_define_hidden_prop(mut vm, nav_obj, "platform", vm.rt.alloc_string("Linux x86_64")?)?
+    vm_define_hidden_prop(mut vm, nav_obj, "language", vm.rt.alloc_string("en-US")?)?
+    vm_define_hidden_prop(mut vm, nav_obj, "onLine", Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, global, "navigator", nav_obj)?
     let root_url = dom_document_url_of(mut vm, root)
     let root_url_parsed: Option<raiton.url.Url> = try raiton.url.parse(root_url)
     let root_origin = match root_url_parsed {
@@ -773,6 +844,7 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     vm_define_hidden_prop(mut vm, global, "length", Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, global, "__raiton_window_target", Value.Boolean(true))?
     dom_define_window_event_methods(mut vm, global)?
+    dom_connect_initial_frames(mut vm)?
     dom_anim_schedule_start_events(mut vm)?
     ()
 }

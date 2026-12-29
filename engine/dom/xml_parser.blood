@@ -601,6 +601,35 @@ pub fn Document.parse_xml_into(mut d: Document, input: str, content_type: str) -
     doc
 }
 
+// Replace an existing child browsing document with a parsed XML tree
+// (XML/XHTML iframe navigation).
+pub fn Document.load_xml_iframe(mut d: Document, doc_id: u64, input: str, content_type: str) {
+    while d.child_count(doc_id) > 0 {
+        let kids = d.children_of(doc_id)
+        if kids.is_empty() {
+            break
+        }
+        let r: Result<(), raiton.dom.DomError> = try d.remove_child(doc_id, kids[0])
+        xml_ignore_dom(r)
+    }
+    d.mark_xml_document(doc_id)
+    d.set_content_type(doc_id, content_type)
+    let parsed = d.parse_xml_into(input, content_type)
+    let kids = d.children_of(parsed)
+    let i: u64 = 0
+    while i < kids.len() {
+        let r: Result<u64, raiton.dom.DomError> = try d.import_node(doc_id, kids[i], true)
+        match r {
+            Result.Ok(nid) => {
+                let ar: Result<(), raiton.dom.DomError> = try d.append_child(doc_id, nid)
+                xml_ignore_dom(ar)
+            }
+            Result.Err(_) => {}
+        }
+        i = i + 1
+    }
+}
+
 test "xml parser builds namespaces attributes and cdata" {
     let d = Document.new()
     let doc = d.parse_xml_into("<?xml version=\"1.0\"?><cp:root xmlns:cp=\"urn:cp\" xml:lang=\"en\" id=\"r\"><cp:child><![CDATA[x < y]]>t &amp; u</cp:child></cp:root>", "application/xml")

@@ -1,0 +1,231 @@
+namespace raiton.paint
+
+// CSS color parsing for the raster backend (M3 slice 131): named
+// colors, #rgb/#rgba/#rrggbb/#rrggbbaa, rgb()/rgba() with comma or
+// space/slash separators and percentages.
+
+priv fn raster_lower(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn raster_trim(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn hex_digit(b: u8) -> i64 {
+    if b >= 48 && b <= 57 {
+        return (b - 48).to_i64()
+    }
+    if b >= 97 && b <= 102 {
+        return (b - 97 + 10).to_i64()
+    }
+    if b >= 65 && b <= 70 {
+        return (b - 65 + 10).to_i64()
+    }
+    -1
+}
+
+priv fn parse_fixed_thousand(text: str) -> (u64, bool) {
+    let b = std.bytes.of_str(text)
+    let percent = b.len() > 0 && b[b.len() - 1] == 37
+    let limit = if percent { b.len() - 1 } else { b.len() }
+    let i: u64 = 0
+    let whole: u64 = 0
+    while i < limit && b[i] >= 48 && b[i] <= 57 {
+        whole = whole * 10 + (b[i] - 48).to_u64()
+        i = i + 1
+    }
+    let frac: u64 = 0
+    let mut_div: u64 = 1
+    if i < limit && b[i] == 46 {
+        i = i + 1
+        let digits: u64 = 0
+        while i < limit && b[i] >= 48 && b[i] <= 57 && digits < 3 {
+            frac = frac * 10 + (b[i] - 48).to_u64()
+            mut_div = mut_div * 10
+            digits = digits + 1
+            i = i + 1
+        }
+        while digits < 3 {
+            frac = frac * 10
+            mut_div = mut_div * 10
+            digits = digits + 1
+        }
+    }
+    (whole * 1000 + frac * 1000 / mut_div, percent)
+}
+
+pub fn parse_color(text: str) -> u32 {
+    let low = raster_lower(raster_trim(text))
+    if low == "transparent" {
+        return 0
+    }
+    if low == "black" || low == "canvastext" {
+        return rgba(0, 0, 0, 255)
+    }
+    if low == "white" || low == "canvas" {
+        return rgba(255, 255, 255, 255)
+    }
+    if low == "red" {
+        return rgba(255, 0, 0, 255)
+    }
+    if low == "green" {
+        return rgba(0, 128, 0, 255)
+    }
+    if low == "lime" {
+        return rgba(0, 255, 0, 255)
+    }
+    if low == "blue" || low == "linktext" {
+        return rgba(0, 0, 255, 255)
+    }
+    if low == "yellow" {
+        return rgba(255, 255, 0, 255)
+    }
+    if low == "cyan" || low == "aqua" {
+        return rgba(0, 255, 255, 255)
+    }
+    if low == "magenta" || low == "fuchsia" {
+        return rgba(255, 0, 255, 255)
+    }
+    if low == "gray" || low == "grey" {
+        return rgba(128, 128, 128, 255)
+    }
+    if low == "silver" {
+        return rgba(192, 192, 192, 255)
+    }
+    if low == "maroon" {
+        return rgba(128, 0, 0, 255)
+    }
+    if low == "olive" {
+        return rgba(128, 128, 0, 255)
+    }
+    if low == "teal" {
+        return rgba(0, 128, 128, 255)
+    }
+    if low == "navy" {
+        return rgba(0, 0, 128, 255)
+    }
+    if low == "purple" {
+        return rgba(128, 0, 128, 255)
+    }
+    if low == "orange" {
+        return rgba(255, 165, 0, 255)
+    }
+    let b = std.bytes.of_str(low)
+    if b.len() > 1 && b[0] == 35 {
+        let n = b.len() - 1
+        if n == 3 || n == 4 {
+            let r = hex_digit(b[1])
+            let g = hex_digit(b[2])
+            let bl = hex_digit(b[3])
+            let al: i64 = if n == 4 { hex_digit(b[4]) } else { 15 }
+            if r >= 0 && g >= 0 && bl >= 0 && al >= 0 {
+                return rgbf((r * 17).to_u8(), (g * 17).to_u8(), (bl * 17).to_u8(), (al * 17).to_u8())
+            }
+        } else if n == 6 || n == 8 {
+            let r1 = hex_digit(b[1])
+            let r2 = hex_digit(b[2])
+            let g1 = hex_digit(b[3])
+            let g2 = hex_digit(b[4])
+            let b1 = hex_digit(b[5])
+            let b2 = hex_digit(b[6])
+            let a1: i64 = if n == 8 { hex_digit(b[7]) } else { 15 }
+            let a2: i64 = if n == 8 { hex_digit(b[8]) } else { 15 }
+            if r1 >= 0 && r2 >= 0 && g1 >= 0 && g2 >= 0 && b1 >= 0 && b2 >= 0 && a1 >= 0 && a2 >= 0 {
+                return rgbf((r1 * 16 + r2).to_u8(), (g1 * 16 + g2).to_u8(), (b1 * 16 + b2).to_u8(), (a1 * 16 + a2).to_u8())
+            }
+        }
+        return rgba(0, 0, 0, 255)
+    }
+    if low.starts_with("rgb(") || low.starts_with("rgba(") {
+        let open: u64 = if low.starts_with("rgba(") { 5 } else { 4 }
+        let mut_close: u64 = b.len()
+        let i: u64 = open
+        while i < b.len() {
+            if b[i] == 41 {
+                mut_close = i
+                break
+            }
+            i = i + 1
+        }
+        if mut_close > open {
+            let inner = match try std.text.from_utf8_slice(b.slice(open, mut_close).view_of()) {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+            let ib = std.bytes.of_str(inner)
+            let vals = Vec.new<u64>()
+            let pcts = Vec.new<bool>()
+            let p: u64 = 0
+            while p < ib.len() {
+                while p < ib.len() && (ib[p] == 32 || ib[p] == 44 || ib[p] == 47 || ib[p] == 9 || ib[p] == 10) {
+                    p = p + 1
+                }
+                let start = p
+                while p < ib.len() && !(ib[p] == 32 || ib[p] == 44 || ib[p] == 47 || ib[p] == 9 || ib[p] == 10) {
+                    p = p + 1
+                }
+                if p > start {
+                    let tok = match try std.text.from_utf8_slice(ib.slice(start, p).view_of()) {
+                        Result.Ok(s) => s,
+                        Result.Err(_) => "",
+                    }
+                    let pair = parse_fixed_thousand(tok)
+                    vals.push(pair.0)
+                    pcts.push(pair.1)
+                }
+            }
+            if vals.len() >= 3 {
+                let ch = Vec.new<u64>()
+                let ci: u64 = 0
+                while ci < 3 {
+                    let rawv = vals[ci]
+                    let cv = if pcts[ci] { rawv * 255 / 100000 } else { rawv / 1000 }
+                    ch.push(if cv > 255 { 255 } else { cv })
+                    ci = ci + 1
+                }
+                let av: u64 = if vals.len() >= 4 {
+                    if pcts[3] { vals[3] * 255 / 100000 } else { vals[3] * 255 / 1000 }
+                } else {
+                    255
+                }
+                let aclamp = if av > 255 { 255 } else { av }
+                return rgbf(ch[0].to_u8(), ch[1].to_u8(), ch[2].to_u8(), aclamp.to_u8())
+            }
+        }
+        return rgba(0, 0, 0, 255)
+    }
+    rgba(0, 0, 0, 255)
+}
+
+priv fn rgbf(r: u8, g: u8, b: u8, a: u8) -> u32 {
+    (r.to_u32() << 24) | (g.to_u32() << 16) | (b.to_u32() << 8) | a.to_u32()
+}
+

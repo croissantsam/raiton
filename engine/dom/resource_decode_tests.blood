@@ -1,0 +1,54 @@
+namespace raiton.dom
+
+// Slice 134: single-byte CSS/HTML charset decoding helpers.
+
+test "slice 134 single byte tables decode windows-1250 1251 1252" {
+    let v = Vec.new<u8>()
+    v.push(200)
+    let s1250 = decode_single_byte(v.clone().view_of(), "windows-1250")
+    let b1250 = std.bytes.of_str(s1250)
+    assert b1250.len() == 2 && b1250[0] == 196 && b1250[1] == 140
+    let s1251 = decode_single_byte(v.clone().view_of(), "windows-1251")
+    let b1251 = std.bytes.of_str(s1251)
+    assert b1251.len() == 2 && b1251[0] == 208 && b1251[1] == 152
+    let e = Vec.new<u8>()
+    e.push(128)
+    let s1252 = decode_single_byte(e.view_of(), "windows-1252")
+    let b1252 = std.bytes.of_str(s1252)
+    assert b1252.len() == 3 && b1252[0] == 226 && b1252[1] == 130 && b1252[2] == 172
+}
+
+test "slice 134 css charset precedence and replacement" {
+    let css = "@charset \"windows-1250\";#"
+    let all = std.bytes.of_str(css)
+    let v = Vec.new<u8>()
+    let i: u64 = 0
+    while i < all.len() {
+        v.push(all[i])
+        i = i + 1
+    }
+    v.push(200)
+    let decoded = decode_css_bytes(v, Option.None, "windows-1251")
+    assert decoded.contains("windows-1250")
+    // utf-8 BOM wins over HTTP windows-1251; invalid 0xC8 becomes U+FFFD.
+    let b = Vec.new<u8>()
+    b.push(239)
+    b.push(187)
+    b.push(191)
+    b.push(35)
+    b.push(200)
+    let u = decode_css_bytes(b, Option.Some("windows-1251"), "UTF-8")
+    let ub = std.bytes.of_str(u)
+    assert ub[0] == 35 && ub[1] == 239 && ub[2] == 191 && ub[3] == 189
+}
+
+test "slice 134 utf16 decode surrogate pair" {
+    let v = Vec.new<u8>()
+    v.push(61)
+    v.push(216)
+    v.push(0)
+    v.push(222)
+    let s = decode_utf16_bytes(v.view_of(), true, 0)
+    let b = std.bytes.of_str(s)
+    assert b.len() == 4 && b[0] == 240 && b[1] == 159 && b[2] == 152 && b[3] == 128
+}

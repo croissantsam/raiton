@@ -52,7 +52,8 @@ specificity, §17 matching); CSS Syntax §6.2 for <a-n-plus-b>.
 - State pseudo-classes (slice 72, `pseudo_state.blood`): `:modal` matches
   `dialog` elements marked modal in the DOM document state; `:popover-open`
   matches elements marked open in popover state; `:open` matches the `open`
-  attribute; `:defined` always matches. Other dynamic pseudo-classes still
+  attribute; `:defined` matches non-custom elements and custom elements marked
+  defined in DOM state (slice 101). Other dynamic pseudo-classes still
   match false.
 - Pseudo-element matching (slice 75, `pseudo_match.blood`):
   `matches_pseudo(d, el, list, name)` and
@@ -88,3 +89,15 @@ M4d slice 90 — selector fixes (2026-12-28):
   element id equals document URL fragment, using `Document.url_of`).
   Limits: parser matching remains generic; two NodeList tampered suites
   exceed 30s and selector-heavy files take ~20s.
+
+M4d slice 101 (2026-12-28): `:defined` consults `Document.is_custom_defined`
+for tag names containing `-` or elements with an `is` attribute; other elements
+still match.
+
+M4d slice 122 (2026-12-29): `match.blood` matches `:hover` and `:active`
+against `Document.hovered_elements` / `Document.active_elements` chains
+set by the local testdriver action sequence and refreshed after
+`moveBefore`. Limits: state changes only through those paths, not real
+OS pointer motion.
+
+M4d slice 128 (2026-12-29): `pseudo_state.blood` matches `:fullscreen` against `Document.fullscreen_element(doc)`; child fullscreen chains propagate through the JS Fullscreen bridge. Limits: no `:modal` or `::backdrop` pseudo-element yet.

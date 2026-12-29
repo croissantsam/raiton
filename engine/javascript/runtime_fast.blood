@@ -1,0 +1,186 @@
+namespace raiton.javascript
+
+// M4d slice 104: collection and environment fast paths moved from
+// runtime.blood.
+
+pub fn Runtime.is_collection_obj(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                let slot = rt.objects[h.index()]
+                slot.occupied && slot.collection
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.collection_items(rt: Runtime, v: Value) -> Value fails { JsError } {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            rt.objects[h.index()].coll_items
+        }
+        _ => fail .TypeError,
+    }
+}
+
+pub fn Runtime.collection_len_getter_is(rt: Runtime, v: Value, getter: Value) -> bool {
+    let stored = match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].coll_len_getter
+            } else {
+                Value.Undefined
+            }
+        }
+        _ => Value.Undefined,
+    }
+    match stored {
+        Value.Function(h1) => match getter {
+            Value.Function(h2) => h1.index() == h2.index() && h1.generation() == h2.generation(),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn Runtime.set_collection_slot(mut rt: Runtime, v: Value, items: Value, len_getter: Value) -> () fails { JsError } {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let proto = rt.objects[h.index()].prototype
+            rt.objects[h.index()].collection = true
+            rt.objects[h.index()].coll_items = items
+            rt.objects[h.index()].coll_len_getter = len_getter
+            rt.objects[h.index()].coll_proto = proto
+            rt.objects[h.index()].coll_len_version = rt.len_version
+        }
+        _ => fail .TypeError,
+    }
+}
+
+pub fn Runtime.collection_fast_len(rt: Runtime, v: Value) -> i64 {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return -1
+            }
+            let slot = rt.objects[h.index()]
+            if !slot.collection || slot.coll_len_version != rt.len_version {
+                return -1
+            }
+            let proto_same = match slot.coll_proto {
+                Value.Object(ph) => match slot.prototype {
+                    Value.Object(oh) => ph.index() == oh.index() && ph.generation() == oh.generation(),
+                    _ => false,
+                },
+                _ => false,
+            }
+            if !proto_same {
+                return -1
+            }
+            match slot.coll_items {
+                Value.Object(ih) => {
+                    if !rt_object_valid(rt, ih) {
+                        return -1
+                    }
+                    rt.objects[ih.index()].elements.len().to_i64()
+                }
+                _ => -1,
+            }
+        }
+        _ => -1,
+    }
+}
+
+pub fn Runtime.note_length_write(mut rt: Runtime) {
+    rt.len_version = rt.len_version + 1
+}
+
+pub fn Runtime.env_get_own_data(rt: Runtime, target: Value, key: str) -> Option<Value> {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            match rt.objects[h.index()].properties.lookup(key) {
+                Option.Some(p) => if !p.accessor { Option.Some(p.value) } else { Option.None },
+                Option.None => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+pub fn Runtime.env_set_own_data(mut rt: Runtime, target: Value, key: str, value: Value) -> bool {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            match rt.objects[h.index()].properties.lookup(key) {
+                Option.Some(p) => {
+                    if p.accessor || !p.writable {
+                        return false
+                    }
+                    if !rt.objects[h.index()].frozen {
+                        let updated = PropertyRecord {
+                            value: value,
+                            getter: p.getter,
+                            setter: p.setter,
+                            accessor: false,
+                            writable: p.writable,
+                            enumerable: p.enumerable,
+                            configurable: p.configurable,
+                        }
+                        rt.objects[h.index()].properties.insert(key.clone(), updated)
+                        return true
+                    }
+                    false
+                }
+                Option.None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+// Fast indexed read for a DOM collection object. Returns None when the
+// receiver is not a collection or the number is not a valid in-range index.
+pub fn Runtime.collection_item_at(rt: Runtime, v: Value, n: f64) -> Option<Value> {
+    if !(n >= 0.0 && n < 4294967295.0 && n == std.f64.floor(n)) {
+        return Option.None
+    }
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            let slot = rt.objects[h.index()]
+            if !slot.collection {
+                return Option.None
+            }
+            match slot.coll_items {
+                Value.Object(ih) => {
+                    if !rt_object_valid(rt, ih) {
+                        return Option.None
+                    }
+                    let idx = n.to_u64()
+                    if idx < rt.objects[ih.index()].elements.len() {
+                        return Option.Some(rt.objects[ih.index()].elements[idx])
+                    }
+                    Option.None
+                }
+                _ => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}

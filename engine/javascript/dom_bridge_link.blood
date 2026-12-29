@@ -238,12 +238,29 @@ priv fn dom_perf_get_entries_by_name_method(mut vm: Vm, args: Vec<Value>) -> Val
     out
 }
 
+priv fn dom_perf_now_value(mut vm: Vm) -> Value fails { JsError } {
+    let cur = 0.0
+    if vm.rt.has_own_property(vm.global, "__raiton_perf_now")? {
+        match vm.rt.get_property(vm.global, "__raiton_perf_now")? {
+            Value.Number(n) => cur = n,
+            _ => {}
+        }
+    }
+    let next = cur + 1.0
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_perf_now", Value.Number(next))?
+    Value.Number(next)
+}
+
 priv fn dom_init_performance_globals(mut vm: Vm) -> () fails { JsError } {
     let perf = vm.rt.alloc_object()?
     vm.rt.set_prototype(perf, vm.object_proto)?
     let idx = dom_add_member(mut vm, "__performance", "getEntriesByName")
     let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, perf, "getEntriesByName", f)?
+    let nidx = dom_add_member(mut vm, "__performance", "now")
+    let nf = vm_make_native(mut vm, dom_member_nid(nidx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, nf, "length", Value.Number(0.0))?
+    vm_define_hidden_prop(mut vm, perf, "now", nf)?
     vm_define_hidden_prop(mut vm, vm.global, "performance", perf)?
     ()
 }

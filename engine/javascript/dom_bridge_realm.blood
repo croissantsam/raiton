@@ -36,5 +36,17 @@ priv fn dom_define_realm_constructors(mut vm: Vm, win: Value, doc_id: u64) -> ()
         }
         i = i + 1
     }
+    let fkey = dom_u64_str(doc_id)
+    let fidx = dom_add_member(mut vm, "RealmFunction", fkey)
+    let ffn = vm_make_native(mut vm, dom_member_nid(fidx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, win, "Function", ffn)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_realm_win_${fkey}", win)?
     ()
+}
+
+priv fn dom_realm_function_method(mut vm: Vm, key: str, args: Vec<Value>) -> Value fails { JsError } {
+    let f = vm_function_ctor(mut vm, args)?
+    let w = vm.rt.get_property(vm.global, "__raiton_realm_win_${key}")?
+    vm_define_hidden_prop(mut vm, f, "__raiton_realm_window", w)?
+    f
 }

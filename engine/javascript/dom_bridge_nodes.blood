@@ -23,7 +23,11 @@ priv fn dom_op_pre_insert(mut vm: Vm, node: u64, parent: u64, reference: Option<
     if dom_unload_pre_insert_path(mut vm, node, parent, reference)? {
         return ()
     }
+    if dom_parent_of(mut vm, node).is_some() {
+        dom_pointer_release_subtree(mut vm, node)?
+    }
     let roots = dom_roots_for_insert(mut vm, node)
+    let live_info = dom_live_range_tree_insert_info(mut vm, parent, node, reference)
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -38,8 +42,10 @@ priv fn dom_op_pre_insert(mut vm: Vm, node: u64, parent: u64, reference: Option<
     }
     match outcome {
         Result.Ok(_) => {
+            dom_live_range_tree_insert_finish(mut vm, live_info)?
             dom_focus_clear_for_removed(mut vm, node)
             dom_refresh_and_schedule(mut vm)?
+            dom_slotchange_after_insert(mut vm, parent, node)?
             dom_lifecycle_after_insert(mut vm, roots)?
         }
         Result.Err(e) => {
@@ -51,6 +57,27 @@ priv fn dom_op_pre_insert(mut vm: Vm, node: u64, parent: u64, reference: Option<
 
 priv fn dom_op_replace_child(mut vm: Vm, parent: u64, node: u64, child: u64) -> () fails { JsError } {
     let roots = dom_roots_for_insert(mut vm, node)
+    let child_attached = match dom_parent_of(mut vm, child) {
+        Option.Some(p) => p == parent,
+        Option.None => false,
+    }
+    let child_idx = if child_attached { dom_child_index_in(mut vm, parent, child) } else { 0 }
+    let node_oldp = dom_parent_of(mut vm, node)
+    let node_oldidx = match node_oldp {
+        Option.Some(p) => dom_child_index_in(mut vm, p, node),
+        Option.None => 0,
+    }
+    let node_same = match node_oldp {
+        Option.Some(p) => p == parent,
+        Option.None => false,
+    }
+    let eff_child_idx = if node_same && node != child && node_oldidx < child_idx { child_idx - 1 } else { child_idx }
+    let insert_idx = eff_child_idx
+    let count = if dom_node_kind_of(mut vm, node) == "documentfragment" {
+        dom_children_of(mut vm, node).len()
+    } else {
+        1
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -65,7 +92,17 @@ priv fn dom_op_replace_child(mut vm: Vm, parent: u64, node: u64, child: u64) -> 
     }
     match outcome {
         Result.Ok(_) => {
+            match node_oldp {
+                Option.Some(p) => dom_live_range_adjust_remove(mut vm, node, p, node_oldidx)?,
+                Option.None => {}
+            }
+            if child_attached && child != node {
+                dom_live_range_adjust_remove(mut vm, child, parent, eff_child_idx)?
+            }
+            dom_live_range_adjust_insert(mut vm, parent, insert_idx, count)?
             dom_refresh_and_schedule(mut vm)?
+            dom_slotchange_after_insert(mut vm, parent, node)?
+            dom_slotchange_for_subtree(mut vm, child)?
             dom_lifecycle_after_insert(mut vm, roots)?
             dom_lifecycle_after_remove(mut vm, parent)?
         }
@@ -84,6 +121,25 @@ priv fn dom_op_replace_all(mut vm: Vm, parent: u64, node: Option<u64>) -> () fai
         Option.Some(n) => dom_roots_for_insert(mut vm, n),
         Option.None => Vec.new<u64>(),
     }
+    let old_kids = dom_children_of(mut vm, parent)
+    let mut_noldp: Option<u64> = Option.None
+    let mut_noldidx: u64 = 0
+    let mut_ncount: u64 = 0
+    match node {
+        Option.Some(n) => {
+            mut_noldp = dom_parent_of(mut vm, n)
+            match mut_noldp {
+                Option.Some(p) => mut_noldidx = dom_child_index_in(mut vm, p, n),
+                Option.None => {}
+            }
+            mut_ncount = if dom_node_kind_of(mut vm, n) == "documentfragment" {
+                dom_children_of(mut vm, n).len()
+            } else {
+                1
+            }
+        }
+        Option.None => {}
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -98,7 +154,25 @@ priv fn dom_op_replace_all(mut vm: Vm, parent: u64, node: Option<u64>) -> () fai
     }
     match outcome {
         Result.Ok(_) => {
+            match mut_noldp {
+                Option.Some(p) => {
+                    if p != parent {
+                        dom_live_range_adjust_remove(mut vm, match node { Option.Some(n) => n, Option.None => 0 }, p, mut_noldidx)?
+                    }
+                }
+                Option.None => {}
+            }
+            let oi: u64 = 0
+            while oi < old_kids.len() {
+                dom_live_range_adjust_remove(mut vm, old_kids[oi], parent, 0)?
+                oi = oi + 1
+            }
+            dom_live_range_adjust_insert(mut vm, parent, 0, mut_ncount)?
             dom_refresh_and_schedule(mut vm)?
+            match node {
+                Option.Some(n) => dom_slotchange_after_insert(mut vm, parent, n)?,
+                Option.None => dom_slotchange_for_context(mut vm, parent)?,
+            }
             dom_lifecycle_after_insert(mut vm, roots)?
             dom_lifecycle_after_remove(mut vm, parent)?
         }
@@ -200,6 +274,10 @@ priv fn dom_op_create_cdata_for(mut vm: Vm, doc: u64, data: str) -> u64 fails { 
 }
 
 priv fn dom_op_set_character_data(mut vm: Vm, id: u64, data: str) -> () fails { JsError } {
+    let old_len = match dom_character_data_of(mut vm, id) {
+        Option.Some(s) => raiton.dom.utf16_len_of_str(s),
+        Option.None => 0,
+    }
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -209,7 +287,8 @@ priv fn dom_op_set_character_data(mut vm: Vm, id: u64, data: str) -> () fails { 
         }
         Option.None => Result.Ok(()),
     }
-    dom_char_outcome(mut vm, outcome)?
+    dom_char_outcome(mut vm, outcome)?;
+    dom_live_range_replace_data(mut vm, id, 0, old_len, raiton.dom.utf16_len_of_str(data))?;
 }
 
 priv fn dom_op_create_fragment_for(mut vm: Vm, doc: u64) -> u64 fails { JsError } {
@@ -338,108 +417,6 @@ priv fn dom_matches_element_scoped(mut vm: Vm, id: u64, selector: raiton.selecto
             v
         }
         Option.None => false,
-    }
-}
-
-// ---------- CharacterData operation wrappers ----------
-
-priv fn dom_char_outcome(mut vm: Vm, outcome: Result<(), raiton.dom.DomError>) -> () fails { JsError } {
-    match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
-        Result.Err(e) => {
-            let ex = dom_exception_for(mut vm, e)?
-            fail .Thrown { value: ex }
-        }
-    }
-}
-
-priv fn dom_char_append(mut vm: Vm, id: u64, data: str) -> () fails { JsError } {
-    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
-        Option.Some(d) => {
-            let mut_d = d
-            let r: Result<(), raiton.dom.DomError> = try mut_d.append_data(id, data)
-            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
-            r
-        }
-        Option.None => Result.Ok(()),
-    }
-    dom_char_outcome(mut vm, outcome)?
-}
-
-priv fn dom_char_insert(mut vm: Vm, id: u64, offset: u64, data: str) -> () fails { JsError } {
-    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
-        Option.Some(d) => {
-            let mut_d = d
-            let r: Result<(), raiton.dom.DomError> = try mut_d.insert_data(id, offset, data)
-            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
-            r
-        }
-        Option.None => Result.Ok(()),
-    }
-    dom_char_outcome(mut vm, outcome)?
-}
-
-priv fn dom_char_delete(mut vm: Vm, id: u64, offset: u64, count: u64) -> () fails { JsError } {
-    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
-        Option.Some(d) => {
-            let mut_d = d
-            let r: Result<(), raiton.dom.DomError> = try mut_d.delete_data(id, offset, count)
-            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
-            r
-        }
-        Option.None => Result.Ok(()),
-    }
-    dom_char_outcome(mut vm, outcome)?
-}
-
-priv fn dom_char_replace(mut vm: Vm, id: u64, offset: u64, count: u64, data: str) -> () fails { JsError } {
-    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
-        Option.Some(d) => {
-            let mut_d = d
-            let r: Result<(), raiton.dom.DomError> = try mut_d.replace_data(id, offset, count, data)
-            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
-            r
-        }
-        Option.None => Result.Ok(()),
-    }
-    dom_char_outcome(mut vm, outcome)?
-}
-
-priv fn dom_char_substring(mut vm: Vm, id: u64, offset: u64, count: u64) -> Option<str> fails { JsError } {
-    let outcome: Result<str, raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
-        Option.Some(d) => {
-            let r: Result<str, raiton.dom.DomError> = try d.substring_data(id, offset, count)
-            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
-            r
-        }
-        Option.None => Result.Ok(""),
-    }
-    match outcome {
-        Result.Ok(s) => Option.Some(s),
-        Result.Err(e) => {
-            let ex = dom_exception_for(mut vm, e)?
-            fail .Thrown { value: ex }
-        }
-    }
-}
-
-// WebIDL unsigned long conversion (modulo 2^32).
-priv fn dom_to_unsigned_long(mut vm: Vm, v: Value) -> u64 fails { JsError } {
-    let n = vm_to_number(vm, v)?
-    if std.f64.is_nan(n) {
-        return 0
-    }
-    let a = std.f64.abs(n)
-    if a > 1.0e300 {
-        return 0
-    }
-    let t = std.f64.trunc(n)
-    let q = std.f64.floor(t / 4294967296.0)
-    let m = t - q * 4294967296.0
-    if m < 0.0 {
-        (m + 4294967296.0).to_u64()
-    } else {
-        m.to_u64()
     }
 }
 

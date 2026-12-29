@@ -36,282 +36,6 @@ priv const ST_INLINE_ELEM: str = "__raiton_css_inline_elem"
 priv const ST_VALUES: str = "__raiton_css_style_values"
 priv const ST_PROTO: str = "__raiton_css_style_proto"
 
-priv fn dom_style_lower(s: str) -> str {
-    let bs = std.bytes.of_str(s)
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < bs.len() {
-        let b = bs[i]
-        if b >= 65 && b <= 90 {
-            out.push_byte(b + 32)
-        } else {
-            out.push_byte(b)
-        }
-        i = i + 1
-    }
-    match try out.to_str() {
-        Result.Ok(v) => v,
-        Result.Err(_) => "",
-    }
-}
-
-priv fn dom_style_trim(s: str) -> str {
-    let bs = std.bytes.of_str(s)
-    let a: u64 = 0
-    let b: u64 = bs.len()
-    while a < b && (bs[a] == 32 || bs[a] == 9 || bs[a] == 10 || bs[a] == 13 || bs[a] == 12) {
-        a = a + 1
-    }
-    while b > a && (bs[b - 1] == 32 || bs[b - 1] == 9 || bs[b - 1] == 10 || bs[b - 1] == 13 || bs[b - 1] == 12) {
-        b = b - 1
-    }
-    let out = std.bytes.Bytes.new()
-    let i = a
-    while i < b {
-        out.push_byte(bs[i])
-        i = i + 1
-    }
-    match try out.to_str() {
-        Result.Ok(v) => v,
-        Result.Err(_) => "",
-    }
-}
-
-priv fn dom_css_camel_to_kebab(key: str) -> str {
-    if key.starts_with("--") || key == "cssText" {
-        return key.clone()
-    }
-    if key == "cssFloat" {
-        return "float"
-    }
-    let bs = std.bytes.of_str(key)
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < bs.len() {
-        let b = bs[i]
-        if b >= 65 && b <= 90 {
-            if out_len_positive(out) {
-                out.push_byte(45)
-            }
-            out.push_byte(b + 32)
-        } else {
-            out.push_byte(b)
-        }
-        i = i + 1
-    }
-    match try out.to_str() {
-        Result.Ok(v) => v,
-        Result.Err(_) => "",
-    }
-}
-
-// Bytes has no length query in this std subset; check by attempting a
-// zero-length prefix through a string-free helper below.
-priv fn out_len_positive(out: std.bytes.Bytes) -> bool {
-    match try out.to_str() {
-        Result.Ok(s) => s.len() > 0,
-        Result.Err(_) => false,
-    }
-}
-
-priv fn dom_css_style_known(prop: str) -> bool {
-    if prop.starts_with("--") {
-        return true
-    }
-    let low = dom_style_lower(prop)
-    let props = raiton.style.supported_properties()
-    let i: u64 = 0
-    while i < props.len() {
-        if props[i] == low {
-            return true
-        }
-        i = i + 1
-    }
-    false
-}
-
-priv fn dom_css_hex_val(b: u8) -> u64 {
-    if b >= 48 && b <= 57 {
-        return (b - 48).to_u64()
-    }
-    if b >= 65 && b <= 70 {
-        return (b - 55).to_u64()
-    }
-    if b >= 97 && b <= 102 {
-        return (b - 87).to_u64()
-    }
-    0
-}
-
-priv fn dom_css_dec_str(v: u64) -> str {
-    let out = std.bytes.Bytes.new()
-    out.push_u64(v)
-    match try out.to_str() {
-        Result.Ok(s) => s,
-        Result.Err(_) => "0",
-    }
-}
-
-priv fn dom_css_rgb(r: u64, g: u64, b: u64) -> str {
-    let out = std.bytes.Bytes.new()
-    out.push_str("rgb(")
-    out.push_str(dom_css_dec_str(r))
-    out.push_str(", ")
-    out.push_str(dom_css_dec_str(g))
-    out.push_str(", ")
-    out.push_str(dom_css_dec_str(b))
-    out.push_str(")")
-    match try out.to_str() {
-        Result.Ok(s) => s,
-        Result.Err(_) => "",
-    }
-}
-
-priv fn dom_css_rgb_tokens(inner: str) -> Vec<str> {
-    let bs = std.bytes.of_str(inner)
-    let out = Vec.new<str>()
-    let cur = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < bs.len() {
-        let b = bs[i]
-        if (b >= 48 && b <= 57) || b == 46 {
-            cur.push_byte(b)
-        } else if cur_len_positive(cur) {
-            match try cur.to_str() {
-                Result.Ok(t) => out.push(t),
-                Result.Err(_) => {}
-            }
-            cur = std.bytes.Bytes.new()
-        }
-        i = i + 1
-    }
-    if cur_len_positive(cur) {
-        match try cur.to_str() {
-            Result.Ok(t) => out.push(t),
-            Result.Err(_) => {}
-        }
-    }
-    out
-}
-
-priv fn cur_len_positive(cur: std.bytes.Bytes) -> bool {
-    match try cur.to_str() {
-        Result.Ok(s) => s.len() > 0,
-        Result.Err(_) => false,
-    }
-}
-
-priv fn dom_style_index_byte(s: str, want: u8) -> Option<u64> {
-    let bs = std.bytes.of_str(s)
-    let i: u64 = 0
-    while i < bs.len() {
-        if bs[i] == want {
-            return Option.Some(i)
-        }
-        i = i + 1
-    }
-    Option.None
-}
-
-priv fn dom_style_color_serialize(raw: str) -> str {
-    let s = dom_style_trim(raw)
-    let low = dom_style_lower(s)
-    if low == "green" { return "rgb(0, 128, 0)" }
-    if low == "red" { return "rgb(255, 0, 0)" }
-    if low == "blue" { return "rgb(0, 0, 255)" }
-    if low == "purple" { return "rgb(128, 0, 128)" }
-    if low == "teal" { return "rgb(0, 128, 128)" }
-    if low == "olive" { return "rgb(128, 128, 0)" }
-    if low == "navy" { return "rgb(0, 0, 128)" }
-    if low == "maroon" { return "rgb(128, 0, 0)" }
-    if low == "lime" { return "rgb(0, 255, 0)" }
-    if low == "aqua" || low == "cyan" { return "rgb(0, 255, 255)" }
-    if low == "fuchsia" || low == "magenta" { return "rgb(255, 0, 255)" }
-    if low == "yellow" { return "rgb(255, 255, 0)" }
-    if low == "white" || low == "canvas" { return "rgb(255, 255, 255)" }
-    if low == "black" || low == "canvastext" { return "rgb(0, 0, 0)" }
-    if low == "gray" || low == "grey" { return "rgb(128, 128, 128)" }
-    if low == "silver" { return "rgb(192, 192, 192)" }
-    if low == "orange" { return "rgb(255, 165, 0)" }
-    if low == "transparent" { return "rgba(0, 0, 0, 0)" }
-    if low.starts_with("rgb(") || low.starts_with("rgba(") {
-        let open = match dom_style_index_byte(s, 40) {
-            Option.Some(i) => i,
-            Option.None => 0,
-        }
-        let close = match dom_style_index_byte(s, 41) {
-            Option.Some(i) => i,
-            Option.None => s.len(),
-        }
-        if close > open {
-            let inner = dom_str_slice(s, open + 1, close)
-            let toks = dom_css_rgb_tokens(inner)
-            if toks.len() >= 4 && low.starts_with("rgba(") {
-                let out = std.bytes.Bytes.new()
-                out.push_str("rgba(")
-                out.push_str(toks[0].clone())
-                out.push_str(", ")
-                out.push_str(toks[1].clone())
-                out.push_str(", ")
-                out.push_str(toks[2].clone())
-                out.push_str(", ")
-                out.push_str(toks[3].clone())
-                out.push_str(")")
-                match try out.to_str() {
-                    Result.Ok(v) => return v,
-                    Result.Err(_) => {}
-                }
-            }
-            if toks.len() >= 3 {
-                let r = dom_style_u64(toks[0].clone())
-                let g = dom_style_u64(toks[1].clone())
-                let b = dom_style_u64(toks[2].clone())
-                return dom_css_rgb(r, g, b)
-            }
-        }
-    }
-    if s.starts_with("#") {
-        let bs = std.bytes.of_str(s)
-        if bs.len() == 7 {
-            let r = dom_css_hex_val(bs[1]) * 16 + dom_css_hex_val(bs[2])
-            let g = dom_css_hex_val(bs[3]) * 16 + dom_css_hex_val(bs[4])
-            let b = dom_css_hex_val(bs[5]) * 16 + dom_css_hex_val(bs[6])
-            return dom_css_rgb(r, g, b)
-        }
-        if bs.len() == 4 {
-            let r = dom_css_hex_val(bs[1]) * 17
-            let g = dom_css_hex_val(bs[2]) * 17
-            let b = dom_css_hex_val(bs[3]) * 17
-            return dom_css_rgb(r, g, b)
-        }
-    }
-    raw.clone()
-}
-
-priv fn dom_style_u64(tok: str) -> u64 {
-    let bs = std.bytes.of_str(tok)
-    let v: u64 = 0
-    let i: u64 = 0
-    while i < bs.len() {
-        let b = bs[i]
-        if b >= 48 && b <= 57 {
-            v = v * 10 + (b - 48).to_u64()
-        } else if b == 46 {
-            i = bs.len()
-        }
-        i = i + 1
-    }
-    v
-}
-
-priv fn dom_style_serialize_value(prop: str, raw: str) -> str {
-    let p = dom_style_lower(prop)
-    if p == "color" || p.ends_with("color") {
-        return dom_style_color_serialize(raw)
-    }
-    raw.clone()
-}
-
 priv fn dom_style_decl_name(entry: str) -> str {
     let colon = match dom_style_index_byte(entry, 58) {
         Option.Some(i) => i,
@@ -345,13 +69,15 @@ priv fn dom_style_parse_entries(raw: str) -> Vec<str> {
         Option.Some(decls) => {
             let i: u64 = 0
             while i < decls.len() {
-                let text = raiton.css.serialize_declaration(decls[i].clone())
-                let trimmed = if text.ends_with(";") {
-                    dom_str_slice(text, 0, text.len() - 1)
-                } else {
-                    text
+                if dom_cssom_decl_is_valid(decls[i].clone()) {
+                    let text = raiton.css.serialize_declaration(decls[i].clone())
+                    let trimmed = if text.ends_with(";") {
+                        dom_str_slice(text, 0, text.len() - 1)
+                    } else {
+                        text
+                    }
+                    out.push(trimmed)
                 }
-                out.push(trimmed)
                 i = i + 1
             }
         }
@@ -382,14 +108,16 @@ priv fn dom_style_join_entries(entries: Vec<str>) -> str {
 priv fn dom_style_inline_prop(raw: str, css_name: str) -> str {
     let entries = dom_style_parse_entries(raw)
     let want = dom_style_lower(css_name)
+    let found = ""
+    let mut_found = found
     let i: u64 = 0
     while i < entries.len() {
         if dom_style_lower(dom_style_decl_name(entries[i].clone())) == want {
-            return dom_style_decl_value(entries[i].clone())
+            mut_found = dom_style_decl_value(entries[i].clone())
         }
         i = i + 1
     }
-    ""
+    mut_found
 }
 
 priv fn dom_style_inline_set_decl(raw: str, css_name: str, value: str, important: bool) -> str {
@@ -451,6 +179,13 @@ priv fn dom_css_style_read(mut vm: Vm, obj: Value, key: str) -> Option<Value> fa
     if !vm_is_object_like(obj) {
         return Option.None
     }
+    match dom_cssom_read_object(mut vm, obj, key)? {
+        Option.Some(v) => return Option.Some(v),
+        Option.None => {}
+    }
+    if vm.rt.has_own_property(obj, CSSOM_DECL_TEXT)? {
+        return dom_cssom_style_read(mut vm, obj, key)?
+    }
     if vm.rt.has_own_property(obj, ST_VALUES)? {
         let vals = vm.rt.get_property(obj, ST_VALUES)?
         if key == "cssText" {
@@ -475,7 +210,8 @@ priv fn dom_css_style_read(mut vm: Vm, obj: Value, key: str) -> Option<Value> fa
                 Option.Some(s) => s,
                 Option.None => "",
             }
-            return Option.Some(vm.rt.alloc_string(raw)?)
+            let canonical = dom_style_join_entries(dom_style_parse_entries(raw))
+            return Option.Some(vm.rt.alloc_string(canonical)?)
         }
         let css_name = dom_css_camel_to_kebab(key)
         if !dom_css_style_known(css_name) {
@@ -497,6 +233,9 @@ priv fn dom_css_style_read(mut vm: Vm, obj: Value, key: str) -> Option<Value> fa
 pub fn dom_css_style_has(mut vm: Vm, obj: Value, key: str) -> Option<bool> fails { JsError } {
     if !vm_is_object_like(obj) {
         return Option.None
+    }
+    if vm.rt.has_own_property(obj, CSSOM_DECL_TEXT)? {
+        return Option.Some(true)
     }
     if vm.rt.has_own_property(obj, ST_VALUES)? {
         if key == "cssText" {
@@ -525,7 +264,17 @@ pub fn dom_css_style_has(mut vm: Vm, obj: Value, key: str) -> Option<bool> fails
 }
 
 priv fn dom_css_style_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> Option<bool> fails { JsError } {
-    if !vm_is_object_like(obj) || !vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
+    if !vm_is_object_like(obj) {
+        return Option.None
+    }
+    match dom_cssom_object_try_set(mut vm, obj, key, val)? {
+        Option.Some(b) => return Option.Some(b),
+        Option.None => {}
+    }
+    if vm.rt.has_own_property(obj, CSSOM_DECL_TEXT)? {
+        return dom_cssom_style_try_set(mut vm, obj, key, val)?
+    }
+    if !vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
         return Option.None
     }
     let elem = match vm.rt.get_property(obj, ST_INLINE_ELEM)? {
@@ -542,16 +291,14 @@ priv fn dom_css_style_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> O
         return Option.None
     }
     let s = vm_to_key(vm, val)?
-    let raw = match dom_get_attribute_null_ns_of(mut vm, elem, "style") {
-        Option.Some(r) => r,
-        Option.None => "",
-    }
-    let next = dom_style_inline_set_decl(raw, css_name, dom_style_trim(s), false)
-    dom_op_set_attribute(mut vm, elem, "style", next)?
+    dom_css_write_prop(mut vm, obj, css_name, s, "")?
     Option.Some(true)
 }
 
 priv fn dom_css_read_prop_text(mut vm: Vm, obj: Value, prop: str) -> str fails { JsError } {
+    if vm.rt.has_own_property(obj, CSSOM_DECL_TEXT)? {
+        return dom_cssom_style_property_text(mut vm, obj, prop)?
+    }
     let p = dom_css_camel_to_kebab(prop)
     if vm.rt.has_own_property(obj, ST_VALUES)? {
         let vals = vm.rt.get_property(obj, ST_VALUES)?
@@ -575,6 +322,10 @@ priv fn dom_css_read_prop_text(mut vm: Vm, obj: Value, prop: str) -> str fails {
 }
 
 priv fn dom_css_write_prop(mut vm: Vm, obj: Value, prop: str, value: str, priority: str) -> () fails { JsError } {
+    if vm.rt.has_own_property(obj, CSSOM_DECL_TEXT)? {
+        dom_cssom_style_write_prop(mut vm, obj, prop, value, priority)?
+        return ()
+    }
     if !vm.rt.has_own_property(obj, ST_INLINE_ELEM)? {
         return ()
     }
@@ -583,18 +334,22 @@ priv fn dom_css_write_prop(mut vm: Vm, obj: Value, prop: str, value: str, priori
         _ => return (),
     }
     let p = dom_css_camel_to_kebab(prop)
+    let norm = match dom_cssom_normalize_value(p, value) {
+        Option.Some(v) => v,
+        Option.None => return (),
+    }
     let raw = match dom_get_attribute_null_ns_of(mut vm, elem, "style") {
         Option.Some(s) => s,
         Option.None => "",
     }
     let imp = dom_style_lower(priority) == "important"
-    let next = dom_style_inline_set_decl(raw, p, dom_style_trim(value), imp)
+    let next = dom_style_inline_set_decl(raw, p, norm, imp)
     dom_op_set_attribute(mut vm, elem, "style", next)?
     ()
 }
 
 priv fn dom_css_style_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
-    if !vm_is_object_like(this_val) || (!vm.rt.has_own_property(this_val, ST_VALUES)? && !vm.rt.has_own_property(this_val, ST_INLINE_ELEM)?) {
+    if !vm_is_object_like(this_val) || (!vm.rt.has_own_property(this_val, ST_VALUES)? && !vm.rt.has_own_property(this_val, ST_INLINE_ELEM)? && !vm.rt.has_own_property(this_val, CSSOM_DECL_TEXT)?) {
         let ex = dom_type_error(mut vm, "Illegal invocation.")?
         fail .Thrown { value: ex }
     }
@@ -629,297 +384,6 @@ priv fn dom_css_style_method_call(mut vm: Vm, name: str, this_val: Value, args: 
     fail .Unsupported { feature: "cssstyledeclaration method" }
 }
 
-priv fn dom_css_sheet_count(mut vm: Vm, id: u64) -> u64 {
-    let text = dom_direct_text_content_of(mut vm, id)
-    let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
-    match parsed {
-        Option.Some(sheet) => raiton.css.stylesheet_rule_count(sheet),
-        Option.None => 0,
-    }
-}
-
-priv fn dom_style_sheet_object(mut vm: Vm, this_val: Value, id: u64) -> Value fails { JsError } {
-    if !(dom_iframe_connected(mut vm, id)?) {
-        return Value.Null
-    }
-    let text = dom_direct_text_content_of(mut vm, id)
-    let reuse = false
-    if vm.rt.has_own_property(this_val, "__raiton_style_sheet")? && vm.rt.has_own_property(this_val, "__raiton_style_sheet_text")? {
-        let prev = vm.rt.get_property(this_val, "__raiton_style_sheet_text")?
-        let prev_s = match prev {
-            Value.String(_) => vm_to_key(vm, prev)?,
-            _ => "",
-        }
-        if prev_s == text {
-            reuse = true
-        }
-    }
-    let sheet = if reuse {
-        vm.rt.get_property(this_val, "__raiton_style_sheet")?
-    } else {
-        let s = vm.rt.alloc_object()?
-        vm.rt.set_prototype(s, vm.object_proto)?
-        let rules = vm.rt.alloc_object()?
-        vm.rt.set_prototype(rules, vm.object_proto)?
-        vm_define_hidden_prop(mut vm, s, "cssRules", rules)?
-        if vm.rt.has_own_property(this_val, "__raiton_style_sheet")? {
-            vm_hidden_set(mut vm, this_val, "__raiton_style_sheet", s)?
-        } else {
-            vm_define_hidden_prop(mut vm, this_val, "__raiton_style_sheet", s)?
-        }
-        let tv = vm.rt.alloc_string(text)?
-        if vm.rt.has_own_property(this_val, "__raiton_style_sheet_text")? {
-            vm_hidden_set(mut vm, this_val, "__raiton_style_sheet_text", tv)?
-        } else {
-            vm_define_hidden_prop(mut vm, this_val, "__raiton_style_sheet_text", tv)?
-        }
-        s
-    }
-    let rules = vm.rt.get_property(sheet, "cssRules")?
-    let count = dom_css_sheet_count(mut vm, id)
-    vm_define_hidden_prop(mut vm, rules, "length", Value.Number(count.to_f64()))?
-    sheet
-}
-
-priv fn dom_data_hex_val(b: u8) -> u64 {
-    if b >= 48 && b <= 57 { return (b - 48).to_u64() }
-    if b >= 65 && b <= 70 { return (b - 55).to_u64() }
-    if b >= 97 && b <= 102 { return (b - 87).to_u64() }
-    99
-}
-
-priv fn dom_percent_decode(s: str) -> str {
-    let bs = std.bytes.of_str(s)
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < bs.len() {
-        if bs[i] == 37 && i + 2 < bs.len() {
-            let hi = dom_data_hex_val(bs[i + 1])
-            let lo = dom_data_hex_val(bs[i + 2])
-            if hi < 16 && lo < 16 {
-                out.push_byte((hi * 16 + lo).to_u8())
-                i = i + 3
-            } else {
-                out.push_byte(bs[i])
-                i = i + 1
-            }
-        } else {
-            out.push_byte(bs[i])
-            i = i + 1
-        }
-    }
-    match try out.to_str() {
-        Result.Ok(v) => v,
-        Result.Err(_) => "",
-    }
-}
-
-priv fn dom_data_css_text(href: str) -> Option<str> {
-    if !href.starts_with("data:") {
-        return Option.None
-    }
-    let bs = std.bytes.of_str(href)
-    let comma: Option<u64> = Option.None
-    let i: u64 = 5
-    while i < bs.len() {
-        if bs[i] == 44 {
-            comma = Option.Some(i)
-            break
-        }
-        i = i + 1
-    }
-    let pos = match comma {
-        Option.Some(c) => c,
-        Option.None => return Option.None,
-    }
-    let header = dom_str_slice(href, 5, pos)
-    let low = dom_style_lower(header)
-    if !low.contains("text/css") {
-        return Option.None
-    }
-    let body = dom_str_slice(href, pos + 1, href.len())
-    Option.Some(dom_percent_decode(body))
-}
-
-priv fn dom_css_url_strip(u: str) -> str {
-    let bs = std.bytes.of_str(u)
-    let i: u64 = 0
-    while i < bs.len() {
-        if bs[i] == 63 || bs[i] == 35 {
-            return dom_str_slice(u, 0, i)
-        }
-        i = i + 1
-    }
-    u.clone()
-}
-
-// Linked stylesheet text: data: URLs inline, otherwise resolve against the
-// document base URL and look up a host-provided local resource.
-priv fn dom_css_external_text(mut vm: Vm, base: str, href: str) -> Option<str> {
-    match dom_data_css_text(href) {
-        Option.Some(t) => return Option.Some(t),
-        Option.None => {}
-    }
-    let base_opt: Option<raiton.url.Url> = try raiton.url.parse(base)
-    let resolved_opt: Option<raiton.url.Url> = match base_opt {
-        Option.Some(b) => try raiton.url.resolve(b, href),
-        Option.None => Option.None,
-    }
-    let key = match resolved_opt {
-        Option.Some(u) => dom_css_url_strip(u.serialize()),
-        Option.None => dom_css_url_strip(href),
-    }
-    let i: u64 = 0
-    while i < vm.resources.len() {
-        if vm.resources[i].0 == key {
-            return Option.Some(vm.resources[i].1.clone())
-        }
-        i = i + 1
-    }
-    Option.None
-}
-
-priv fn dom_pseudo_name(raw: str) -> str {
-    let low = dom_style_lower(dom_style_trim(raw))
-    let bs = std.bytes.of_str(low)
-    let i: u64 = 0
-    while i < bs.len() && bs[i] == 58 {
-        i = i + 1
-    }
-    dom_str_slice(low, i, low.len())
-}
-
-priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
-    dom_require_argc(mut vm, args, 1)?
-    let v = dom_arg(args, 0)
-    let el = match dom_node_id(mut vm, v)? {
-        Option.Some(id) => id,
-        Option.None => {
-            let ex = dom_type_error(mut vm, "Argument 1 is not an Element.")?
-            fail .Thrown { value: ex }
-        }
-    }
-    if dom_node_kind_of(mut vm, el) != "element" {
-        let ex = dom_type_error(mut vm, "Argument 1 is not an Element.")?
-        fail .Thrown { value: ex }
-    }
-    let pseudo_name = if args.len() > 1 {
-        let pv = dom_arg(args, 1)
-        match pv {
-            Value.Undefined => "",
-            Value.Null => "",
-            _ => dom_pseudo_name(dom_to_string(mut vm, pv)?),
-        }
-    } else {
-        ""
-    }
-    let pref_val = dom_hidden_or(mut vm, vm.global, "__raiton_default_style_title", Value.Undefined)?
-    let preferred = match pref_val {
-        Value.Undefined => "",
-        Value.Null => "",
-        _ => vm_to_key(vm, pref_val)?,
-    }
-    let pairs = match std.mem.replace(mut vm.dom_doc, Option.None) {
-        Option.Some(d) => {
-            let base = d.base_url(d.root())
-            let sources = raiton.style.document_stylesheets_with_preferred(d, "screen", preferred)
-            let sheets = Vec.new<raiton.css.Stylesheet>()
-            let si: u64 = 0
-            while si < sources.len() {
-                match sources[si].clone() {
-                    raiton.style.SheetSource.Inline(text) => {
-                        let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
-                        match parsed {
-                            Option.Some(sheet) => sheets.push(sheet),
-                            Option.None => {}
-                        }
-                    }
-                    raiton.style.SheetSource.External(href) => {
-                        match dom_css_external_text(mut vm, base, href) {
-                            Option.Some(text) => {
-                                let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
-                                match parsed {
-                                    Option.Some(sheet) => sheets.push(sheet),
-                                    Option.None => {}
-                                }
-                            }
-                            Option.None => {}
-                        }
-                    }
-                }
-                si = si + 1
-            }
-            let out = Vec.new<(str, str)>()
-            if pseudo_name != "" && raiton.style.pseudo_element_supported(pseudo_name) {
-                let props = raiton.style.compute_pseudo_style(d, sheets, "screen", el, pseudo_name)
-                let pi: u64 = 0
-                while pi < props.len() {
-                    let prop = props[pi].0.clone()
-                    let raw = props[pi].1.clone()
-                    let pval = dom_style_serialize_value(prop, raw)
-                    if prop == "left" || prop == "transform" {
-                        match dom_transition_value(mut vm, el, pseudo_name, prop)? {
-                            Option.Some(tv) => { pval = tv }
-                            Option.None => {}
-                        }
-                    }
-                    out.push((prop.clone(), pval))
-                    pi = pi + 1
-                }
-            } else {
-                let styles = raiton.style.compute_styles(d, sheets, "screen")
-                let props = raiton.style.supported_properties()
-                let anim_spec = raiton.style.animation_spec(styles, el, sheets)
-                let pi: u64 = 0
-                while pi < props.len() {
-                    let prop = props[pi].clone()
-                    let raw = match styles.get_text(el, prop) {
-                        Option.Some(t) => t,
-                        Option.None => "",
-                    }
-                    let val = dom_style_serialize_value(prop, raw)
-                    if prop == "left" || prop == "transform" {
-                        match dom_transition_value(mut vm, el, "", prop)? {
-                            Option.Some(tv) => { val = tv }
-                            Option.None => {
-                                match anim_spec {
-                                    Option.Some(spec) => {
-                                        let now = vm.now_ms
-                                        let elapsed: u64 = if now > spec.delay_ms { now - spec.delay_ms } else { 0 }
-                                        match raiton.style.animation_value_at(sheets, spec, prop, elapsed) {
-                                            Option.Some(v) => {
-                                                val = v
-                                            }
-                                            Option.None => {}
-                                        }
-                                    }
-                                    Option.None => {}
-                                }
-                            }
-                        }
-                    }
-                    out.push((prop.clone(), val))
-                    pi = pi + 1
-                }
-            }
-            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
-            out
-        }
-        Option.None => Vec.new<(str, str)>(),
-    }
-    let obj = vm.rt.alloc_object()?
-    vm.rt.set_prototype(obj, dom_css_style_proto(vm))?
-    let vals = dom_blank_object(mut vm)?
-    let i: u64 = 0
-    while i < pairs.len() {
-        let sv = vm.rt.alloc_string(pairs[i].1.clone())?
-        vm.rt.set_property(vals, pairs[i].0.clone(), sv)?
-        i = i + 1
-    }
-    vm_define_hidden_prop(mut vm, obj, ST_VALUES, vals)?
-    obj
-}
-
 priv fn dom_init_style_globals(mut vm: Vm) -> () fails { JsError } {
     let proto = dom_blank_object(mut vm)?
     let names = Vec.new<str>()
@@ -941,5 +405,6 @@ priv fn dom_init_style_globals(mut vm: Vm) -> () fails { JsError } {
     let gf = vm_make_native(mut vm, dom_member_nid(gidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, gf, "length", Value.Number(1.0))?
     vm_define_hidden_prop(mut vm, vm.global, "getComputedStyle", gf)?
+    dom_cssom_init_globals(mut vm)?
     ()
 }

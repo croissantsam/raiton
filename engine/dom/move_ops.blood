@@ -13,7 +13,15 @@ priv fn move_root_of(d: Document, id: u64) -> u64 {
 // DOM "move" algorithm: validity checks first, then an atomic tree move
 // that queues a removal record on the old parent and an insertion record
 // on the new parent.
-pub fn Document.move_before(mut d: Document, node: u64, parent: u64, child: Option<u64>) -> () fails { DomError } {
+pub fn Document.is_disconnecting(d: Document) -> bool {
+    d.disconnecting
+}
+
+pub fn Document.set_disconnecting(mut d: Document, value: bool) -> () {
+    d.disconnecting = value
+}
+
+pub fn Document.check_move_before(d: Document, node: u64, parent: u64, child: Option<u64>, require_same_root: bool) -> () fails { DomError } {
     if node >= d.nodes.len() {
         fail .NoSuchNode { index: node }
     }
@@ -31,8 +39,8 @@ pub fn Document.move_before(mut d: Document, node: u64, parent: u64, child: Opti
     if !is_container_node(d, parent) {
         fail .HierarchyRequest
     }
-    // 1. Same shadow-including root (no shadow trees: same tree root).
-    if move_root_of(d, parent) != move_root_of(d, node) {
+    // 1. Same shadow-including root when the state-preserving move applies.
+    if require_same_root && move_root_of(d, parent) != move_root_of(d, node) {
         fail .HierarchyRequest
     }
     // 2. node must not be an inclusive ancestor of parent.
@@ -112,6 +120,10 @@ pub fn Document.move_before(mut d: Document, node: u64, parent: u64, child: Opti
         Option.Some(_) => {}
         Option.None => fail .HierarchyRequest,
     }
+}
+
+pub fn Document.move_before(mut d: Document, node: u64, parent: u64, child: Option<u64>) -> () fails { DomError } {
+    d.check_move_before(node, parent, child, true)?
     let reference = child
     match reference {
         Option.Some(r) => {

@@ -1,0 +1,74 @@
+namespace raiton.javascript
+
+// Number.prototype.toString(radix) support for integer radix 2..36
+// (slice 133). Split out of vm.blood so the oversized file does not grow.
+priv fn vm_radix_digit(d: u64) -> u8 {
+    if d < 10 {
+        (48 + d).to_u8()
+    } else {
+        (87 + d).to_u8()
+    }
+}
+
+pub fn vm_number_to_string_radix(n: f64, radix: f64) -> Option<str> {
+    if std.f64.is_nan(radix) || radix < 2.0 || radix > 36.0 || radix != std.f64.trunc(radix) {
+        return Option.None
+    }
+    if std.f64.is_nan(n) {
+        return Option.Some("NaN")
+    }
+    if std.f64.is_infinite(n) {
+        return Option.Some(if n < 0.0 { "-Infinity" } else { "Infinity" })
+    }
+    if n != std.f64.trunc(n) {
+        return Option.None
+    }
+    let neg = n < 0.0
+    let a = if neg { -n } else { n }
+    if a > 1.0e15 {
+        return Option.None
+    }
+    let r = radix.to_u64()
+    let mut_v = a.to_u64()
+    if mut_v == 0 {
+        return Option.Some("0")
+    }
+    let rev = Vec.new<u8>()
+    while mut_v > 0 {
+        let digit = mut_v % r
+        rev.push(vm_radix_digit(digit))
+        mut_v = mut_v / r
+    }
+    let out = std.bytes.Bytes.new()
+    if neg {
+        out.push_byte(45)
+    }
+    let mut_i = rev.len()
+    while mut_i > 0 {
+        mut_i = mut_i - 1
+        out.push_byte(rev[mut_i])
+    }
+    match try out.to_str() {
+        Result.Ok(s) => Option.Some(s),
+        Result.Err(_) => Option.None,
+    }
+}
+
+priv fn vm_number_tostr_call(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let n = vm_this_number_strict(mut vm, this_val)?
+    if args.len() > 0 {
+        let radix = vm_to_number(vm, args[0])?
+        let has = match args[0] {
+            Value.Undefined => false,
+            _ => true,
+        }
+        if has && !std.f64.is_nan(radix) && (radix != 10.0 || radix != std.f64.trunc(radix)) {
+            match vm_number_to_string_radix(n, radix) {
+                Option.Some(s) => return vm.rt.alloc_string(s)?,
+                Option.None => fail .Unsupported { feature: "number radix" },
+            }
+        }
+    }
+    let out = vm_num_str(n)
+    vm.rt.alloc_string(out)?
+}

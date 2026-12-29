@@ -1,0 +1,168 @@
+namespace raiton.javascript
+
+// M4d slice 107: member-suffix and identifier-primary parsing moved from
+// parser.blood (which is over the size limit) to hold private-name lowering.
+
+priv fn suffix_loop(mut p: Parser, expr: Expr, allow_calls: bool) -> Expr fails { JsError } {
+    let steps = Vec.new<ChainStep>()
+    let has_optional = false
+    let running = true
+    while running {
+        if punct(p.cur, ".") {
+            advance(mut p, false)?
+            let name = required_property_name(p.cur)?
+            let prop_name = if class_is_private_name(name) {
+                if p.class_ids.is_empty() {
+                    syntax_at(p.cur)?
+                }
+                class_private_use_key(mut p, name)
+            } else {
+                name
+            }
+            advance(mut p, false)?
+            steps.push(ChainStep.Member { property: PropertyKey.Identifier(prop_name), optional: false })
+        } else if punct(p.cur, "[") {
+            advance(mut p, true)?
+            let idx = parse_expression(mut p)?
+            expect_punct(mut p, "]", false)?
+            steps.push(ChainStep.Member { property: PropertyKey.Computed(idx), optional: false })
+        } else if allow_calls && punct(p.cur, "(") {
+            let args = parse_arguments(mut p)?
+            steps.push(ChainStep.Call { arguments: args, optional: false })
+        } else if allow_calls && punct(p.cur, "?.") {
+            has_optional = true
+            advance(mut p, false)?
+            if punct(p.cur, "(") {
+                let args = parse_arguments(mut p)?
+                steps.push(ChainStep.Call { arguments: args, optional: true })
+            } else if punct(p.cur, "[") {
+                advance(mut p, true)?
+                let idx = parse_expression(mut p)?
+                expect_punct(mut p, "]", false)?
+                steps.push(ChainStep.Member { property: PropertyKey.Computed(idx), optional: true })
+            } else {
+                let name = required_property_name(p.cur)?
+                let prop_name = if class_is_private_name(name) {
+                    if p.class_ids.is_empty() {
+                        syntax_at(p.cur)?
+                    }
+                    class_private_use_key(mut p, name)
+                } else {
+                    name
+                }
+                advance(mut p, false)?
+                steps.push(ChainStep.Member { property: PropertyKey.Identifier(prop_name), optional: true })
+            }
+        } else {
+            running = false
+        }
+    }
+    if has_optional {
+        return Expr.Chain { base: expr.clone(), steps: steps }
+    }
+    let mut_e = expr.clone()
+    for step in steps {
+        match step.clone() {
+            ChainStep.Member { property, optional: _ } => {
+                mut_e = Expr.Member { object: mut_e.clone(), property: property.clone(), optional: false }
+            }
+            ChainStep.Call { arguments, optional: _ } => {
+                mut_e = Expr.Call { callee: mut_e.clone(), arguments: arguments.clone(), optional: false }
+            }
+        }
+    }
+    mut_e
+}
+
+priv fn parse_identifier_primary(mut p: Parser, name: str, allow_in: bool) -> Expr fails { JsError } {
+    if class_is_private_name(name) {
+        if p.class_ids.is_empty() {
+            syntax_at(p.cur)?
+        }
+        let mangled = class_private_use_key(mut p, name)
+        advance(mut p, false)?
+        return Expr.String(mangled)
+    }
+    if name == "async" {
+        if peek_word(mut p, "function")? {
+            if !peek_lt_before(mut p)? {
+                advance(mut p, false)?
+                return parse_function_expression(mut p, true)?
+            }
+        }
+        if peek_is_punct(mut p, "(")? {
+            advance(mut p, false)?
+            let arrow = parse_paren_or_arrow(mut p, allow_in)?
+            match arrow {
+                Expr.Arrow { params, body } => return Expr.AsyncArrow { params, body },
+                Expr.ArrowPattern { params, body } => return Expr.AsyncArrowPattern { params, body },
+                _ => {
+                    syntax_at(p.cur)?
+                    return Expr.Null
+                }
+            }
+        }
+        let simple_next = false
+        if peek_is_ident(mut p)? {
+            if !peek_lt_before(mut p)? {
+                simple_next = true
+            }
+        }
+        if simple_next {
+            advance(mut p, false)?
+            let pname = match p.cur.kind() {
+                TokenKind.Identifier(n) => n,
+                _ => {
+                    syntax_at(p.cur)?
+                    ""
+                }
+            }
+            if is_keyword(pname) {
+                syntax_at(p.cur)?
+            }
+            advance(mut p, false)?
+            if !punct(p.cur, "=>") {
+                syntax_at(p.cur)?
+            }
+            advance(mut p, true)?
+            let params = Vec.new<Param>()
+            params.push(Param { pattern: Pattern.Identifier(pname), rest: false })
+            let arrow = parse_arrow_body(mut p, params, allow_in)?
+            match arrow {
+                Expr.Arrow { params, body } => return Expr.AsyncArrow { params, body },
+                Expr.ArrowPattern { params, body } => return Expr.AsyncArrowPattern { params, body },
+                other => return other,
+            }
+        }
+    }
+    if name == "true" {
+        advance(mut p, false)?
+        return Expr.Boolean(true)
+    }
+    if name == "false" {
+        advance(mut p, false)?
+        return Expr.Boolean(false)
+    }
+    if name == "null" {
+        advance(mut p, false)?
+        return Expr.Null
+    }
+    if name == "this" {
+        advance(mut p, false)?
+        return Expr.This
+    }
+    if name == "function" {
+        return parse_function_expression(mut p, false)?
+    }
+    if name == "class" {
+        return parse_class_expression(mut p, false)?
+    }
+    if name == "super" {
+        return parse_super_expression(mut p, allow_in)?
+    }
+    if is_keyword(name) {
+        syntax_at(p.cur)?
+    }
+    advance(mut p, false)?
+    Expr.Identifier(name.clone())
+}

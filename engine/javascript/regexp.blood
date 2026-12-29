@@ -7,10 +7,12 @@ namespace raiton.javascript
 // supported subset: literals, `.`, `^`/`$`, character classes and
 // ranges, escapes (`\d \D \w \W \s \S \b \B \n \r \t \f \v \0 \xHH
 // \uHHHH`), capturing/non-capturing groups, alternation, and greedy or
-// lazy quantifiers (`* + ? {m} {m,} {m,n}`). Flags: `g`, `i`, `m`.
-// Backreferences, lookaround, named groups, and flags `s/u/y/d/v` are
-// rejected as unsupported. Matching works on UTF-8 bytes and uses a
-// bounded step budget to stop runaway backtracking.
+// lazy quantifiers (`* + ? {m} {m,} {m,n}`). Flags: `g`, `i`, `m`, `u`.
+// With `u`, `\u{...}` escapes and class ranges up to U+10FFFF match
+// Unicode code points decoded from UTF-8. Backreferences, lookaround,
+// named groups, property escapes, and flags `s/y/d/v` are rejected as
+// unsupported. Without `u`, matching works on UTF-8 bytes. Matching uses
+// a bounded step budget to stop runaway backtracking.
 
 pub const REGEXP_STEP_LIMIT: u64 = 100000
 
@@ -49,6 +51,7 @@ priv struct RxParser {
     pattern: str,
     pos: u64,
     groups: u64,
+    unicode: bool,
 }
 
 priv struct RxClassAtom {
@@ -74,6 +77,7 @@ pub struct RegexProgram {
     pub global: bool,
     pub ignore_case: bool,
     pub multiline: bool,
+    pub unicode: bool,
     pub source: str,
     pub flags: str,
     step_limit: u64,
@@ -109,6 +113,73 @@ priv fn rx_utf8_chars(cp: u64) -> Vec<RxNode> {
         out.push(RxNode.Char { byte: 128 + cp % 64 })
     }
     out
+}
+
+priv fn rx_decode_utf8(data: [u8], pos: u64) -> (u64, u64) {
+    let b = data[pos]
+    if b < 128 {
+        return (b.to_u64(), pos + 1)
+    }
+    let need: u64 = if b >= 240 {
+        4
+    } else if b >= 224 {
+        3
+    } else if b >= 194 {
+        2
+    } else {
+        0
+    }
+    if need == 0 || pos + need > data.len() {
+        return (b.to_u64(), pos + 1)
+    }
+    let cp: u64 = if need == 2 {
+        (b - 192).to_u64()
+    } else if need == 3 {
+        (b - 224).to_u64()
+    } else {
+        (b - 240).to_u64()
+    }
+    let k: u64 = 1
+    let mut_p_cp = cp
+    while k < need {
+        let c = data[pos + k]
+        if c < 128 || c > 191 {
+            return (b.to_u64(), pos + 1)
+        }
+        mut_p_cp = mut_p_cp * 64 + (c - 128).to_u64()
+        k = k + 1
+    }
+    (mut_p_cp, pos + need)
+}
+
+priv fn rx_parse_braced_escape(mut p: RxParser) -> u64 fails { JsError } {
+    let data = std.bytes.of_str(p.pattern)
+    p.pos = p.pos + 1
+    let cp: u64 = 0
+    let digits: u64 = 0
+    let closed = false
+    while p.pos < data.len() && !closed {
+        let b = data[p.pos]
+        if b == 125 {
+            p.pos = p.pos + 1
+            closed = true
+        } else {
+            let h = match rx_hex_val(b) {
+                Option.Some(v) => v,
+                Option.None => fail .SyntaxError { offset: p.pos },
+            }
+            cp = cp * 16 + h
+            if cp > 1114111 {
+                fail .SyntaxError { offset: p.pos }
+            }
+            digits = digits + 1
+            p.pos = p.pos + 1
+        }
+    }
+    if !closed || digits == 0 {
+        fail .SyntaxError { offset: p.pos }
+    }
+    cp
 }
 
 priv fn rx_class_ranges(letter: u8) -> Option<(bool, Vec<(u64, u64)>)> {
@@ -188,6 +259,11 @@ priv fn rx_parse_escape_after_slash(mut p: RxParser) -> RxNode fails { JsError }
         return RxNode.Char { byte: h1 * 16 + h2 }
     }
     if b == 117 {
+        if p.unicode && p.pos < data.len() && data[p.pos] == 123 {
+            let cp = rx_parse_braced_escape(mut p)?
+            let chars = rx_utf8_chars(cp)
+            return RxNode.Seq { items: chars }
+        }
         if p.pos + 4 > data.len() {
             fail .SyntaxError { offset: p.pos }
         }
@@ -224,6 +300,12 @@ priv fn rx_parse_class_atom(mut p: RxParser) -> RxClassAtom fails { JsError } {
         fail .SyntaxError { offset: p.pos }
     }
     let b = data[p.pos]
+    if b >= 128 && p.unicode {
+        let dec = rx_decode_utf8(data, p.pos)
+        p.pos = dec.1
+        out.single = Option.Some(dec.0)
+        return out
+    }
     if b == 92 {
         p.pos = p.pos + 1
         if p.pos >= data.len() {
@@ -290,6 +372,11 @@ priv fn rx_parse_class_atom(mut p: RxParser) -> RxClassAtom fails { JsError } {
             return out
         }
         if e == 117 {
+            if p.unicode && p.pos < data.len() && data[p.pos] == 123 {
+                let cp = rx_parse_braced_escape(mut p)?
+                out.single = Option.Some(cp)
+                return out
+            }
             if p.pos + 4 > data.len() {
                 fail .SyntaxError { offset: p.pos }
             }
@@ -304,7 +391,7 @@ priv fn rx_parse_class_atom(mut p: RxParser) -> RxClassAtom fails { JsError } {
                 i = i + 1
             }
             p.pos = p.pos + 4
-            if cp > 255 {
+            if cp > 255 && !p.unicode {
                 fail .Unsupported { feature: "unicode regexp class" }
             }
             out.single = Option.Some(cp)
@@ -608,6 +695,7 @@ pub fn regex_compile(source: str, flags: str) -> RegexProgram fails { JsError } 
     let global = false
     let icase = false
     let multiline = false
+    let unicode = false
     let i: u64 = 0
     while i < fdata.len() {
         let b = fdata[i]
@@ -626,14 +714,19 @@ pub fn regex_compile(source: str, flags: str) -> RegexProgram fails { JsError } 
                 fail .SyntaxError { offset: i }
             }
             multiline = true
-        } else if b == 100 || b == 115 || b == 117 || b == 118 || b == 121 {
+        } else if b == 117 {
+            if unicode {
+                fail .SyntaxError { offset: i }
+            }
+            unicode = true
+        } else if b == 100 || b == 115 || b == 118 || b == 121 {
             fail .Unsupported { feature: "regexp flags" }
         } else {
             fail .SyntaxError { offset: i }
         }
         i = i + 1
     }
-    let p = RxParser { pattern: source.clone(), pos: 0, groups: 0 }
+    let p = RxParser { pattern: source.clone(), pos: 0, groups: 0, unicode: unicode }
     let body = rx_parse_alt_list(mut p)?
     if p.pos < std.bytes.of_str(source).len() {
         fail .SyntaxError { offset: p.pos }
@@ -651,278 +744,11 @@ pub fn regex_compile(source: str, flags: str) -> RegexProgram fails { JsError } 
         global: global,
         ignore_case: icase,
         multiline: multiline,
+        unicode: unicode,
         source: source.clone(),
         flags: flags.clone(),
         step_limit: REGEXP_STEP_LIMIT,
     }
-}
-
-priv fn rx_compile_node(mut prog: Vec<RxOp>, move node: RxNode) -> () fails { JsError } {
-    match node {
-        RxNode.Empty => (),
-        RxNode.Seq { items } => {
-            for item in items {
-                rx_compile_node(mut prog, item.clone())?
-            }
-        }
-        RxNode.Alt { items } => {
-            let n = items.len()
-            if n == 0 {
-                return ()
-            }
-            let jumps = Vec.new<u64>()
-            let i: u64 = 0
-            while i < n {
-                if i + 1 < n {
-                    let s_idx = prog.len()
-                    prog.push(RxOp.Split { a: 0, b: 0 })
-                    let body_start = prog.len()
-                    rx_compile_node(mut prog, items[i].clone())?
-                    let j_idx = prog.len()
-                    prog.push(RxOp.Jump { to: 0 })
-                    jumps.push(j_idx)
-                    let alt_start = prog.len()
-                    prog[s_idx] = RxOp.Split { a: body_start, b: alt_start }
-                } else {
-                    rx_compile_node(mut prog, items[i].clone())?
-                }
-                i = i + 1
-            }
-            let end = prog.len()
-            for j in jumps {
-                prog[j] = RxOp.Jump { to: end }
-            }
-        }
-        RxNode.Char { byte } => prog.push(RxOp.Char { byte: byte }),
-        RxNode.Any => prog.push(RxOp.Any),
-        RxNode.Class { negated, ranges } => prog.push(RxOp.Class { negated: negated, ranges: ranges.clone() }),
-        RxNode.Assert { kind } => prog.push(RxOp.Assert { kind: kind }),
-        RxNode.Group { capture, body } => {
-            match capture {
-                Option.Some(idx) => {
-                    prog.push(RxOp.Save { slot: idx * 2 })
-                    for item in body {
-                        rx_compile_node(mut prog, item.clone())?
-                    }
-                    prog.push(RxOp.Save { slot: idx * 2 + 1 })
-                }
-                Option.None => {
-                    for item in body {
-                        rx_compile_node(mut prog, item.clone())?
-                    }
-                }
-            }
-        }
-        RxNode.Repeat { body, min, max, greedy } => {
-            let k: u64 = 0
-            while k < min {
-                for item in body {
-                    rx_compile_node(mut prog, item.clone())?
-                }
-                k = k + 1
-            }
-            match max {
-                Option.None => {
-                    let s_idx = prog.len()
-                    prog.push(RxOp.Split { a: 0, b: 0 })
-                    let body_start = prog.len()
-                    for item in body {
-                        rx_compile_node(mut prog, item.clone())?
-                    }
-                    let j_idx = prog.len()
-                    prog.push(RxOp.Jump { to: s_idx })
-                    let after = prog.len()
-                    if greedy {
-                        prog[s_idx] = RxOp.Split { a: body_start, b: after }
-                    } else {
-                        prog[s_idx] = RxOp.Split { a: after, b: body_start }
-                    }
-                    let _ = j_idx
-                }
-                Option.Some(mx) => {
-                    let k2 = min
-                    while k2 < mx {
-                        let s_idx = prog.len()
-                        prog.push(RxOp.Split { a: 0, b: 0 })
-                        let body_start = prog.len()
-                        for item in body {
-                            rx_compile_node(mut prog, item.clone())?
-                        }
-                        let after = prog.len()
-                        if greedy {
-                            prog[s_idx] = RxOp.Split { a: body_start, b: after }
-                        } else {
-                            prog[s_idx] = RxOp.Split { a: after, b: body_start }
-                        }
-                        k2 = k2 + 1
-                    }
-                }
-            }
-        }
-    }
-}
-
-priv fn rx_is_word(b: u8) -> bool {
-    (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || b == 95 || (b >= 97 && b <= 122)
-}
-
-priv fn rx_fold(b: u8) -> u8 {
-    if b >= 65 && b <= 90 {
-        b + 32
-    } else {
-        b
-    }
-}
-
-priv fn rx_class_matches(b: u8, ranges: Vec<(u64, u64)>, negated: bool, icase: bool) -> bool {
-    let bu = b.to_u64()
-    let folded = rx_fold(b).to_u64()
-    let upper = if b >= 97 && b <= 122 { (b - 32).to_u64() } else { bu }
-    let hit = false
-    for r in ranges {
-        if (bu >= r.0 && bu <= r.1) || (icase && ((folded >= r.0 && folded <= r.1) || (upper >= r.0 && upper <= r.1))) {
-            hit = true
-        }
-    }
-    if negated {
-        !hit
-    } else {
-        hit
-    }
-}
-
-priv fn rx_find_from(prog: RegexProgram, data: [u8], from: u64) -> Option<RegexMatch> fails { JsError } {
-    let start = from
-    let pos = start
-    let len = data.len()
-    let found: Option<RegexMatch> = Option.None
-    let running = true
-    while running && pos <= len {
-        match rx_exec_at(prog, data, pos)? {
-            Option.Some(m) => {
-                found = Option.Some(m)
-                running = false
-            }
-            Option.None => pos = pos + 1,
-        }
-    }
-    found
-}
-
-pub fn regex_find(prog: RegexProgram, subject: str, from: u64) -> Option<RegexMatch> fails { JsError } {
-    let data = std.bytes.of_str(subject)
-    if from > data.len() {
-        return Option.None
-    }
-    rx_find_from(prog, data, from)?
-}
-
-priv fn rx_exec_at(prog: RegexProgram, data: [u8], start_pos: u64) -> Option<RegexMatch> fails { JsError } {
-    let caps_len: u64 = (prog.groups + 1) * 2
-    let init_caps = Vec.new<i64>()
-    let zi: u64 = 0
-    while zi < caps_len {
-        init_caps.push(-1)
-        zi = zi + 1
-    }
-    let states = Vec.new<RxState>()
-    states.push(RxState { pc: 0, pos: start_pos, caps: init_caps })
-    let steps: u64 = 0
-    let oplen = prog.ops.len()
-    while !states.is_empty() {
-        let st = match try states.pop() {
-            Result.Ok(x) => x,
-            Result.Err(_) => return Option.None,
-        }
-        let mut_pc = st.pc
-        let mut_pos = st.pos
-        let mut_caps = st.caps
-        let active = true
-        while active {
-            if steps >= prog.step_limit {
-                fail .ResourceLimit { kind: "regexp", limit: prog.step_limit }
-            }
-            steps = steps + 1
-            if mut_pc >= oplen {
-                active = false
-            } else {
-                match prog.ops[mut_pc] {
-                    RxOp.Char { byte } => {
-                        let ok = mut_pos < data.len() && (data[mut_pos].to_u64() == byte || (prog.ignore_case && rx_fold(data[mut_pos]).to_u64() == rx_fold(byte.to_u8()).to_u64()))
-                        if ok {
-                            mut_pos = mut_pos + 1
-                            mut_pc = mut_pc + 1
-                        } else {
-                            active = false
-                        }
-                    }
-                    RxOp.Any => {
-                        let b = data[mut_pos]
-                        if mut_pos < data.len() && b != 10 && b != 13 {
-                            mut_pos = mut_pos + 1
-                            mut_pc = mut_pc + 1
-                        } else {
-                            active = false
-                        }
-                    }
-                    RxOp.Class { negated, ranges } => {
-                        if mut_pos < data.len() && rx_class_matches(data[mut_pos], ranges, negated, prog.ignore_case) {
-                            mut_pos = mut_pos + 1
-                            mut_pc = mut_pc + 1
-                        } else {
-                            active = false
-                        }
-                    }
-                    RxOp.Split { a, b } => {
-                        states.push(RxState { pc: b, pos: mut_pos, caps: mut_caps.clone() })
-                        mut_pc = a
-                    }
-                    RxOp.Jump { to } => mut_pc = to,
-                    RxOp.Save { slot } => {
-                        if slot < mut_caps.len() {
-                            mut_caps[slot] = mut_pos.to_i64()
-                        }
-                        mut_pc = mut_pc + 1
-                    }
-                    RxOp.Assert { kind } => {
-                        let ok = match kind {
-                            RxAssert.Start => if prog.multiline {
-                                mut_pos == 0 || data[mut_pos - 1] == 10
-                            } else {
-                                mut_pos == 0
-                            },
-                            RxAssert.End => if prog.multiline {
-                                mut_pos == data.len() || data[mut_pos] == 10
-                            } else {
-                                mut_pos == data.len()
-                            },
-                            RxAssert.Word => {
-                                let before = mut_pos > 0 && rx_is_word(data[mut_pos - 1])
-                                let after = mut_pos < data.len() && rx_is_word(data[mut_pos])
-                                before != after
-                            }
-                            RxAssert.NotWord => {
-                                let before = mut_pos > 0 && rx_is_word(data[mut_pos - 1])
-                                let after = mut_pos < data.len() && rx_is_word(data[mut_pos])
-                                before == after
-                            },
-                        }
-                        if ok {
-                            mut_pc = mut_pc + 1
-                        } else {
-                            active = false
-                        }
-                    }
-                    RxOp.Match => {
-                        let start = if mut_caps.len() > 0 && mut_caps[0] >= 0 { mut_caps[0].to_u64() } else { mut_pos }
-                        let end = if mut_caps.len() > 1 && mut_caps[1] >= 0 { mut_caps[1].to_u64() } else { mut_pos }
-                        return Option.Some(RegexMatch { start: start, end: end, captures: mut_caps })
-                    }
-                }
-            }
-        }
-    }
-    Option.None
 }
 
 test "regexp compile, find and syntax errors" {
@@ -956,7 +782,7 @@ test "regexp compile, find and syntax errors" {
             _ => assert false,
         },
     }
-    match try regex_compile("a", "u") {
+    match try regex_compile("a", "s") {
         Result.Ok(_) => assert false,
         Result.Err(e) => match e {
             JsError.Unsupported { feature } => assert feature == "regexp flags",

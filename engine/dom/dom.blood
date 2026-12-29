@@ -142,11 +142,26 @@ pub struct Document {
     form_reset_suppressed: bool,
     shadow_hosts: Vec<(u64, u64)>,
     shadow_modes: Vec<(u64, str)>,
+    shadow_slot_assignments: Vec<(u64, str)>,
+    disconnecting: bool,
     template_contents: Vec<(u64, u64)>,
     template_owner_docs: Vec<(u64, u64)>,
     focused_elements: Vec<(u64, u64)>,
     modal_dialogs: Vec<u64>,
     open_popovers: Vec<u64>,
+    // Fullscreen element per document (doc id, element id), slice 128.
+    fullscreen_elements: Vec<(u64, u64)>,
+    custom_defined_elements: Vec<u64>,
+    // Radio checkedness state (M4d slice 119), keyed by node id.
+    radio_checked: Vec<(u64, bool)>,
+    // Pointer hover and active chains (M4d slice 122), node ids.
+    hovered_elements: Vec<u64>,
+    active_elements: Vec<u64>,
+    // Form controls changed or validated by user action (slice 135).
+    user_interacted: Vec<u64>,
+    focus_visible: bool,
+    // Explicit (prefix, localName) for createElement names; empty prefix means none.
+    element_names: Vec<(u64, str, str)>,
 }
 
 pub fn is_void_element(name: str) -> bool {
@@ -160,7 +175,7 @@ priv fn blank_node(move kind: NodeKind, owner: u64) -> Node {
 pub fn Document.new() -> Document {
     let nodes = Vec.new<Node>()
     nodes.push(blank_node(NodeKind.Document, 0))
-    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), fallback_base_urls: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false, shadow_hosts: Vec.new<(u64, u64)>(), shadow_modes: Vec.new<(u64, str)>(), template_contents: Vec.new<(u64, u64)>(), template_owner_docs: Vec.new<(u64, u64)>(), focused_elements: Vec.new<(u64, u64)>(), modal_dialogs: Vec.new<u64>(), open_popovers: Vec.new<u64>() }
+    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), fallback_base_urls: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false, shadow_hosts: Vec.new<(u64, u64)>(), shadow_modes: Vec.new<(u64, str)>(), shadow_slot_assignments: Vec.new<(u64, str)>(), disconnecting: false, template_contents: Vec.new<(u64, u64)>(), template_owner_docs: Vec.new<(u64, u64)>(), focused_elements: Vec.new<(u64, u64)>(), modal_dialogs: Vec.new<u64>(), open_popovers: Vec.new<u64>(), fullscreen_elements: Vec.new<(u64, u64)>(), custom_defined_elements: Vec.new<u64>(), radio_checked: Vec.new<(u64, bool)>(), hovered_elements: Vec.new<u64>(), active_elements: Vec.new<u64>(), user_interacted: Vec.new<u64>(), focus_visible: false, element_names: Vec.new<(u64, str, str)>() }
 }
 
 // Create a detached Document node in the same arena (DOMImplementation
@@ -194,6 +209,14 @@ pub fn Document.set_focused_element(mut d: Document, doc: u64, element: u64) {
         i = i + 1
     }
     d.focused_elements.push((doc, element))
+}
+
+pub fn Document.set_focus_visible(mut d: Document, visible: bool) {
+    d.focus_visible = visible
+}
+
+pub fn Document.is_focus_visible(d: Document) -> bool {
+    d.focus_visible
 }
 
 pub fn Document.focused_element(d: Document, doc: u64) -> u64 {
@@ -348,9 +371,11 @@ pub fn Document.create_element_in(mut d: Document, doc: u64, tag: str) -> u64 {
     let ct = d.content_type(doc)
     let tag_text = if d.is_html_document(doc) { ascii_lower_str(tag) } else { tag }
     let ns_text = if d.is_html_document(doc) || ct == "application/xhtml+xml" { HTML_NAMESPACE } else { "" }
-    let tag_id = d.interner.intern(tag_text)
+    let tag_id = d.interner.intern(tag_text.clone())
     let ns_id = d.interner.intern(ns_text)
-    d.push_node(blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc))
+    let id = d.push_node(blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc))
+    d.element_names.push((id, "", tag_text))
+    id
 }
 
 pub fn Document.create_element_ns(mut d: Document, ns_uri: str, qualified: str) -> u64 {

@@ -11,20 +11,25 @@ namespace raiton
 //   raiton layout <html|-> <css|-> [width]  print layout box tree
 //   raiton paint <html|-> <css|-> [width]   print SVG rendering
 //   raiton paint-list <html|-> <css|-> [w]  print display list
+//   raiton raster <html|-> <css|-> [width]  print ASCII PPM raster
 //   raiton tokens <file|->      print the HTML token stream
 //   raiton js <file|-> [html-file]  run JS (optionally with a DOM document)
 // Exit codes: 0 ok, 1 I/O or input-limit failure, 2 usage/invalid URL.
 
 priv fn usage() -> str {
-    "usage:\n  raiton url <absolute-url>\n  raiton resolve <base> <input>\n  raiton parse <file|->\n  raiton tokens <file|->\n  raiton css <file|->\n  raiton css-parse <file|->\n  raiton select <file|-> <selector>\n  raiton style <html|-> <css|-> [medium]\n  raiton layout <html|-> <css|-> [width]\n  raiton paint <html|-> <css|-> [width]\n  raiton paint-list <html|-> <css|-> [width]\n  raiton js <file|-> [html-file]\n"
+    "usage:\n  raiton url <absolute-url>\n  raiton resolve <base> <input>\n  raiton parse <file|->\n  raiton tokens <file|->\n  raiton css <file|->\n  raiton css-parse <file|->\n  raiton select <file|-> <selector>\n  raiton style <html|-> <css|-> [medium]\n  raiton layout <html|-> <css|-> [width]\n  raiton paint <html|-> <css|-> [width]\n  raiton paint-list <html|-> <css|-> [width]\n  raiton raster <html|-> <css|-> [width]\n  raiton js <file|-> [html-file]\n"
 }
 
-priv fn read_input(args: Vec<str>, index: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+priv fn read_input(args: Vec<str>, index: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if index >= args.len() || args[index] == "-" {
         let bytes = std.sys.Stdio.read_all_bytes(16777216)?
-        bytes.to_str()?
+        raiton.dom.decode_document_bytes(std.bytes.Bytes.into_vec(move bytes))
     } else {
-        std.sys.Fs.read_text(args[index])?
+        let bytes_opt: Option<Vec<u8>> = try std.sys.Fs.read(args[index])
+        match bytes_opt {
+            Option.Some(b) => raiton.dom.decode_document_bytes(b),
+            Option.None => "",
+        }
     }
 }
 
@@ -147,12 +152,12 @@ priv fn format_url(u: raiton.url.Url) -> str {
 
 priv fn css_token_kind(t: raiton.css.Token) -> str {
     match t {
-        raiton.css.Token.Whitespace => "Whitespace",
+        raiton.css.Token.Whitespace(_) => "Whitespace",
         raiton.css.Token.Ident(_) => "Ident",
         raiton.css.Token.Function(_) => "Function",
         raiton.css.Token.AtKeyword(_) => "AtKeyword",
         raiton.css.Token.Hash { .. } => "Hash",
-        raiton.css.Token.String(_) => "String",
+        raiton.css.Token.String(_, _) => "String",
         raiton.css.Token.BadString => "BadString",
         raiton.css.Token.Url(_) => "Url",
         raiton.css.Token.BadUrl => "BadUrl",
@@ -173,6 +178,7 @@ priv fn css_token_kind(t: raiton.css.Token) -> str {
         raiton.css.Token.Cdc => "Cdc",
         raiton.css.Token.Delim(_) => "Delim",
         raiton.css.Token.Eof => "Eof",
+        raiton.css.Token.Comment(_) => "Comment",
     }
 }
 
@@ -277,7 +283,13 @@ priv fn load_all_sheets(doc: raiton.dom.Document, html_arg: str, css_text: str, 
 // resource map so linked stylesheets and XMLHttpRequest resolve without
 // network loading (M4d slices 79 and 82); .htm/.html/.txt/.svg files are
 // also loaded from resource subdirectories for iframe navigation (slice 84).
-priv fn preload_css_dir(mut vm: raiton.javascript.Vm, dir: str, base_url: str, rel: str, depth: u64, count: u64) -> u64 needs { std.sys.Fs } {
+priv struct PreloadCtx {
+    base: str,
+    rel: str,
+    fallback: str,
+}
+
+priv fn preload_css_dir(mut vm: raiton.javascript.Vm, dir: str, scope: PreloadCtx, depth: u64, count: u64) -> u64 needs { std.sys.Fs } {
     if depth > 2 || count >= 1024 {
         return count
     }
@@ -295,20 +307,26 @@ priv fn preload_css_dir(mut vm: raiton.javascript.Vm, dir: str, base_url: str, r
         } else {
             "${dir}/${name}"
         }
-        let rel_path = if rel == "" {
+        let rel_path = if scope.rel == "" {
             name.clone()
         } else {
-            "${rel}/${name}"
+            "${scope.rel}/${name}"
         }
         if entries[i].kind == .Dir {
             if name != "." && name != ".." && name != "node_modules" {
-                c = preload_css_dir(mut vm, full, base_url, rel_path, depth + 1, c)
+                let child = PreloadCtx { base: scope.base.clone(), rel: rel_path.clone(), fallback: scope.fallback.clone() }
+                c = preload_css_dir(mut vm, full, child, depth + 1, c)
             }
-        } else if entries[i].kind == .File && (name.ends_with(".css") || name.ends_with(".xml") || name.ends_with(".htm") || name.ends_with(".html") || name.ends_with(".xhtml") || (rel != "" && (name.ends_with(".txt") || name.ends_with(".svg")))) {
-            let text_opt: Option<str> = try std.sys.Fs.read_text(full)
+        } else if entries[i].kind == .File && (name.ends_with(".css") || name.ends_with(".xml") || name.ends_with(".htm") || name.ends_with(".html") || name.ends_with(".xhtml") || name.ends_with(".js") || (scope.rel != "" && (name.ends_with(".txt") || name.ends_with(".svg")))) {
+            let text_opt: Option<str> = if name.ends_with(".css") {
+                raiton.dom.resource_css_text(full, scope.fallback)
+            } else {
+                let ro: Option<str> = try std.sys.Fs.read_text(full)
+                ro
+            }
             match text_opt {
                 Option.Some(text) => {
-                    let url = "${base_url}${rel_path}"
+                    let url = "${scope.base}${rel_path}"
                     vm.add_resource(url, text)
                     c = c + 1
                 }
@@ -338,7 +356,15 @@ priv fn preload_local_css(mut vm: raiton.javascript.Vm, html_path: str) needs { 
             "file:///${dir}/"
         }
     }
-    let _ = preload_css_dir(mut vm, dir, base_url, "", 0, 0)
+    let fallback = {
+        let hb: Option<Vec<u8>> = try std.sys.Fs.read(html_path)
+        match hb {
+            Option.Some(b) => raiton.dom.resource_document_encoding(b),
+            Option.None => "UTF-8",
+        }
+    }
+    let root_scope = PreloadCtx { base: base_url.clone(), rel: "", fallback: fallback.clone() }
+    let _ = preload_css_dir(mut vm, dir, root_scope, 0, 0)
     // WPT layout: sibling `resources` directories hold shared fixtures
     // referenced as `../resources/...` (slice 82) or `/resources/...` from
     // ancestors of the test directory (slice 86).
@@ -358,7 +384,9 @@ priv fn preload_local_css(mut vm: raiton.javascript.Vm, html_path: str) needs { 
                 "file:///${anc}/"
             }
         }
-        let _ = preload_css_dir(mut vm, "${anc}/resources", anc_base, "resources", 0, 0)
+        let _ = preload_css_dir(mut vm, "${anc}/resources", PreloadCtx { base: anc_base.clone(), rel: "resources", fallback: fallback.clone() }, 0, 0)
+        let _ = preload_css_dir(mut vm, "${anc}/common", PreloadCtx { base: anc_base.clone(), rel: "common", fallback: fallback.clone() }, 0, 0)
+        let _ = preload_css_dir(mut vm, "${anc}/fullscreen", PreloadCtx { base: anc_base.clone(), rel: "fullscreen", fallback: fallback.clone() }, 0, 0)
         anc = parent_dir_of(anc)
         up = up + 1
     }
@@ -621,7 +649,7 @@ pub fn main() fails { std.sys.IoError } {
             return
         }
 
-        if cmd == "paint" || cmd == "paint-list" {
+        if cmd == "paint" || cmd == "paint-list" || cmd == "raster" {
             if args.len() < 3 {
                 std.sys.Stdio.write_out("error: paint needs <html|-> <css|-> [width]\n")?
                 std.sys.Process.exit(2)
@@ -654,6 +682,13 @@ pub fn main() fails { std.sys.IoError } {
                             let list = raiton.paint.build_display_list(tree, doc, styles)
                             if cmd == "paint" {
                                 let rendered = raiton.paint.to_svg(list, root_rect.width, root_rect.height)
+                                rendered.push("\n")
+                                std.sys.Stdio.write_out(rendered)?
+                            } else if cmd == "raster" {
+                                let rw = if root_rect.width > 0 { root_rect.width.to_u64() } else { 0 }
+                                let rh = if root_rect.height > 0 { root_rect.height.to_u64() } else { 0 }
+                                let img = raiton.paint.rasterize(list, rw, rh)
+                                let rendered = img.to_ppm()
                                 rendered.push("\n")
                                 std.sys.Stdio.write_out(rendered)?
                             } else {

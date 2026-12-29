@@ -1,0 +1,716 @@
+namespace raiton.javascript
+
+// Class syntax lowering (M4d slice 96). Classes parse into an IIFE that
+// builds the constructor function, prototype methods and static fields
+// with existing Object.defineProperty / Object.setPrototypeOf calls, so
+// the AST, bytecode compiler and VM need no class-specific nodes.
+// `super(...)` lowers to `__super.call(this, ...)`; `super.name` lowers
+// to a method bound to `this` from `__super.prototype`.
+
+priv struct ClassMethodEntry {
+    key: PropertyKey,
+    is_static: bool,
+    kind: str,
+    value: Expr,
+}
+
+priv struct ClassFieldEntry {
+    key: PropertyKey,
+    is_static: bool,
+    init: Option<Expr>,
+}
+
+pub fn class_num_suffix(n: u64) -> str {
+    let out = ""
+    let digits = vm_num_str(n.to_f64())
+    out.push(digits)
+    out
+}
+
+priv fn class_ident(name: str) -> Expr {
+    Expr.Identifier(name.clone())
+}
+
+priv fn class_member(move object: Expr, name: str) -> Expr {
+    Expr.Member {
+        object: object,
+        property: PropertyKey.Identifier(name.clone()),
+        optional: false,
+    }
+}
+
+priv fn class_call(move callee: Expr, args: Vec<Expr>) -> Expr {
+    Expr.Call {
+        callee: callee,
+        arguments: args.clone(),
+        optional: false,
+    }
+}
+
+priv fn class_expr_stmt(move expr: Expr) -> Stmt {
+    Stmt.Expression { expr: expr }
+}
+
+// M4d slice 106: helper functions for `super.prop` get/set accessor
+// dispatch. They walk the prototype chain of the parent constructor and
+// call getters/setters with the derived receiver.
+priv fn class_super_helpers(super_tmp: str) -> Vec<Stmt> fails { JsError } {
+    let src = "function "
+    src.push(super_tmp)
+    src.push("_get(o, k, r) { let p = o.prototype; while (p !== null) { let d = Object.getOwnPropertyDescriptor(p, k); if (d !== undefined) { if (d.get !== undefined) { return d.get.call(r); } return d.value; } p = Object.getPrototypeOf(p); } return undefined; } function ")
+    src.push(super_tmp)
+    src.push("_set(o, k, v, r) { let p = o.prototype; while (p !== null) { let d = Object.getOwnPropertyDescriptor(p, k); if (d !== undefined) { if (d.set !== undefined) { d.set.call(r, v); return v; } if (d.get !== undefined) { return v; } if (d.writable === false) { return v; } break; } p = Object.getPrototypeOf(p); } Object.defineProperty(r, k, { value: v, writable: true, enumerable: true, configurable: true }); return v; } function ")
+    src.push(super_tmp)
+    src.push("_sget(o, k, r) { let p = o; while (p !== null) { let d = Object.getOwnPropertyDescriptor(p, k); if (d !== undefined) { if (d.get !== undefined) { return d.get.call(r); } return d.value; } p = Object.getPrototypeOf(p); } return undefined; } function ")
+    src.push(super_tmp)
+    src.push("_sset(o, k, v, r) { let p = o; while (p !== null) { let d = Object.getOwnPropertyDescriptor(p, k); if (d !== undefined) { if (d.set !== undefined) { d.set.call(r, v); return v; } if (d.get !== undefined) { return v; } if (d.writable === false) { return v; } break; } p = Object.getPrototypeOf(p); } Object.defineProperty(r, k, { value: v, writable: true, enumerable: true, configurable: true }); return v; } function ")
+    src.push(super_tmp)
+    src.push("_op(o, k, v, r, op, st) { let cur = st ? ")
+    src.push(super_tmp)
+    src.push("_sget(o, k, r) : ")
+    src.push(super_tmp)
+    src.push("_get(o, k, r); let nv; if (op === '+=') nv = cur + v; else if (op === '-=') nv = cur - v; else if (op === '*=') nv = cur * v; else if (op === '/=') nv = cur / v; else if (op === '%=') nv = cur % v; else if (op === '**=') nv = Math.pow(cur, v); else if (op === '<<=') nv = cur << v; else if (op === '>>=') nv = cur >> v; else if (op === '>>>=') nv = cur >>> v; else if (op === '&=') nv = cur & v; else if (op === '|=') nv = cur | v; else if (op === '^=') nv = cur ^ v; else if (op === '&&=') nv = cur && v; else if (op === '||=') nv = cur || v; else nv = cur ?? v; return st ? ")
+    src.push(super_tmp)
+    src.push("_sset(o, k, nv, r) : ")
+    src.push(super_tmp)
+    src.push("_set(o, k, nv, r); } function ")
+    src.push(super_tmp)
+    src.push("_lop(o, k, r, op, th, st) { let cur = st ? ")
+    src.push(super_tmp)
+    src.push("_sget(o, k, r) : ")
+    src.push(super_tmp)
+    src.push("_get(o, k, r); if (op === '&&=') { if (!cur) { return cur; } } else if (op === '||=') { if (cur) { return cur; } } else { if (cur !== undefined && cur !== null) { return cur; } } let nv = th(); return st ? ")
+    src.push(super_tmp)
+    src.push("_sset(o, k, nv, r) : ")
+    src.push(super_tmp)
+    src.push("_set(o, k, nv, r); } function ")
+    src.push(super_tmp)
+    src.push("_upd(o, k, r, d, pre, st) { let cur = st ? ")
+    src.push(super_tmp)
+    src.push("_sget(o, k, r) : ")
+    src.push(super_tmp)
+    src.push("_get(o, k, r); let nv = cur + d; if (st) ")
+    src.push(super_tmp)
+    src.push("_sset(o, k, nv, r); else ")
+    src.push(super_tmp)
+    src.push("_set(o, k, nv, r); return pre ? nv : cur; }")
+    let parsed = parse_script(src)?
+    parsed.body()
+}
+
+priv fn class_is_private_name(name: str) -> bool {
+    name.starts_with("#")
+}
+
+priv fn class_private_key_name(p: Parser, raw: str) -> str {
+    let seq = if p.class_ids.is_empty() {
+        let zero: u64 = 0
+        zero
+    } else {
+        p.class_ids[p.class_ids.len() - 1]
+    }
+    class_private_key_seq(seq, raw)
+}
+
+priv fn class_key_name(key: PropertyKey) -> Option<str> {
+    match key.clone() {
+        PropertyKey.Identifier(n) => Option.Some(n.clone()),
+        PropertyKey.String(s) => Option.Some(s.clone()),
+        PropertyKey.Number(n) => Option.Some(n.clone()),
+        PropertyKey.Computed(_) => Option.None,
+    }
+}
+
+priv fn class_key_expr(key: PropertyKey) -> Expr {
+    match key.clone() {
+        PropertyKey.Identifier(n) => Expr.String(n.clone()),
+        PropertyKey.String(s) => Expr.String(s.clone()),
+        PropertyKey.Number(n) => Expr.String(n.clone()),
+        PropertyKey.Computed(e) => e.clone(),
+    }
+}
+
+priv fn parse_class_key(mut p: Parser) -> PropertyKey fails { JsError } {
+    if punct(p.cur, "[") {
+        advance(mut p, true)?
+        let e = parse_assignment(mut p, true)?
+        expect_punct(mut p, "]", false)?
+        return PropertyKey.Computed(e)
+    }
+    match p.cur.kind() {
+        TokenKind.Identifier(n) => {
+            if class_is_private_name(n) {
+                if p.class_ids.is_empty() {
+                    syntax_at(p.cur)?
+                }
+                class_private_record_decl(mut p, n)
+                let mangled = class_private_key_name(p, n)
+                advance(mut p, false)?
+                return PropertyKey.Identifier(mangled)
+            }
+            advance(mut p, false)?
+            PropertyKey.Identifier(n)
+        }
+        TokenKind.String(s) => {
+            advance(mut p, false)?
+            PropertyKey.String(s)
+        }
+        TokenKind.Number { value: _, raw } => {
+            advance(mut p, false)?
+            PropertyKey.Number(raw)
+        }
+        _ => {
+            syntax_at(p.cur)?
+            PropertyKey.String("")
+        }
+    }
+}
+
+priv fn class_method_descriptor(move value: Expr) -> Expr {
+    let props = Vec.new<ObjectProperty>()
+    props.push(ObjectProperty {
+        key: PropertyKey.Identifier("value"),
+        value: value,
+        shorthand: false,
+        kind: "init",
+    })
+    props.push(ObjectProperty {
+        key: PropertyKey.Identifier("writable"),
+        value: Expr.Boolean(true),
+        shorthand: false,
+        kind: "init",
+    })
+    props.push(ObjectProperty {
+        key: PropertyKey.Identifier("configurable"),
+        value: Expr.Boolean(true),
+        shorthand: false,
+        kind: "init",
+    })
+    Expr.Object { properties: props }
+}
+
+priv fn class_accessor_descriptor(kind: str, move value: Expr) -> Expr {
+    let props = Vec.new<ObjectProperty>()
+    props.push(ObjectProperty {
+        key: PropertyKey.Identifier(kind.clone()),
+        value: value,
+        shorthand: false,
+        kind: "init",
+    })
+    props.push(ObjectProperty {
+        key: PropertyKey.Identifier("enumerable"),
+        value: Expr.Boolean(false),
+        shorthand: false,
+        kind: "init",
+    })
+    props.push(ObjectProperty {
+        key: PropertyKey.Identifier("configurable"),
+        value: Expr.Boolean(true),
+        shorthand: false,
+        kind: "init",
+    })
+    Expr.Object { properties: props }
+}
+
+priv fn class_field_stmt(target: Expr, key: PropertyKey, init: Option<Expr>) -> Stmt {
+    let right = match init.clone() {
+        Option.Some(v) => v,
+        Option.None => Expr.Identifier("undefined"),
+    }
+    let left = Expr.Member {
+        object: target.clone(),
+        property: key.clone(),
+        optional: false,
+    }
+    Stmt.Expression {
+        expr: Expr.Assignment { op: "=", left: left, right: right },
+    }
+}
+
+priv fn make_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
+    match params_to_simple(plist) {
+        Option.Some(simple) => Expr.Function { name: Option.None, params: simple, body: body.clone() },
+        Option.None => Expr.FunctionPattern { name: Option.None, params: plist.clone(), body: body.clone() },
+    }
+}
+
+priv fn make_async_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
+    match params_to_simple(plist) {
+        Option.Some(simple) => Expr.AsyncFunction { name: Option.None, params: simple, body: body.clone() },
+        Option.None => Expr.AsyncFunctionPattern { name: Option.None, params: plist.clone(), body: body.clone() },
+    }
+}
+
+priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, Expr) fails { JsError } {
+    let class_start = Token.start(p.cur)
+    advance(mut p, false)?
+    let name: Option<str> = match p.cur.kind() {
+        TokenKind.Identifier(n) => {
+            if is_keyword(n) {
+                Option.None
+            } else {
+                advance(mut p, false)?
+                Option.Some(n)
+            }
+        }
+        _ => Option.None,
+    }
+    if require_name && name.is_none() {
+        fail .SyntaxError { offset: class_start }
+    }
+    let extends_expr: Option<Expr> = if word(p.cur, "extends") {
+        advance(mut p, true)?
+        Option.Some(parse_lhs_expression(mut p)?)
+    } else {
+        Option.None
+    }
+    expect_punct(mut p, "{", false)?
+    let seq = p.class_seq + 1
+    p.class_seq = seq
+    p.class_ids.push(seq)
+    p.class_priv_decl.push(Vec.new<str>())
+    p.class_priv_used.push(Vec.new<str>())
+    class_prescan_private(mut p, Token.start(p.cur))?
+    let ctor_name = match name.clone() {
+        Option.Some(n) => n,
+        Option.None => {
+            let s = "__raiton_class_"
+            s.push(class_num_suffix(seq))
+            s
+        }
+    }
+    let ctor_expr = class_ident(ctor_name)
+    let super_tmp = "__raiton_super_"
+    super_tmp.push(class_num_suffix(seq))
+    let has_super = extends_expr.is_some()
+    let saved_super = p.super_name.clone()
+    let saved_super_static = p.super_static
+    p.super_name = if has_super { Option.Some(super_tmp.clone()) } else { Option.None }
+    let methods = Vec.new<ClassMethodEntry>()
+    let fields = Vec.new<ClassFieldEntry>()
+    let ctor_params: Option<Vec<Param>> = Option.None
+    let ctor_body: Option<Vec<Stmt>> = Option.None
+    while !punct(p.cur, "}") {
+        if is_eof(p.cur) {
+            syntax_at(p.cur)?
+        }
+        if punct(p.cur, ";") {
+            advance(mut p, false)?
+            continue
+        }
+        let is_static = false
+        if word(p.cur, "static") {
+            ensure_peek(mut p)?
+            let next_is_call_or_field = peek_is_punct(mut p, "(")? || peek_is_punct(mut p, "=")? || peek_is_punct(mut p, ";")?
+            if !next_is_call_or_field {
+                is_static = true
+                advance(mut p, false)?
+            }
+        }
+        let is_async = false
+        if word(p.cur, "async") {
+            ensure_peek(mut p)?
+            let async_is_key = peek_is_punct(mut p, "(")? || peek_is_punct(mut p, "=")? || peek_is_punct(mut p, ";")? || peek_is_punct(mut p, "}")?
+            if !async_is_key {
+                is_async = true
+                advance(mut p, false)?
+            }
+        }
+        let mut_kind = ""
+        if !is_async && (word(p.cur, "get") || word(p.cur, "set")) {
+            if peek_object_accessor_key(mut p)? {
+                mut_kind = word_text(p.cur)
+                advance(mut p, false)?
+            }
+        }
+        let key = parse_class_key(mut p)?
+        if punct(p.cur, "(") {
+            let key_name = class_key_name(key)
+            let is_ctor = !is_static && !is_async && mut_kind.len() == 0 && match key_name {
+                Option.Some(n) => n == "constructor",
+                Option.None => false,
+            }
+            let plist = parse_param_list(mut p)?
+            p.super_static = is_static
+            let body = parse_block_body(mut p, false)?
+            p.super_static = saved_super_static
+            if is_ctor {
+                ctor_params = Option.Some(plist)
+                ctor_body = Option.Some(body)
+            } else {
+                let fnval = if is_async {
+                    make_async_method_function(plist, body)
+                } else {
+                    make_method_function(plist, body)
+                }
+                methods.push(ClassMethodEntry { key: key, is_static: is_static, kind: mut_kind.clone(), value: fnval })
+            }
+        } else {
+            if is_async || mut_kind.len() > 0 {
+                syntax_at(p.cur)?
+            }
+            p.super_static = is_static
+            let init: Option<Expr> = if punct(p.cur, "=") {
+                advance(mut p, true)?
+                Option.Some(parse_assignment(mut p, true)?)
+            } else {
+                Option.None
+            }
+            p.super_static = saved_super_static
+            expect_semicolon(mut p)?
+            fields.push(ClassFieldEntry { key: key, is_static: is_static, init: init })
+        }
+    }
+    advance(mut p, false)?
+    p.super_name = saved_super
+    p.super_static = saved_super_static
+    let used_idx = p.class_priv_used.len() - 1
+    let decl_idx = p.class_priv_decl.len() - 1
+    let ui: u64 = 0
+    while ui < p.class_priv_used[used_idx].len() {
+        let uname = p.class_priv_used[used_idx][ui].clone()
+        let found = false
+        let di: u64 = 0
+        while di < p.class_priv_decl[decl_idx].len() {
+            if p.class_priv_decl[decl_idx][di] == uname {
+                found = true
+            }
+            di = di + 1
+        }
+        if !found {
+            fail .SyntaxError { offset: class_start }
+        }
+        ui = ui + 1
+    }
+    let popped_id: Option<u64> = try p.class_ids.pop()
+    let _ = popped_id
+    let popped_decl: Option<Vec<str>> = try p.class_priv_decl.pop()
+    let _ = popped_decl
+    let popped_used: Option<Vec<str>> = try p.class_priv_used.pop()
+    let _ = popped_used
+
+    let has_private = false
+    for f in fields {
+        match f.key.clone() {
+            PropertyKey.Identifier(n) => if n.starts_with("__raiton_priv_") {
+                has_private = true
+            },
+            _ => (),
+        }
+    }
+    for m in methods {
+        match m.key.clone() {
+            PropertyKey.Identifier(n) => if n.starts_with("__raiton_priv_") {
+                has_private = true
+            },
+            _ => (),
+        }
+    }
+    let field_stmts = Vec.new<Stmt>()
+    if has_private {
+        field_stmts.push(class_private_brand_stmt("this", seq)?)
+    }
+    for f in fields {
+        if !f.is_static {
+            field_stmts.push(class_field_stmt(Expr.This, f.key, f.init))
+        }
+    }
+    let body_out = Vec.new<Stmt>()
+    if has_super {
+        let helpers = class_super_helpers(super_tmp)?
+        for h in helpers {
+            body_out.push(h.clone())
+        }
+    }
+    if has_private {
+        let phelpers = class_private_helpers(seq)?
+        for h in phelpers {
+            body_out.push(h.clone())
+        }
+    }
+    match ctor_params {
+        Option.Some(plist) => {
+            let cbody = match ctor_body {
+                Option.Some(b) => b,
+                Option.None => Vec.new<Stmt>(),
+            }
+            let merged = Vec.new<Stmt>()
+            for st in field_stmts {
+                merged.push(st.clone())
+            }
+            for st in cbody {
+                merged.push(st.clone())
+            }
+            match params_to_simple(plist) {
+                Option.Some(simple) => body_out.push(Stmt.FunctionDeclaration { name: ctor_name.clone(), params: simple, body: merged }),
+                Option.None => body_out.push(Stmt.FunctionDeclarationPattern { name: ctor_name.clone(), params: plist, body: merged }),
+            }
+        }
+        Option.None => {
+            if has_super {
+                let rest_name = "__raiton_args_"
+                rest_name.push(class_num_suffix(seq))
+                let ps = Vec.new<Param>()
+                ps.push(Param { pattern: Pattern.Identifier(rest_name.clone()), rest: true })
+                let rb = Vec.new<Stmt>()
+                for st in field_stmts {
+                    rb.push(st.clone())
+                }
+                let args = Vec.new<Expr>()
+                args.push(Expr.This)
+                args.push(class_ident(rest_name))
+                let call = class_call(class_member(class_ident(super_tmp), "apply"), args)
+                rb.push(Stmt.Return { argument: Option.Some(call) })
+                body_out.push(Stmt.FunctionDeclarationPattern { name: ctor_name.clone(), params: ps, body: rb })
+            } else {
+                body_out.push(Stmt.FunctionDeclaration { name: ctor_name.clone(), params: Vec.new<str>(), body: field_stmts })
+            }
+        }
+    }
+    let ctor_ptr_args = Vec.new<Expr>()
+    ctor_ptr_args.push(class_member(ctor_expr.clone(), "prototype"))
+    ctor_ptr_args.push(Expr.String("constructor"))
+    ctor_ptr_args.push(class_method_descriptor(class_ident(ctor_name)))
+    body_out.push(class_expr_stmt(class_call(class_member(class_ident("Object"), "defineProperty"), ctor_ptr_args)))
+    if has_super {
+        let sup_expr = match extends_expr.clone() {
+            Option.Some(e) => e,
+            Option.None => Expr.Null,
+        }
+        let p_args = Vec.new<Expr>()
+        p_args.push(class_ident(ctor_name))
+        p_args.push(sup_expr.clone())
+        body_out.push(class_expr_stmt(class_call(class_member(class_ident("Object"), "setPrototypeOf"), p_args)))
+        let pp_args = Vec.new<Expr>()
+        pp_args.push(class_member(class_ident(ctor_name), "prototype"))
+        pp_args.push(class_member(sup_expr, "prototype"))
+        body_out.push(class_expr_stmt(class_call(class_member(class_ident("Object"), "setPrototypeOf"), pp_args)))
+    }
+    if has_private {
+        body_out.push(class_private_brand_stmt(ctor_name, seq)?)
+    }
+    let priv_wrap_name = "__raiton_privwrap_"
+    priv_wrap_name.push(class_num_suffix(seq))
+    for m in methods {
+        let target = if m.is_static {
+            ctor_expr.clone()
+        } else {
+            class_member(ctor_expr.clone(), "prototype")
+        }
+        let m_is_private = match m.key.clone() {
+            PropertyKey.Identifier(n) => n.starts_with("__raiton_priv_"),
+            _ => false,
+        }
+        let mut_value = m.value.clone()
+        if m_is_private {
+            let wargs = Vec.new<Expr>()
+            wargs.push(m.value.clone())
+            mut_value = class_call(class_ident(priv_wrap_name), wargs)
+        }
+        let d_args = Vec.new<Expr>()
+        d_args.push(target)
+        d_args.push(class_key_expr(m.key))
+        let desc = if m.kind == "get" || m.kind == "set" {
+            class_accessor_descriptor(m.kind, mut_value)
+        } else {
+            class_method_descriptor(mut_value)
+        }
+        d_args.push(desc)
+        body_out.push(class_expr_stmt(class_call(class_member(class_ident("Object"), "defineProperty"), d_args)))
+    }
+    for f in fields {
+        let f_is_private = match f.key.clone() {
+            PropertyKey.Identifier(n) => n.starts_with("__raiton_priv_"),
+            _ => false,
+        }
+        if f_is_private {
+            let fname = match f.key.clone() {
+                PropertyKey.Identifier(n) => n,
+                _ => "",
+            }
+            body_out.push(class_private_field_stmt(ctor_name, f.is_static, fname, seq)?)
+        }
+        if f.is_static {
+            body_out.push(class_field_stmt(ctor_expr, f.key, f.init))
+        }
+    }
+    body_out.push(Stmt.Return { argument: Option.Some(class_ident(ctor_name)) })
+
+    let iife_params = if has_super {
+        let ps = Vec.new<str>()
+        ps.push(super_tmp.clone())
+        ps
+    } else {
+        Vec.new<str>()
+    }
+    let iife = Expr.Function { name: Option.None, params: iife_params, body: body_out }
+    let call_args = Vec.new<Expr>()
+    match extends_expr {
+        Option.Some(e) => call_args.push(e),
+        Option.None => (),
+    }
+    let expr = class_call(iife, call_args)
+    (name, expr)
+}
+
+priv fn parse_class_expression(mut p: Parser, require_name: bool) -> Expr fails { JsError } {
+    let res = parse_class_common(mut p, require_name)?
+    res.1
+}
+
+priv fn parse_class_declaration(mut p: Parser) -> Stmt fails { JsError } {
+    let res = parse_class_common(mut p, true)?
+    let cname = match res.0 {
+        Option.Some(n) => n,
+        Option.None => {
+            syntax_at(p.cur)?
+            ""
+        }
+    }
+    let decls = Vec.new<VarDeclarator>()
+    decls.push(VarDeclarator {
+        name: cname.clone(),
+        pattern: Pattern.Identifier(cname),
+        init: Option.Some(res.1),
+    })
+    Stmt.Variable { kind: "let", declarations: decls }
+}
+
+priv fn class_super_key_from_cur(mut p: Parser) -> Expr fails { JsError } {
+    let key: PropertyKey = if punct(p.cur, ".") {
+        advance(mut p, false)?
+        match p.cur.kind() {
+            TokenKind.Identifier(n) => {
+                advance(mut p, false)?
+                PropertyKey.Identifier(n)
+            }
+            TokenKind.String(s) => {
+                advance(mut p, false)?
+                PropertyKey.String(s)
+            }
+            _ => {
+                syntax_at(p.cur)?
+                PropertyKey.String("")
+            }
+        }
+    } else if punct(p.cur, "[") {
+        advance(mut p, true)?
+        let e = parse_expression(mut p)?
+        expect_punct(mut p, "]", false)?
+        PropertyKey.Computed(e)
+    } else {
+        syntax_at(p.cur)?
+        PropertyKey.String("")
+    }
+    class_key_expr(key)
+}
+
+priv fn class_super_call_expr(sup: str, suffix: str, args: Vec<Expr>) -> Expr {
+    let name = sup.clone()
+    name.push(suffix)
+    class_call(class_ident(name), args)
+}
+
+pub fn parse_super_update_prefix(mut p: Parser, op: str) -> Expr fails { JsError } {
+    let sup = match p.super_name.clone() {
+        Option.Some(n) => n,
+        Option.None => {
+            syntax_at(p.cur)?
+            ""
+        }
+    }
+    advance(mut p, false)?
+    if punct(p.cur, "(") {
+        syntax_at(p.cur)?
+    }
+    let key_expr = class_super_key_from_cur(mut p)?
+    let args = Vec.new<Expr>()
+    args.push(class_ident(sup))
+    args.push(key_expr)
+    args.push(Expr.This)
+    args.push(Expr.Number(if op == "++" { 1.0 } else { -1.0 }))
+    args.push(Expr.Boolean(true))
+    args.push(Expr.Boolean(p.super_static))
+    class_super_call_expr(match p.super_name.clone() { Option.Some(n) => n, Option.None => "" }, "_upd", args)
+}
+
+priv fn parse_super_expression(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    let sup = match p.super_name.clone() {
+        Option.Some(n) => n,
+        Option.None => {
+            syntax_at(p.cur)?
+            ""
+        }
+    }
+    advance(mut p, false)?
+    let is_static = p.super_static
+    if punct(p.cur, "(") {
+        let raw_args = parse_arguments(mut p)?
+        let args = Vec.new<Expr>()
+        args.push(Expr.This)
+        for a in raw_args {
+            args.push(a.clone())
+        }
+        return class_call(class_member(class_ident(sup), "call"), args)
+    }
+    let key_expr = class_super_key_from_cur(mut p)?
+    let get_suffix = if is_static { "_sget" } else { "_get" }
+    let set_suffix = if is_static { "_sset" } else { "_set" }
+    if (punct(p.cur, "++") || punct(p.cur, "--")) && !Token.line_terminator_before(p.cur) {
+        let op = punct_text(p.cur)
+        advance(mut p, false)?
+        let args = Vec.new<Expr>()
+        args.push(class_ident(sup))
+        args.push(key_expr)
+        args.push(Expr.This)
+        args.push(Expr.Number(if op == "++" { 1.0 } else { -1.0 }))
+        args.push(Expr.Boolean(false))
+        args.push(Expr.Boolean(is_static))
+        return class_super_call_expr(match p.super_name.clone() { Option.Some(n) => n, Option.None => "" }, "_upd", args)
+    }
+    let op = assign_op_text(p.cur)
+    if op == "=" {
+        advance(mut p, true)?
+        let rhs = parse_assignment(mut p, allow_in)?
+        let set_args = Vec.new<Expr>()
+        set_args.push(class_ident(sup))
+        set_args.push(key_expr)
+        set_args.push(rhs)
+        set_args.push(Expr.This)
+        return class_super_call_expr(match p.super_name.clone() { Option.Some(n) => n, Option.None => "" }, set_suffix, set_args)
+    }
+    if op != "" {
+        advance(mut p, true)?
+        let rhs = parse_assignment(mut p, allow_in)?
+        let op_args = Vec.new<Expr>()
+        op_args.push(class_ident(sup))
+        op_args.push(key_expr)
+        if op == "&&=" || op == "||=" || op == "??=" {
+            op_args.push(Expr.This)
+            op_args.push(Expr.String(op))
+            op_args.push(Expr.Arrow { params: Vec.new<str>(), body: ArrowBody.Expression(rhs) })
+            op_args.push(Expr.Boolean(is_static))
+            return class_super_call_expr(match p.super_name.clone() { Option.Some(n) => n, Option.None => "" }, "_lop", op_args)
+        }
+        op_args.push(rhs)
+        op_args.push(Expr.This)
+        op_args.push(Expr.String(op))
+        op_args.push(Expr.Boolean(is_static))
+        return class_super_call_expr(match p.super_name.clone() { Option.Some(n) => n, Option.None => "" }, "_op", op_args)
+    }
+    let get_args = Vec.new<Expr>()
+    get_args.push(class_ident(sup))
+    get_args.push(key_expr)
+    get_args.push(Expr.This)
+    let got = class_super_call_expr(match p.super_name.clone() { Option.Some(n) => n, Option.None => "" }, get_suffix, get_args)
+    if punct(p.cur, "(") {
+        let call_args = parse_arguments(mut p)?
+        let args = Vec.new<Expr>()
+        args.push(Expr.This)
+        for a in call_args {
+            args.push(a.clone())
+        }
+        return class_call(class_member(got, "call"), args)
+    }
+    got
+}

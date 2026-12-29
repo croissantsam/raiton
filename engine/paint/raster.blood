@@ -1,0 +1,329 @@
+namespace raiton.paint
+
+// Real RGBA raster backend (M3 slice 131): source-over alpha
+// blending, CSS color parsing, image drawing from decoded PNG data
+// URIs, clip-stack intersection, opacity groups, and a deterministic
+// block-glyph text fallback (font shaping stays a later milestone).
+// Output is inspectable as ASCII PPM via `RasterImage.to_ppm`.
+
+pub const MAX_RASTER_SIDE: u64 = 4096
+
+pub struct RasterImage {
+    width: u64,
+    height: u64,
+    pixels: Vec<u8>,
+}
+
+pub fn RasterImage.width(img: RasterImage) -> u64 {
+    img.width
+}
+
+pub fn RasterImage.height(img: RasterImage) -> u64 {
+    img.height
+}
+
+pub fn RasterImage.new(width: u64, height: u64) -> RasterImage {
+    if width == 0 || height == 0 || width > MAX_RASTER_SIDE || height > MAX_RASTER_SIDE {
+        return RasterImage { width: 0, height: 0, pixels: Vec.new<u8>() }
+    }
+    let pixels = Vec.filled<u8>(width * height * 4, 0)
+    RasterImage { width: width, height: height, pixels: pixels }
+}
+
+// Packed RGBA 0xRRGGBBAA; out-of-bounds samples return 0.
+pub fn RasterImage.pixel(img: RasterImage, x: i64, y: i64) -> u32 {
+    if x < 0 || y < 0 || x.to_u64() >= img.width || y.to_u64() >= img.height {
+        return 0
+    }
+    let at = (y.to_u64() * img.width + x.to_u64()) * 4
+    (img.pixels[at].to_u32() << 24) | (img.pixels[at + 1].to_u32() << 16) | (img.pixels[at + 2].to_u32() << 8) | img.pixels[at + 3].to_u32()
+}
+
+pub fn rgba(r: u8, g: u8, b: u8, a: u8) -> u32 {
+    (r.to_u32() << 24) | (g.to_u32() << 16) | (b.to_u32() << 8) | a.to_u32()
+}
+
+priv fn blend_pixel(mut img: RasterImage, x: i64, y: i64, color: u32, alpha_scale: i64) {
+    if x < 0 || y < 0 || x.to_u64() >= img.width || y.to_u64() >= img.height {
+        return
+    }
+    let sr = ((color >> 24) & 255).to_u64()
+    let sg = ((color >> 16) & 255).to_u64()
+    let sb = ((color >> 8) & 255).to_u64()
+    let sa0 = (color & 255).to_u64()
+    let scale = if alpha_scale < 0 { 0 } else if alpha_scale > 255 { 255 } else { alpha_scale }
+    let sa = sa0 * scale.to_u64() / 255
+    if sa == 0 {
+        return
+    }
+    let at = (y.to_u64() * img.width + x.to_u64()) * 4
+    if sa >= 255 {
+        img.pixels[at] = sr.to_u8()
+        img.pixels[at + 1] = sg.to_u8()
+        img.pixels[at + 2] = sb.to_u8()
+        img.pixels[at + 3] = 255
+        return
+    }
+    let dr = img.pixels[at].to_u64()
+    let dg = img.pixels[at + 1].to_u64()
+    let db = img.pixels[at + 2].to_u64()
+    let da = img.pixels[at + 3].to_u64()
+    let inv = 255 - sa
+    let out_a = sa + da * inv / 255
+    if out_a == 0 {
+        return
+    }
+    let out_r = (sr * sa + dr * da * inv / 255) / out_a
+    let out_g = (sg * sa + dg * da * inv / 255) / out_a
+    let out_b = (sb * sa + db * da * inv / 255) / out_a
+    img.pixels[at] = if out_r > 255 { 255 } else { out_r }.to_u8()
+    img.pixels[at + 1] = if out_g > 255 { 255 } else { out_g }.to_u8()
+    img.pixels[at + 2] = if out_b > 255 { 255 } else { out_b }.to_u8()
+    img.pixels[at + 3] = if out_a > 255 { 255 } else { out_a }.to_u8()
+}
+
+priv fn draw_fill(mut img: RasterImage, rect: raiton.layout.Rect, color_text: str, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+    let color = parse_color(color_text)
+    let left = max_i64(rect.x, clip_x)
+    let top = max_i64(rect.y, clip_y)
+    let right = min_i64(rect.x + rect.width, clip_x + clip_w)
+    let bottom = min_i64(rect.y + rect.height, clip_y + clip_h)
+    let y = top
+    while y < bottom {
+        let x = left
+        while x < right {
+            blend_pixel(mut img, x, y, color, alpha_scale)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+priv fn max_i64(a: i64, b: i64) -> i64 {
+    if a > b { a } else { b }
+}
+
+priv fn min_i64(a: i64, b: i64) -> i64 {
+    if a < b { a } else { b }
+}
+
+priv struct CachedImage {
+    src: str,
+    image: raiton.images.Image,
+}
+
+priv fn cached_image_for(mut cache: Vec<CachedImage>, src: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < cache.len() {
+        if cache[i].src == src {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    match raiton.images.decode_data_uri(src) {
+        Option.Some(img) => {
+            let idx = cache.len()
+            cache.push(CachedImage { src: src.clone(), image: img })
+            Option.Some(idx)
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, mut cache: Vec<CachedImage>, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+    if rect.width <= 0 || rect.height <= 0 {
+        return
+    }
+    let idx = match cached_image_for(mut cache, src) {
+        Option.Some(i) => i,
+        Option.None => return,
+    }
+    let layer = cache[idx].image.clone()
+    let sw = layer.width().to_i64()
+    let sh = layer.height().to_i64()
+    if sw <= 0 || sh <= 0 {
+        return
+    }
+    let left = max_i64(rect.x, clip_x)
+    let top = max_i64(rect.y, clip_y)
+    let right = min_i64(rect.x + rect.width, clip_x + clip_w)
+    let bottom = min_i64(rect.y + rect.height, clip_y + clip_h)
+    let y = top
+    while y < bottom {
+        let sy = (y - rect.y) * sh / rect.height
+        let x = left
+        while x < right {
+            let sx = (x - rect.x) * sw / rect.width
+            let px = layer.pixel(sx, sy)
+            blend_pixel(mut img, x, y, px, alpha_scale)
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+priv fn glyph_lit(code: u64, col: u64, row: u64) -> bool {
+    if col == 0 || row == 0 || row == 6 || col == 4 {
+        return true
+    }
+    let h = code * 17 + row * 31 + col * 7
+    (h % 5) < 2
+}
+
+priv fn draw_text(mut img: RasterImage, rect: raiton.layout.Rect, text: str, color_text: str, font_size: i64, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+    let color = parse_color(color_text)
+    let fsize: i64 = if font_size < 1 { 1 } else { font_size }
+    let glyph_w: i64 = if fsize / 2 < 1 { 1 } else { fsize / 2 }
+    let bytes = std.bytes.of_str(text)
+    let pen_x = rect.x
+    let gi: u64 = 0
+    while gi < bytes.len() {
+        let c = bytes[gi]
+        if (c & 192) == 128 {
+            gi = gi + 1
+            continue
+        }
+        if c != 32 {
+            let row: i64 = 0
+            while row < 7 {
+                let col: i64 = 0
+                while col < 5 {
+                    if glyph_lit(c.to_u64(), col.to_u64(), row.to_u64()) {
+                        let px0 = pen_x + col * glyph_w / 5
+                        let px1 = pen_x + (col + 1) * glyph_w / 5
+                        let py0 = rect.y + row * fsize / 7
+                        let py1 = rect.y + (row + 1) * fsize / 7
+                        let yy = max_i64(py0, clip_y)
+                        while yy < min_i64(py1, clip_y + clip_h) {
+                            let xx = max_i64(px0, clip_x)
+                            while xx < min_i64(px1, clip_x + clip_w) {
+                                blend_pixel(mut img, xx, yy, color, alpha_scale)
+                                xx = xx + 1
+                            }
+                            yy = yy + 1
+                        }
+                    }
+                    col = col + 1
+                }
+                row = row + 1
+            }
+        }
+        pen_x = pen_x + glyph_w
+        gi = gi + 1
+    }
+}
+
+@derive(Copy)
+priv struct ClipState {
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+}
+
+pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
+    let img = RasterImage.new(width, height)
+    if img.width == 0 || img.height == 0 {
+        return img
+    }
+    let cache = Vec.new<CachedImage>()
+    let saved_x = Vec.filled<i64>(64, 0)
+    let saved_y = Vec.filled<i64>(64, 0)
+    let saved_w = Vec.filled<i64>(64, 0)
+    let saved_h = Vec.filled<i64>(64, 0)
+    let saved_alpha = Vec.filled<i64>(64, 255)
+    let clip_depth: u64 = 0
+    let op_depth: u64 = 0
+    let clip_x: i64 = 0
+    let clip_y: i64 = 0
+    let clip_w: i64 = img.width.to_i64()
+    let clip_h: i64 = img.height.to_i64()
+    let alpha_cur: i64 = 255
+    let i = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { rect, color } => {
+                draw_fill(mut img, rect, color, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+            }
+            PaintItem.Text { rect, text, color, font_size } => {
+                draw_text(mut img, rect, text, color, font_size, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+            }
+            PaintItem.Image { rect, src } => {
+                draw_image(mut img, rect, src, mut cache, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+            }
+            PaintItem.PushClip { rect } => {
+                if clip_depth < 64 {
+                    saved_x[clip_depth] = clip_x
+                    saved_y[clip_depth] = clip_y
+                    saved_w[clip_depth] = clip_w
+                    saved_h[clip_depth] = clip_h
+                    clip_depth = clip_depth + 1
+                }
+                let nx = max_i64(clip_x, rect.x)
+                let ny = max_i64(clip_y, rect.y)
+                let nr = min_i64(clip_x + clip_w, rect.x + rect.width)
+                let nb = min_i64(clip_y + clip_h, rect.y + rect.height)
+                clip_x = nx
+                clip_y = ny
+                clip_w = if nr > nx { nr - nx } else { 0 }
+                clip_h = if nb > ny { nb - ny } else { 0 }
+            }
+            PaintItem.PopClip => {
+                if clip_depth > 0 {
+                    clip_depth = clip_depth - 1
+                    clip_x = saved_x[clip_depth]
+                    clip_y = saved_y[clip_depth]
+                    clip_w = saved_w[clip_depth]
+                    clip_h = saved_h[clip_depth]
+                }
+            }
+            PaintItem.PushOpacity { alpha } => {
+                if op_depth < 64 {
+                    saved_alpha[op_depth] = alpha_cur
+                    op_depth = op_depth + 1
+                }
+                let a = if alpha < 0 { 0 } else if alpha > 255 { 255 } else { alpha }
+                alpha_cur = alpha_cur * a / 255
+            }
+            PaintItem.PopOpacity => {
+                if op_depth > 0 {
+                    op_depth = op_depth - 1
+                    alpha_cur = saved_alpha[op_depth]
+                }
+            }
+        }
+        i = i + 1
+    }
+    img
+}
+
+pub fn RasterImage.to_ppm(img: RasterImage) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("P3\n")
+    out.push_i64(img.width.to_i64())
+    out.push_byte(32)
+    out.push_i64(img.height.to_i64())
+    out.push_str("\n255\n")
+    let y: u64 = 0
+    while y < img.height {
+        let x: u64 = 0
+        while x < img.width {
+            if x > 0 {
+                out.push_byte(32)
+            }
+            let at = (y * img.width + x) * 4
+            out.push_i64(img.pixels[at].to_i64())
+            out.push_byte(32)
+            out.push_i64(img.pixels[at + 1].to_i64())
+            out.push_byte(32)
+            out.push_i64(img.pixels[at + 2].to_i64())
+            x = x + 1
+        }
+        out.push_byte(10)
+        y = y + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}

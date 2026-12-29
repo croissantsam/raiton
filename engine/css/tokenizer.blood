@@ -20,12 +20,13 @@ pub enum TokenizeError {
 }
 
 pub enum Token {
-    Whitespace,
+    Whitespace(str),
+    Comment(str),
     Ident(str),
     Function(str),
     AtKeyword(str),
     Hash { value: str, id: bool },
-    String(str),
+    String(str, u8),
     BadString,
     Url(str),
     BadUrl,
@@ -323,6 +324,21 @@ priv fn preprocess(data: Vec<u8>) -> Vec<u8> {
             out.push(239)
             out.push(191)
             out.push(189)
+        } else if b == 238 && i + 2 < data.len() && data[i + 1] >= 132 && data[i + 1] <= 163 && data[i + 2] >= 128 && data[i + 2] <= 191 {
+            // JS lone-surrogate sentinel scalars (U+E100..U+E8FF) are
+            // lone surrogates at the CSS input stream boundary; CSS
+            // preprocessing maps them to U+FFFD.
+            let c1 = data[i + 1]
+            let c2 = data[i + 2]
+            let cp = ((b.to_u32() & 15) * 4096) + (((c1).to_u32() & 63) * 64) + ((c2).to_u32() & 63)
+            if cp >= 57600 && cp <= 59647 {
+                out.push(239)
+                out.push(191)
+                out.push(189)
+                i = i + 3
+                continue
+            }
+            out.push(b)
         } else {
             out.push(b)
         }
@@ -509,7 +525,7 @@ priv fn Scanner.consume_string_token(mut s: Scanner) -> Token {
         let (cp, len) = decode_cp(s.data.view_of(), s.pos)
         if cp == (quote).to_u32() {
             s.pos = s.pos + len
-            return Token.String(text_of(out.view_of()))
+            return Token.String(text_of(out.view_of()), quote)
         }
         if cp == 10 {
             return Token.BadString
@@ -531,7 +547,7 @@ priv fn Scanner.consume_string_token(mut s: Scanner) -> Token {
         encode_cp_into(mut out, cp)
         s.pos = s.pos + len
     }
-    Token.String(text_of(out.view_of()))
+    Token.String(text_of(out.view_of()), quote)
 }
 
 priv fn Scanner.consume_bad_url_remnants(mut s: Scanner) {
@@ -675,8 +691,9 @@ priv fn Scanner.next_token(mut s: Scanner) -> Token {
     let b = s.data[s.pos]
     let data_view = s.data.view_of()
     if b == 32 || b == 9 || b == 10 || b == 12 || b == 13 {
+        let start = s.pos
         s.skip_ws()
-        return Token.Whitespace
+        return Token.Whitespace(text_of(s.data.slice(start, s.pos).view_of()))
     }
     if b == 34 || b == 39 {
         return s.consume_string_token()
@@ -797,12 +814,20 @@ priv fn Scanner.next_token(mut s: Scanner) -> Token {
     Token.Delim(cp)
 }
 
-priv fn tokenize_inner(input: str, allow_unicode_ranges: bool) -> Vec<Token> {
+priv fn tokenize_inner(input: str, allow_unicode_ranges: bool, keep_comments: bool) -> Vec<Token> {
     let data = preprocess(std.bytes.of_str(input))
     let tokens = Vec.new<Token>()
     let s = Scanner { data: data, pos: 0, allow_unicode_ranges: allow_unicode_ranges }
     loop {
-        s.consume_comments()
+        if keep_comments && starts_at(s.data.view_of(), s.pos, std.bytes.of_str("/*").view_of()) {
+            let start = s.pos
+            s.consume_comments()
+            tokens.push(Token.Comment(text_of(s.data.slice(start, s.pos).view_of())))
+            continue
+        }
+        if !keep_comments {
+            s.consume_comments()
+        }
         if s.pos >= s.data.len() {
             tokens.push(Token.Eof)
             break
@@ -822,7 +847,19 @@ pub fn tokenize_limited(input: str, limit: u64) -> Vec<Token> fails { TokenizeEr
     if size > limit {
         fail .TooLarge { limit: limit, actual: size }
     }
-    tokenize_inner(input, false)
+    tokenize_inner(input, false, false)
+}
+
+pub fn tokenize_preserving_comments(input: str) -> Vec<Token> fails { TokenizeError } {
+    tokenize_limited_preserving_comments(input, DEFAULT_LIMIT)?
+}
+
+pub fn tokenize_limited_preserving_comments(input: str, limit: u64) -> Vec<Token> fails { TokenizeError } {
+    let size = std.bytes.of_str(input).len()
+    if size > limit {
+        fail .TooLarge { limit: limit, actual: size }
+    }
+    tokenize_inner(input, false, true)
 }
 
 pub fn tokenize_unicode_ranges(input: str) -> Vec<Token> fails { TokenizeError } {
@@ -830,7 +867,7 @@ pub fn tokenize_unicode_ranges(input: str) -> Vec<Token> fails { TokenizeError }
     if size > DEFAULT_LIMIT {
         fail .TooLarge { limit: DEFAULT_LIMIT, actual: size }
     }
-    tokenize_inner(input, true)
+    tokenize_inner(input, true, false)
 }
 
 // ---------- serialization (§9, subset documented in CONTRACT.md) ----------
@@ -887,14 +924,19 @@ pub fn serialize_ident(value: str) -> str {
 }
 
 pub fn serialize_string(value: str) -> str {
+    serialize_string_with_quote(value, 34)
+}
+
+pub fn serialize_string_with_quote(value: str, quote: u8) -> str {
     let data = std.bytes.of_str(value)
     let out = std.bytes.Bytes.new()
-    out.push_byte(34)
+    out.push_byte(quote)
     let i = 0
     while i < data.len() {
         let (cp, len) = decode_cp(data.view_of(), i)
-        if cp == 34 {
-            out.push_str("\\\"")
+        if cp == (quote).to_u32() {
+            out.push_byte(92)
+            out.push_byte(quote)
         } else if cp == 92 {
             out.push_str("\\\\")
         } else if cp < 32 || cp == 127 {
@@ -906,14 +948,15 @@ pub fn serialize_string(value: str) -> str {
         }
         i = i + len
     }
-    out.push_byte(34)
+    out.push_byte(quote)
     text_of(out.view_of())
 }
 
 pub fn serialize_token(t: Token) -> str {
     let out = std.bytes.Bytes.new()
     match t {
-        Token.Whitespace => out.push_byte(32),
+        Token.Whitespace(_) => out.push_byte(32),
+        Token.Comment(v) => out.push_str(v),
         Token.Ident(v) => out.push_str(serialize_ident(v)),
         Token.Function(v) => {
             out.push_str(serialize_ident(v))
@@ -927,7 +970,7 @@ pub fn serialize_token(t: Token) -> str {
             out.push_byte(35)
             out.push_str(value)
         }
-        Token.String(v) => out.push_str(serialize_string(v)),
+        Token.String(v, _) => out.push_str(serialize_string(v)),
         Token.BadString => {}
         Token.Url(v) => {
             out.push_str("url(")
@@ -1120,7 +1163,7 @@ test "comments are skipped and CR normalizes to LF" {
         _ => assert false,
     }
     match ts.get(2)? {
-        Token.Whitespace => assert true,
+        Token.Whitespace(_) => assert true,
         _ => assert false,
     }
     match ts.get(3)? {
@@ -1166,7 +1209,7 @@ test "serialize ident and string escapes" {
 pub fn bench_tokenize_css(mut b: std.perf.Bencher) -> u64 {
     let acc: u64 = 0
     while b.step() {
-        let ts = tokenize_inner("a:hover { color: #f00; margin: 0 auto /*x*/; background: url(x.png) }", false)
+        let ts = tokenize_inner("a:hover { color: #f00; margin: 0 auto /*x*/; background: url(x.png) }", false, false)
         acc = acc.wrapping_add(ts.len())
     }
     acc.black_box()

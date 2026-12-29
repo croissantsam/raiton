@@ -17,7 +17,7 @@ priv struct FlatRule {
 
 priv fn comp_is_ws(c: raiton.css.ComponentValue) -> bool {
     match c {
-        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => true,
+        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace(_)) => true,
         _ => false,
     }
 }
@@ -120,7 +120,7 @@ priv fn nest_transform(parent: Option<Vec<raiton.css.ComponentValue>>, child: Ve
             out.push(colon_tok)
             out.push(is_func)
             if !is_comb {
-                out.push(raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace))
+                out.push(raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace("")))
             }
             let k: u64 = i
             while k < child.len() {
@@ -130,6 +130,172 @@ priv fn nest_transform(parent: Option<Vec<raiton.css.ComponentValue>>, child: Ve
             out
         }
     }
+}
+
+
+priv fn supports_split_ident(items: Vec<raiton.css.ComponentValue>, word: str) -> Vec<Vec<raiton.css.ComponentValue>> {
+    let parts = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let cur = Vec.new<raiton.css.ComponentValue>()
+    let i: u64 = 0
+    while i < items.len() {
+        let is_word = match items[i].clone() {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => sel_lower(v) == word,
+            _ => false,
+        }
+        if is_word {
+            parts.push(move cur)
+            cur = Vec.new<raiton.css.ComponentValue>()
+        } else {
+            cur.push(items[i].clone())
+        }
+        i = i + 1
+    }
+    parts.push(move cur)
+    parts
+}
+
+priv fn supports_property_known(name: str) -> bool {
+    let low = sel_lower(name)
+    if low.starts_with("--") {
+        return true
+    }
+    let props = supported_properties()
+    let i: u64 = 0
+    while i < props.len() {
+        if props[i] == low {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn supports_eval(items: Vec<raiton.css.ComponentValue>) -> bool {
+    // Trim whitespace-only prefixes/suffixes.
+    let a: u64 = 0
+    let b: u64 = items.len()
+    while a < b && comp_is_ws(items[a].clone()) {
+        a = a + 1
+    }
+    while b > a && comp_is_ws(items[b - 1].clone()) {
+        b = b - 1
+    }
+    if a >= b {
+        return false
+    }
+    let core = Vec.new<raiton.css.ComponentValue>()
+    let ci = a
+    let mut_ci = ci
+    while mut_ci < b {
+        core.push(items[mut_ci].clone())
+        mut_ci = mut_ci + 1
+    }
+    let ors = supports_split_ident(core, "or")
+    if ors.len() > 1 {
+        let oi: u64 = 0
+        while oi < ors.len() {
+            if supports_eval(ors[oi].clone()) {
+                return true
+            }
+            oi = oi + 1
+        }
+        return false
+    }
+    let ands = supports_split_ident(core, "and")
+    if ands.len() > 1 {
+        let ai: u64 = 0
+        while ai < ands.len() {
+            if !supports_eval(ands[ai].clone()) {
+                return false
+            }
+            ai = ai + 1
+        }
+        return true
+    }
+    // Leading `not` negates the rest.
+    let first = core[0].clone()
+    let is_not = match first.clone() {
+        raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => sel_lower(v) == "not",
+        _ => false,
+    }
+    if is_not {
+        let rest = Vec.new<raiton.css.ComponentValue>()
+        let ri: u64 = 1
+        let mut_ri = ri
+        while mut_ri < core.len() {
+            rest.push(core[mut_ri].clone())
+            mut_ri = mut_ri + 1
+        }
+        return !supports_eval(rest)
+    }
+    if core.len() == 1 {
+        match first {
+            raiton.css.ComponentValue.Function { name, contents } => {
+                if sel_lower(name) == "selector" {
+                    let txt = raiton.css.serialize_components(contents)
+                    let trimmed = trim_components_text(txt)
+                    return raiton.selectors.parse_selector_list_str(trimmed).is_some()
+                }
+                return false
+            }
+            raiton.css.ComponentValue.SimpleBlock { opening, contents } => {
+                match opening {
+                    raiton.css.Token.LeftParen => {
+                        // Property condition or parenthesized condition.
+                        let mut_colon: i64 = -1
+                        let pi: u64 = 0
+                        let mut_pi = pi
+                        while mut_pi < contents.len() {
+                            match contents[mut_pi].clone() {
+                                raiton.css.ComponentValue.Token(raiton.css.Token.Colon) => {
+                                    if mut_colon < 0 {
+                                        mut_colon = mut_pi.to_i64()
+                                    }
+                                }
+                                _ => {}
+                            }
+                            mut_pi = mut_pi + 1
+                        }
+                        if mut_colon >= 0 {
+                            let pname = trim_components_text(raiton.css.serialize_components(contents.slice(0, mut_colon.to_u64())))
+                            return supports_property_known(pname)
+                        }
+                        return supports_eval(contents)
+                    }
+                    _ => return true,
+                }
+            }
+            _ => return true,
+        }
+    }
+    true
+}
+
+priv fn trim_components_text(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let a: u64 = 0
+    let b: u64 = bs.len()
+    while a < b && (bs[a] == 32 || bs[a] == 9 || bs[a] == 10 || bs[a] == 13) {
+        a = a + 1
+    }
+    while b > a && (bs[b - 1] == 32 || bs[b - 1] == 9 || bs[b - 1] == 10 || bs[b - 1] == 13) {
+        b = b - 1
+    }
+    let out = std.bytes.Bytes.new()
+    let i = a
+    let mut_i = i
+    while mut_i < b {
+        out.push_byte(bs[mut_i])
+        mut_i = mut_i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn supports_matches(prelude: Vec<raiton.css.ComponentValue>) -> bool {
+    supports_eval(prelude)
 }
 
 priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raiton.css.ComponentValue>>, medium: str, container: Vec<Vec<raiton.css.ComponentValue>>, mut out: Vec<FlatRule>, mut counter: u64) {
@@ -150,7 +316,16 @@ priv fn collect_rules(items: Vec<raiton.css.BlockItem>, parent: Option<Vec<raito
                                     Option.None => {}
                                 }
                             }
-                        } else if lname == "supports" || lname == "layer" {
+                        } else if lname == "supports" {
+                            if supports_matches(prelude) {
+                                match block {
+                                    Option.Some(inner) => {
+                                        collect_rules(inner, parent, medium, container, mut out, mut counter)
+                                    }
+                                    Option.None => {}
+                                }
+                            }
+                        } else if lname == "layer" {
                             match block {
                                 Option.Some(inner) => {
                                     collect_rules(inner, parent, medium, container, mut out, mut counter)

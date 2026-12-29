@@ -12,7 +12,9 @@ boxes for inline runs, greedy line breaking over a deterministic
 text-measurement stub, inline box fragmentation, `display: contents`
 flattening of children into the parent item stream,
 `content-visibility: hidden` child layout suppression, `position: absolute`
-with `inset: 0` filling the nearest positioned ancestor's padding box, and
+with `inset: 0` filling the nearest positioned ancestor's padding box
+(placed absolute boxes are attached to parent children for paint/hit
+testing, slice 131), and
 shadow-root child layout (`layout_abs.blood`). Floats, other positioning,
 tables (treated as blocks), flex/grid, fragmentation, and incremental
 layout are not implemented (documented).

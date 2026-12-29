@@ -286,8 +286,9 @@ Specs: WHATWG DOM Standard; HTML tree construction (subset).
   receives the event by borrow and cannot reach the Document);
   `fire_event` convenience wrapper included.
 
-- Form owners (slice 35, `form_owner.blood`): `Document.is_form_element`,
+- Form owners (slice 35/99, `form_owner.blood`): `Document.is_form_element`,
   `Document.is_form_associated`, `Document.form_owner`,
+  `Document.form_owner_custom` (form-associated custom elements),
   `Document.parser_associate_form`, `Document.reset_form_owners_on_remove`,
   `Document.reset_form_owners_on_move`, `Document.form_named_element`.
   The parser records associations from the HTML form pointer (including
@@ -348,3 +349,43 @@ M4d slice 92 (2026-12-28): `encoding_labels.blood` adds
 `canonical_encoding_label(str) -> Option<str>` with the WHATWG encoding label
 table (ASCII whitespace trim, lowercase, 218 labels, 37 canonical names).
 Actual byte decoding is not included.
+
+M4d slice 120 (2026-12-29): `builder.blood` adds
+`parse_fragment_in_context_unsafe` (fragment parsing with declarative
+shadow roots allowed); `build_impl_into_ctx` takes an allow-declarative
+flag, and declarative shadow templates attach to fragment hosts except
+the synthetic context element. `innerHTML` keeps declaring them disabled.
+
+M4d slice 121 (2026-12-29): per-realm custom element registries are
+bridge-side; the DOM module adds no API.
+
+M4d slice 119 (2026-12-29): `radio.blood` adds HTML radio button group state:
+`Document.radio_checked` stores per-node checkedness; `is_radio_input`,
+`radio_is_checked`, `radio_set_checked` (unchecks other group members),
+`radio_group_members` (same tree root, name and form owner),
+`radio_group_has_checked`, `radio_matches_indeterminate` and
+`radio_value_missing` are public helpers consumed by the bridge and
+`raiton.selectors`. State is not copied by `clone_node`.
+
+M4d slice 101 (2026-12-28): `custom_state.blood` adds
+`Document.mark_custom_defined(d, id)` and `Document.is_custom_defined(d, id)`
+backed by `Document.custom_defined_elements`; used by `:defined` selector
+matching and custom element upgrade code.
+
+M4d slice 122 (2026-12-29): `dom.blood` adds Document hovered/active
+element chains (`hovered_elements`, `active_elements`) initialised in
+`Document.new`; `top_layer.blood` exposes setters/getters
+(`set_hovered_elements`, `is_hovered`, `set_active_elements`,
+`is_active`) consumed by `raiton.selectors` `:hover`/`:active` matching
+and the JS bridge. State is driven by the local testdriver action
+sequence and refreshed after `moveBefore`.
+
+## moveBefore validation, disconnect flag and slot assignment (slices 125-126)
+
+- `Document.check_move_before(d, node, parent, child, require_same_root)` performs pre-move validation; `Document.move_before` requires the same shadow-including root. `Document.is_disconnecting`/`set_disconnecting` expose the transient flag set while removal/unload abort callbacks run; the DOM bridge permits loose root validation only during that window, then falls back to pre-insert when a state-preserving move is not possible.
+- `Document.shadow_slot_assignment(root)` defaults to `"named"`; `Document.set_shadow_slot_assignment(root, "manual")` stores manual slotting (copied by fragment parsing, exposed on `ShadowRoot`). Manual roots assign no slots/nodes; in named roots only the first slot with a given name receives assigned nodes. `assigned_slot_of` and `assigned_nodes_for_slot` honor both rules.
+
+M4d slice 128 (2026-12-29): `Document.fullscreen_elements` storage with `set_fullscreen_element(doc, Option<u64>)` and `fullscreen_element(doc)` supplies per-document fullscreen state for the JS Fullscreen API and ancestor chain (`engine/javascript/dom_bridge_fullscreen.blood`); slice 129 adds no core DOM API beyond child-document layout/styling consumption.
+
+Slice 130: top-level head elements (`link`, `meta`, `script`, etc.) are placed in `head` only before body content starts; later ones go to `body` (with head whitespace after a head node kept in `head`). This fixes parser-created placement for WPT document/body order tests.
+

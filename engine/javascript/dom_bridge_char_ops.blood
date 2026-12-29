@@ -1,0 +1,137 @@
+namespace raiton.javascript
+
+// CharacterData operation wrappers (split from dom_bridge_nodes for
+// the file-size limit, slice 132).
+
+// ---------- CharacterData operation wrappers ----------
+
+priv fn dom_char_outcome(mut vm: Vm, outcome: Result<(), raiton.dom.DomError>) -> () fails { JsError } {
+    match outcome {
+        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn dom_char_append(mut vm: Vm, id: u64, data: str) -> () fails { JsError } {
+    let old_len = match dom_character_data_of(mut vm, id) {
+        Option.Some(s) => raiton.dom.utf16_len_of_str(s),
+        Option.None => 0,
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.append_data(id, data)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => Result.Ok(()),
+    }
+    dom_char_outcome(mut vm, outcome)?;
+    dom_live_range_replace_data(mut vm, id, old_len, 0, raiton.dom.utf16_len_of_str(data))?;
+}
+
+priv fn dom_char_insert(mut vm: Vm, id: u64, offset: u64, data: str) -> () fails { JsError } {
+    let old_len = match dom_character_data_of(mut vm, id) {
+        Option.Some(s) => raiton.dom.utf16_len_of_str(s),
+        Option.None => 0,
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.insert_data(id, offset, data)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => Result.Ok(()),
+    }
+    dom_char_outcome(mut vm, outcome)?;
+    if offset <= old_len {
+        dom_live_range_replace_data(mut vm, id, offset, 0, raiton.dom.utf16_len_of_str(data))?;
+    }
+}
+
+priv fn dom_char_delete(mut vm: Vm, id: u64, offset: u64, count: u64) -> () fails { JsError } {
+    let old_len = match dom_character_data_of(mut vm, id) {
+        Option.Some(s) => raiton.dom.utf16_len_of_str(s),
+        Option.None => 0,
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.delete_data(id, offset, count)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => Result.Ok(()),
+    }
+    dom_char_outcome(mut vm, outcome)?;
+    if offset <= old_len {
+        let rem = old_len - offset
+        let eff = if count > rem { rem } else { count }
+        dom_live_range_replace_data(mut vm, id, offset, eff, 0)?;
+    }
+}
+
+priv fn dom_char_replace(mut vm: Vm, id: u64, offset: u64, count: u64, data: str) -> () fails { JsError } {
+    let old_len = match dom_character_data_of(mut vm, id) {
+        Option.Some(s) => raiton.dom.utf16_len_of_str(s),
+        Option.None => 0,
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.replace_data(id, offset, count, data)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            r
+        }
+        Option.None => Result.Ok(()),
+    }
+    dom_char_outcome(mut vm, outcome)?;
+    if offset <= old_len {
+        let rem = old_len - offset
+        let eff = if count > rem { rem } else { count }
+        dom_live_range_replace_data(mut vm, id, offset, eff, raiton.dom.utf16_len_of_str(data))?;
+    }
+}
+
+priv fn dom_char_substring(mut vm: Vm, id: u64, offset: u64, count: u64) -> Option<str> fails { JsError } {
+    let outcome: Result<str, raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r: Result<str, raiton.dom.DomError> = try d.substring_data(id, offset, count)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => Result.Ok(""),
+    }
+    match outcome {
+        Result.Ok(s) => Option.Some(s),
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+// WebIDL unsigned long conversion (modulo 2^32).
+priv fn dom_to_unsigned_long(mut vm: Vm, v: Value) -> u64 fails { JsError } {
+    let n = vm_to_number(vm, v)?
+    if std.f64.is_nan(n) {
+        return 0
+    }
+    let a = std.f64.abs(n)
+    if a > 1.0e300 {
+        return 0
+    }
+    let t = std.f64.trunc(n)
+    let q = std.f64.floor(t / 4294967296.0)
+    let m = t - q * 4294967296.0
+    if m < 0.0 {
+        (m + 4294967296.0).to_u64()
+    } else {
+        m.to_u64()
+    }
+}
+

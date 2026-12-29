@@ -1,0 +1,200 @@
+namespace raiton.javascript
+
+// M4d slice 108: private class brand checks, field accessors, undeclared
+// private-name tracking, and brand-check wrappers moved out of parser_class.
+
+priv fn class_private_record_decl(mut p: Parser, raw: str) {
+    if !p.class_priv_decl.is_empty() {
+        let idx = p.class_priv_decl.len() - 1
+        let exists = false
+        let i: u64 = 0
+        while i < p.class_priv_decl[idx].len() {
+            if p.class_priv_decl[idx][i] == raw {
+                exists = true
+            }
+            i = i + 1
+        }
+        if !exists {
+            p.class_priv_decl[idx].push(raw.clone())
+        }
+    }
+}
+
+priv fn class_private_record_use_at(mut p: Parser, idx: u64, raw: str) {
+    let exists = false
+    let i: u64 = 0
+    while i < p.class_priv_used[idx].len() {
+        if p.class_priv_used[idx][i] == raw {
+            exists = true
+        }
+        i = i + 1
+    }
+    if !exists {
+        p.class_priv_used[idx].push(raw.clone())
+    }
+}
+
+priv fn class_private_key_seq(seq: u64, raw: str) -> str {
+    let out = "__raiton_priv_"
+    out.push(class_num_suffix(seq))
+    out.push("_")
+    out.push(raw)
+    out
+}
+
+pub fn class_private_use_key(mut p: Parser, raw: str) -> str {
+    let n = p.class_ids.len()
+    let mut_idx = n
+    let mut_seq: u64 = 0
+    if n > 0 {
+        let mut_found = false
+        let mut_j = n
+        while mut_j > 0 && !mut_found {
+            let ci = mut_j - 1
+            let di_len = p.class_priv_decl[ci].len()
+            let k: u64 = 0
+            while k < di_len {
+                if p.class_priv_decl[ci][k] == raw && !mut_found {
+                    mut_found = true
+                    mut_idx = ci
+                    mut_seq = p.class_ids[ci]
+                }
+                k = k + 1
+            }
+            mut_j = mut_j - 1
+        }
+        if !mut_found {
+            mut_idx = n - 1
+            mut_seq = p.class_ids[n - 1]
+        }
+    }
+    if mut_idx < p.class_priv_used.len() {
+        class_private_record_use_at(mut p, mut_idx, raw)
+    }
+    class_private_key_seq(mut_seq, raw)
+}
+
+fn class_private_brand(seq: u64) -> str {
+    let out = "__raiton_brand_"
+    out.push(class_num_suffix(seq))
+    out
+}
+
+fn class_private_backing(seq: u64, key: str) -> str {
+    let out = "__raiton_pv_"
+    out.push(class_num_suffix(seq))
+    out.push("_")
+    out.push(key)
+    out
+}
+
+pub fn class_private_field_stmt(ctor_name: str, is_static: bool, key: str, seq: u64) -> Stmt fails { JsError } {
+    let brand = class_private_brand(seq)
+    let backing = class_private_backing(seq, key)
+    let target = ctor_name.clone()
+    if !is_static {
+        target.push(".prototype")
+    }
+    let src = "Object.defineProperty("
+    src.push(target)
+    src.push(", \"")
+    src.push(key)
+    src.push("\", { get: function() { if (!(\"")
+    src.push(brand)
+    src.push("\" in this)) { throw new TypeError(\"Illegal private member access\"); } return this[\"")
+    src.push(backing)
+    src.push("\"]; }, set: function(v) { if (!(\"")
+    src.push(brand)
+    src.push("\" in this)) { throw new TypeError(\"Illegal private member access\"); } if (!(\"")
+    src.push(backing)
+    src.push("\" in this)) { Object.defineProperty(this, \"")
+    src.push(backing)
+    src.push("\", { value: v, writable: true, enumerable: false, configurable: true }); } else { this[\"")
+    src.push(backing)
+    src.push("\"] = v; } }, enumerable: false, configurable: false });")
+    let parsed = parse_script(src)?
+    let body = parsed.body()
+    return body[0].clone()
+}
+
+pub fn class_private_helpers(seq: u64) -> Vec<Stmt> fails { JsError } {
+    let brand = class_private_brand(seq)
+    let src = "function __raiton_privwrap_"
+    src.push(class_num_suffix(seq))
+    src.push("(fn) { return function(...args) { if (!(\"")
+    src.push(brand)
+    src.push("\" in this)) { throw new TypeError(\"Illegal private member access\"); } return fn.apply(this, args); }; }")
+    let parsed = parse_script(src)?
+    parsed.body()
+}
+
+pub fn class_private_brand_stmt(target: str, seq: u64) -> Stmt fails { JsError } {
+    let src = "Object.defineProperty("
+    src.push(target)
+    src.push(", \"")
+    src.push(class_private_brand(seq))
+    src.push("\", { value: true, writable: false, enumerable: false, configurable: false });")
+    let parsed = parse_script(src)?
+    let body = parsed.body()
+    body[0].clone()
+}
+
+
+// M4d slice 112: pre-scan direct class members so a private name used by a
+// method body resolves even when its declaration comes later in the class
+// (including outer class names used in nested classes).
+pub fn class_prescan_private(mut p: Parser, body_start: u64) -> () fails { JsError } {
+    let mut_scan = Lexer.new(p.lex.source, p.source_bytes)?
+    let running = true
+    let at_body = false
+    let depth: u64 = 0
+    let prev: u64 = 0
+    while running {
+        let tok = mut_scan.next_token(true)?
+        if is_eof(tok) {
+            running = false
+        } else {
+            let st = Token.start(tok)
+            if !at_body && st < body_start {
+                continue
+            }
+            at_body = true
+            if punct(tok, "}") {
+                if depth == 0 {
+                    running = false
+                } else {
+                    depth = depth - 1
+                    prev = 2
+                }
+            } else if punct(tok, "{") {
+                depth = depth + 1
+                prev = 8
+            } else if depth == 0 {
+                match tok.kind() {
+                    TokenKind.Identifier(n) => {
+                        if class_is_private_name(n) {
+                            if prev == 0 || prev == 1 || prev == 2 || prev == 3 {
+                                class_private_record_decl(mut p, n)
+                            }
+                            prev = 8
+                        } else if n == "static" || n == "get" || n == "set" || n == "async" {
+                            prev = 3
+                        } else {
+                            prev = 8
+                        }
+                    },
+                    TokenKind.Punctuator(op) => {
+                        if op == ";" {
+                            prev = 1
+                        } else {
+                            prev = 8
+                        }
+                    },
+                    _ => prev = 8,
+                }
+            } else {
+                prev = 8
+            }
+        }
+    }
+}

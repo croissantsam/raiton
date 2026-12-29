@@ -36,8 +36,12 @@ priv fn ds_media_ok(doc: raiton.dom.Document, el: u64, medium: str) -> bool {
 // link is included only when its title matches `preferred` (a non-empty
 // preferred style sheet set title).
 pub fn document_stylesheets_with_preferred(doc: raiton.dom.Document, medium: str, preferred: str) -> Vec<SheetSource> {
+    document_stylesheets_with_preferred_root(doc, doc.root(), medium, preferred)
+}
+
+pub fn document_stylesheets_with_preferred_root(doc: raiton.dom.Document, style_root: u64, medium: str, preferred: str) -> Vec<SheetSource> {
     let out = Vec.new<SheetSource>()
-    let order = doc.shadow_including_preorder(doc.root())
+    let order = doc.shadow_including_preorder(style_root)
     let i = 0
     while i < order.len() {
         let el = order[i]

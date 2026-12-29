@@ -4,7 +4,7 @@ namespace raiton.javascript
 // and pre-remove steps on moveBefore/removal.
 
 test "dom bridge node iterator traversal and filter" {
-    let js = "let out = []; document.body.innerHTML = '<div id=\"r\">a<span id=\"s\">b</span><!--c--></div>'; let r = document.getElementById('r'); let it = document.createNodeIterator(r, NodeFilter.SHOW_ELEMENT); out.push(it.root === r); out.push(it.whatToShow); out.push(it.filter === null); out.push(it.pointerBeforeReference); out.push(it.nextNode().id); out.push(it.nextNode().tagName); out.push(it.nextNode()); out.push(it.previousNode().tagName); out.push(it.referenceNode.tagName); out.push(it.pointerBeforeReference); it.detach(); out.push(String(it.previousNode().id)); return out.join('|');"
+    let js = "let out = []; document.body.innerHTML = '<div id=\"r\">a<span id=\"s\">b</span><!--c--></div>'; let r = document.getElementById('r'); let it = document.createNodeIterator(r, NodeFilter.SHOW_ELEMENT); out.push(it.root === r); out.push(it.whatToShow); out.push(it.filter === null); out.push(it.pointerBeforeReferenceNode); out.push(it.nextNode().id); out.push(it.nextNode().tagName); out.push(it.nextNode()); out.push(it.previousNode().tagName); out.push(it.referenceNode.tagName); out.push(it.pointerBeforeReferenceNode); it.detach(); out.push(String(it.previousNode().id)); return out.join('|');"
     let (r, _vm) = dom_eval("<html><body></body></html>", js)?
     assert r == "true|1|true|true|r|SPAN||SPAN|SPAN|true|r"
 }

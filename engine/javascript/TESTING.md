@@ -98,6 +98,14 @@ Fuzz: `dom bridge adversarial corpus returns cleanly` runs malformed calls/mutat
 
 DOM module tests cover `MutationRecord` accessors and `Document.take_pending_observer` draining (`engine/dom/mutations.blood`). Selector module test `scoped selector queries` covers `query_selector_all_scoped`/`query_selector_scoped` (`engine/selectors/query.blood`).
 
+Slice 120: `engine/javascript/dom_bridge_s120_tests.blood` covers `setHTMLUnsafe` declarative shadow roots (open/closed modes on `Element` and `ShadowRoot`) and that `innerHTML` ignores declarative shadow templates.
+
+Slice 121: `engine/javascript/dom_bridge_s121_tests.blood` covers separate iframe `customElements` registries, realm-specific constructors and node-document registry resolution across adoption and `innerHTML`.
+
+Slice 119: `engine/javascript/dom_bridge_s119_tests.blood` covers radio group checkedness and unchecking, tree-root scoping across `moveBefore` into a shadow root, `validity.valueMissing`, and `:checked`/`:indeterminate`/`:valid`/`:invalid` matching.
+
+Slice 118: `engine/javascript/dom_bridge_s118_tests.blood` covers the no-op `console` global (`typeof console.log`, calling all methods without throwing, `self.console === console`, and child-window inheritance).
+
 Bench: `raiton.javascript.bench_lex_js`, `raiton.javascript.bench_parse_js`, `raiton.javascript.bench_value_ops`, `raiton.javascript.bench_runtime_gc`, `raiton.javascript.bench_compile_js`, `raiton.javascript.bench_eval_js`, `raiton.javascript.bench_regexp_js`, `raiton.javascript.bench_auto_gc_js`, `raiton.javascript.bench_builtin_js`, `raiton.javascript.bench_stdlib_js`, `raiton.javascript.bench_iter_js`, `raiton.javascript.bench_weak_js`, and `raiton.javascript.bench_dom_bridge` (slice 3 adds one observer delivery, slice 4 adds `querySelectorAll`/`querySelector` calls, slice 5 adds cached live collection reads with append/remove refresh, slice 7 adds an inline `onclick` handler setup + cancelable click dispatch + clear, and slice 8 adds mutation-observer queue bookkeeping at checkout per iteration) (recorded in `docs/performance/README.md`, details in `PERFORMANCE.md`).
 
 Slice 14: `engine/javascript/dom_bridge_tests.blood` adds a dataset/attributes test (dataset own names/value mapping, JS assignment and deletion mapping to `data-*` attributes, element `setAttribute` reflected in `dataset`, NamedNodeMap own names order, `length`/index/named properties, `item`/`getNamedItem`/`removeNamedItem`, Attr identity and live value/ownerElement/name, `DOMStringMap`/`NamedNodeMap`/`Attr` prototype checks). `webidl/dom_idl.blood` test updated to 18 interfaces with `DOMStringMap`, `Attr` and `NamedNodeMap`. Upstream `dom/collections` has 55 PASS and 0 FAIL (one ERROR and one NOTRUN file are not runnable).
@@ -105,3 +113,26 @@ Slice 14: `engine/javascript/dom_bridge_tests.blood` adds a dataset/attributes t
 Slice 13: `engine/javascript/dom_bridge_tests.blood` adds a collection own-property/strict-write test (own keys, descriptors, blocked writes/delete, `Object.defineProperty` TypeError, strict assignment/delete TypeError, expando shadowing and reveal, `item()` wrapping, `for-of` iteration). `bytecode.blood` compiler tests moved to `engine/javascript/bytecode_tests.blood` (same tests, compiler file reduced). Upstream `dom/collections` has 9 fully passing files; the remaining 8 tests need `DOMStringMap`/`NamedNodeMap`.
 
 Test262: lexical and parser suite paths identified in `CONTRACT.md` (M4a). No Test262 runner exists yet (M4b compiler/VM not landed), so those files are **NOTRUN**; do not count them as passing. WPT browser suites remain NOTRUN except the upstream `dom/collections` testharness baseline (55 PASS, 0 FAIL, floor 55) run by `tools/wpt/run_testharness.py` under CI job `wpt-testharness`; local fixtures pass 15 tests.
+
+Slice 122: `engine/javascript/dom_bridge_s122_tests.blood` covers Selection API state and range access, pointer capture release across moveBefore/non-move insertion, action sequence hover/active/pointer events, and moveBefore selection reset to old-slot text. WebIDL interface count test expects 118 interfaces.
+
+Slice 123: `engine/javascript/dom_bridge_s123_tests.blood` covers computed role before/after moveBefore, send_keys input/textarea and date ArrowUp, key/wheel action sequence sources, and meta-referrer fetch post-insertion ordering.
+
+Slice 124: `engine/javascript/dom_bridge_s124_tests.blood` covers image map rect hit testing and moveBefore association, image moved into shadow using its shadow map, area focusability, and elementFromPoint shadow retargeting.
+
+## Slice 125-126 tests
+
+`dom_bridge_s125_tests.blood` covers navigation abort on removal, disconnecting-subtree moveBefore disconnect, revalidation, and adopted document reuse. `dom_bridge_s126_tests.blood` covers slot assigned/fallback layout and declarative manual slot assignment. `dom/nodes` baseline 14223 PASS / 9 FAIL / 10 TIMEOUT (floor 14223), total tests 544.
+
+## Slice 127 tests
+
+`dom_bridge_s127_tests.blood` covers animation opacity computed values, stable `getAnimations` identity, opacity transitions, `offsetHeight` and window `onload` dispatch. `dom/nodes` baseline 14243 PASS / 3 FAIL / 3 TIMEOUT files (floor 14243, 0 ERROR files), total tests 551.
+
+## Slice 128-129 tests
+
+`dom_bridge_s128_tests.blood` covers fullscreen request/exit layout/events, trusted click, named function expression binding and default parameter hoisting. `dom_bridge_s129_tests.blood` covers image load scheduling plus relevant `<picture>` moves and collection tag HTMLness across creation documents. Targeted WPT files pass: all six `moveBefore/fullscreen-preserve*` files, `MutationObserver-cross-realm-callback-report-exception.html`, `moveBefore/css-transition-cross-document.html`, `moveBefore/iframe-document-preserve.window.js` (7/7), `moveBefore/relevant-mutations.html` (2/2), `Element-getElementsByTagName-change-document-HTMLNess.html`. `dom/nodes` baseline 14243 PASS / 3 FAIL / 3 TIMEOUT files (floor 14243, 0 ERROR files), total tests 551.
+
+## Slice 130 tests
+
+`MutationObserver-document.html` passes 4/4 with parser replay and parser-time checkpoints. `NodeList-static-length-getter-tampered-1/2/3.html` pass under the runner's long-timeout metadata; `HTMLCollection-detached-root-gc.html` passes 5/5 with real `TestUtils.gc` collection; `remove-and-adopt-thcrash.html` passes again after parser-created scripts with source are marked started. `dom/nodes` baseline 14249 PASS / 0 FAIL / 0 TIMEOUT / 53 NOTRUN files (floor 14249), `dom/collections` 60 PASS / 0 FAIL / 1 NOTRUN (floor 60), total tests 551. Targeted regression checks also covered resumed async continuation GC roots (`vm.collect` during an awaited timer continuation).
+

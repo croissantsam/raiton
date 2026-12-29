@@ -1,0 +1,45 @@
+namespace raiton.javascript
+
+// M4d slice 94 inline tests: unicode regexp mode, code-point escapes and
+// ranges, and catchable unsupported regexp features.
+
+test "regexp slice 94 unicode code points and catchable unsupported" {
+    let pattern = "^(?:[A-Za-z][^\\0\\t\\n\\f\\r\\u0020/>]*|[_\\u0080-\\u{10FFFF}][A-Za-z0-9-.:_\\u0080-\\u{10FFFF}]*)$"
+    let prog = regex_compile(pattern, "u")?
+    assert prog.unicode
+    assert prog.global == false
+    match regex_find(prog, "div", 0)? {
+        Option.Some(_) => assert true,
+        Option.None => assert false,
+    }
+    match regex_find(prog, "a b", 0)? {
+        Option.Some(_) => assert false,
+        Option.None => assert true,
+    }
+    match regex_find(prog, "1a", 0)? {
+        Option.Some(_) => assert false,
+        Option.None => assert true,
+    }
+    match regex_find(prog, "latin1\u{80}", 0)? {
+        Option.Some(_) => assert true,
+        Option.None => assert false,
+    }
+    match regex_find(prog, "\u{1F600}", 0)? {
+        Option.Some(_) => assert true,
+        Option.None => assert false,
+    }
+    match regex_find(prog, "\u{1F600}x", 0)? {
+        Option.Some(m) => assert m.end == 5,
+        Option.None => assert false,
+    }
+    let emoji = regex_compile("\\u{1F600}+", "u")?
+    match regex_find(emoji, "\u{1F600}\u{1F600}", 0)? {
+        Option.Some(m) => assert m.end == 8,
+        Option.None => assert false,
+    }
+    let ok = match try evaluate("let a = /^[A-Za-z\u{1F600}]+$/u.test('a\u{1F600}'); let caught = false; try { new RegExp(String.fromCharCode(92) + 'p{L}', 'u'); } catch (e) { caught = e instanceof Error && e.message === 'regexp unicode property escape'; } return a && caught && new RegExp('a', 'u').flags === 'u';") {
+        Result.Ok(Value.Boolean(b)) => b,
+        _ => false,
+    }
+    assert ok
+}

@@ -24,6 +24,7 @@ priv const COLL_ITEMS: str = "__raiton_coll_items"
 priv const COLL_VKEYS: str = "__raiton_coll_vkeys"
 priv const COLL_CACHE: str = "__raiton_collections"
 priv const COLL_LIVE_LIST: str = "__raiton_live_collections"
+priv const COLL_HTML: str = "__raiton_coll_html"
 
 priv fn dom_ascii_lower(s: str) -> str {
     let bytes = std.bytes.of_str(s)
@@ -51,12 +52,33 @@ priv fn dom_coll_brand(mut vm: Vm, coll: Value) -> str fails { JsError } {
     }
 }
 
+priv fn dom_coll_bind_slot(mut vm: Vm, coll: Value, items: Value) -> () fails { JsError } {
+    let mut_getter = Value.Undefined
+    match vm.rt.prototype_of(coll)? {
+        Value.Object(_) => {
+            match vm.rt.own_descriptor(vm.rt.prototype_of(coll)?, "length")? {
+                Option.Some(desc) => mut_getter = desc.getter,
+                Option.None => (),
+            }
+        }
+        _ => (),
+    }
+    vm.rt.set_collection_slot(coll, items, mut_getter)?
+}
+
 priv fn dom_coll_items_of(mut vm: Vm, coll: Value) -> Value fails { JsError } {
+    if vm.rt.is_collection_obj(coll) {
+        let bound = vm.rt.collection_items(coll)?
+        if vm_is_object_like(bound) {
+            return bound
+        }
+    }
     if vm.rt.has_own_property(coll, COLL_ITEMS)? {
         return vm.rt.get_property(coll, COLL_ITEMS)?
     }
     let arr = vm_new_array(mut vm)?
     vm_define_hidden_prop(mut vm, coll, COLL_ITEMS, arr)?
+    dom_coll_bind_slot(mut vm, coll, arr)?
     arr
 }
 
@@ -278,6 +300,7 @@ priv fn dom_collection_fill(mut vm: Vm, coll: Value, ids: Vec<u64>) -> () fails 
         i = i + 1
     }
     vm_define_hidden_prop(mut vm, coll, COLL_ITEMS, items)?
+    dom_coll_bind_slot(mut vm, coll, items)?
     dom_collection_sync_props(mut vm, coll)?
 }
 
@@ -447,7 +470,7 @@ priv fn dom_has_all_classes(mut vm: Vm, id: u64, wanted: Vec<str>, quirks: bool)
     true
 }
 
-priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec<u64> {
+priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str, html_fixed: bool) -> Vec<u64> fails { JsError } {
     if mode == "childNodes" {
         return dom_children_of(mut vm, root)
     }
@@ -455,7 +478,7 @@ priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec
         Option.Some(tids) => return tids,
         Option.None => {}
     }
-    match dom_form_collection_ids(mut vm, root, mode) {
+    match dom_form_collection_ids(mut vm, root, mode)? {
         Option.Some(fids) => return fids,
         Option.None => {}
     }
@@ -513,7 +536,7 @@ priv fn dom_collection_ids(mut vm: Vm, root: u64, mode: str, filter: str) -> Vec
     let root_is_el = dom_node_kind_of(mut vm, root) == "element"
     let start: u64 = if root_is_el { 1 } else { 0 }
     let tag_doc = dom_node_document_id(mut vm, root)
-    let html_doc = dom_doc_is_html(mut vm, tag_doc)
+    let html_doc = html_fixed
     let quirks = dom_doc_is_quirks(mut vm, tag_doc)
     let target_lower = dom_ascii_lower(filter)
     let wildcard = filter == "*"
@@ -635,14 +658,17 @@ priv fn dom_live_collection(mut vm: Vm, wrapper: Value, root: u64, mode: str, fi
     } else if mode == "children" {
         "children"
     } else {
-        "${mode}:${filter}"
+        let root_doc = dom_node_document_id(mut vm, root)
+        "${root_doc}:${mode}:${filter}"
     }
     let cache = dom_collection_cache(mut vm, wrapper)?
     if vm.rt.has_property(cache, cache_key)? {
         return vm.rt.get_property(cache, cache_key)?
     }
-    let ids = dom_collection_ids(mut vm, root, mode, filter)
+    let html_fixed = dom_doc_is_html(mut vm, dom_node_document_id(mut vm, root))
+    let ids = dom_collection_ids(mut vm, root, mode, filter, html_fixed)?
     let coll = dom_new_collection(mut vm, iface, ids)?
+    vm_define_hidden_prop(mut vm, coll, COLL_HTML, Value.Boolean(html_fixed))?
     vm_define_hidden_prop(mut vm, coll, COLL_ROOT, Value.Number(root.to_f64()))?
     let mode_v = vm.rt.alloc_string(mode)?
     vm_define_hidden_prop(mut vm, coll, COLL_MODE, mode_v)?
@@ -690,7 +716,11 @@ priv fn dom_refresh_collections(mut vm: Vm) -> () fails { JsError } {
             _ => "",
         }
         if mode != "" {
-            let ids = dom_collection_ids(mut vm, root, mode, filter)
+            let html_fixed = match vm.rt.get_property(coll, COLL_HTML)? {
+                Value.Boolean(b) => b,
+                _ => true,
+            }
+            let ids = dom_collection_ids(mut vm, root, mode, filter, html_fixed)?
             dom_collection_fill(mut vm, coll, ids)?
         }
         i = i + 1

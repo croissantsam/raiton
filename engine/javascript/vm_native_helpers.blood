@@ -1,0 +1,36 @@
+namespace raiton.javascript
+
+// VM native function and property helpers (split from vm.blood, slice 117).
+
+priv fn vm_make_native(mut vm: Vm, id: u64) -> Value fails { JsError } {
+    let f = vm.rt.alloc_function()?
+    vm.rt.install_function(f, NATIVE_CODE_BASE + id, Value.Null, Value.Undefined)?
+    vm.rt.set_prototype(f, vm.function_proto)?
+    f
+}
+
+priv fn vm_define_hidden_prop(mut vm: Vm, target: Value, name: str, value: Value) -> () fails { JsError } {
+    let rec = PropertyRecord {
+        value: value,
+        getter: Value.Undefined,
+        setter: Value.Undefined,
+        accessor: false,
+        writable: true,
+        enumerable: false,
+        configurable: true,
+    }
+    vm.rt.define_property(target, name, rec)?
+}
+
+priv fn vm_define_method(mut vm: Vm, target: Value, name: str, id: u64) -> () fails { JsError } {
+    let f = vm_make_native(mut vm, id)?
+    vm_define_hidden_prop(mut vm, target, name, f)?
+}
+
+priv fn vm_define_ctor(mut vm: Vm, global_name: str, id: u64, proto: Value) -> Value fails { JsError } {
+    let f = vm_make_native(mut vm, id)?
+    vm_define_hidden_prop(mut vm, f, "prototype", proto)?
+    vm_define_hidden_prop(mut vm, proto, "constructor", f)?
+    vm_define_hidden_prop(mut vm, vm.global, global_name, f)?
+    f
+}

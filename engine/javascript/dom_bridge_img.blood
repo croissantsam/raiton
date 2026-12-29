@@ -1,0 +1,141 @@
+namespace raiton.javascript
+
+// DOM bridge: minimal HTMLImageElement load event scheduling (slice 129).
+// Images with a src fire a virtual load task after insertion or src set;
+// moving a <source> out of a <picture> or an <img> into one forces a fresh
+// load task (relevant mutations, moveBefore/relevant-mutations.html).
+
+priv const IMG_SRC_MARK: str = "__raiton_img_src_fired"
+priv const IMG_CB_KEY: str = "__raiton_img_load_cb"
+
+priv fn dom_img_callback(mut vm: Vm) -> Value fails { JsError } {
+    if vm.rt.has_own_property(vm.global, IMG_CB_KEY)? {
+        let old = vm.rt.get_property(vm.global, IMG_CB_KEY)?
+        if vm_is_callable(old) {
+            return old
+        }
+    }
+    let idx = dom_add_member(mut vm, "__raiton_img_load", "fire")
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
+    vm_define_hidden_prop(mut vm, vm.global, IMG_CB_KEY, f)?
+    f
+}
+
+priv fn dom_img_is_tag(mut vm: Vm, id: u64, want: str) -> bool {
+    match dom_tag_name_of(mut vm, id) {
+        Option.Some(t) => dom_ascii_lower_str(t) == want,
+        Option.None => false,
+    }
+}
+
+priv fn dom_img_wrapper_mark_src(mut vm: Vm, w: Value, src: str, force: bool) -> () fails { JsError } {
+    let _ = force
+    vm_define_hidden_prop(mut vm, w, IMG_SRC_MARK, vm.rt.alloc_string(src)?)?;
+    ()
+}
+
+priv fn dom_img_schedule_one(mut vm: Vm, id: u64, force: bool) -> () fails { JsError } {
+    if !(dom_iframe_connected(mut vm, id)?) {
+        return ()
+    }
+    if !dom_img_is_tag(mut vm, id, "img") {
+        return ()
+    }
+    let src = match dom_get_attribute_null_ns_of(mut vm, id, "src") {
+        Option.Some(s) => s,
+        Option.None => "",
+    }
+    if src == "" {
+        return ()
+    }
+    let w = dom_wrap_node(mut vm, id)?
+    if !force && vm.rt.has_own_property(w, IMG_SRC_MARK)? {
+        match vm.rt.get_property(w, IMG_SRC_MARK)? {
+            Value.String(_) => {
+                let prev = vm_to_key(vm, vm.rt.get_property(w, IMG_SRC_MARK)?)?
+                if prev == src {
+                    return ()
+                }
+            }
+            _ => {}
+        }
+    }
+    dom_img_wrapper_mark_src(mut vm, w, src, force)?
+    let cb = dom_img_callback(mut vm)?
+    let targs = Vec.new<Value>()
+    targs.push(cb)
+    targs.push(Value.Number(0.0))
+    targs.push(Value.Number(id.to_f64()))
+    let _ = vm_schedule_timer(mut vm, targs, false)?
+    ()
+}
+
+pub fn dom_img_after_insert(mut vm: Vm, id: u64) -> () fails { JsError } {
+    dom_img_schedule_one(mut vm, id, false)?
+}
+
+
+pub fn dom_img_after_tree(mut vm: Vm, root: u64) -> () fails { JsError } {
+    let order = dom_shadow_preorder_ids(mut vm, root)
+    let i: u64 = 0
+    while i < order.len() {
+        if dom_img_is_tag(mut vm, order[i], "img") {
+            dom_img_schedule_one(mut vm, order[i], false)?
+        }
+        i = i + 1
+    }
+}
+
+pub fn dom_img_after_src(mut vm: Vm, id: u64) -> () fails { JsError } {
+    if dom_img_is_tag(mut vm, id, "img") {
+        dom_img_schedule_one(mut vm, id, false)?
+    }
+}
+
+pub fn dom_img_after_move(mut vm: Vm, node: u64, old_parent: Option<u64>, new_parent: u64) -> () fails { JsError } {
+    if dom_img_is_tag(mut vm, node, "source") {
+        match old_parent {
+            Option.Some(op) => {
+                if dom_img_is_tag(mut vm, op, "picture") {
+                    let kids = dom_children_of(mut vm, op)
+                    let i: u64 = 0
+                    while i < kids.len() {
+                        if dom_img_is_tag(mut vm, kids[i], "img") {
+                            dom_img_schedule_one(mut vm, kids[i], true)?
+                        }
+                        i = i + 1
+                    }
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if dom_img_is_tag(mut vm, node, "img") && dom_img_is_tag(mut vm, new_parent, "picture") {
+        dom_img_schedule_one(mut vm, node, true)?
+    }
+    ()
+}
+
+priv fn dom_img_fire_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let id = match dom_arg(args, 0) {
+        Value.Number(n) => n.to_u64(),
+        _ => return Value.Undefined,
+    }
+    if !(dom_iframe_connected(mut vm, id)?) {
+        return Value.Undefined
+    }
+    let w = dom_wrap_node(mut vm, id)?
+    let ev = dom_event_alloc(mut vm, "Event", "load")?
+    vm_hidden_set(mut vm, ev, EV_TRUSTED, Value.Boolean(true))?
+    let _ = dom_dispatch_event(mut vm, w, ev)?
+    Value.Undefined
+}
+
+pub fn dom_img_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    let _ = this_val
+    if iface == "__raiton_img_load" && name == "fire" {
+        return Option.Some(dom_img_fire_method(mut vm, args)?)
+    }
+    Option.None
+}

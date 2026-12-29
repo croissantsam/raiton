@@ -56,8 +56,16 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         let arguments_obj = vm_arguments_object(mut vm, args)?
         vm.rt.set_property(env, "arguments", arguments_obj)?
     }
+    let chunk_strict = vm.bc.chunks[chunk_idx].strict
     let frame_this = if kind == "arrow" || kind == "async-arrow" {
         vm.rt.function_captured_this(callee)?
+    } else if !chunk_strict {
+        // Non-strict functions coerce an undefined/null this to the global
+        // object (ES2018+ [[ThisMode]] global rules, simplified).
+        match this_val {
+            Value.Undefined | Value.Null => vm.global,
+            _ => this_val,
+        }
     } else {
         this_val
     }

@@ -17,6 +17,18 @@ priv fn dom_html_attr_bool(mut vm: Vm, id: u64, attr: str) -> bool {
     }
 }
 
+priv fn dom_textarea_sync_text(mut vm: Vm, id: u64, s: str) -> () fails { JsError } {
+    dom_clear_children(mut vm, id)?
+    if s.len() > 0 {
+        let doc = match dom_owner_id(mut vm, id) {
+            Option.Some(o) => o,
+            Option.None => dom_root_id(mut vm),
+        }
+        let tid = dom_op_create_text_for(mut vm, doc, s)?
+        dom_op_insert_before(mut vm, id, tid, Option.None)?
+    }
+}
+
 priv fn dom_html_set_attr(mut vm: Vm, id: u64, attr: str, value: str) -> () fails { JsError } {
     dom_op_set_attribute(mut vm, id, attr, value)?
 }
@@ -233,6 +245,19 @@ priv fn dom_body_proxied_handler(name: str) -> bool {
 priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Option<Value> fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+    if name == "disabled" {
+        return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "disabled")))
+    }
+    if name == "readOnly" {
+        return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "readonly")))
+    }
+    if name == "placeholder" {
+        let s = dom_html_attr_string(mut vm, id, "placeholder")
+        return Option.Some(vm.rt.alloc_string(s)?)
+    }
+    if name == "validity" && (iface == "HTMLTextAreaElement" || iface == "HTMLSelectElement") {
+        return Option.Some(dom_input_validity(mut vm, id)?)
+    }
     if iface == "HTMLBodyElement" {
         if dom_body_proxied_handler(name) {
             return Option.Some(Value.Null)
@@ -307,6 +332,10 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
             let s = dom_html_attr_string(mut vm, id, "name")
             return Option.Some(vm.rt.alloc_string(s)?)
         }
+        if name == "src" {
+            let s = dom_html_attr_string(mut vm, id, "src")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
         return Option.None
     }
     if iface == "HTMLTableElement" {
@@ -340,6 +369,12 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         }
         if name == "value" {
             return Option.Some(vm.rt.alloc_string(dom_html_attr_string(mut vm, id, "value"))?)
+        }
+        if name == "checked" {
+            return Option.Some(dom_input_checked_get(mut vm, id))
+        }
+        if name == "validity" {
+            return Option.Some(dom_input_validity(mut vm, id)?)
         }
         if name == "selectionStart" || name == "selectionEnd" || name == "selectionDirection" {
             return Option.Some(dom_input_selection_get(mut vm, name, this_val, id)?)
@@ -404,12 +439,27 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
         return Option.None
     }
     if iface == "HTMLMetaElement" {
+        if name == "name" {
+            let s = dom_html_attr_string(mut vm, id, "name")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
         if name == "httpEquiv" {
             let s = dom_html_attr_string(mut vm, id, "http-equiv")
             return Option.Some(vm.rt.alloc_string(s)?)
         }
         if name == "content" {
             let s = dom_html_attr_string(mut vm, id, "content")
+            return Option.Some(vm.rt.alloc_string(s)?)
+        }
+        return Option.None
+    }
+    if iface == "HTMLTextAreaElement" {
+        if name == "value" {
+            let hv = dom_hidden_or(mut vm, this_val, "__raiton_textarea_value", Value.Null)?
+            let s = match hv {
+                Value.String(_) => dom_to_string(mut vm, hv)?,
+                _ => dom_text_content_of(mut vm, id),
+            }
             return Option.Some(vm.rt.alloc_string(s)?)
         }
         return Option.None
@@ -662,6 +712,21 @@ priv fn dom_anchor_set_part(mut vm: Vm, id: u64, part: str, value: str) -> () fa
 
 priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> bool fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
+    if name == "disabled" {
+        let v = vm_truthy(vm, dom_arg(args, 0))?
+        dom_html_set_bool(mut vm, id, "disabled", v)?
+        return true
+    }
+    if name == "readOnly" {
+        let v = vm_truthy(vm, dom_arg(args, 0))?
+        dom_html_set_bool(mut vm, id, "readonly", v)?
+        return true
+    }
+    if name == "placeholder" {
+        let s = dom_arg_str(mut vm, args, 0)?
+        dom_html_set_attr(mut vm, id, "placeholder", s)?
+        return true
+    }
     if iface == "HTMLOptionElement" {
         if name == "selected" {
             let v = dom_arg_bool(mut vm, args, 0)?
@@ -745,6 +810,11 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
             dom_html_set_attr(mut vm, id, "name", s)?
             return true
         }
+        if name == "src" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "src", s)?
+            return true
+        }
         return false
     }
     if iface == "HTMLInputElement" {
@@ -756,6 +826,11 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "value" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, "value", s)?
+            return true
+        }
+        if name == "checked" {
+            let v = vm_truthy(vm, dom_arg(args, 0))?
+            dom_input_checked_set(mut vm, id, v)
             return true
         }
         if name == "name" {
@@ -771,6 +846,11 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         return false
     }
     if iface == "HTMLMetaElement" {
+        if name == "name" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_html_set_attr(mut vm, id, "name", s)?
+            return true
+        }
         if name == "httpEquiv" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, "http-equiv", s)?
@@ -779,6 +859,15 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         if name == "content" {
             let s = dom_arg_str(mut vm, args, 0)?
             dom_html_set_attr(mut vm, id, "content", s)?
+            return true
+        }
+        return false
+    }
+    if iface == "HTMLTextAreaElement" {
+        if name == "value" {
+            let s = dom_arg_str(mut vm, args, 0)?
+            vm_hidden_set(mut vm, this_val, "__raiton_textarea_value", vm.rt.alloc_string(s)?)?
+            dom_textarea_sync_text(mut vm, id, s)?
             return true
         }
         return false

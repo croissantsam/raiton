@@ -1,0 +1,410 @@
+namespace raiton.javascript
+
+// DOM bridge: image map associations, area hit testing, area focusability
+// and Document/ShadowRoot.elementFromPoint (M4d slice 124, HTML image maps).
+
+priv fn dom_image_map_trim(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    dom_str_slice(s, lo, hi)
+}
+
+priv fn dom_image_map_usemap_name(raw: str) -> Option<str> {
+    let t = dom_image_map_trim(raw)
+    let b = std.bytes.of_str(t)
+    if b.len() <= 1 || b[0] != 35 {
+        return Option.None
+    }
+    let name = dom_str_slice(t, 1, b.len())
+    if name == "" {
+        return Option.None
+    }
+    Option.Some(name)
+}
+
+priv fn dom_image_map_tag_is(t: Option<str>, want: str) -> bool {
+    match t {
+        Option.Some(v) => dom_geometry_norm(v) == want,
+        Option.None => false,
+    }
+}
+
+priv fn dom_image_map_root(mut vm: Vm, node: u64) -> u64 {
+    let cur = node
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match dom_parent_of(mut vm, cur) {
+            Option.Some(p) => cur = p,
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    cur
+}
+
+priv fn dom_image_map_find_map(mut vm: Vm, root: u64, wanted: str) -> Option<u64> {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let order = d.preorder(root)
+            let found: Option<u64> = Option.None
+            let i: u64 = 0
+            while i < order.len() {
+                let n = order[i]
+                if found.is_none() && d.is_element(n) && dom_image_map_tag_is(d.tag_name(n), "map") {
+                    match d.get_attribute_null_ns(n, "name") {
+                        Option.Some(name) => {
+                            if name == wanted {
+                                found = Option.Some(n)
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+                i = i + 1
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            found
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_image_map_parse_coords(raw: str) -> Vec<f64> {
+    let out = Vec.new<f64>()
+    let b = std.bytes.of_str(raw)
+    let i: u64 = 0
+    while i < b.len() {
+        while i < b.len() && !(b[i] >= 48 && b[i] <= 57) && b[i] != 43 && b[i] != 45 && b[i] != 46 {
+            i = i + 1
+        }
+        if i >= b.len() {
+            break
+        }
+        let sign: f64 = 1.0
+        if b[i] == 45 {
+            sign = -1.0
+            i = i + 1
+        } else if b[i] == 43 {
+            i = i + 1
+        }
+        let whole: f64 = 0.0
+        let frac: f64 = 0.0
+        let scale: f64 = 0.1
+        let dot = false
+        let any = false
+        while i < b.len() {
+            let c = b[i]
+            if c >= 48 && c <= 57 {
+                any = true
+                let dv = (c - 48).to_f64()
+                if dot {
+                    frac = frac + dv * scale
+                    scale = scale * 0.1
+                } else {
+                    whole = whole * 10.0 + dv
+                }
+                i = i + 1
+            } else if c == 46 && !dot {
+                dot = true
+                i = i + 1
+            } else {
+                break
+            }
+        }
+        if any {
+            out.push(sign * (whole + frac))
+        }
+    }
+    out
+}
+
+priv fn dom_image_map_match_area(mut vm: Vm, area: u64, px: f64, py: f64) -> bool {
+    let shape = match dom_get_attribute_null_ns_of(mut vm, area, "shape") {
+        Option.Some(s) => dom_geometry_norm(s),
+        Option.None => "rect",
+    }
+    if shape == "default" {
+        return true
+    }
+    let coords = match dom_get_attribute_null_ns_of(mut vm, area, "coords") {
+        Option.Some(s) => s,
+        Option.None => "",
+    }
+    let pts = dom_image_map_parse_coords(coords)
+    if shape == "circle" {
+        if pts.len() >= 3 {
+            let dx = px - pts[0]
+            let dy = py - pts[1]
+            let r = pts[2]
+            return dx * dx + dy * dy <= r * r
+        }
+        return false
+    }
+    if shape == "poly" || shape == "polygon" {
+        if pts.len() < 6 {
+            return false
+        }
+        let inside = false
+        let n = pts.len()
+        let j = n - 2
+        let i: u64 = 0
+        while i + 1 < n {
+            let xi = pts[i]
+            let yi = pts[i + 1]
+            let xj = pts[j]
+            let yj = pts[j + 1]
+            if ((yi > py) != (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi) {
+                inside = !inside
+            }
+            j = i
+            i = i + 2
+        }
+        return inside
+    }
+    if pts.len() >= 4 {
+        let x1 = pts[0]
+        let y1 = pts[1]
+        let x2 = pts[2]
+        let y2 = pts[3]
+        let lx = if x1 < x2 { x1 } else { x2 }
+        let rx = if x1 < x2 { x2 } else { x1 }
+        let ty = if y1 < y2 { y1 } else { y2 }
+        let by = if y1 < y2 { y2 } else { y1 }
+        return px >= lx && px <= rx && py >= ty && py <= by
+    }
+    false
+}
+
+priv fn dom_image_map_area_at(mut vm: Vm, img: u64, x: f64, y: f64) -> Option<u64> fails { JsError } {
+    let raw = match dom_get_attribute_null_ns_of(mut vm, img, "usemap") {
+        Option.Some(s) => s,
+        Option.None => return Option.None,
+    }
+    let wanted = match dom_image_map_usemap_name(raw) {
+        Option.Some(n) => n,
+        Option.None => return Option.None,
+    }
+    let root = dom_image_map_root(mut vm, img)
+    let map = match dom_image_map_find_map(mut vm, root, wanted) {
+        Option.Some(m) => m,
+        Option.None => return Option.None,
+    }
+    let rect = dom_geometry_doc_rect(mut vm, img)?
+    let px = x - rect.0
+    let py = y - rect.1
+    let areas = dom_children_of(mut vm, map)
+    let i: u64 = 0
+    while i < areas.len() {
+        let area = areas[i]
+        if dom_node_kind_of(mut vm, area) == "element" && dom_image_map_tag_is(dom_tag_name_of(mut vm, area), "area") {
+            if dom_get_attribute_null_ns_of(mut vm, area, "href").is_some() {
+                if dom_image_map_match_area(mut vm, area, px, py) {
+                    return Option.Some(area)
+                }
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn dom_image_map_is_area(mut vm: Vm, id: u64) -> bool {
+    dom_image_map_tag_is(dom_tag_name_of(mut vm, id), "area")
+}
+
+priv fn dom_image_map_area_focusable(mut vm: Vm, area: u64) -> bool {
+    if dom_get_attribute_null_ns_of(mut vm, area, "href").is_none() {
+        return false
+    }
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let map_id: Option<u64> = Option.None
+            let cur = d.parent_of(area)
+            let guard: u64 = 0
+            while guard < 1000000 {
+                match cur {
+                    Option.Some(id) => {
+                        if d.is_element(id) && dom_image_map_tag_is(d.tag_name(id), "map") {
+                            map_id = Option.Some(id)
+                            break
+                        }
+                        cur = d.parent_of(id)
+                    }
+                    Option.None => break,
+                }
+                guard = guard + 1
+            }
+            let ok = match map_id {
+                Option.Some(m) => match d.get_attribute_null_ns(m, "name") {
+                    Option.Some(wanted) => {
+                        if wanted == "" {
+                            false
+                        } else {
+                            let root = d.shadow_including_root(area)
+                            let order = d.preorder(root)
+                            let first_map: Option<u64> = Option.None
+                            let i: u64 = 0
+                            while i < order.len() {
+                                let n = order[i]
+                                if first_map.is_none() && d.is_element(n) && dom_image_map_tag_is(d.tag_name(n), "map") {
+                                    match d.get_attribute_null_ns(n, "name") {
+                                        Option.Some(nm) => {
+                                            if nm == wanted {
+                                                first_map = Option.Some(n)
+                                            }
+                                        }
+                                        Option.None => {}
+                                    }
+                                }
+                                i = i + 1
+                            }
+                            let ok = false
+                            let same = match first_map {
+                                Option.Some(fm) => fm == m,
+                                Option.None => false,
+                            }
+                            if same {
+                                let j: u64 = 0
+                                while j < order.len() {
+                                    let n = order[j]
+                                    if d.is_element(n) && dom_image_map_tag_is(d.tag_name(n), "img") {
+                                        match d.get_attribute_null_ns(n, "usemap") {
+                                            Option.Some(u) => match dom_image_map_usemap_name(u) {
+                                                Option.Some(un) => {
+                                                    if un == wanted {
+                                                        ok = true
+                                                    }
+                                                }
+                                                Option.None => {}
+                                            },
+                                            Option.None => {}
+                                        }
+                                    }
+                                    j = j + 1
+                                }
+                            }
+                            ok
+                        }
+                    }
+                    Option.None => false,
+                },
+                Option.None => false,
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            ok
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_image_map_layout(mut vm: Vm) -> Option<(raiton.style.ComputedStyles, raiton.layout.LayoutTree)> fails { JsError } {
+    let preferred = dom_geometry_preferred_style(mut vm)?
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let base = d.base_url(d.root())
+            let sources = raiton.style.document_stylesheets_with_preferred(d, "screen", preferred)
+            let sheets = Vec.new<raiton.css.Stylesheet>()
+            let si: u64 = 0
+            while si < sources.len() {
+                match sources[si].clone() {
+                    raiton.style.SheetSource.Inline(text) => {
+                        let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                        match parsed {
+                            Option.Some(sheet) => sheets.push(sheet),
+                            Option.None => {}
+                        }
+                    }
+                    raiton.style.SheetSource.External(href) => {
+                        match dom_css_external_text(mut vm, base, href) {
+                            Option.Some(text) => {
+                                let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                                match parsed {
+                                    Option.Some(sheet) => sheets.push(sheet),
+                                    Option.None => {}
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
+                }
+                si = si + 1
+            }
+            let styles = raiton.style.compute_styles(d, sheets, "screen")
+            let tree = raiton.layout.layout_document(d, styles, 800)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            Option.Some((styles, tree))
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_image_map_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    if name != "elementFromPoint" {
+        return Option.None
+    }
+    if iface != "Document" && iface != "HTMLDocument" && iface != "ShadowRoot" {
+        return Option.None
+    }
+    let scope = dom_require_this_node(mut vm, this_val)?
+    if iface == "ShadowRoot" {
+        dom_require_kind_id(mut vm, scope, "documentfragment", "Illegal invocation.")?
+        if !dom_is_shadow_root_id(mut vm, scope) {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+    } else {
+        dom_require_kind_id(mut vm, scope, "document", "Illegal invocation.")?
+    }
+    let x = vm_to_number(vm, dom_arg(args, 0))?
+    let y = vm_to_number(vm, dom_arg(args, 1))?
+    if x != x || y != y {
+        return Option.Some(Value.Null)
+    }
+    let scene = match dom_image_map_layout(mut vm)? {
+        Option.Some(v) => v,
+        Option.None => return Option.Some(Value.Null),
+    }
+    let tree = scene.1
+    let hit = match raiton.layout.LayoutTree.hit_test(tree, std.f64.trunc(x).to_i64(), std.f64.trunc(y).to_i64()) {
+        Option.Some(h) => h,
+        Option.None => return Option.Some(Value.Null),
+    }
+    let cur = hit
+    let resolved: Option<u64> = Option.None
+    let guard: u64 = 0
+    while guard < 1000000 {
+        let root = dom_image_map_root(mut vm, cur)
+        if root == scope {
+            resolved = Option.Some(cur)
+            break
+        }
+        if !dom_is_shadow_root_id(mut vm, root) {
+            break
+        }
+        match dom_shadow_host_of_id(mut vm, root) {
+            Option.Some(host) => cur = host,
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    match resolved {
+        Option.Some(h) => {
+            let final_id = h
+            if dom_image_map_tag_is(dom_tag_name_of(mut vm, h), "img") {
+                match dom_image_map_area_at(mut vm, h, x, y)? {
+                    Option.Some(a) => final_id = a,
+                    Option.None => {}
+                }
+            }
+            Option.Some(dom_wrap_node(mut vm, final_id)?)
+        }
+        Option.None => Option.Some(Value.Null),
+    }
+}

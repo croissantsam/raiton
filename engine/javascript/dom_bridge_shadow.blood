@@ -47,6 +47,17 @@ priv fn dom_shadow_root_of_host_id(mut vm: Vm, host: u64) -> Option<u64> {
     }
 }
 
+priv fn dom_shadow_slot_assignment_of_id(mut vm: Vm, root: u64) -> str {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r = d.shadow_slot_assignment(root)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => "named",
+    }
+}
+
 priv fn dom_shadow_mode_of_id(mut vm: Vm, root: u64) -> str {
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
@@ -149,8 +160,21 @@ priv fn dom_attach_shadow_method(mut vm: Vm, this_val: Value, args: Vec<Value>) 
         }
         Option.None => {}
     }
+    let reg = dom_ce_shadow_option(mut vm, init)?
+    let delegates = match vm.rt.get_property(init, "delegatesFocus")? {
+        Value.Undefined => false,
+        dv => vm_truthy(vm, dv)?,
+    }
     let root = dom_shadow_create_root(mut vm, host, mode)?
-    dom_wrap_node(mut vm, root)?
+    let wrapped = dom_wrap_node(mut vm, root)?
+    if delegates {
+        vm_hidden_set(mut vm, wrapped, "__raiton_delegates_focus", Value.Boolean(true))?
+    }
+    match reg {
+        Option.Some(r) => dom_ce_store_registry(mut vm, root, r)?,
+        Option.None => {}
+    }
+    wrapped
 }
 
 priv fn dom_slot_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
@@ -187,6 +211,10 @@ priv fn dom_slot_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>
 }
 
 priv fn dom_shadow_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    match dom_image_map_method_call(mut vm, iface, name, this_val, args)? {
+        Option.Some(v) => return Option.Some(v),
+        Option.None => {}
+    }
     if iface == "Element" && name == "attachShadow" {
         return Option.Some(dom_attach_shadow_method(mut vm, this_val, args)?)
     }
@@ -198,9 +226,16 @@ priv fn dom_shadow_method_call(mut vm: Vm, iface: str, name: str, this_val: Valu
 
 priv fn dom_shadow_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Option<Value> fails { JsError } {
     if iface == "Element" {
-        if name == "shadowRoot" || name == "slot" || name == "assignedSlot" {
+        if name == "shadowRoot" || name == "slot" || name == "assignedSlot" || name == "customElementRegistry" {
             let id = dom_require_this_node(mut vm, this_val)?
             dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+            if name == "customElementRegistry" {
+                let reg = dom_ce_effective_registry(mut vm, id)?
+                match reg {
+                    Value.Undefined => return Option.Some(Value.Null),
+                    _ => return Option.Some(reg),
+                }
+            }
             if name == "shadowRoot" {
                 match dom_shadow_root_of_host_id(mut vm, id) {
                     Option.Some(root) => {
@@ -235,11 +270,21 @@ priv fn dom_shadow_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) 
         if name == "mode" {
             return Option.Some(vm.rt.alloc_string(dom_shadow_mode_of_id(mut vm, id))?)
         }
+        if name == "customElementRegistry" {
+            match dom_ce_stored_registry(mut vm, id)? {
+                Option.Some(r) => return Option.Some(r),
+                Option.None => return Option.Some(Value.Null),
+            }
+        }
         if name == "delegatesFocus" {
-            return Option.Some(Value.Boolean(false))
+            let v = dom_hidden_or(mut vm, this_val, "__raiton_delegates_focus", Value.Boolean(false))?
+            match v {
+                Value.Boolean(b) => return Option.Some(Value.Boolean(b)),
+                _ => return Option.Some(Value.Boolean(false)),
+            }
         }
         if name == "slotAssignment" {
-            return Option.Some(vm.rt.alloc_string("named")?)
+            return Option.Some(vm.rt.alloc_string(dom_shadow_slot_assignment_of_id(mut vm, id))?)
         }
         if name == "activeElement" {
             return Option.Some(dom_focus_shadow_active_element(mut vm, id)?)

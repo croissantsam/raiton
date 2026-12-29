@@ -68,7 +68,11 @@ priv fn dom_exception_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErro
     dom_make_exception(mut vm, name, msg)?
 }
 
-priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: Option<Value>, owner_doc: Option<u64>) -> Value fails { JsError } {
+priv fn dom_ctor_call(mut vm: Vm, iface: str, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>, owner_doc: Option<u64>) -> Value fails { JsError } {
+    match dom_ce_super_init(mut vm, iface, this_val)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
     match construct_obj {
         Option.Some(_) => {}
         Option.None => {
@@ -96,6 +100,9 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
     }
     if iface == "MutationObserver" {
         return dom_mo_ctor(mut vm, args)?
+    }
+    if iface == "CustomElementRegistry" {
+        return dom_ce_registry_new(mut vm)?
     }
     if iface == "Text" {
         return dom_text_like_ctor(mut vm, args, false, owner_doc)?
@@ -131,6 +138,13 @@ priv fn dom_ctor_call(mut vm: Vm, iface: str, args: Vec<Value>, construct_obj: O
 }
 
 priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Value fails { JsError } {
+    match dom_fullscreen_attr_get(mut vm, iface, name, this_val)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
+    if iface == "ElementInternals" {
+        return dom_internals_attr_get(mut vm, name, this_val)?
+    }
     if iface == "URL" {
         return dom_url_attr_get(mut vm, name, this_val)?
     }
@@ -204,11 +218,17 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         }
         return Value.Undefined
     }
-    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLFormElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLFormElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
         match dom_html_attr_get(mut vm, iface, name, this_val)? {
             Option.Some(v) => return v,
             Option.None => {}
         }
+    }
+    if iface == "Element" && (name == "clientWidth" || name == "clientHeight" || name == "offsetWidth" || name == "offsetHeight") {
+        return dom_element_client_metric(mut vm, name, this_val)?
+    }
+    if iface == "Selection" {
+        return dom_selection_attr_get(mut vm, name, this_val)?
     }
     if iface == "Element" || iface == "Document" {
         let inline_opt = dom_inline_get_property(mut vm, iface, name, this_val)?
@@ -748,7 +768,7 @@ priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: V
         }
         return ()
     }
-    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || dom_form_iface(iface) {
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || dom_form_iface(iface) {
         if dom_html_attr_set(mut vm, iface, name, this_val, args)? {
             return ()
         }

@@ -11,5 +11,7 @@ priv fn vm_init_symbol_namespace(mut vm: Vm, symbol_obj: Value) -> () fails { Js
     vm.rt.set_property(symbol_obj, "iterator", sym_iter)?
     let sym_unscopables = vm.rt.alloc_string("@@unscopables")?
     vm.rt.set_property(symbol_obj, "unscopables", sym_unscopables)?
+    let sym_tag = vm.rt.alloc_string("@@toStringTag")?
+    vm.rt.set_property(symbol_obj, "toStringTag", sym_tag)?
     ()
 }

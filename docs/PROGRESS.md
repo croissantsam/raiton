@@ -1,0 +1,48 @@
+# Raiton progress score
+
+Last updated: 2026-12-29, slice 135 (focus, vendor pseudo-elements and form-state
+selectors). This is a labelled estimate, not a precise measurement. Each area
+score is a simple rubric mean; the overall score is the weighted sum of the
+area scores. Change the method and the numbers together when a slice changes
+the evidence.
+
+## Overall
+
+**Overall score: 41%** (weighted sum 41.18, rounded down to the nearest percent).
+
+Formula: `overall = sum(weight_i / 100 * area_score_i)` where the weights add
+up to 100. All `area_score_i` are percentages from 0 to 100.
+
+| Area | Weight | Area score | Weighted points | Method (sub-scores) |
+|---|---:|---:|---:|---|
+| HTML/DOM | 12 | 50 | 6.00 | Equal-weight mean of: DOM core/tree/events/Live collections 85% (WPT nodes 14249/14249 tested, collections 60/60, traversal 1610/1610; 53 crash/helper files NOTRUN); HTML tokenizer/tree builder/forms/shadow/top-layer 50% (subset coverage rubric); HTML application APIs 15% (media, editing, history and similar APIs are very partial). |
+| CSS parsing and selectors | 12 | 75 | 9.00 | Equal-weight mean of: `css/css-syntax` WPT ratio 99% (510 PASS / 1 FAIL of 511 tests); `css/selectors` WPT ratio 81% (4996 PASS of 6135 tests); CSSOM parsing/nested-rule/value validation breadth 45% (rubric: top-level selector prelude filtering and subset value checks only). |
+| Style and cascade | 10 | 40 | 4.00 | Equal-weight mean of: cascade/specificity/var/CSS-wide/animations/transitions 60% (rubric from landed contract/slices); property coverage 35% (about 73 longhands plus partial shorthands out of the full CSS property set); invalidation and dynamic state 25% (rubric: limited invalidation, form/focus/top-layer states partial). |
+| Layout | 12 | 30 | 3.60 | Equal-weight mean of: block/inline/margin collapsing/positioned subset 55% (rubric); flex/grid/table/multicol/writing modes/containment 15% (rubric: mostly missing); fragmentation/images/intrinsic sizing/viewport units 20% (rubric: partial). |
+| Paint and raster | 10 | 31 | 3.10 | Equal-weight mean of: `css/css-backgrounds` SVG reftest ratio 39% (229 PASS / 585 selected); display list/clip/opacity/stacking/SVG serialization subset 45% (rubric); fonts/text shaping/images/GPU compositor 10% (stub text metrics, PNG data URIs only, compositor PLANNED). |
+| JavaScript runtime | 15 | 38 | 5.70 | Equal-weight mean of: language/runtime/GC/event loop/builtins subset 60% (rubric from M4b/M4c/M4d); remaining standard library, Proxy/Reflect, locale/timezone and advanced regex 30% (rubric); Test262/conformance evidence 25% (rubric: no Test262 baseline yet). |
+| WebIDL bindings | 8 | 48 | 3.84 | Equal-weight mean of: WebIDL parser/binding table/DOM bridge (117 interfaces) 65% (rubric); generated bindings/idlharness coverage/remaining interfaces 30% (rubric; no idlharness baseline yet). |
+| Networking and fetch | 8 | 38 | 3.04 | Equal-weight mean of: URL parser generated corpus 100% (864/864 generated cases); HTTP/TLS/connection/cache/Fetch transport engine 0% (M5 modules are PLANNED, no transport code); local fetch/test-harness shim 15% (rubric). |
+| Platform and browser UI | 8 | 5 | 0.40 | Equal-weight mean of: browser/platform/storage/workers/canvas/compositor/WebGL/WebGPU 0% (all modules PLANNED, no code); CLI/pipeline driver only 10% (rubric: single-process command-line driver, no tab/browser UI). |
+| Tests and conformance | 5 | 50 | 2.50 | Equal-weight mean of: unit/integration/property/fuzz suites and finish gate 70% (574 `blood test` cases, fuzz/property suites, lint gate); WPT suites/baselines 60% (URL, nodes, collections, traversal, css-syntax, selectors have baselines); real-browser conformance breadth 20% (most WPT, Test262 and reftests are not run yet). |
+
+Weighted sum: `6.00 + 9.00 + 4.00 + 3.60 + 3.10 + 5.70 + 3.84 + 3.04 + 0.40 + 2.50 = 41.18`.
+
+## How to check a number
+
+1. WPT ratios use the numbers in `tools/wpt/*-baseline.json` and the matching
+   `tools/wpt/README.md` note for the suite.
+2. Rubric scores are stated per area above. They are estimates of feature
+   coverage from module contracts, `IMPLEMENTATION_PLAN.md` and
+   `KNOWN_LIMITATIONS.md`, not from a hidden formula.
+3. Round each area mean to the nearest whole percent, then multiply by its
+   weight and add the results. The overall score is rounded down.
+4. Update this file at the end of every slice: add the slice to the log, then
+   recompute the table if the evidence changed.
+
+## Slice log
+
+- Slice 135: initial version. Evidence: URL 864/864; `dom/nodes` 14249 PASS;
+  `dom/collections` 60 PASS; `dom/traversal` 1610 PASS; `css/css-syntax`
+  510 PASS / 1 FAIL; `css/selectors` 4996 PASS / 1129 FAIL / 10 TIMEOUT;
+  css-backgrounds reftests 229/585; `blood test` 574 passing.

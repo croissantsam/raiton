@@ -32,6 +32,13 @@ priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () f
             if lname == "open" {
                 dom_details_note_open(mut vm, el, was_open)?
             }
+            if lname == "form" {
+                dom_ce_form_attr_changed(mut vm, el)?
+            }
+            if lname == "disabled" {
+                dom_ce_disabled_attr_changed(mut vm, el)?
+            }
+            dom_slotchange_after_attr(mut vm, el, lname)?
             if lname == "src" || lname == "srcdoc" {
                 match dom_tag_name_of(mut vm, el) {
                     Option.Some(t) => {
@@ -40,6 +47,8 @@ priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () f
                             if dom_iframe_connected(mut vm, el)? {
                                 dom_frame_load(mut vm, el)?
                             }
+                        } else if low == "img" {
+                            dom_img_after_src(mut vm, el)?
                         }
                     }
                     Option.None => {}
@@ -81,6 +90,13 @@ priv fn dom_op_remove_attribute(mut vm: Vm, el: u64, name: str) -> () fails { Js
             if lname == "open" {
                 dom_details_note_open(mut vm, el, was_open)?
             }
+            if lname == "form" {
+                dom_ce_form_attr_changed(mut vm, el)?
+            }
+            if lname == "disabled" {
+                dom_ce_disabled_attr_changed(mut vm, el)?
+            }
+            dom_slotchange_after_attr(mut vm, el, lname)?
         }
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?

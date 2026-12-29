@@ -38,25 +38,6 @@ priv fn is_head_element_name(name: str) -> bool {
     name == "base" || name == "basefont" || name == "bgsound" || name == "link" || name == "meta" || name == "title" || name == "noscript" || name == "noframes" || name == "style" || name == "script" || name == "template"
 }
 
-priv fn first_child_element(d: Document, parent: u64, name: str) -> Option<u64> {
-    let kids = d.nodes[parent].children.clone()
-    let i = 0
-    while i < kids.len() {
-        if d.node_kind(kids[i]) == "element" {
-            match d.tag_name(kids[i]) {
-                Option.Some(t) => {
-                    if t == name {
-                        return Option.Some(kids[i])
-                    }
-                }
-                Option.None => {}
-            }
-        }
-        i = i + 1
-    }
-    Option.None
-}
-
 priv fn first_element_in_ids(d: Document, ids: Vec<u64>, name: str) -> Option<u64> {
     let i = 0
     while i < ids.len() {
@@ -119,6 +100,8 @@ priv fn ensure_implied_elements(mut d: Document, doc_id: u64) {
             Option.None => d.create_element_in(doc_id, "body"),
         }
         let k = 0
+        let saw_head_node = false
+        let body_started = false
         while k < detached.len() {
             let c = detached[k]
             let kind = d.node_kind(c)
@@ -131,13 +114,23 @@ priv fn ensure_implied_elements(mut d: Document, doc_id: u64) {
                     Option.Some(name) => name,
                     Option.None => "",
                 }
-                if is_head_element_name(t) {
+                if is_head_element_name(t) && !body_started {
                     builder_attach(mut d, head, c)
+                    saw_head_node = true
                 } else {
                     builder_attach(mut d, body, c)
+                    body_started = true
+                }
+            } else if kind == "text" && !body_started && builder_is_whitespace_text(d, c) {
+                // Whitespace in the head / after head belongs to head,
+                // except leading whitespace before the first head node,
+                // which the parser ignores.
+                if saw_head_node {
+                    builder_attach(mut d, head, c)
                 }
             } else {
                 builder_attach(mut d, body, c)
+                body_started = true
             }
             k = k + 1
         }
@@ -463,7 +456,18 @@ priv fn builder_decl_mode(attrs: Vec<(str, str)>) -> str {
 
 // Children of a template element go into its template contents fragment;
 // children of a declarative shadow template go into the shadow root.
-priv fn builder_content_parent(mut d: Document, top: u64, decls: Vec<(u64, u64)>) -> u64 {
+priv fn builder_decl_manual_slots(attrs: Vec<(str, str)>) -> bool {
+    let i = 0
+    while i < attrs.len() {
+        if ascii_lower_str(attrs[i].0) == "shadowrootslotassignment" && ascii_lower_str(attrs[i].1.clone()) == "manual" {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn builder_content_parent(mut d: Document, top: u64, decls: Vec<(u64, u64)>, ctx_id: u64, has_context: bool) -> u64 {
     let i = 0
     while i < decls.len() {
         if decls[i].0 == top {
@@ -472,6 +476,11 @@ priv fn builder_content_parent(mut d: Document, top: u64, decls: Vec<(u64, u64)>
         i = i + 1
     }
     if d.is_template_element(top) {
+        // The synthetic fragment-parsing context element is not a real
+        // template in the tree: its children stay in the result.
+        if has_context && top == ctx_id {
+            return top
+        }
         return d.ensure_template_content(top)
     }
     top
@@ -479,10 +488,10 @@ priv fn builder_content_parent(mut d: Document, top: u64, decls: Vec<(u64, u64)>
 
 // Builds a Document into an existing arena document node.
 priv fn build_impl_into(mut d: Document, doc_id: u64, move tokens: Vec<raiton.html.Token>, imply: bool) {
-    build_impl_into_ctx(mut d, doc_id, move tokens, imply, Option.None)
+    build_impl_into_ctx(mut d, doc_id, move tokens, imply, Option.None, true)
 }
 
-priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raiton.html.Token>, imply: bool, context: Option<(str, str)>) {
+priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raiton.html.Token>, imply: bool, context: Option<(str, str)>, allow_decl: bool) {
     let stack = Vec.new<u64>()
     let has_context = context.is_some()
     let ctx_id: u64 = 0
@@ -504,8 +513,29 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
         match tok {
             raiton.html.Token.Text(data) => {
                 let top = stack[stack.len() - 1]
-                let parent = builder_content_parent(mut d, top, decls)
-                append_text_to(mut d, doc_id, parent, move data)
+                // "before head": whitespace directly under html is ignored.
+                let skip_ws = !has_context && builder_data_is_whitespace(data) && match d.tag_name(top) {
+                    Option.Some(t) => ascii_lower_str(t) == "html" && first_child_element(d, top, "head").is_none() && first_child_element(d, top, "body").is_none(),
+                    Option.None => false,
+                }
+                if !skip_ws {
+                    let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                    // "after body": content after </body> goes back into body.
+                    let text_parent = match d.tag_name(top) {
+                        Option.Some(t) => {
+                            if ascii_lower_str(t) == "html" {
+                                match first_child_element(d, top, "body") {
+                                    Option.Some(b) => b,
+                                    Option.None => parent,
+                                }
+                            } else {
+                                parent
+                            }
+                        }
+                        Option.None => parent,
+                    }
+                    append_text_to(mut d, doc_id, text_parent, move data)
+                }
             }
             raiton.html.Token.StartTag { name, attrs, self_closing } => {
                 let elem_ns = HTML_NAMESPACE
@@ -560,14 +590,17 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                     let id = builder_push_node(mut d, move node)
                     builder_add_element_attrs(mut d, id, elem_ns, attrs)
                     let top = stack[stack.len() - 1]
-                    let parent = builder_content_parent(mut d, top, decls)
+                    let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
                     let parent_tag = match d.tag_name(parent) {
                         Option.Some(t) => t,
                         Option.None => "",
                     }
-                    let is_decl = !has_context && decl_mode.len() > 0 && d.supports_shadow_root(parent) && d.shadow_root_of(parent).is_none()
+                    let is_decl = allow_decl && decl_mode.len() > 0 && parent != ctx_id && d.supports_shadow_root(parent) && d.shadow_root_of(parent).is_none()
                     if is_decl {
                         let sroot = d.attach_shadow_root(parent, decl_mode)
+                        if builder_decl_manual_slots(attrs) {
+                            d.set_shadow_slot_assignment(sroot, "manual")
+                        }
                         decls.push((id, sroot))
                     } else {
                         builder_attach(mut d, parent, id)
@@ -604,7 +637,7 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                     if !closed {
                         // An unmatched </p> insert an empty p element.
                         let top = stack[stack.len() - 1]
-                        let parent = builder_content_parent(mut d, top, decls)
+                        let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
                         let tag_id = d.interner.intern("p")
                         let ns_id = d.interner.intern(HTML_NAMESPACE)
                         let node = builder_blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc_id)
@@ -638,20 +671,20 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
             raiton.html.Token.Comment(data) => {
                 let id = builder_push_node(mut d, builder_blank_node(NodeKind.Comment { data: data }, doc_id))
                 let top = stack[stack.len() - 1]
-                let parent = builder_content_parent(mut d, top, decls)
+                let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
                 builder_attach(mut d, parent, id)
             }
             raiton.html.Token.ProcessingInstruction { target, data } => {
                 let id = builder_push_node(mut d, builder_blank_node(NodeKind.ProcessingInstruction { target: target, data: data }, doc_id))
                 let top = stack[stack.len() - 1]
-                let parent = builder_content_parent(mut d, top, decls)
+                let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
                 builder_attach(mut d, parent, id)
             }
             raiton.html.Token.Doctype { name, public_id, system_id } => {
                 let id = builder_push_node(mut d, builder_blank_node(NodeKind.Doctype(name), doc_id))
                 d.set_doctype_ids(id, public_id, system_id)
                 let top = stack[stack.len() - 1]
-                let parent = builder_content_parent(mut d, top, decls)
+                let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
                 builder_attach(mut d, parent, id)
             }
             raiton.html.Token.Eof => {}
@@ -741,7 +774,7 @@ pub fn Document.write_html(mut d: Document, doc_id: u64, html: str) -> () fails 
     let dn = d.nodes[doc_id].clone()
     dn.children = Vec.new<u64>()
     d.nodes[doc_id] = move dn
-    build_impl_into_ctx(mut d, doc_id, move tokens, true, Option.None)
+    build_impl_into_ctx(mut d, doc_id, move tokens, true, Option.None, true)
 }
 
 // Fragment parsing (innerHTML): no implied html/head/body wrappers.
@@ -756,7 +789,17 @@ pub fn parse_fragment_in_context(html: str, context_ns: str, context_tag: str) -
     let tokens = raiton.html.tokenize_fragment(html, context_tag)?
     let d = Document.new()
     let root = d.root
-    build_impl_into_ctx(mut d, root, move tokens, false, Option.Some((context_ns.clone(), context_tag.clone())))
+    build_impl_into_ctx(mut d, root, move tokens, false, Option.Some((context_ns.clone(), context_tag.clone())), false)
+    d
+}
+
+// Fragment parsing with a context element and declarative shadow roots
+// (Element/ShadowRoot.setHTMLUnsafe).
+pub fn parse_fragment_in_context_unsafe(html: str, context_ns: str, context_tag: str) -> Document fails { raiton.html.TokenizeError } {
+    let tokens = raiton.html.tokenize_fragment(html, context_tag)?
+    let d = Document.new()
+    let root = d.root
+    build_impl_into_ctx(mut d, root, move tokens, false, Option.Some((context_ns.clone(), context_tag.clone())), true)
     d
 }
 

@@ -67,3 +67,29 @@ pub fn ComputedStyles.set_text(mut styles: ComputedStyles, el: u64, property: st
     }
     styles.by_node[el] = out
 }
+
+// All custom properties (name, serialized resolved value) present on an
+// element, in source/interner-independent declaration order. Used by
+// getComputedStyle in the DOM bridge (slice 132).
+pub fn ComputedStyles.custom_properties(styles: ComputedStyles, el: u64) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    if el >= styles.by_node.len() {
+        return out
+    }
+    let props = styles.by_node[el].clone()
+    let i: u64 = 0
+    while i < props.len() {
+        let name_opt: Option<str> = try styles.interner.get(props[i].0)
+        match name_opt {
+            Option.Some(name) => {
+                if name.starts_with("--") {
+                    let val = raiton.css.serialize_custom_components(props[i].1.clone())
+                    out.push((name, val))
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    out
+}

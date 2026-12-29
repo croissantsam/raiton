@@ -72,7 +72,7 @@ priv fn ct_block_matches(width: i64, contents: Vec<raiton.css.ComponentValue>) -
     let i = 0
     while i < contents.len() {
         match contents[i].clone() {
-            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => {}
+            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace(_)) => {}
             c => toks.push(c),
         }
         i = i + 1
@@ -179,7 +179,7 @@ priv fn ct_condition_matches(width: i64, prelude: Vec<raiton.css.ComponentValue>
     let i = 0
     while i < prelude.len() {
         match prelude[i].clone() {
-            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace) => {}
+            raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace(_)) => {}
             raiton.css.ComponentValue.Token(raiton.css.Token.Ident(_)) => {}
             raiton.css.ComponentValue.SimpleBlock { opening, contents } => {
                 match opening {

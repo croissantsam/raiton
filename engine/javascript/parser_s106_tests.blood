@@ -1,0 +1,14 @@
+namespace raiton.javascript
+
+// M4d slice 106 inline tests: super property reads/writes through
+// getters, setters and methods.
+
+test "slice 106 super getter setter and method call" {
+    let src = "class Base { constructor() { this._v = 1; } get v() { return this._v; } set v(n) { this._v = n * 2; } greet(x) { return 'hi ' + x + ':' + this._v; } } class Sub extends Base { constructor() { super(); this._v = 3; } read() { return super.v; } write(n) { super.v = n; return super.v; } call() { return super.greet('a'); } } let s = new Sub(); let out = []; out.push(s.read()); out.push(s.write(5)); out.push(s.read()); out.push(s.call()); return out.join('|');"
+    assert vm_eval_str(src)? == "3|10|10|hi a:10"
+}
+
+test "slice 106 super accessor lookup walks the prototype chain" {
+    let src = "class A { get x() { return this._x; } set x(v) { this._x = v; } } class B extends A {} class C extends B { getX() { return super.x; } setX(v) { super.x = v; } } let c = new C(); c.setX(7); return c.getX() + ',' + c._x;"
+    assert vm_eval_str(src)? == "7,7"
+}

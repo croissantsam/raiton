@@ -41,7 +41,9 @@ CSS Display Box Generation basics.
   - `position: absolute` children are out of normal flow and, with
     `inset: 0`, fill the padding box of the nearest positioned ancestor
     (`position` not `static`); nested absolute boxes recurse. Only direct
-    absolute children of positioned ancestors are placed. Other
+    absolute children of positioned ancestors are placed and each placed
+    box is linked into its parent box's children (M3 slice 131, so paint
+    and hit testing traverse absolute boxes). Other
     position/float/overflow/clear values do not affect layout except
     `position: relative`/`absolute` establishing a containing block;
     table-internal displays are laid out as plain blocks.
@@ -58,3 +60,20 @@ CSS Display Box Generation basics.
 - Required tests: hand-computed rects for stacking/collapsing/
   centering/clamps/wrapping/display:none/inline fragments; seeded
   property test; bench_layout baseline.
+
+M4d slice 122 (2026-12-29): `layout.blood` adds `LayoutTree.hit_test`
+(point hit walk over laid-out element boxes, last child first) consumed
+by the JS bridge testdriver pointer actions and hover/active refresh.
+
+M4d slice 124 (2026-12-29): `layout_dimensions.blood` splits computed
+length resolution from `layout.blood` and adds `img` `width`/`height`
+attribute hints (non-negative integer pixels) when the computed CSS
+dimension is `auto`. `layout.blood` stays under the 1000-line limit.
+
+## Slot-aware flat-tree child selection (slice 126)
+
+`layout_children_of` returns a slot's assigned nodes (else fallback children), and for a shadow host with slots returns only light children assigned to a slot; slotless hosts keep laying out shadow root children. This hides unslotted, manual-slotting and hidden-host descendants while preserving inline/float layout inside shadow trees.
+
+Slice 127 adds fallback shadow-root content layout when a host with slots has no assigned light children.
+
+M4d slice 129 (2026-12-29): `layout_document_root(doc, doc_id, styles, viewport_width)` lays out any document root by arena id (used for child iframe documents); `layout_document` delegates with `doc.root()`.

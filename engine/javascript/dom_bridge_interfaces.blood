@@ -99,8 +99,7 @@ priv fn dom_element_interface_name(mut vm: Vm, id: u64) -> str {
         Option.Some(n) => n,
         Option.None => "",
     }
-    let low = dom_ascii_lower_str(local)
-    dom_html_proto_for_name(low)
+    dom_html_proto_for_name(local)
 }
 
 priv fn dom_document_proto_name(mut vm: Vm, id: u64) -> str {

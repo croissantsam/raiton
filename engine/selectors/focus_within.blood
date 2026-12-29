@@ -31,6 +31,11 @@ priv fn focus_is_within(d: raiton.dom.Document, candidate: u64, focused: u64) ->
         if cur == candidate {
             return true
         }
+        // Top-layer elements (modal dialogs, open popovers) form a
+        // :focus-within boundary: propagation stops at the innermost one.
+        if d.is_modal_dialog(cur) || d.is_popover_open(cur) {
+            return false
+        }
         match focus_flat_parent(d, cur) {
             Option.Some(p) => cur = p,
             Option.None => return false,
@@ -38,4 +43,60 @@ priv fn focus_is_within(d: raiton.dom.Document, candidate: u64, focused: u64) ->
         guard = guard + 1
     }
     false
+}
+
+priv fn focus_is_texty_control(d: raiton.dom.Document, el: u64) -> bool {
+    let tag = match d.tag_name(el) {
+        Option.Some(t) => t,
+        Option.None => return false,
+    }
+    if tag == "textarea" {
+        return true
+    }
+    if tag != "input" {
+        let cur: Option<u64> = Option.Some(el)
+        let guard: u64 = 0
+        while guard < 1000000 {
+            match cur {
+                Option.Some(id) => {
+                    match d.get_attribute_null_ns(id, "contenteditable") {
+                        Option.Some(v) => {
+                            if v != "false" {
+                                return true
+                            }
+                        }
+                        Option.None => {}
+                    }
+                    cur = d.parent_of(id)
+                }
+                Option.None => break,
+            }
+            guard = guard + 1
+        }
+        return false
+    }
+    let typ = match d.get_attribute_null_ns(el, "type") {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    let tl = std.bytes.Bytes.new()
+    let tb = std.bytes.of_str(typ)
+    let ti: u64 = 0
+    while ti < tb.len() {
+        let c = tb[ti]
+        if c >= 65 && c <= 90 {
+            tl.push_byte(c + 32)
+        } else {
+            tl.push_byte(c)
+        }
+        ti = ti + 1
+    }
+    let lt = match try tl.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => typ,
+    }
+    if lt == "button" || lt == "image" || lt == "reset" || lt == "submit" || lt == "checkbox" || lt == "radio" || lt == "file" || lt == "range" || lt == "color" || lt == "hidden" {
+        return false
+    }
+    true
 }

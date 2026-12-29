@@ -38,6 +38,29 @@ pub fn Document.shadow_root_of(d: Document, host: u64) -> Option<u64> {
     Option.None
 }
 
+pub fn Document.shadow_slot_assignment(d: Document, root: u64) -> str {
+    let i: u64 = 0
+    while i < d.shadow_slot_assignments.len() {
+        if d.shadow_slot_assignments[i].0 == root {
+            return d.shadow_slot_assignments[i].1.clone()
+        }
+        i = i + 1
+    }
+    "named"
+}
+
+pub fn Document.set_shadow_slot_assignment(mut d: Document, root: u64, assignment: str) -> () {
+    let i: u64 = 0
+    while i < d.shadow_slot_assignments.len() {
+        if d.shadow_slot_assignments[i].0 == root {
+            d.shadow_slot_assignments[i].1 = assignment.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.shadow_slot_assignments.push((root, assignment.clone()))
+}
+
 pub fn Document.shadow_mode(d: Document, root: u64) -> str {
     let i: u64 = 0
     while i < d.shadow_modes.len() {
@@ -162,6 +185,9 @@ pub fn Document.assigned_slot_of(d: Document, node: u64) -> Option<u64> {
         Option.Some(r) => r,
         Option.None => return Option.None,
     }
+    if d.shadow_slot_assignment(root) == "manual" {
+        return Option.None
+    }
     d.find_slot_for_name(root, slot_name_of_node(d, node))
 }
 
@@ -183,6 +209,9 @@ pub fn Document.assigned_nodes_for_slot(d: Document, slot: u64) -> Vec<u64> {
         let _ = guard
         guard = guard + 1
     }
+    if d.shadow_slot_assignment(cur) == "manual" {
+        return out
+    }
     let host = match d.shadow_host_of(cur) {
         Option.Some(h) => h,
         Option.None => return out,
@@ -190,6 +219,15 @@ pub fn Document.assigned_nodes_for_slot(d: Document, slot: u64) -> Vec<u64> {
     let wanted = match d.get_attribute_null_ns(slot, "name") {
         Option.Some(s) => s,
         Option.None => "",
+    }
+    // Only the first slot with a given name receives assigned nodes.
+    match d.find_slot_for_name(cur, wanted) {
+        Option.Some(first) => {
+            if first != slot {
+                return out
+            }
+        }
+        Option.None => return out,
     }
     let kids = d.children_of(host)
     let i: u64 = 0

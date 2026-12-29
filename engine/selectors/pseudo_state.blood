@@ -13,7 +13,36 @@ priv fn match_state_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option
     if name == "popover-open" {
         return Option.Some(d.is_popover_open(el))
     }
+    if name == "fullscreen" {
+        let doc = match d.owner_of(el) {
+            Option.Some(o) => o,
+            Option.None => d.root(),
+        }
+        match d.fullscreen_element(doc) {
+            Option.Some(f) => return Option.Some(f == el),
+            Option.None => return Option.Some(false),
+        }
+    }
+    if name == "indeterminate" {
+        return Option.Some(raiton.dom.Document.radio_matches_indeterminate(d, el))
+    }
     if name == "defined" {
+        let tag = match d.tag_name(el) {
+            Option.Some(t) => t,
+            Option.None => return Option.Some(false),
+        }
+        let bytes = std.bytes.of_str(tag)
+        let has_dash = false
+        let di: u64 = 0
+        while di < bytes.len() {
+            if bytes[di] == 45 {
+                has_dash = true
+            }
+            di = di + 1
+        }
+        if has_dash || d.get_attribute_null_ns(el, "is").is_some() {
+            return Option.Some(d.is_custom_defined(el))
+        }
         return Option.Some(true)
     }
     if name == "link" || name == "any-link" || name == "local-link" {

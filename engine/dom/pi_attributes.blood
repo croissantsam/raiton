@@ -157,6 +157,11 @@ pub fn pi_xml_char_valid(value: str) -> bool {
     let i: u64 = 0
     while i < bs.len() {
         let pair = pi_next_cp(bs, i)
+        // Lone surrogates are stored as U+E100..U+E8FF sentinels; they are
+        // not valid XML characters.
+        if pair.0 >= 0xE100 && pair.0 <= 0xE8FF {
+            return false
+        }
         if pair.0 == 0xFFFFFFFF || !pi_xml_char_cp(pair.0) {
             return false
         }

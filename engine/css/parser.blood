@@ -57,16 +57,22 @@ priv enum QualifiedOutcome {
 priv struct Parser {
     tokens: Vec<Token>,
     pos: u64,
+    depth: u64,
+    preserve_comments: bool,
 }
+
+// Cap nested block/function recursion so adversarial input such as
+// 60000 unclosed '(' cannot overflow the native stack (slice 133).
+const MAX_COMPONENT_DEPTH: u64 = 256
 
 priv fn kind_of(t: Token) -> u64 {
     match t {
-        Token.Whitespace => 0,
+        Token.Whitespace(_) => 0,
         Token.Ident(_) => 1,
         Token.Function(_) => 2,
         Token.AtKeyword(_) => 3,
         Token.Hash { .. } => 4,
-        Token.String(_) => 5,
+        Token.String(_, _) => 5,
         Token.BadString => 6,
         Token.Url(_) => 7,
         Token.BadUrl => 8,
@@ -87,6 +93,7 @@ priv fn kind_of(t: Token) -> u64 {
         Token.Cdc => 23,
         Token.Delim(_) => 24,
         Token.Eof => 25,
+        Token.Comment(_) => 26,
     }
 }
 
@@ -94,7 +101,7 @@ priv fn tok_is(t: Token, other: Token) -> bool {
     kind_of(t) == kind_of(other)
 }
 
-priv fn Parser.peek(p: Parser) -> Token {
+priv fn Parser.peek_raw(p: Parser) -> Token {
     if p.pos < p.tokens.len() {
         p.tokens[p.pos].clone()
     } else {
@@ -102,21 +109,64 @@ priv fn Parser.peek(p: Parser) -> Token {
     }
 }
 
-priv fn Parser.advance_token(mut p: Parser) -> Token {
-    let t = p.peek()
+priv fn Parser.advance_raw(mut p: Parser) -> Token {
+    let t = p.peek_raw()
     if p.pos < p.tokens.len() {
         p.pos = p.pos + 1
     }
     t
 }
 
+priv fn Parser.peek(p: Parser) -> Token {
+    if !p.preserve_comments {
+        let mut_i = p.pos
+        while mut_i < p.tokens.len() {
+            match p.tokens[mut_i].clone() {
+                Token.Comment(_) => mut_i = mut_i + 1,
+                other => return other,
+            }
+        }
+        return Token.Eof
+    }
+    p.peek_raw()
+}
+
+priv fn Parser.advance_token(mut p: Parser) -> Token {
+    if !p.preserve_comments {
+        while p.pos < p.tokens.len() {
+            match p.tokens[p.pos].clone() {
+                Token.Comment(_) => p.pos = p.pos + 1,
+                _ => break,
+            }
+        }
+    }
+    p.advance_raw()
+}
+
 priv fn Parser.discard_whitespace(mut p: Parser) {
-    while tok_is(p.peek(), Token.Whitespace) {
+    while tok_is(p.peek(), Token.Whitespace("")) {
         p.advance_token()
     }
 }
 
 priv fn Parser.consume_component_value(mut p: Parser) -> ComponentValue {
+    let nested = match p.peek() {
+        Token.LeftParen => true,
+        Token.LeftSquare => true,
+        Token.LeftCurly => true,
+        Token.Function(_) => true,
+        _ => false,
+    }
+    if nested && p.depth >= MAX_COMPONENT_DEPTH {
+        return ComponentValue.Token(p.advance_token())
+    }
+    p.depth = p.depth + 1
+    let out = p.consume_component_value_inner()
+    p.depth = p.depth - 1
+    out
+}
+
+priv fn Parser.consume_component_value_inner(mut p: Parser) -> ComponentValue {
     match p.peek() {
         Token.LeftParen => p.consume_simple_block(Token.LeftParen),
         Token.LeftSquare => p.consume_simple_block(Token.LeftSquare),
@@ -209,7 +259,7 @@ priv fn Parser.consume_remnants_bad_declaration(mut p: Parser, nested: bool) {
 
 priv fn comp_is_ws(c: ComponentValue) -> bool {
     match c {
-        ComponentValue.Token(Token.Whitespace) => true,
+        ComponentValue.Token(Token.Whitespace(_)) => true,
         _ => false,
     }
 }
@@ -236,7 +286,11 @@ priv fn Parser.consume_declaration(mut p: Parser, nested: bool) -> Option<Declar
         }
     }
     p.discard_whitespace()
+    let is_custom = name.starts_with("--")
+    let prev_preserve = p.preserve_comments
+    p.preserve_comments = is_custom
     let value = p.consume_list_of_component_values(StopKind.SemicolonOnly, nested)
+    p.preserve_comments = prev_preserve
     let important = false
     // Strip trailing "!important" (last two non-whitespace components).
     let last_non_ws: i64 = -1
@@ -280,14 +334,22 @@ priv fn Parser.consume_declaration(mut p: Parser, nested: bool) -> Option<Declar
     }
     while !value.is_empty() {
         let last_idx = value.len() - 1
-        if comp_is_ws(value[last_idx].clone()) {
+        let drop_tail = if is_custom {
+            match value[last_idx].clone() {
+                ComponentValue.Token(Token.Whitespace(_)) => true,
+                ComponentValue.Token(Token.Comment(_)) => true,
+                _ => false,
+            }
+        } else {
+            comp_is_ws(value[last_idx].clone())
+        }
+        if drop_tail {
             let popped2: Option<ComponentValue> = try value.pop()
             let _ = popped2
         } else {
             break
         }
     }
-    let is_custom = name.starts_with("--")
     if !is_custom {
         let has_curly = false
         let has_other = false
@@ -307,10 +369,19 @@ priv fn Parser.consume_declaration(mut p: Parser, nested: bool) -> Option<Declar
             return Option.None
         }
         if eq_ci(name, "unicode-range") {
-            let text = serialize_components(value)
+            let out_ur = std.bytes.Bytes.new()
+            let ui: u64 = 0
+            while ui < value.len() {
+                out_ur.push_str(serialize_component(value[ui].clone()))
+                ui = ui + 1
+            }
+            let text: str = match try out_ur.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => serialize_components(value),
+            }
             match try tokenize_unicode_ranges(text) {
                 Result.Ok(toks) => {
-                    let sub = Parser { tokens: toks, pos: 0 }
+                    let sub = Parser { tokens: toks, pos: 0, depth: 0, preserve_comments: false }
                     value = sub.consume_list_of_component_values(StopKind.Any, nested)
                 }
                 Result.Err(_) => {}
@@ -325,7 +396,7 @@ priv fn Parser.consume_block_contents(mut p: Parser) -> Vec<BlockItem> {
     let decls = Vec.new<Declaration>()
     loop {
         let t = p.peek()
-        if tok_is(t, Token.Whitespace) || tok_is(t, Token.Semicolon) {
+        if tok_is(t, Token.Whitespace("")) || tok_is(t, Token.Semicolon) {
             p.advance_token()
             continue
         }
@@ -416,8 +487,15 @@ priv fn looks_like_custom_property(prelude: Vec<ComponentValue>) -> bool {
     let stage: u64 = 0
     let i: u64 = 0
     while i < prelude.len() {
+        if stage == 2 {
+            // Any prelude starting with <custom-property-name> ':' looks
+            // like a custom property declaration; consume as qualified rule
+            // but drop it (CSS Syntax §5.4.3 / WPT ambiguity tests).
+            i = i + 1
+            continue
+        }
         match prelude[i].clone() {
-            ComponentValue.Token(Token.Whitespace) => {}
+            ComponentValue.Token(Token.Whitespace(_)) => {}
             ComponentValue.Token(Token.Ident(v)) => {
                 if stage != 0 {
                     return false
@@ -497,7 +575,7 @@ priv fn Parser.consume_stylesheet_contents(mut p: Parser) -> Vec<Rule> {
         if tok_is(t, Token.Eof) {
             break
         }
-        if tok_is(t, Token.Whitespace) || tok_is(t, Token.Cdo) || tok_is(t, Token.Cdc) {
+        if tok_is(t, Token.Whitespace("")) || tok_is(t, Token.Cdo) || tok_is(t, Token.Cdc) {
             p.advance_token()
             continue
         }
@@ -521,14 +599,14 @@ pub fn parse_stylesheet(input: str) -> Stylesheet fails { TokenizeError } {
 }
 
 pub fn parse_stylesheet_limited(input: str, limit: u64) -> Stylesheet fails { TokenizeError } {
-    let toks = tokenize_limited(input, limit)?
-    let p = Parser { tokens: toks, pos: 0 }
+    let toks = tokenize_limited_preserving_comments(input, limit)?
+    let p = Parser { tokens: toks, pos: 0, depth: 0, preserve_comments: false }
     Stylesheet { rules: p.consume_stylesheet_contents() }
 }
 
 pub fn parse_declaration_list(input: str) -> Vec<Declaration> fails { TokenizeError } {
-    let toks = tokenize(input)?
-    let p = Parser { tokens: toks, pos: 0 }
+    let toks = tokenize_preserving_comments(input)?
+    let p = Parser { tokens: toks, pos: 0, depth: 0, preserve_comments: false }
     let decls = Vec.new<Declaration>()
     while !tok_is(p.peek(), Token.Eof) {
         p.discard_whitespace()
@@ -554,8 +632,41 @@ pub fn parse_declaration_list(input: str) -> Vec<Declaration> fails { TokenizeEr
 
 pub fn parse_component_values(input: str) -> Vec<ComponentValue> fails { TokenizeError } {
     let toks = tokenize(input)?
-    let p = Parser { tokens: toks, pos: 0 }
+    let p = Parser { tokens: toks, pos: 0, depth: 0, preserve_comments: false }
     p.consume_list_of_component_values(StopKind.Any, false)
+}
+
+// Parse a custom-property value preserving interior comments, raw
+// whitespace and string quote style. Exterior comments/whitespace are
+// trimmed (CSSOM custom-property serialization).
+pub fn parse_custom_component_values(input: str) -> Vec<ComponentValue> fails { TokenizeError } {
+    let toks = tokenize_preserving_comments(input)?
+    let p = Parser { tokens: toks, pos: 0, depth: 0, preserve_comments: true }
+    let comps = p.consume_list_of_component_values(StopKind.Any, false)
+    let lo: u64 = 0
+    let mut_lo = lo
+    while mut_lo < comps.len() {
+        match comps[mut_lo].clone() {
+            ComponentValue.Token(Token.Whitespace(_)) => mut_lo = mut_lo + 1,
+            ComponentValue.Token(Token.Comment(_)) => mut_lo = mut_lo + 1,
+            _ => break,
+        }
+    }
+    let hi = comps.len()
+    let mut_hi = hi
+    while mut_hi > mut_lo {
+        let drop = match comps[mut_hi - 1].clone() {
+            ComponentValue.Token(Token.Whitespace(_)) => true,
+            ComponentValue.Token(Token.Comment(_)) => true,
+            _ => false,
+        }
+        if drop {
+            mut_hi = mut_hi - 1
+        } else {
+            break
+        }
+    }
+    comps.slice(mut_lo, mut_hi)
 }
 
 // ---------- serialization (§9 subset; see CONTRACT.md) ----------
@@ -633,7 +744,11 @@ pub fn serialize_declaration(d: Declaration) -> str {
     out.push_byte(58)
     if !d.value.is_empty() {
         out.push_byte(32)
-        out.push_str(serialize_components(d.value))
+        if d.name.starts_with("--") {
+            out.push_str(raiton.css.serialize_custom_components(d.value))
+        } else {
+            out.push_str(serialize_components(d.value))
+        }
     }
     if d.important {
         out.push_str(" !important")
@@ -838,7 +953,7 @@ test "strings may contain braces" {
         Rule.Qualified { declarations, .. } => {
             assert declarations.len() == 2
             match declarations[0].value[0].clone() {
-                ComponentValue.Token(Token.String(v)) => assert v == "}",
+                ComponentValue.Token(Token.String(v, _)) => assert v == "}",
                 _ => assert false,
             }
         }

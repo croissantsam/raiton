@@ -1,0 +1,22 @@
+namespace raiton.javascript
+
+// M4d slice 99 inline tests: form-associated custom elements,
+// ElementInternals, attachInternals() and form callbacks.
+
+test "slice 99 form-associated custom elements and ElementInternals" {
+    let js = "let log = []; class Fc extends HTMLElement { static formAssociated = true; constructor() { super(); } formAssociatedCallback(f) { log.push('a:' + (f === null ? '-' : f.id)); } formResetCallback() { log.push('r'); } } customElements.define('form-control-x', Fc); let f = document.createElement('form'); f.id = 'f1'; let c = document.createElement('form-control-x'); document.body.append(f); f.append(c); let internals = c.attachInternals(); let out = []; out.push(internals instanceof ElementInternals); out.push(internals.form === f); out.push(c.form === undefined); out.push(internals.willValidate === true); out.push(internals.checkValidity() === true); out.push(log.join(',')); f.reset(); out.push(log.join(',')); c.remove(); out.push(internals.form === null); out.push(log.join(',')); f.append(c); out.push(internals.form === f); internals.setValidity({ customError: true }, 'bad value'); out.push(internals.checkValidity() === false); out.push(internals.reportValidity() === false); out.push(internals.validity.customError === true); out.push(internals.validity.valid === false); out.push(internals.validationMessage); internals.setValidity({}); out.push(internals.checkValidity() === true && internals.validationMessage === ''); internals.setFormValue('v', 's'); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true|true|true|a:f1|a:f1,r|true|a:f1,r,a:-|true|true|true|true|true|bad value|true"
+}
+
+test "slice 99 attachInternals errors and form attribute owner" {
+    let js = "let out = []; function cap(fn) { try { fn(); out.push('none'); } catch (e) { out.push(e.name); } } class Plain extends HTMLElement {} customElements.define('plain-x', Plain); class Fa extends HTMLElement { static formAssociated = true; } customElements.define('fa-x', Fa); cap(() => document.createElement('div').attachInternals()); cap(() => document.createElement('plain-x').attachInternals()); let c = document.createElement('fa-x'); let i = c.attachInternals(); cap(() => c.attachInternals()); let span = document.createElement('span'); span.id = 'm'; let form = document.createElement('form'); form.id = 'm'; c.setAttribute('form', 'm'); document.body.append(span, form, c); out.push(i.form === null); span.remove(); out.push(i.form === form); c.removeAttribute('form'); out.push(i.form === form); cap(() => i.setValidity({ valueMissing: true })); cap(() => new ElementInternals()); let host = document.createElement('div'); document.body.append(host); let root = host.attachShadow({ mode: 'open' }); root.innerHTML = '<form id=\"sf\"></form><fa-x form=\"sf\"></fa-x>'; let sc = root.querySelector('fa-x'); out.push(sc.attachInternals().form.id); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "NotSupportedError|NotSupportedError|InvalidStateError|true|true|false|TypeError|TypeError|sf"
+}
+
+test "slice 99 form attribute and disabled callbacks" {
+    let js = "let log = []; class Cb extends HTMLElement { static formAssociated = true; formAssociatedCallback(f) { log.push('a:' + (f === null ? '-' : f.id)); } formDisabledCallback(d) { log.push('d:' + d); } } customElements.define('cb-x', Cb); let fs = document.createElement('fieldset'); fs.setAttribute('disabled', ''); document.body.append(fs); let c = document.createElement('cb-x'); fs.append(c); let out = [log.join(',')]; fs.removeAttribute('disabled'); out.push(log.join(',')); let f = document.createElement('form'); f.id = 'f2'; document.body.append(f); c.setAttribute('form', 'f2'); out.push(log.join(',')); c.removeAttribute('form'); out.push(log.join(',')); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "a:-,d:true|a:-,d:true,d:false|a:-,d:true,d:false,a:f2|a:-,d:true,d:false,a:f2,a:-"
+}

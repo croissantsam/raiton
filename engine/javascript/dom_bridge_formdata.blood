@@ -29,25 +29,50 @@ priv fn dom_formdata_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError
                         Option.None => "",
                     }
                     if tag == "form" {
-                        match dom_form_collection_ids(mut vm, fid, "form_elements") {
+                        match dom_form_collection_ids(mut vm, fid, "form_elements")? {
                             Option.Some(ids) => {
                                 let i: u64 = 0
                                 while i < ids.len() {
                                     let el = ids[i]
                                     if dom_get_attribute_null_ns_of(mut vm, el, "disabled").is_none() {
-                                        match dom_get_attribute_null_ns_of(mut vm, el, "name") {
-                                            Option.Some(n) => {
-                                                if n.len() > 0 {
-                                                    let v = match dom_get_attribute_null_ns_of(mut vm, el, "value") {
-                                                        Option.Some(s) => s,
-                                                        Option.None => ""
+                                        let custom_fa = dom_node_is_form_associated_custom(mut vm, el)?
+                                        if custom_fa {
+                                            match dom_get_attribute_null_ns_of(mut vm, el, "name") {
+                                                Option.Some(n) => {
+                                                    if n.len() > 0 {
+                                                        let wrapper = dom_ce_wrapper_for_ctor(mut vm, el)?
+                                                        if vm.rt.has_own_property(wrapper, "__raiton_internals")? {
+                                                            let internals = vm.rt.get_property(wrapper, "__raiton_internals")?
+                                                            let iv = dom_hidden_or(mut vm, internals, "__raiton_internals_value", Value.Null)?
+                                                            match iv {
+                                                                Value.Null | Value.Undefined => {}
+                                                                _ => {
+                                                                    let sv = vm_to_key(vm, iv)?
+                                                                    let k = vm.rt.array_length(names)?
+                                                                    vm.rt.array_set(names, k, vm.rt.alloc_string(n)?)?
+                                                                    vm.rt.array_set(values, k, vm.rt.alloc_string(sv)?)?
+                                                                }
+                                                            }
+                                                        }
                                                     }
-                                                    let k = vm.rt.array_length(names)?
-                                                    vm.rt.array_set(names, k, vm.rt.alloc_string(n)?)?
-                                                    vm.rt.array_set(values, k, vm.rt.alloc_string(v)?)?
                                                 }
+                                                Option.None => {}
                                             }
-                                            Option.None => {}
+                                        } else {
+                                            match dom_get_attribute_null_ns_of(mut vm, el, "name") {
+                                                Option.Some(n) => {
+                                                    if n.len() > 0 {
+                                                        let v = match dom_get_attribute_null_ns_of(mut vm, el, "value") {
+                                                            Option.Some(s) => s,
+                                                            Option.None => ""
+                                                        }
+                                                        let k = vm.rt.array_length(names)?
+                                                        vm.rt.array_set(names, k, vm.rt.alloc_string(n)?)?
+                                                        vm.rt.array_set(values, k, vm.rt.alloc_string(v)?)?
+                                                    }
+                                                }
+                                                Option.None => {}
+                                            }
                                         }
                                     }
                                     i = i + 1

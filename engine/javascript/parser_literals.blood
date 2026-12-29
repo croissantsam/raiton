@@ -1,0 +1,239 @@
+namespace raiton.javascript
+
+// Parser literal helpers split from oversized parser.blood (slice 96).
+// Slice 98 adds object-literal get/set accessors and lowers objects that
+// contain accessors to an arrow IIFE using Object.defineProperty.
+
+priv fn peek_object_accessor_key(mut p: Parser) -> bool fails { JsError } {
+    ensure_peek(mut p)?
+    if p.peeked.is_empty() {
+        return false
+    }
+    match p.peeked[0].kind() {
+        TokenKind.Identifier(_) => true,
+        TokenKind.String(_) => true,
+        TokenKind.Number { value: _, raw: _ } => true,
+        TokenKind.Punctuator(s) => s == "[",
+        _ => false,
+    }
+}
+
+priv fn literal_key_expr(key: PropertyKey) -> Expr {
+    match key {
+        PropertyKey.Identifier(n) => Expr.String(n.clone()),
+        PropertyKey.String(s) => Expr.String(s.clone()),
+        PropertyKey.Number(n) => Expr.String(n.clone()),
+        PropertyKey.Computed(e) => e.clone(),
+    }
+}
+
+priv fn literal_init_prop(key: str, value: Expr) -> ObjectProperty {
+    ObjectProperty {
+        key: PropertyKey.Identifier(key.clone()),
+        value: value.clone(),
+        shorthand: false,
+        kind: "init",
+    }
+}
+
+priv fn literal_define_call(target: str, key: PropertyKey, desc: Expr) -> Stmt {
+    let callee = Expr.Member {
+        object: Expr.Identifier("Object"),
+        property: PropertyKey.Identifier("defineProperty"),
+        optional: false,
+    }
+    let args = Vec.new<Expr>()
+    args.push(Expr.Identifier(target.clone()))
+    args.push(literal_key_expr(key))
+    args.push(desc.clone())
+    Stmt.Expression {
+        expr: Expr.Call { callee: callee, arguments: args, optional: false },
+    }
+}
+
+priv fn literal_descriptor(props: Vec<ObjectProperty>) -> Expr {
+    Expr.Object { properties: props.clone() }
+}
+
+priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr {
+    let seq = p.class_seq + 1
+    p.class_seq = seq
+    let tmp = "__raiton_obj_"
+    tmp.push(class_num_suffix(seq))
+    let body = Vec.new<Stmt>()
+    let decls = Vec.new<VarDeclarator>()
+    decls.push(VarDeclarator {
+        name: tmp.clone(),
+        pattern: Pattern.Identifier(tmp.clone()),
+        init: Option.Some(Expr.Object { properties: Vec.new<ObjectProperty>() }),
+    })
+    body.push(Stmt.Variable { kind: "let", declarations: decls })
+    for prop in props {
+        if prop.kind == "get" || prop.kind == "set" {
+            let dp = Vec.new<ObjectProperty>()
+            dp.push(literal_init_prop(prop.kind, prop.value))
+            dp.push(literal_init_prop("enumerable", Expr.Boolean(true)))
+            dp.push(literal_init_prop("configurable", Expr.Boolean(true)))
+            body.push(literal_define_call(tmp, prop.key, literal_descriptor(dp)))
+        } else {
+            match prop.value.clone() {
+                Expr.Spread(inner) => {
+                    let assign = Expr.Member {
+                        object: Expr.Identifier("Object"),
+                        property: PropertyKey.Identifier("assign"),
+                        optional: false,
+                    }
+                    let args = Vec.new<Expr>()
+                    args.push(Expr.Identifier(tmp.clone()))
+                    args.push(inner.clone())
+                    body.push(Stmt.Expression {
+                        expr: Expr.Call { callee: assign, arguments: args, optional: false },
+                    })
+                }
+                other => {
+                    let dp = Vec.new<ObjectProperty>()
+                    dp.push(literal_init_prop("value", other))
+                    dp.push(literal_init_prop("writable", Expr.Boolean(true)))
+                    dp.push(literal_init_prop("enumerable", Expr.Boolean(true)))
+                    dp.push(literal_init_prop("configurable", Expr.Boolean(true)))
+                    body.push(literal_define_call(tmp, prop.key, literal_descriptor(dp)))
+                }
+            }
+        }
+    }
+    body.push(Stmt.Return { argument: Option.Some(Expr.Identifier(tmp.clone())) })
+    let params = Vec.new<str>()
+    params.push(tmp)
+    let arrow = Expr.Arrow { params: params, body: ArrowBody.Block(body.clone()) }
+    let call_args = Vec.new<Expr>()
+    call_args.push(Expr.Object { properties: Vec.new<ObjectProperty>() })
+    Expr.Call { callee: arrow, arguments: call_args, optional: false }
+}
+
+priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
+    advance(mut p, true)?
+    let props = Vec.new<ObjectProperty>()
+    while !punct(p.cur, "}") {
+        if is_eof(p.cur) {
+            syntax_at(p.cur)?
+        }
+        if punct(p.cur, "...") {
+            advance(mut p, true)?
+            let sp = parse_assignment(mut p, true)?
+            props.push(ObjectProperty {
+                key: PropertyKey.Identifier(""),
+                value: Expr.Spread(sp),
+                shorthand: false,
+                kind: "init",
+            })
+            if punct(p.cur, ",") {
+                advance(mut p, true)?
+            } else {
+                break
+            }
+            continue
+        }
+        let method_async = false
+        if word(p.cur, "async") && peek_object_accessor_key(mut p)? {
+            method_async = true
+            advance(mut p, false)?
+        }
+        let acc_kind = ""
+        if !method_async && (word(p.cur, "get") || word(p.cur, "set")) {
+            if peek_object_accessor_key(mut p)? {
+                acc_kind = word_text(p.cur)
+                advance(mut p, false)?
+            }
+        }
+        if acc_kind.len() > 0 {
+            let akey = parse_class_key(mut p)?
+            let plist = parse_param_list(mut p)?
+            let body = parse_block_body(mut p, false)?
+            let fnval = make_method_function(plist, body)
+            props.push(ObjectProperty {
+                key: akey,
+                value: fnval,
+                shorthand: false,
+                kind: acc_kind.clone(),
+            })
+        } else {
+            let shorthand_name: Option<str> = Option.None
+            let key: PropertyKey = if punct(p.cur, "[") {
+                advance(mut p, true)?
+                let ke = parse_assignment(mut p, true)?
+                expect_punct(mut p, "]", false)?
+                PropertyKey.Computed(ke)
+            } else {
+                let k = p.cur.kind()
+                match k {
+                    TokenKind.String(s) => {
+                        advance(mut p, false)?
+                        PropertyKey.String(s)
+                    }
+                    TokenKind.Number { value: _, raw } => {
+                        advance(mut p, false)?
+                        PropertyKey.Number(raw)
+                    }
+                    TokenKind.Identifier(n) => {
+                        advance(mut p, false)?
+                        shorthand_name = Option.Some(n.clone())
+                        PropertyKey.Identifier(n)
+                    }
+                    _ => {
+                        syntax_at(p.cur)?
+                        PropertyKey.String("")
+                    }
+                }
+            }
+            if punct(p.cur, "(") {
+                let plist = parse_param_list(mut p)?
+                let body = parse_block_body(mut p, false)?
+                let method_val = if method_async {
+                    make_async_method_function(plist, body)
+                } else {
+                    make_method_function(plist, body)
+                }
+                props.push(ObjectProperty {
+                    key: key,
+                    value: method_val,
+                    shorthand: false,
+                    kind: "init",
+                })
+            } else if punct(p.cur, ":") {
+                advance(mut p, true)?
+                let v = parse_assignment(mut p, true)?
+                props.push(ObjectProperty { key: key, value: v, shorthand: false, kind: "init" })
+            } else if shorthand_name is .Some(sname) {
+                if punct(p.cur, "=") {
+                    advance(mut p, true)?
+                    let dv = parse_assignment(mut p, true)?
+                    let av = Expr.Assignment { op: "=", left: Expr.Identifier(sname.clone()), right: dv }
+                    props.push(ObjectProperty { key: key, value: av, shorthand: true, kind: "init" })
+                } else {
+                    if !(punct(p.cur, ",") || punct(p.cur, "}")) {
+                        syntax_at(p.cur)?
+                    }
+                    props.push(ObjectProperty { key: key, value: Expr.Identifier(sname), shorthand: true, kind: "init" })
+                }
+            } else {
+                syntax_at(p.cur)?
+            }
+        }
+        if punct(p.cur, ",") {
+            advance(mut p, true)?
+        } else {
+            break
+        }
+    }
+    expect_punct(mut p, "}", false)?
+    let has_accessor = false
+    for prop in props {
+        if prop.kind != "init" {
+            has_accessor = true
+        }
+    }
+    if has_accessor {
+        return lower_accessor_object(mut p, props)
+    }
+    Expr.Object { properties: props }
+}

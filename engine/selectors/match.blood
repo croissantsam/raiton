@@ -390,12 +390,9 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
             Option.None => return false,
         }
     }
-    if name == "focus-within" {
-        let doc = match d.owner_of(el) {
-            Option.Some(o) => o,
-            Option.None => d.root(),
-        }
-        return focus_is_within(d, el, d.focused_element(doc))
+    match match_focus_pseudo(d, el, name) {
+        Option.Some(v) => return v,
+        Option.None => {}
     }
     if name == "scope" {
         match scope {
@@ -509,44 +506,9 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
             _ => return false,
         }
     }
-    if name == "invalid" {
-        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
-            return sel_control_invalid(d, el)
-        }
-        if tag_is(d, el, "fieldset") || tag_is(d, el, "form") {
-            return sel_descendant_invalid(d, el)
-        }
-        return false
-    }
-    if name == "valid" {
-        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
-            return !sel_control_invalid(d, el)
-        }
-        if tag_is(d, el, "fieldset") || tag_is(d, el, "form") {
-            return !sel_descendant_invalid(d, el)
-        }
-        return false
-    }
-    if name == "enabled" {
-        return is_form_tag(d, el) && !sel_form_control_disabled(d, el)
-    }
-    if name == "disabled" {
-        return is_form_tag(d, el) && sel_form_control_disabled(d, el)
-    }
-    if name == "checked" {
-        return (tag_is(d, el, "input") && d.get_attribute_null_ns(el, "checked").is_some()) || (tag_is(d, el, "option") && d.get_attribute_null_ns(el, "selected").is_some())
-    }
-    if name == "required" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "required").is_some()
-    }
-    if name == "optional" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "required").is_none()
-    }
-    if name == "read-only" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "readonly").is_some()
-    }
-    if name == "read-write" {
-        return (tag_is(d, el, "input") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "readonly").is_none()
+    match match_form_pseudo(d, el, name) {
+        Option.Some(v) => return v,
+        Option.None => {}
     }
     match match_state_pseudo(d, el, name) {
         Option.Some(v) => return v,

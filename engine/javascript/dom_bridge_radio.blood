@@ -1,0 +1,102 @@
+namespace raiton.javascript
+
+// DOM bridge: HTMLInputElement.checked and validity for radio groups
+// (M4d slice 119).
+
+priv fn dom_radio_is_checked_of(mut vm: Vm, id: u64) -> bool {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.radio_is_checked(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_input_checked_get(mut vm: Vm, id: u64) -> Value {
+    Value.Boolean(dom_radio_is_checked_of(mut vm, id))
+}
+
+priv fn dom_input_checked_set(mut vm: Vm, id: u64, on: bool) -> () {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            mut_d.radio_set_checked(id, on)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+        }
+        Option.None => {}
+    }
+    ()
+}
+
+priv fn dom_input_value_missing_of(mut vm: Vm, id: u64) -> bool {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = dom_doc_value_missing(d, id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_doc_value_missing(d: raiton.dom.Document, id: u64) -> bool {
+    match d.tag_name(id) {
+        Option.Some(tag) => {
+            if tag == "input" && d.is_radio_input(id) {
+                return d.radio_value_missing(id)
+            }
+            if tag == "input" || tag == "textarea" {
+                if d.get_attribute_null_ns(id, "required").is_none() {
+                    return false
+                }
+                match d.get_attribute_null_ns(id, "value") {
+                    Option.Some(v) => v == "",
+                    Option.None => true,
+                }
+            } else if tag == "select" {
+                if d.get_attribute_null_ns(id, "required").is_none() {
+                    return false
+                }
+                let order = d.preorder(id)
+                let i: u64 = 1
+                while i < order.len() {
+                    if d.get_attribute_null_ns(order[i], "selected").is_some() {
+                        return false
+                    }
+                    i = i + 1
+                }
+                true
+            } else {
+                false
+            }
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_input_validity(mut vm: Vm, id: u64) -> Value fails { JsError } {
+    let v = dom_internals_default_validity(mut vm)?
+    let flags = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let missing = raiton.selectors.sel_validity_value_missing(mut_d, id)
+            let typemis = raiton.selectors.sel_validity_type_mismatch(mut_d, id)
+            let bad = raiton.selectors.sel_validity_bad_input(mut_d, id)
+            let under = raiton.selectors.sel_validity_range_underflow(mut_d, id)
+            let over = raiton.selectors.sel_validity_range_overflow(mut_d, id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            (missing, typemis, bad, under, over)
+        }
+        Option.None => (false, false, false, false, false),
+    }
+    let bad_any = flags.0 || flags.1 || flags.2 || flags.3 || flags.4
+    vm_define_hidden_prop(mut vm, v, "valueMissing", Value.Boolean(flags.0))?
+    vm_define_hidden_prop(mut vm, v, "typeMismatch", Value.Boolean(flags.1))?
+    vm_define_hidden_prop(mut vm, v, "badInput", Value.Boolean(flags.2))?
+    vm_define_hidden_prop(mut vm, v, "rangeUnderflow", Value.Boolean(flags.3))?
+    vm_define_hidden_prop(mut vm, v, "rangeOverflow", Value.Boolean(flags.4))?
+    vm_define_hidden_prop(mut vm, v, "valid", Value.Boolean(!bad_any))?
+    v
+}

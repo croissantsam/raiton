@@ -1,0 +1,216 @@
+namespace raiton.javascript
+
+// M4d slice 123: minimal WebDriver `get_computed_role` support for
+// `test_driver.get_computed_role`. The computed role uses the first
+// token of an explicit `role` content attribute, otherwise a small
+// HTML-AAM subset. `header`/`footer` map to banner/contentinfo outside
+// sectioning content and to sectionheader/sectionfooter inside
+// article/aside/main/nav/section (or an ancestor whose explicit role is
+// article/complementary/main/navigation/region). Limits are documented
+// in KNOWN_LIMITATIONS.md: only common HTML elements and header/footer
+// scoping are modeled, not the full ARIA/HTML-AAM table or accname.
+
+priv fn dom_role_first_token(s: str) -> str {
+    let t = s.trim()
+    let bs = std.bytes.of_str(t)
+    let i: u64 = 0
+    while i < bs.len() {
+        let c = bs[i]
+        if c == 32 || c == 9 || c == 10 || c == 13 {
+            break
+        }
+        i = i + 1
+    }
+    if i == 0 {
+        return ""
+    }
+    dom_str_slice(t, 0, i)
+}
+
+priv fn dom_role_attr_token(mut vm: Vm, id: u64) -> str {
+    match dom_get_attribute_null_ns_of(mut vm, id, "role") {
+        Option.Some(s) => dom_ascii_lower_str(dom_role_first_token(s)),
+        Option.None => "",
+    }
+}
+
+priv fn dom_role_is_scoping_tag(tag: str) -> bool {
+    tag == "article" || tag == "aside" || tag == "main" || tag == "nav" || tag == "section"
+}
+
+priv fn dom_role_is_scoping_role(role: str) -> bool {
+    role == "article" || role == "complementary" || role == "main" || role == "navigation" || role == "region"
+}
+
+priv fn dom_role_in_scoping_context(mut vm: Vm, id: u64) -> bool {
+    let cur: Option<u64> = dom_parent_of(mut vm, id)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(p) => {
+                if dom_node_kind_of(mut vm, p) == "element" {
+                    match dom_tag_name_of(mut vm, p) {
+                        Option.Some(t) => {
+                            if dom_role_is_scoping_tag(dom_ascii_lower_str(t)) {
+                                return true
+                            }
+                        }
+                        Option.None => {}
+                    }
+                    if dom_role_is_scoping_role(dom_role_attr_token(mut vm, p)) {
+                        return true
+                    }
+                }
+                cur = dom_parent_of(mut vm, p)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_role_has_accessible_name_attr(mut vm: Vm, id: u64) -> bool {
+    let has_label = match dom_get_attribute_null_ns_of(mut vm, id, "aria-label") {
+        Option.Some(s) => s.trim().len() > 0,
+        Option.None => false,
+    }
+    if has_label {
+        return true
+    }
+    match dom_get_attribute_null_ns_of(mut vm, id, "aria-labelledby") {
+        Option.Some(s) => s.trim().len() > 0,
+        Option.None => false,
+    }
+}
+
+priv fn dom_role_of_element(mut vm: Vm, id: u64) -> str {
+    let explicit = dom_role_attr_token(mut vm, id)
+    if explicit.len() > 0 {
+        return explicit
+    }
+    let tag = match dom_tag_name_of(mut vm, id) {
+        Option.Some(t) => dom_ascii_lower_str(t),
+        Option.None => return "generic",
+    }
+    if tag == "header" {
+        if dom_role_in_scoping_context(mut vm, id) {
+            return "sectionheader"
+        }
+        return "banner"
+    }
+    if tag == "footer" {
+        if dom_role_in_scoping_context(mut vm, id) {
+            return "sectionfooter"
+        }
+        return "contentinfo"
+    }
+    if tag == "main" {
+        return "main"
+    }
+    if tag == "nav" {
+        return "navigation"
+    }
+    if tag == "aside" {
+        return "complementary"
+    }
+    if tag == "article" {
+        return "article"
+    }
+    if tag == "section" {
+        if dom_role_has_accessible_name_attr(mut vm, id) {
+            return "region"
+        }
+        return "generic"
+    }
+    if tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" {
+        return "heading"
+    }
+    if tag == "button" {
+        return "button"
+    }
+    if tag == "a" || tag == "area" {
+        if dom_get_attribute_null_ns_of(mut vm, id, "href").is_some() {
+            return "link"
+        }
+        return "generic"
+    }
+    if tag == "img" {
+        match dom_get_attribute_null_ns_of(mut vm, id, "alt") {
+            Option.Some(s) => {
+                if s.len() == 0 {
+                    return "presentation"
+                }
+                return "img"
+            }
+            Option.None => return "img",
+        }
+    }
+    if tag == "input" {
+        let typ = match dom_get_attribute_null_ns_of(mut vm, id, "type") {
+            Option.Some(t) => dom_ascii_lower_str(t),
+            Option.None => "",
+        }
+        if typ == "button" || typ == "submit" || typ == "reset" || typ == "image" {
+            return "button"
+        }
+        if typ == "checkbox" {
+            return "checkbox"
+        }
+        if typ == "radio" {
+            return "radio"
+        }
+        if typ == "range" {
+            return "slider"
+        }
+        if typ == "number" {
+            return "spinbutton"
+        }
+        if typ == "search" {
+            return "searchbox"
+        }
+        if typ == "hidden" {
+            return "none"
+        }
+        return "textbox"
+    }
+    if tag == "textarea" {
+        return "textbox"
+    }
+    "generic"
+}
+
+priv fn dom_computed_role_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let el_val = dom_arg(args, 0)
+    let el = match dom_node_id(mut vm, el_val)? {
+        Option.Some(id) => id,
+        Option.None => {
+            let ex = dom_type_error(mut vm, "Argument is not an Element.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    if dom_node_kind_of(mut vm, el) != "element" {
+        let ex = dom_type_error(mut vm, "Argument is not an Element.")?
+        fail .Thrown { value: ex }
+    }
+    let role = dom_role_of_element(mut vm, el)
+    let p = vm_promise_new(mut vm)?
+    vm_promise_resolve_internal(mut vm, p, vm.rt.alloc_string(role)?)?
+    p
+}
+
+priv fn dom_role_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    let _ = this_val
+    if iface == "__raiton_role" && name == "get" {
+        return Option.Some(dom_computed_role_method(mut vm, args)?)
+    }
+    Option.None
+}
+
+priv fn dom_init_role_globals(mut vm: Vm) -> () fails { JsError } {
+    let idx = dom_add_member(mut vm, "__raiton_role", "get")
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_computed_role", f)?
+    ()
+}

@@ -108,6 +108,104 @@ priv fn dom_proto_name_for_kind(kind: str) -> str {
     }
 }
 
+// Returns the Window object of a function's realm, found by walking the
+// function's closure environment prototype chain (slice 116).
+priv fn dom_callback_realm_window(mut vm: Vm, callee: Value) -> Option<Value> fails { JsError } {
+    let env = match callee {
+        Value.Function(_) => vm.rt.function_env(callee)?,
+        _ => return Option.None,
+    }
+    if !vm_is_object_like(env) {
+        return Option.None
+    }
+    let cur = env
+    let guard: u64 = 0
+    while guard < 10000 {
+        if !vm_is_object_like(cur) {
+            return Option.None
+        }
+        if vm.rt.has_own_property(cur, "__raiton_window_target")? {
+            match vm.rt.get_property(cur, "__raiton_window_target")? {
+                Value.Boolean(true) => return Option.Some(cur),
+                _ => return Option.None,
+            }
+        }
+        let p = vm.rt.prototype_of(cur)?
+        if !vm_is_object_like(p) {
+            return Option.None
+        }
+        cur = p
+        guard = guard + 1
+    }
+    Option.None
+}
+
+// True when the Window's associated document is fully active: the root
+// document, or a frame connected through fully active ancestors.
+priv fn dom_window_fully_active(mut vm: Vm, w: Value) -> bool fails { JsError } {
+    if vm_strict_eq(vm, w, vm.global)? {
+        return true
+    }
+    if !vm.rt.has_own_property(w, "__raiton_frame_elem")? {
+        return true
+    }
+    let ew = vm.rt.get_property(w, "__raiton_frame_elem")?
+    let id: u64 = match vm.rt.get_property(ew, "__raiton_node")? {
+        Value.Number(n) => n.to_u64(),
+        _ => return false,
+    }
+    if id == 0 || !(dom_iframe_connected(mut vm, id)?) {
+        return false
+    }
+    let owner_doc = dom_node_document_id(mut vm, id)
+    let pw = dom_doc_window_of(mut vm, owner_doc)?
+    if vm_strict_eq(vm, pw, w)? {
+        return true
+    }
+    dom_window_fully_active(mut vm, pw)?
+}
+
+// Calls a traversal filter callback with the traverser active flag set.
+// Resets the flag on both normal return and JS exceptions. Refuses a
+// callback from a Window whose document is not fully active (detached
+// iframe), matching browser behavior for Web IDL callbacks.
+priv fn dom_call_filter_active(mut vm: Vm, holder: Value, key: str, callee: Value, this_val: Value, cargs: Vec<Value>) -> Value fails { JsError } {
+    match dom_callback_realm_window(mut vm, callee)? {
+        Option.Some(w) => {
+            if !(dom_window_fully_active(mut vm, w)?) {
+                let ex = dom_type_error(mut vm, "Filter realm is not fully active.")?
+                fail .Thrown { value: ex }
+            }
+        }
+        Option.None => {}
+    }
+    vm_hidden_set(mut vm, holder, key, Value.Boolean(true))?
+    let thrown: Option<Value> = Option.None
+    let saved: Option<JsError> = Option.None
+    let res = try {
+        vm_call_sync(mut vm, callee, this_val, cargs)?
+    } catch {
+        JsError.Thrown { value } => {
+            thrown = Option.Some(value)
+            Value.Undefined
+        }
+        e => {
+            saved = Option.Some(e)
+            Value.Undefined
+        }
+    }
+    vm_hidden_set(mut vm, holder, key, Value.Boolean(false))?
+    match thrown {
+        Option.Some(value) => fail .Thrown { value: value },
+        Option.None => {}
+    }
+    match saved {
+        Option.Some(e) => fail e,
+        Option.None => {}
+    }
+    res
+}
+
 priv fn dom_make_exception(mut vm: Vm, name: str, message: str) -> Value fails { JsError } {
     let base = vm.error_proto
     let proto = match dom_proto_lookup(vm, "DOMException") {

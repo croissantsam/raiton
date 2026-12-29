@@ -329,3 +329,28 @@ M4d slice 81 additions (115 interfaces; `dom/nodes` baseline 3141 PASS,
 M4d slice 91 (2026-12-28): added reflected `attribute DOMString name;` to
 `HTMLFrameElement` and `HTMLIFrameElement` in `dom_idl.blood` for iframe/frame
 name reflection in the DOM-JS bridge.
+
+M4d slice 99 (2026-12-28): added `ValidityState`, `ElementInternals`,
+`HTMLElement.attachInternals()` and `HTMLFormElement.reset()` (117
+interfaces; binding-table test updated from 115).
+
+M4d slice 101 (2026-12-28): added `readonly attribute
+CustomElementRegistry? customElementRegistry` to `Element` and `ShadowRoot`
+in `dom_idl.blood` (117 interfaces; binding-table test count unchanged).
+
+M4d slice 122 (2026-12-29): `dom_idl.blood` adds the `Selection`
+interface and Element `clientWidth`/`clientHeight`/`setPointerCapture`/
+`releasePointerCapture`/`hasPointerCapture` (118 interfaces). The raw
+IDL string is split across `dom_idl.blood` (`DOM_IDL_BASE`) and
+`dom_idl_extra.blood` (`DOM_IDL_TAIL`) to keep each file under 1000
+lines; `DOM_IDL` joins both.
+
+M4d slice 123 (2026-12-29): `dom_idl_extra.blood` adds
+`HTMLMetaElement.name` and `HTMLTextAreaElement.value` attributes; the
+interface count stays 118.
+
+M4d slice 124 (2026-12-29): `dom_idl.blood`/`dom_idl_extra.blood` add
+`elementFromPoint(double x, double y)` to `ShadowRoot` and `Document`;
+the interface count stays 118.
+
+M4d slices 128-129 (2026-12-29): `dom_idl_extra.blood` adds Fullscreen API IDL (`Element.requestFullscreen`, `Document.exitFullscreen`/`fullscreenElement`, fullscreen event handler attributes) and `HTMLImageElement.src`; the interface count stays 118. Upstream `webidl/` + `idlharness` remain NOTRUN.

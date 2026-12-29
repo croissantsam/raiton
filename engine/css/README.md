@@ -15,3 +15,5 @@ Contract: [CONTRACT.md](CONTRACT.md). Tests: inline `test` blocks in
 `tests/property/` (seeded soup + fixed-point serialization) and
 `tests/fuzz/` (every-prefix). WPT `css/css-syntax/` browser tests are
 NOTRUN (no browser harness yet) — see `tests/wpt/css/README.md`.
+
+Slice 134: custom-property component values now preserve raw whitespace, interior comments and original string quote bytes from tokenization through `serialize_custom.blood` (`Whitespace`, `Comment`, `String(value, quote)` token variants; comment-preserving tokenizer path used by the parser; var substitution still strips comments as specified). `css/css-syntax` baseline floor 510.

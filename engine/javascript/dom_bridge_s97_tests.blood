@@ -1,0 +1,10 @@
+namespace raiton.javascript
+
+// M4d slice 97 inline tests: custom element registry, construction,
+// upgrade and connected/disconnected/move reactions.
+
+test "slice 97 custom elements registry, lifecycle and customized built-in" {
+    let js = "let log = []; class X extends HTMLElement { constructor() { super(); this.tag = 'x'; } connectedCallback() { log.push('c'); } disconnectedCallback() { log.push('d'); } connectedMoveCallback() { log.push('m'); } } customElements.define('x-a', X); let e = document.createElement('x-a'); let same = customElements.get('x-a') === X; let inst = e instanceof X && e instanceof HTMLElement && e.tag === 'x'; document.body.append(e); let before = e.isConnected; let section = document.createElement('section'); document.body.append(section); section.moveBefore(e, null); e.remove(); class S extends HTMLScriptElement { constructor() { super(); } connectedCallback() { log.push('s'); } } customElements.define('script-x', S, {extends: 'script'}); let s = new S(); s.textContent = \"log.push('run')\"; document.body.append(s); return [same, inst, before, log.join(',')].join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true|c,m,d,run,s"
+}

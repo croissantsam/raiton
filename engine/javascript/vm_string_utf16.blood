@@ -26,6 +26,103 @@ priv fn vm_utf16_len(s: str) -> u64 {
     n
 }
 
+
+// Locate the UTF-8 character that covers UTF-16 index `idx`.
+// Returns (byte offset, 0 for the first code unit of the character or
+// 1 for the low surrogate half of a 4-byte scalar).
+priv fn vm_utf16_locate(s: str, idx: u64) -> Option<(u64, u64)> {
+    let bs = std.bytes.of_str(s)
+    let i: u64 = 0
+    let u: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        let step: u64 = if b < 128 {
+            1
+        } else if b < 224 {
+            2
+        } else if b < 240 {
+            3
+        } else {
+            4
+        }
+        let units: u64 = if step == 4 { 2 } else { 1 }
+        if idx < u + units {
+            return Option.Some((i, idx - u))
+        }
+        i = i + step
+        u = u + units
+    }
+    Option.None
+}
+
+priv fn vm_utf16_code_at(s: str, off: u64) -> u64 {
+    let bs = std.bytes.of_str(s)
+    let b0 = bs[off]
+    if b0 < 128 {
+        return b0.to_u64()
+    }
+    if b0 < 224 {
+        if off + 1 >= bs.len() {
+            return 65533
+        }
+        return (b0.to_u64() - 192) * 64 + (bs[off + 1].to_u64() - 128)
+    }
+    if b0 < 240 {
+        if off + 2 >= bs.len() {
+            return 65533
+        }
+        return (b0.to_u64() - 224) * 4096 + (bs[off + 1].to_u64() - 128) * 64 + (bs[off + 2].to_u64() - 128)
+    }
+    if off + 3 >= bs.len() {
+        return 65533
+    }
+    (b0.to_u64() - 240) * 262144 + (bs[off + 1].to_u64() - 128) * 4096 + (bs[off + 2].to_u64() - 128) * 64 + (bs[off + 3].to_u64() - 128)
+}
+
+// UTF-16 code unit at index (charCodeAt semantics); None out of range.
+priv fn vm_utf16_char_unit_at(s: str, idx: u64) -> Option<u64> {
+    match vm_utf16_locate(s, idx) {
+        Option.Some(pair) => {
+            let cp = vm_utf16_code_at(s, pair.0)
+            let sub = pair.1
+            if sub == 1 {
+                return Option.Some(0xDC00 + (cp - 0x10000) % 1024)
+            }
+            if cp >= 0xE100 && cp <= 0xE4FF {
+                return Option.Some(0xD800 + (cp - 0xE100))
+            }
+            if cp >= 0xE500 && cp <= 0xE8FF {
+                return Option.Some(0xDC00 + (cp - 0xE500))
+            }
+            if cp > 0xFFFF {
+                return Option.Some(0xD800 + (cp - 0x10000) / 1024)
+            }
+            Option.Some(cp)
+        }
+        Option.None => Option.None,
+    }
+}
+
+// Unicode code point at UTF-16 index (codePointAt semantics); None out of range.
+priv fn vm_utf16_code_point_at(s: str, idx: u64) -> Option<u64> {
+    match vm_utf16_locate(s, idx) {
+        Option.Some(pair) => {
+            let cp = vm_utf16_code_at(s, pair.0)
+            if pair.1 == 1 {
+                return Option.Some(0xDC00 + (cp - 0x10000) % 1024)
+            }
+            if cp >= 0xE100 && cp <= 0xE4FF {
+                return Option.Some(0xD800 + (cp - 0xE100))
+            }
+            if cp >= 0xE500 && cp <= 0xE8FF {
+                return Option.Some(0xDC00 + (cp - 0xE500))
+            }
+            Option.Some(cp)
+        }
+        Option.None => Option.None,
+    }
+}
+
 test "vm string length counts utf16 code units" {
     assert vm_eval_num("return 'abc'.length;")? == 3.0
     assert vm_eval_num("return 'é'.length;")? == 1.0

@@ -50,6 +50,35 @@ priv fn dom_form_named_lookup(mut vm: Vm, obj: Value, key: str) -> Option<Value>
     }
 }
 
+priv fn dom_node_is_defined_custom(mut vm: Vm, id: u64) -> bool {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.is_custom_defined(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_node_is_form_associated_custom(mut vm: Vm, el: u64) -> bool fails { JsError } {
+    if !dom_node_is_defined_custom(mut vm, el) {
+        return false
+    }
+    let wrapper = dom_ce_wrapper_for_ctor(mut vm, el)?
+    dom_ce_is_form_associated(mut vm, wrapper)?
+}
+
+priv fn dom_fire_invalid_event(mut vm: Vm, id: u64) -> () fails { JsError } {
+    let w = dom_wrap_node(mut vm, id)?
+    let ev = dom_event_alloc(mut vm, "Event", "invalid")?
+    vm_hidden_set(mut vm, ev, EV_BUBBLES, Value.Boolean(false))?
+    vm_hidden_set(mut vm, ev, EV_CANCELABLE, Value.Boolean(true))?
+    vm_hidden_set(mut vm, ev, EV_TRUSTED, Value.Boolean(true))?
+    let _ = dom_dispatch_event(mut vm, w, ev)?
+    ()
+}
+
 priv fn dom_form_check_validity(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
     let id = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
@@ -61,7 +90,7 @@ priv fn dom_form_check_validity(mut vm: Vm, this_val: Value) -> Value fails { Js
         let ex = dom_type_error(mut vm, "Illegal invocation.")?
         fail .Thrown { value: ex }
     }
-    let ok = match dom_form_collection_ids(mut vm, id, "form_elements") {
+    let ok = match dom_form_collection_ids(mut vm, id, "form_elements")? {
         Option.Some(ids) => {
             let valid = true
             let i: u64 = 0
@@ -84,6 +113,23 @@ priv fn dom_form_check_validity(mut vm: Vm, this_val: Value) -> Value fails { Js
                     }
                     if bad {
                         valid = false
+                        dom_fire_invalid_event(mut vm, el)?
+                    }
+                }
+                if dom_node_is_defined_custom(mut vm, el) {
+                    let wrapper = dom_ce_wrapper_for_ctor(mut vm, el)?
+                    if dom_ce_is_form_associated(mut vm, wrapper)? {
+                        if vm.rt.has_own_property(wrapper, "__raiton_internals")? {
+                            let internals = vm.rt.get_property(wrapper, "__raiton_internals")?
+                            let iv = dom_hidden_or(mut vm, internals, "__raiton_internals_valid", Value.Boolean(true))?
+                            match iv {
+                                Value.Boolean(b) => if !b {
+                                    valid = false
+                                    dom_fire_invalid_event(mut vm, el)?
+                                },
+                                _ => {}
+                            }
+                        }
                     }
                 }
                 i = i + 1
@@ -98,7 +144,7 @@ priv fn dom_form_check_validity(mut vm: Vm, this_val: Value) -> Value fails { Js
 // HTMLFormElement.elements (html.spec.whatwg.org#dom-form-elements):
 // listed form-associated elements whose form owner is the form, in tree
 // order across the form's document.
-priv fn dom_form_collection_ids(mut vm: Vm, form: u64, mode: str) -> Option<Vec<u64>> {
+priv fn dom_form_collection_ids(mut vm: Vm, form: u64, mode: str) -> Option<Vec<u64>> fails { JsError } {
     if mode != "form_elements" {
         return Option.None
     }
@@ -113,8 +159,18 @@ priv fn dom_form_collection_ids(mut vm: Vm, form: u64, mode: str) -> Option<Vec<
                 Option.Some(t) => t,
                 Option.None => "",
             }
+            let included = false
             if tag != "img" {
                 match dom_form_owner_of(mut vm, el) {
+                    Option.Some(f) => if f == form {
+                        out.push(el)
+                        included = true
+                    },
+                    Option.None => {}
+                }
+            }
+            if !included && dom_node_is_form_associated_custom(mut vm, el)? {
+                match dom_form_owner_custom_of(mut vm, el) {
                     Option.Some(f) => if f == form { out.push(el) },
                     Option.None => {}
                 }

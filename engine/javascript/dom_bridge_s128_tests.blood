@@ -1,0 +1,22 @@
+namespace raiton.javascript
+
+// M4d slice 128 inline tests: minimal Fullscreen API and JS binding fixes.
+
+test "slice 128 fullscreen request exit layout and events" {
+    let js = "var out = ''; var log = []; var box = document.getElementById('box'); document.addEventListener('fullscreenchange', function() { log.push(document.fullscreenElement ? document.fullscreenElement.id : 'null'); }); box.requestFullscreen().then(function() { var r = box.getBoundingClientRect(); log.push('in:' + document.fullscreenElement.id + ':' + box.matches(':fullscreen') + ':' + r.x + ':' + r.y + ':' + r.width + ':' + r.height); return document.exitFullscreen(); }).then(function() { log.push('out:' + String(document.fullscreenElement) + ':' + box.matches(':fullscreen')); out = log.join('|'); }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body><div id=box></div></body></html>", js)?
+    let _n = vm.drain_timers(20)?
+    assert vm.string_value(vm.global_get("out")?)? == "box|in:box:true:0:0:800:600|null|out:null:false"
+}
+
+test "slice 128 fullscreen trusted click" {
+    let js = "var out = ''; var box = document.getElementById('btn'); var clicks = 0; box.addEventListener('click', function(e) { if (e.isTrusted) { clicks = clicks + 1; } }); window.__raiton_click(box).then(function() { out = String(clicks); return box.requestFullscreen(); }).then(function() { out = out + ':' + document.fullscreenElement.id + ':' + box.matches(':fullscreen'); }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body><button id=btn>x</button></body></html>", js)?
+    let _n = vm.drain_timers(20)?
+    assert vm.string_value(vm.global_get("out")?)? == "1:btn:true"
+}
+
+test "slice 128 named function expression and default parameter hoisting" {
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", "let fact = function f(n) { return n <= 1 ? 1 : n * f(n - 1); }; let d = function g(n = 5) { var n; return n; }; return [fact(5), d(), d(2)].join('|');")?
+    assert r == "120|5|2"
+}

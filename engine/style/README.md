@@ -27,7 +27,8 @@ for pseudo-element style values (`::first-letter`, `::first-line`,
 conditions match against the nearest ancestor with a non-`normal`
 `container-type`, using that ancestor's computed `width` value. Slice 78
 moves `ComputedStyles.get`/`get_text` to `style_computed.blood`, expands the
-`inset` shorthand in `style_shorthand.blood`, and collects `<style>`/`<link>`
+`inset`, single-value `background`, and `overflow` shorthands in
+`style_shorthand.blood`, and collects `<style>`/`<link>`
 sheets through shadow roots (`shadow_including_preorder`). Slice 80 adds
 `style_animation.blood`: `@keyframes` lookup, `animation` shorthand timing
 parsing, and linear interpolation of numeric and function-wrapped values at
@@ -46,3 +47,5 @@ media filtering, nesting, full property-set coverage), `style_shadow_tests.blood
 `style_transition.blood` (transition shorthand and interpolation),
 `layout_abs_tests.blood` (inset expansion cross-check), plus seeded
 property test over random stylesheets.
+
+Slice 134 adds `outline` shorthand expansion to `outline-color/style/width` (`style_shorthand.blood`), these three computed properties (`style_props.blood`), UA `:focus-visible { outline: auto }`, and `@supports` condition evaluation (`not`/`and`/`or`, `selector()`, known property checks) in `style_rules.blood`.

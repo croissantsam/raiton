@@ -1,0 +1,55 @@
+namespace raiton.javascript
+
+// M4d slice 104: integer string conversion fast path moved from vm.blood.
+
+priv fn vm_num_str(n: f64) -> str {
+    if std.f64.is_nan(n) {
+        return "NaN"
+    }
+    let inf = std.f64.from_bits(std.f64.INF)
+    if n == inf {
+        return "Infinity"
+    }
+    if n == -inf {
+        return "-Infinity"
+    }
+    if n == 0.0 {
+        return "0"
+    }
+    let a = std.f64.abs(n)
+    if a >= 1000000000000000000000.0 || a < 0.000001 {
+        return std.text.fmt_f64_sci(n, 6)
+    }
+    let fl = std.f64.floor(n)
+    if n == fl {
+        if n > 0.0 && n < 1000000000000000.0 {
+            let mut_v = n.to_u64()
+            let digits = std.bytes.Bytes.new()
+            while mut_v > 0 {
+                let dv = mut_v % 10
+                digits.push_byte(48 + dv.to_u8())
+                mut_v = mut_v / 10
+            }
+            let buf = std.bytes.Bytes.new()
+            let di = digits.len()
+            while di > 0 {
+                di = di - 1
+                buf.push_byte(digits.byte(di))
+            }
+            match try buf.to_str() {
+                Result.Ok(s) => return s,
+                Result.Err(_) => return std.text.fmt_f64_fixed(n, 0)
+            }
+        }
+        return std.text.fmt_f64_fixed(n, 0)
+    }
+    let mut_s = std.text.fmt_f64_fixed(n, 10)
+    let s = mut_s
+    while s.ends_with("0") {
+        s = s[0..s.len() - 1].clone()
+    }
+    if s.ends_with(".") {
+        s = s[0..s.len() - 1].clone()
+    }
+    s
+}

@@ -1,0 +1,28 @@
+namespace raiton.javascript
+
+// M4d slice 122 inline tests: Selection API, pointer capture and the
+// local testdriver pointer action sequence.
+
+test "slice 122 Selection API state and range access" {
+    let js = "let out = []; let a = document.createElement('p'); let b = document.createElement('div'); let t1 = document.createTextNode('hello'); let t2 = document.createTextNode('world'); a.append(t1); b.append(t2); document.body.append(a, b); let s = getSelection(); out.push(s.rangeCount); s.removeAllRanges(); out.push(s.rangeCount); s.setBaseAndExtent(t1, 1, t2, 4); out.push(s.anchorNode === t1); out.push(s.focusNode === t2); out.push(s.anchorOffset); out.push(s.focusOffset); out.push(s.isCollapsed); out.push(s.type); out.push(s.rangeCount); let r = s.getRangeAt(0); out.push(r.startContainer === t1); out.push(r.endContainer === t2); out.push(r.endOffset); out.push(r.toString()); out.push(r.intersectsNode(a)); out.push(r.intersectsNode(b)); s.collapse(t1, 2); out.push(s.isCollapsed); out.push(s.anchorNode === t1); out.push(s.focusNode === t1); s.removeAllRanges(); out.push(s.anchorNode === null); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "0|0|true|true|1|4|false|Range|1|true|true|4|elloworl|true|true|true|true|true|true"
+}
+
+test "slice 122 pointer capture survives moveBefore and clears on insertBefore" {
+    let js = "let out = []; let a = document.createElement('div'); let b = document.createElement('div'); let item = document.createElement('div'); document.body.append(a, b); a.append(item); item.setPointerCapture(7); out.push(item.hasPointerCapture(7)); b.moveBefore(item, null); out.push(item.hasPointerCapture(7)); a.insertBefore(item, null); out.push(item.hasPointerCapture(7)); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|false"
+}
+
+test "slice 122 action sequence updates hover, active and pointer events" {
+    let js = "let out = []; let style = document.createElement('style'); style.textContent = '.p .c { color: blue; } .p:hover .c { color: red; } .p:active .c { color: green; }'; document.head.append(style); let p = document.createElement('div'); p.className = 'p'; let c = document.createElement('div'); c.className = 'c'; c.textContent = 'x'; p.append(c); document.body.append(p); let pid = 0; let activeColor = ''; let activeMatch = false; c.addEventListener('pointerdown', e => { pid = e.pointerId; activeColor = getComputedStyle(c).color; activeMatch = p.matches(':active'); }); window.__raiton_action_sequence([{ type: 'pointer', id: 'p', actions: [{ type: 'pointerMove', x: 0, y: 0, origin: c }, { type: 'pointerDown', button: 0 }, { type: 'pause' }, { type: 'pointerUp', button: 0 }] }], null); out.push(p.matches(':hover')); out.push(p.matches(':active')); out.push(pid); out.push(activeMatch); out.push(activeColor); out.push(getComputedStyle(c).color); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><head></head><body></body></html>", js)?
+    assert r == "true|false|1|true|rgb(0, 128, 0)|rgb(255, 0, 0)"
+}
+
+test "slice 122 moveBefore resets selection inside moved subtree to old slot text" {
+    let js = "let out = []; let oldp = document.createElement('div'); let np = document.createElement('div'); let keep = document.createElement('span'); keep.textContent = 'keep'; let move = document.createElement('span'); move.textContent = 'move'; oldp.append(keep, move); document.body.append(oldp, np); let s = getSelection(); s.removeAllRanges(); let tid = move.firstChild; s.setBaseAndExtent(tid, 0, tid, 4); np.moveBefore(move, null); out.push(s.anchorNode === keep.firstChild); out.push(s.focusNode === keep.firstChild); out.push(s.getRangeAt(0).collapsed); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true"
+}

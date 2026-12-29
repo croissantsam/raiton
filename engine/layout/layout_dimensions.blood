@@ -1,0 +1,53 @@
+namespace raiton.layout
+
+// Length resolution helpers split from layout.blood (M4d slice 124):
+// HTML image dimension attribute hints and computed style length parsing.
+
+// HTML image dimension attributes (width/height) act as presentational
+// hints when the computed CSS dimension is auto.
+priv fn layout_attr_dimension(doc: raiton.dom.Document, el: u64, prop: str) -> Option<i64> {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    if tag != "img" {
+        return Option.None
+    }
+    let name = if prop == "width" { "width" } else { "height" }
+    match doc.get_attribute_null_ns(el, name) {
+        Option.None => Option.None,
+        Option.Some(raw) => {
+            let t = trim_ws_text(raw)
+            let b = std.bytes.of_str(t)
+            if b.len() == 0 {
+                return Option.None
+            }
+            let v: i64 = 0
+            let i: u64 = 0
+            while i < b.len() {
+                let c = b[i]
+                if c < 48 || c > 57 {
+                    return Option.None
+                }
+                v = v * 10 + (c - 48).to_i64()
+                i = i + 1
+            }
+            Option.Some(v)
+        }
+    }
+}
+
+priv fn prop_len(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, prop: str) -> Len {
+    let parsed = parse_len(styles, doc, el, style_text(styles, el, prop))
+    match parsed {
+        Len.Auto => {
+            if prop == "width" || prop == "height" {
+                match layout_attr_dimension(doc, el, prop) {
+                    Option.Some(v) => Len.Length(v),
+                    Option.None => Len.Auto,
+                }
+            } else {
+                Len.Auto
+            }
+        }
+        _ => parsed,
+    }
+}
+

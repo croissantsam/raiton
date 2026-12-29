@@ -1,0 +1,13 @@
+namespace raiton.javascript
+
+// M4d slice 110 inline tests: private `in` brand check and outer private names.
+
+test "slice 110 private in throws TypeError on non-instance" {
+    let src = "class A { #x = 1; has(o) { return #x in o; } } let a = new A(); let t = false; try { a.has({}); } catch (e) { t = e instanceof TypeError; } return [a.has(a), t].join('|');"
+    assert vm_eval_str(src)? == "true|true"
+}
+
+test "slice 110 nested class reads and writes outer private" {
+    let src = "class Outer { #x = 5; get() { return this.#x; } make() { return class Inner { read(o) { return o.#x; } write(o, v) { o.#x = v; return o.#x; } }; } } let o = new Outer(); let I = o.make(); let i = new I(); let r1 = i.read(o); let r2 = i.write(o, 8); let t = false; try { i.read(i); } catch (e) { t = e instanceof TypeError; } return [r1, r2, o.get(), t].join('|');"
+    assert vm_eval_str(src)? == "5|8|8|true"
+}

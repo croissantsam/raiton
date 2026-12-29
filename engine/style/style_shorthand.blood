@@ -7,6 +7,42 @@ priv fn inset_side_decl(name: str, value: Vec<raiton.css.ComponentValue>, import
     raiton.css.Declaration { name: name.clone(), value: value.clone(), important: important }
 }
 
+// `background: <color>` shorthand subset: a single component value is
+// applied to background-color so computed styles and selectors see it.
+// Multi-token values (images, positions, repeat) are not supported yet.
+priv fn apply_background_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    let trimmed = trim_components(decl.value)
+    if trimmed.len() == 1 {
+        match find_def(defs, "background-color") {
+            Option.Some(idx) => {
+                let sub = raiton.css.Declaration { name: "background-color", value: decl.value.clone(), important: decl.important }
+                consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+            }
+            Option.None => {}
+        }
+    }
+}
+
+priv fn apply_named_shorthand(decl: raiton.css.Declaration, name: str, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) -> bool {
+    if name == "inset" {
+        apply_inset_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return true
+    }
+    if name == "background" {
+        apply_background_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return true
+    }
+    if name == "overflow" {
+        apply_overflow_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return true
+    }
+    if name == "outline" {
+        apply_outline_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return true
+    }
+    false
+}
+
 priv fn apply_inset_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
     let groups = Vec.new<Vec<raiton.css.ComponentValue>>()
     let cur = Vec.new<raiton.css.ComponentValue>()
@@ -57,4 +93,146 @@ priv fn apply_inset_shorthand(decl: raiton.css.Declaration, key: CandidateKey, o
     apply_candidate(inset_side_decl("right", right, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
     apply_candidate(inset_side_decl("bottom", bottom, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
     apply_candidate(inset_side_decl("left", left, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+}
+
+// `overflow: <x> [<y>]` expands to overflow-x / overflow-y in the same
+// cascade slot (M3 slice 131).
+priv fn apply_overflow_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    let groups = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let cur = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < decl.value.len() {
+        if comp_is_ws(decl.value[i].clone()) {
+            if !cur.is_empty() {
+                groups.push(move cur)
+                cur = Vec.new<raiton.css.ComponentValue>()
+            }
+        } else {
+            cur.push(decl.value[i].clone())
+        }
+        i = i + 1
+    }
+    if !cur.is_empty() {
+        groups.push(move cur)
+    }
+    if groups.len() < 1 || groups.len() > 2 {
+        return
+    }
+    let x = groups[0].clone()
+    let y = if groups.len() == 2 { groups[1].clone() } else { groups[0].clone() }
+    let sink = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
+    apply_candidate(inset_side_decl("overflow-x", x, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+    apply_candidate(inset_side_decl("overflow-y", y, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+}
+
+test "overflow shorthand expands to overflow-x and overflow-y" {
+    let doc: raiton.dom.Document = match try raiton.dom.parse_document("<html><body><div id=a></div></body></html>") {
+        Result.Ok(d) => d,
+        Result.Err(_) => raiton.dom.Document.new(),
+    }
+    let sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet("#a{overflow:hidden auto}") {
+        Result.Ok(s) => s,
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+    }
+    let sheets = Vec.new<raiton.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = compute_styles(doc, sheets, "screen")
+    let a = doc.get_element_by_id("a") ?? 9999
+    assert styles.get_text(a, "overflow-x") == Option.Some("hidden")
+    assert styles.get_text(a, "overflow-y") == Option.Some("auto")
+}
+
+priv fn outline_component_ident(text: str) -> raiton.css.ComponentValue {
+    raiton.css.ComponentValue.Token(raiton.css.Token.Ident(text.clone()))
+}
+
+priv fn outline_is_style_word(w: str) -> bool {
+    w == "auto" || w == "none" || w == "solid" || w == "dashed" || w == "dotted" || w == "double" || w == "groove" || w == "ridge" || w == "inset" || w == "outset" || w == "hidden"
+}
+
+priv fn outline_is_width_word(w: str) -> bool {
+    if w == "thin" || w == "medium" || w == "thick" || w == "0" {
+        return true
+    }
+    w.ends_with("px") || w.ends_with("pt") || w.ends_with("em") || w.ends_with("rem") || w.ends_with("cm") || w.ends_with("mm") || w.ends_with("in") || w.ends_with("pc") || w.ends_with("%")
+}
+
+// `outline: <color> <style> <width>` shorthand expansion.
+priv fn apply_outline_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    let groups = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let cur = Vec.new<raiton.css.ComponentValue>()
+    let i = 0
+    while i < decl.value.len() {
+        if comp_is_ws(decl.value[i].clone()) {
+            if !cur.is_empty() {
+                groups.push(move cur)
+                cur = Vec.new<raiton.css.ComponentValue>()
+            }
+        } else {
+            cur.push(decl.value[i].clone())
+        }
+        i = i + 1
+    }
+    if !cur.is_empty() {
+        groups.push(move cur)
+    }
+    let style_val = Vec.new<raiton.css.ComponentValue>()
+    let color_val = Vec.new<raiton.css.ComponentValue>()
+    let width_val = Vec.new<raiton.css.ComponentValue>()
+    let has_style = false
+    let has_color = false
+    let has_width = false
+    let gi: u64 = 0
+    while gi < groups.len() {
+        let txt = sel_lower(raiton.css.serialize_components(groups[gi].clone()))
+        if outline_is_style_word(txt) {
+            style_val = groups[gi].clone()
+            has_style = true
+        } else if outline_is_width_word(txt) {
+            width_val = groups[gi].clone()
+            has_width = true
+        } else {
+            color_val = groups[gi].clone()
+            has_color = true
+        }
+        gi = gi + 1
+    }
+    if !has_style {
+        let one = Vec.new<raiton.css.ComponentValue>()
+        one.push(outline_component_ident("none"))
+        style_val = one
+    }
+    if !has_width {
+        let one = Vec.new<raiton.css.ComponentValue>()
+        one.push(outline_component_ident("medium"))
+        width_val = one
+    }
+    if !has_color {
+        let one = Vec.new<raiton.css.ComponentValue>()
+        one.push(outline_component_ident("currentcolor"))
+        color_val = one
+    }
+    let sink = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
+    apply_candidate(inset_side_decl("outline-color", color_val, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+    apply_candidate(inset_side_decl("outline-style", style_val, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+    apply_candidate(inset_side_decl("outline-width", width_val, decl.important), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut sink)
+}
+
+test "slice 134 outline shorthand and @supports not selector" {
+    let doc: raiton.dom.Document = match try raiton.dom.parse_document("<html><body><div id=a tabindex=0></div></body></html>") {
+        Result.Ok(d) => d,
+        Result.Err(_) => raiton.dom.Document.new(),
+    }
+    let sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet("#a{outline: green solid 5px; color: black} @supports not selector(:focus-visible){#a{color:red}}") {
+        Result.Ok(s) => s,
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>() },
+    }
+    let sheets = Vec.new<raiton.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = compute_styles(doc, sheets, "screen")
+    let a = doc.get_element_by_id("a") ?? 9999
+    assert styles.get_text(a, "outline-color") == Option.Some("green")
+    assert styles.get_text(a, "outline-style") == Option.Some("solid")
+    assert styles.get_text(a, "outline-width") == Option.Some("5px")
+    assert styles.get_text(a, "color") == Option.Some("black")
 }

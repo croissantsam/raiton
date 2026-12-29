@@ -23,6 +23,7 @@ priv fn clone_node_into(mut d: Document, id: u64, owner: u64, deep: bool) -> u64
                 Option.None => "",
             }
             let el = d.create_element_ns_in(owner, ns_uri, tag_str)
+            d.copy_element_name(id, el)
             let attrs = node.attrs.clone()
             let cloned_attrs = Vec.new<u64>()
             let ai = 0

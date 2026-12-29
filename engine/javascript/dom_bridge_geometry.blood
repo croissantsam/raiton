@@ -129,6 +129,24 @@ priv fn dom_geometry_style_hides(styles: raiton.style.ComputedStyles, id: u64) -
     false
 }
 
+priv fn dom_geometry_hidden_chain(d: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let cur: Option<u64> = Option.Some(el)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if dom_geometry_style_hides(styles, id) {
+                    return true
+                }
+                cur = d.parent_of(id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
 priv fn dom_geometry_hidden_by_slot(d: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> bool {
     let slot = match d.assigned_slot_of(el) {
         Option.Some(s) => s,
@@ -164,8 +182,12 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
     let preferred = dom_geometry_preferred_style(mut vm)?
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
-            let base = d.base_url(d.root())
-            let sources = raiton.style.document_stylesheets_with_preferred(d, "screen", preferred)
+            let el_doc = match d.owner_of(el) {
+                Option.Some(o) => o,
+                Option.None => d.root(),
+            }
+            let base = d.base_url(el_doc)
+            let sources = raiton.style.document_stylesheets_with_preferred_root(d, el_doc, "screen", preferred)
             let sheets = Vec.new<raiton.css.Stylesheet>()
             let si: u64 = 0
             while si < sources.len() {
@@ -192,7 +214,7 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
                 }
                 si = si + 1
             }
-            let styles = raiton.style.compute_styles(d, sheets, "screen")
+            let styles = raiton.style.compute_styles_for_root(d, el_doc, sheets, "screen")
             match dom_transition_value(mut vm, el, "", "left")? {
                 Option.Some(v) => styles.set_text(el, "left", v),
                 Option.None => {}
@@ -201,11 +223,24 @@ priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails
                 Option.Some(v) => styles.set_text(el, "transform", v),
                 Option.None => {}
             }
+            match d.fullscreen_element(el_doc) {
+                Option.Some(fs_el) => {
+                    if fs_el == el {
+                        if dom_geometry_hidden_chain(d, styles, el) {
+                            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                            return (0.0, 0.0, 0.0, 0.0)
+                        }
+                        let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                        return (0.0, 0.0, 800.0, 600.0)
+                    }
+                }
+                Option.None => {}
+            }
             if dom_geometry_hidden_by_slot(d, styles, el) {
                 let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
                 return (0.0, 0.0, 0.0, 0.0)
             }
-            let tree = raiton.layout.layout_document(d, styles, 800)
+            let tree = raiton.layout.layout_document_root(d, el_doc, styles, 800)
             let boxes = raiton.layout.LayoutTree.find_by_element(tree, el)
             let found = false
             let min_x: i64 = 0
@@ -282,6 +317,14 @@ priv fn dom_geometry_translate_x(raw: str) -> f64 {
         i = i + 1
     }
     sign * (whole + frac)
+}
+
+priv fn dom_element_client_metric(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    let el = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, el, "element", "Illegal invocation.")?
+    let r = dom_geometry_doc_rect(mut vm, el)?
+    let v = if name == "clientWidth" || name == "offsetWidth" { r.2 } else { r.3 }
+    Value.Number(std.f64.trunc(v))
 }
 
 priv fn dom_element_bounding_client_rect(mut vm: Vm, this_val: Value) -> Value fails { JsError } {

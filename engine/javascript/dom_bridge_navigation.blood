@@ -1,0 +1,247 @@
+namespace raiton.javascript
+
+// DOM bridge: minimal Navigation API subset and iframe navigation abort on
+// disconnect/moveBefore (M4d slice 125, tentative moveBefore test support).
+// A per-window `navigation` EventTarget supports navigate(), NavigateEvent
+// intercept() and pending navigateerror delivery. Full URL/navigation
+// traversal, interception handlers, committed/finished history updates and
+// fetch/network navigation are out of scope (KNOWN_LIMITATIONS.md).
+
+const NAV_WINDOW: str = "__raiton_nav_window"
+const NAV_ACTIVE: str = "__raiton_nav_active"
+const NAV_EVENT_MARK: str = "__raiton_nav_event"
+const NAV_INTERCEPTED: str = "__raiton_nav_intercepted"
+const NAV_HANDLER: str = "__raiton_nav_handler"
+const NAV_EVENTTARGET: str = "__raiton_event_target"
+const NAV_NAVIGATE_FN: str = "__raiton_nav_navigate_fn"
+const NAV_INTERCEPT_FN: str = "__raiton_nav_intercept_fn"
+
+priv fn dom_nav_cached_fn(mut vm: Vm, cache_key: str, member: str) -> Value fails { JsError } {
+    if vm.rt.has_own_property(vm.global, cache_key)? {
+        let f = vm.rt.get_property(vm.global, cache_key)?
+        if vm_is_callable(f) {
+            return f
+        }
+    }
+    let idx = dom_add_member(mut vm, "__raiton_navigation", member)
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
+    vm_define_hidden_prop(mut vm, vm.global, cache_key, f)?
+    f
+}
+
+priv fn dom_navigation_object(mut vm: Vm, w: Value) -> Value fails { JsError } {
+    let nav = dom_blank_object(mut vm)?
+    vm_define_hidden_prop(mut vm, nav, NAV_WINDOW, w)?
+    vm_define_hidden_prop(mut vm, nav, NAV_EVENTTARGET, Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, nav, NAV_ACTIVE, vm_new_array(mut vm)?)?
+    let nav_fn = dom_nav_cached_fn(mut vm, NAV_NAVIGATE_FN, "navigate")?
+    vm_define_hidden_prop(mut vm, nav, "navigate", nav_fn)?
+    let int_fn = dom_nav_cached_fn(mut vm, NAV_INTERCEPT_FN, "intercept")?
+    vm_define_hidden_prop(mut vm, nav, "intercept", int_fn)?
+    dom_define_window_event_methods(mut vm, nav)?
+    nav
+}
+
+priv fn dom_init_navigation_globals(mut vm: Vm) -> () fails { JsError } {
+    let nav = dom_navigation_object(mut vm, vm.global)?
+    vm_define_hidden_prop(mut vm, vm.global, "navigation", nav)?
+    ()
+}
+
+priv fn dom_navigation_active_add(mut vm: Vm, nav: Value, p: Value) -> () fails { JsError } {
+    let old = vm_hidden_get(mut vm, nav, NAV_ACTIVE)?
+    let arr = if vm_is_object_like(old) { old } else { vm_new_array(mut vm)? }
+    let n = vm.rt.array_length(arr)?
+    vm.rt.array_set(arr, n, p)?
+    vm_hidden_set(mut vm, nav, NAV_ACTIVE, arr)?
+    ()
+}
+
+priv fn dom_navigation_intercept(mut vm: Vm, ev: Value, args: Vec<Value>) -> Value fails { JsError } {
+    if !vm_is_object_like(ev) {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    let marked = match vm_hidden_get(mut vm, ev, NAV_EVENT_MARK)? {
+        Value.Boolean(b) => b,
+        _ => false,
+    }
+    if !marked {
+        let ex = dom_type_error(mut vm, "Not a NavigateEvent.")?
+        fail .Thrown { value: ex }
+    }
+    let init = dom_arg(args, 0)
+    let handler = if vm_is_object_like(init) {
+        vm.rt.get_property(init, "handler")?
+    } else {
+        Value.Undefined
+    }
+    vm_hidden_set(mut vm, ev, NAV_INTERCEPTED, Value.Boolean(true))?
+    vm_hidden_set(mut vm, ev, NAV_HANDLER, handler)?
+    Value.Undefined
+}
+
+priv fn dom_navigation_navigate(mut vm: Vm, nav: Value, args: Vec<Value>) -> Value fails { JsError } {
+    if !vm_is_object_like(nav) {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    let _url = dom_arg_str(mut vm, args, 0)?
+    let finished = vm_promise_new(mut vm)?
+    let committed = vm_promise_new(mut vm)?
+    vm_promise_resolve_internal(mut vm, committed, Value.Undefined)?
+    let ev = dom_event_alloc(mut vm, "Event", "navigate")?
+    vm_hidden_set(mut vm, ev, EV_CANCELABLE, Value.Boolean(true))?
+    vm_hidden_set(mut vm, ev, NAV_EVENT_MARK, Value.Boolean(true))?
+    vm_hidden_set(mut vm, ev, NAV_INTERCEPTED, Value.Boolean(false))?
+    let int_fn = dom_nav_cached_fn(mut vm, NAV_INTERCEPT_FN, "intercept")?
+    vm_define_hidden_prop(mut vm, ev, "intercept", int_fn)?
+    let _ = dom_dispatch_window_event_value(mut vm, nav, ev)?
+    let intercepted = match vm_hidden_get(mut vm, ev, NAV_INTERCEPTED)? {
+        Value.Boolean(b) => b,
+        _ => false,
+    }
+    if intercepted {
+        dom_navigation_active_add(mut vm, nav, finished)?
+        let handler = vm_hidden_get(mut vm, ev, NAV_HANDLER)?
+        if vm_is_callable(handler) {
+            let hargs = Vec.new<Value>()
+            let _ = vm_call_sync(mut vm, handler, Value.Undefined, hargs)?
+        }
+    } else {
+        vm_promise_resolve_internal(mut vm, finished, Value.Undefined)?
+    }
+    let result = dom_blank_object(mut vm)?
+    vm_define_hidden_prop(mut vm, result, "finished", finished)?
+    vm_define_hidden_prop(mut vm, result, "committed", committed)?
+    result
+}
+
+priv fn dom_navigation_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    if iface != "__raiton_navigation" {
+        return Option.None
+    }
+    if name == "navigate" {
+        return Option.Some(dom_navigation_navigate(mut vm, this_val, args)?)
+    }
+    if name == "intercept" {
+        return Option.Some(dom_navigation_intercept(mut vm, this_val, args)?)
+    }
+    Option.None
+}
+
+priv fn dom_navigation_abort_frame(mut vm: Vm, elem_id: u64) -> () fails { JsError } {
+    let ew = dom_wrap_node(mut vm, elem_id)?
+    if !vm.rt.has_own_property(ew, "__raiton_frame_win")? {
+        return ()
+    }
+    let fw = vm.rt.get_property(ew, "__raiton_frame_win")?
+    if !vm_is_object_like(fw) || !vm.rt.has_own_property(fw, "navigation")? {
+        return ()
+    }
+    let nav = vm.rt.get_property(fw, "navigation")?
+    if !vm_is_object_like(nav) {
+        return ()
+    }
+    let old = vm_hidden_get(mut vm, nav, NAV_ACTIVE)?
+    if !vm_is_object_like(old) {
+        return ()
+    }
+    let n = vm.rt.array_length(old)?
+    if n == 0 {
+        return ()
+    }
+    let empty = vm_new_array(mut vm)?
+    vm_hidden_set(mut vm, nav, NAV_ACTIVE, empty)?
+    let i: u64 = 0
+    while i < n {
+        let p = vm.rt.array_get(old, i)?
+        let err = dom_type_error(mut vm, "Navigation was aborted.")?
+        vm_promise_reject_internal(mut vm, p, err)?
+        i = i + 1
+    }
+    let ev = dom_event_alloc(mut vm, "Event", "navigateerror")?
+    let _ = dom_dispatch_window_event_value(mut vm, nav, ev)?
+    ()
+}
+
+priv fn dom_navigation_abort_frames(mut vm: Vm, frames: Vec<u64>) -> () fails { JsError } {
+    let i: u64 = 0
+    while i < frames.len() {
+        dom_navigation_abort_frame(mut vm, frames[i])?
+        i = i + 1
+    }
+    ()
+}
+
+priv fn dom_navigation_subtree_frames(mut vm: Vm, node: u64) -> Vec<u64> fails { JsError } {
+    let out = Vec.new<u64>()
+    let order = dom_shadow_preorder_ids(mut vm, node)
+    let i: u64 = 0
+    while i < order.len() {
+        let n = order[i]
+        if dom_node_kind_of(mut vm, n) == "element" {
+            match dom_tag_name_of(mut vm, n) {
+                Option.Some(t) => {
+                    let low = dom_ascii_lower_str(t)
+                    if (low == "iframe" || low == "frame") && dom_iframe_connected(mut vm, n)? {
+                        out.push(n)
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+// A moveBefore is state-preserving only when node and parent are connected
+// in the same shadow-including tree; otherwise it behaves like pre-insert.
+priv fn dom_move_state_preserving(mut vm: Vm, node: u64, parent: u64) -> bool fails { JsError } {
+    if !(dom_iframe_connected(mut vm, node)?) || !(dom_iframe_connected(mut vm, parent)?) {
+        return false
+    }
+    dom_shadow_including_root_id(mut vm, node) == dom_shadow_including_root_id(mut vm, parent)
+}
+
+priv fn dom_move_require_same_root(mut vm: Vm, state_preserving: bool) -> bool {
+    if state_preserving {
+        return true
+    }
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let active = d.is_disconnecting()
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            !active
+        }
+        Option.None => true,
+    }
+}
+
+priv fn dom_move_set_disconnecting(mut vm: Vm, value: bool) -> () {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            d.set_disconnecting(value)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+        }
+        Option.None => {}
+    }
+}
+
+priv fn dom_move_validate(mut vm: Vm, node: u64, parent: u64, child: Option<u64>, require_same_root: bool) -> () fails { JsError } {
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let r: Result<(), raiton.dom.DomError> = try d.check_move_before(node, parent, child, require_same_root)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            r
+        }
+        Option.None => {
+            let ex = dom_make_exception(mut vm, "InvalidStateError", "No document.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    dom_unload_throw_dom(mut vm, outcome)?
+    ()
+}

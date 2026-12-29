@@ -1,0 +1,460 @@
+namespace raiton.paint
+
+// Display-list traversal for paint: box backgrounds/borders, CSS
+// background images, replaced <img> content, overflow clip stacks,
+// opacity groups and CSS stacking-context paint order (M3 slice 131).
+
+priv fn style_text(styles: raiton.style.ComputedStyles, el: u64, prop: str) -> str {
+    match styles.get_text(el, prop) {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+}
+
+priv fn lower_text(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn trim_text(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn parse_px_int(text: str) -> i64 {
+    let b = std.bytes.of_str(lower_text(trim_text(text)))
+    let i: u64 = 0
+    let sign: i64 = 1
+    if i < b.len() && (b[i] == 43 || b[i] == 45) {
+        if b[i] == 45 {
+            sign = -1
+        }
+        i = i + 1
+    }
+    let v: i64 = 0
+    while i < b.len() && b[i] >= 48 && b[i] <= 57 {
+        v = v * 10 + (b[i] - 48).to_i64()
+        i = i + 1
+    }
+    sign * v
+}
+
+// Minimal font-size resolution for paint records (mirrors the layout
+// stub table; style computed values are specified values here).
+priv fn font_px(styles: raiton.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_text(style_text(styles, el, "font-size")))
+    if raw == "xx-small" {
+        return 9
+    }
+    if raw == "x-small" {
+        return 10
+    }
+    if raw == "small" {
+        return 13
+    }
+    if raw == "large" {
+        return 18
+    }
+    if raw == "x-large" {
+        return 24
+    }
+    if raw == "xx-large" {
+        return 32
+    }
+    if raw.ends_with("px") {
+        return parse_px_int(raw)
+    }
+    if raw.ends_with("em") {
+        return parse_px_int(raw) * 16 / 1
+    }
+    let v = parse_px_int(raw)
+    if v == 0 {
+        16
+    } else {
+        v
+    }
+}
+
+priv fn border_used_width(styles: raiton.style.ComputedStyles, el: u64, side: str) -> i64 {
+    let style_prop = match side {
+        "top" => "border-top-style",
+        "right" => "border-right-style",
+        "bottom" => "border-bottom-style",
+        _ => "border-left-style",
+    }
+    let bstyle = lower_text(trim_text(style_text(styles, el, style_prop)))
+    if bstyle == "none" || bstyle == "hidden" || bstyle.is_empty() {
+        return 0
+    }
+    let width_prop = match side {
+        "top" => "border-top-width",
+        "right" => "border-right-width",
+        "bottom" => "border-bottom-width",
+        _ => "border-left-width",
+    }
+    let text = lower_text(trim_text(style_text(styles, el, width_prop)))
+    if text == "thin" {
+        return 1
+    }
+    if text == "thick" {
+        return 5
+    }
+    if text == "medium" || text.is_empty() {
+        return 3
+    }
+    parse_px_int(text)
+}
+
+priv fn border_color(styles: raiton.style.ComputedStyles, el: u64, side: str) -> str {
+    let color_prop = match side {
+        "top" => "border-top-color",
+        "right" => "border-right-color",
+        "bottom" => "border-bottom-color",
+        _ => "border-left-color",
+    }
+    let text = style_text(styles, el, color_prop)
+    if lower_text(trim_text(text)) == "currentcolor" {
+        style_text(styles, el, "color")
+    } else {
+        text
+    }
+}
+
+// Extract the URL token from a CSS `url(...)` value (quotes optional).
+// Returns "" for `none`, empty, or non-url values.
+priv fn css_url(value: str) -> str {
+    let b = std.bytes.of_str(trim_text(value))
+    if b.len() < 5 {
+        return ""
+    }
+    let prefix = lower_text(match try std.text.from_utf8_slice(b.slice(0, 4).view_of()) {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    })
+    if prefix != "url(" {
+        return ""
+    }
+    let close: u64 = b.len()
+    let i: u64 = 4
+    while i < b.len() {
+        if b[i] == 41 {
+            close = i
+            break
+        }
+        i = i + 1
+    }
+    if close <= 4 {
+        return ""
+    }
+    let raw = match try std.text.from_utf8_slice(b.slice(4, close).view_of()) {
+        Result.Ok(s) => s,
+        Result.Err(_) => return "",
+    }
+    let inner = trim_text(raw)
+    let ib = std.bytes.of_str(inner)
+    if ib.len() >= 2 && ((ib[0] == 34 && ib[ib.len() - 1] == 34) || (ib[0] == 39 && ib[ib.len() - 1] == 39)) {
+        match try std.text.from_utf8_slice(ib.slice(1, ib.len() - 1).view_of()) {
+            Result.Ok(s) => return trim_text(s),
+            Result.Err(_) => return "",
+        }
+    }
+    inner
+}
+
+// CSS opacity as an 8-bit alpha scale (0..255). Parses numbers and
+// percentages with three fractional digits without float state.
+priv fn opacity_alpha(styles: raiton.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_text(style_text(styles, el, "opacity")))
+    if raw.is_empty() {
+        return 255
+    }
+    let b = std.bytes.of_str(raw)
+    let percent = b[b.len() - 1] == 37
+    let limit = if percent { b.len() - 1 } else { b.len() }
+    let i: u64 = 0
+    let whole: i64 = 0
+    while i < limit && b[i] >= 48 && b[i] <= 57 {
+        whole = whole * 10 + (b[i] - 48).to_i64()
+        i = i + 1
+    }
+    let frac: i64 = 0
+    let mut_div: i64 = 1
+    if i < limit && b[i] == 46 {
+        i = i + 1
+        let digits: i64 = 0
+        while i < limit && b[i] >= 48 && b[i] <= 57 && digits < 3 {
+            frac = frac * 10 + (b[i] - 48).to_i64()
+            mut_div = mut_div * 10
+            digits = digits + 1
+            i = i + 1
+        }
+        while digits < 3 {
+            frac = frac * 10
+            mut_div = mut_div * 10
+            digits = digits + 1
+        }
+    }
+    let thousand = whole * 1000 + frac * 1000 / mut_div
+    let alpha: i64 = if percent { thousand * 255 / 100000 } else { thousand * 255 / 1000 }
+    if alpha < 0 {
+        0
+    } else if alpha > 255 {
+        255
+    } else {
+        alpha
+    }
+}
+
+priv fn position_of(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    lower_text(trim_text(style_text(styles, el, "position")))
+}
+
+// Stacking-context subset: root element, positioned elements with a
+// numeric z-index, fixed/sticky positioned elements, and opacity < 1.
+priv fn creates_stacking_context(styles: raiton.style.ComputedStyles, el: u64, is_root: bool) -> bool {
+    if is_root {
+        return true
+    }
+    if opacity_alpha(styles, el) < 255 {
+        return true
+    }
+    let pos = position_of(styles, el)
+    if pos == "fixed" || pos == "sticky" {
+        return true
+    }
+    if pos != "static" && pos != "" {
+        let z = lower_text(trim_text(style_text(styles, el, "z-index")))
+        if z != "auto" && !z.is_empty() {
+            return true
+        }
+    }
+    false
+}
+
+priv fn z_index_value(styles: raiton.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_text(style_text(styles, el, "z-index")))
+    if raw == "auto" || raw.is_empty() {
+        return 0
+    }
+    parse_px_int(raw)
+}
+
+priv fn overflow_clips(styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let x = lower_text(trim_text(style_text(styles, el, "overflow-x")))
+    let y = lower_text(trim_text(style_text(styles, el, "overflow-y")))
+    let cx = x == "hidden" || x == "clip" || x == "scroll" || x == "auto"
+    let cy = y == "hidden" || y == "clip" || y == "scroll" || y == "auto"
+    cx || cy
+}
+
+priv fn padding_box(styles: raiton.style.ComputedStyles, el: u64, r: raiton.layout.Rect) -> raiton.layout.Rect {
+    let bl = border_used_width(styles, el, "left")
+    let br = border_used_width(styles, el, "right")
+    let bt = border_used_width(styles, el, "top")
+    let bb = border_used_width(styles, el, "bottom")
+    let w = r.width - bl - br
+    let h = r.height - bt - bb
+    raiton.layout.Rect {
+        x: r.x + bl,
+        y: r.y + bt,
+        width: if w < 0 { 0 } else { w },
+        height: if h < 0 { 0 } else { h },
+    }
+}
+
+priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, box: raiton.layout.Box, context_el: Option<u64>, mut items: Vec<PaintItem>) {
+    if trim_text(box.text) != "" {
+        let owner = match box.element {
+            Option.Some(e) => e,
+            Option.None => match context_el {
+                Option.Some(e) => e,
+                Option.None => doc.root(),
+            },
+        }
+        let color = style_text(styles, owner, "color")
+        let fsize = font_px(styles, owner)
+        items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: color, font_size: fsize })
+    }
+}
+
+priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, box: raiton.layout.Box, mut items: Vec<PaintItem>) {
+    let bg = style_text(styles, el, "background-color")
+    if bg != "" && lower_text(trim_text(bg)) != "transparent" {
+        items.push(PaintItem.Fill { rect: box.rect, color: bg })
+    }
+    let bg_image = css_url(style_text(styles, el, "background-image"))
+    if bg_image != "" {
+        items.push(PaintItem.Image { rect: box.rect, src: bg_image })
+    }
+    let bt = border_used_width(styles, el, "top")
+    let br = border_used_width(styles, el, "right")
+    let bb = border_used_width(styles, el, "bottom")
+    let bl = border_used_width(styles, el, "left")
+    let r = box.rect
+    if bt > 0 {
+        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y, width: r.width, height: bt }, color: border_color(styles, el, "top") })
+    }
+    if bb > 0 {
+        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + r.height - bb, width: r.width, height: bb }, color: border_color(styles, el, "bottom") })
+    }
+    if bl > 0 {
+        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + bt, width: bl, height: r.height - bt - bb }, color: border_color(styles, el, "left") })
+    }
+    if br > 0 {
+        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x + r.width - br, y: r.y + bt, width: br, height: r.height - bt - bb }, color: border_color(styles, el, "right") })
+    }
+    let tag = lower_text(trim_text(box.tag))
+    if tag == "img" && r.width > 0 && r.height > 0 {
+        match doc.get_attribute(el, "src") {
+            Option.Some(src) => {
+                let clean = trim_text(src)
+                if clean != "" {
+                    items.push(PaintItem.Image { rect: r, src: clean })
+                }
+            }
+            Option.None => {}
+        }
+    }
+}
+
+@derive(Copy)
+priv struct StackEntry {
+    box_id: u64,
+    z: i64,
+    order: u64,
+}
+
+priv fn stack_less(a: StackEntry, b: StackEntry) -> bool {
+    a.z < b.z || (a.z == b.z && a.order < b.order)
+}
+
+priv fn sort_stack_entries(entries: Vec<StackEntry>) -> Vec<StackEntry> {
+    let sorted = Vec.new<StackEntry>()
+    let i: u64 = 0
+    while i < entries.len() {
+        let cur = entries[i]
+        sorted.push(cur)
+        let j = i
+        while j > 0 && stack_less(cur, sorted[j - 1]) {
+            sorted[j] = sorted[j - 1]
+            j = j - 1
+        }
+        sorted[j] = cur
+        i = i + 1
+    }
+    sorted
+}
+
+priv fn paint_stack_bucket(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, entries: Vec<StackEntry>, context_el: Option<u64>, mut items: Vec<PaintItem>) {
+    let sorted = sort_stack_entries(entries)
+    let i: u64 = 0
+    while i < sorted.len() {
+        paint_box(tree, doc, styles, sorted[i].box_id, context_el, mut items)
+        i = i + 1
+    }
+}
+
+priv fn paint_box(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, id: u64, context_el: Option<u64>, mut items: Vec<PaintItem>) {
+    let b = tree.boxes[id].clone()
+    let el: Option<u64> = match b.element {
+        Option.Some(e) => Option.Some(e),
+        Option.None => context_el,
+    }
+    match b.kind {
+        raiton.layout.BoxKind.Text => {
+            paint_text_box(styles, doc, b, context_el, mut items)
+        }
+        _ => {
+            let pushed_clip = false
+            let pushed_opacity = false
+            match b.element {
+                Option.Some(e) => {
+                    let alpha = opacity_alpha(styles, e)
+                    if alpha < 255 {
+                        items.push(PaintItem.PushOpacity { alpha: alpha })
+                        pushed_opacity = true
+                    }
+                    paint_element_decorations(tree, doc, styles, e, b, mut items)
+                    if overflow_clips(styles, e) {
+                        let clip = padding_box(styles, e, b.rect)
+                        items.push(PaintItem.PushClip { rect: clip })
+                        pushed_clip = true
+                    }
+                }
+                Option.None => {}
+            }
+            if b.children.len() > 0 {
+                let neg = Vec.new<StackEntry>()
+                let zero = Vec.new<StackEntry>()
+                let pos = Vec.new<StackEntry>()
+                let flow = Vec.new<u64>()
+                let ci: u64 = 0
+                while ci < b.children.len() {
+                    let child_id = b.children[ci]
+                    let cb = tree.boxes[child_id].clone()
+                    let mut_handled = false
+                    match cb.element {
+                        Option.Some(ce) => {
+                            if creates_stacking_context(styles, ce, false) {
+                                let z = z_index_value(styles, ce)
+                                let entry = StackEntry { box_id: child_id, z: z, order: ci }
+                                if z < 0 {
+                                    neg.push(entry)
+                                } else if z > 0 {
+                                    pos.push(entry)
+                                } else {
+                                    zero.push(entry)
+                                }
+                                mut_handled = true
+                            }
+                        }
+                        Option.None => {}
+                    }
+                    if !mut_handled {
+                        flow.push(child_id)
+                    }
+                    ci = ci + 1
+                }
+                paint_stack_bucket(tree, doc, styles, neg, el, mut items)
+                let fi: u64 = 0
+                while fi < flow.len() {
+                    paint_box(tree, doc, styles, flow[fi], el, mut items)
+                    fi = fi + 1
+                }
+                paint_stack_bucket(tree, doc, styles, zero, el, mut items)
+                paint_stack_bucket(tree, doc, styles, pos, el, mut items)
+            }
+            if pushed_opacity {
+                items.push(PaintItem.PopOpacity)
+            }
+            if pushed_clip {
+                items.push(PaintItem.PopClip)
+            }
+        }
+    }
+}

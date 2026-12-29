@@ -5,8 +5,19 @@ namespace raiton.javascript
 // the context element namespace/tag and copies node/attribute namespaces.
 
 // Build a DocumentFragment in `mut_d` from a parsed fragment document.
+priv fn dom_mapped_id(mappings: Vec<(u64, u64)>, wanted: u64, fallback: u64) -> u64 {
+    let i: u64 = 0
+    while i < mappings.len() {
+        if mappings[i].0 == wanted {
+            return mappings[i].1
+        }
+        i = i + 1
+    }
+    fallback
+}
+
 priv fn dom_build_fragment_in(move mut_d: raiton.dom.Document, src: raiton.dom.Document) -> (raiton.dom.Document, Result<u64, raiton.dom.DomError>) {
-    let order = src.preorder(src.root())
+    let order = src.shadow_including_preorder(src.root())
     let d = mut_d
     let frag = d.create_document_fragment()
     let mappings = Vec.new<(u64, u64)>()
@@ -20,7 +31,23 @@ priv fn dom_build_fragment_in(move mut_d: raiton.dom.Document, src: raiton.dom.D
         let skind = src.node_kind(sid)
         let created: u64 = frag
         let skip_node = false
-        if skind == "element" {
+        if src.is_shadow_root(sid) {
+            skip_node = true
+            match src.shadow_host_of(sid) {
+                Option.Some(host) => {
+                    let host_t = dom_mapped_id(mappings, host, frag)
+                    if host_t != frag {
+                        let new_root = d.attach_shadow_root(host_t, src.shadow_mode(sid))
+                        let sa = src.shadow_slot_assignment(sid)
+                        if sa != "named" {
+                            d.set_shadow_slot_assignment(new_root, sa)
+                        }
+                        mappings.push((sid, new_root))
+                    }
+                }
+                Option.None => {}
+            }
+        } else if skind == "element" {
             let tag = match src.tag_name(sid) {
                 Option.Some(t) => t,
                 Option.None => "",
@@ -75,13 +102,7 @@ priv fn dom_build_fragment_in(move mut_d: raiton.dom.Document, src: raiton.dom.D
             let parent_t: u64 = frag
             match parent_sid {
                 Option.Some(ps) => {
-                    let pi = 0
-                    while pi < mappings.len() {
-                        if mappings[pi].0 == ps {
-                            parent_t = mappings[pi].1
-                        }
-                        pi = pi + 1
-                    }
+                    parent_t = dom_mapped_id(mappings, ps, frag)
                 }
                 Option.None => {}
             }
@@ -142,8 +163,67 @@ priv fn dom_set_inner_html(mut vm: Vm, target: u64, html: str) -> () fails { JsE
     match outcome {
         Result.Ok(_) => {
             dom_done_mutate(mut vm)?
+            dom_slotchange_for_context(mut vm, effective_target)?
             dom_lifecycle_after_remove(mut vm, effective_target)?
+            let roots = Vec.new<u64>()
+            roots.push(effective_target)
+            dom_ce_after_insert(mut vm, roots)?
+            dom_img_after_tree(mut vm, effective_target)?
         }
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+// setHTMLUnsafe (HTML §4.9): like innerHTML but declarative shadow roots
+// in the fragment are allowed.
+priv fn dom_set_html_unsafe(mut vm: Vm, target: u64, html: str) -> () fails { JsError } {
+    let effective_target = dom_template_inner_target(mut vm, target)
+    let ctx_node = match dom_shadow_host_of_id(mut vm, target) {
+        Option.Some(h) => h,
+        Option.None => target,
+    }
+    let ctx_ns = match dom_namespace_uri_of(mut vm, ctx_node) {
+        Option.Some(n) => n,
+        Option.None => raiton.dom.HTML_NAMESPACE,
+    }
+    let ctx_tag = match dom_tag_name_of(mut vm, ctx_node) {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    let parsed: Result<raiton.dom.Document, raiton.html.TokenizeError> = try raiton.dom.parse_fragment_in_context_unsafe(html, ctx_ns, ctx_tag)
+    let src = match parsed {
+        Result.Ok(d) => d,
+        Result.Err(_) => return (),
+    }
+    let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let built = dom_build_fragment_in(move d, src)
+            let mut_d = built.0
+            let rep: Result<(), raiton.dom.DomError> = match built.1 {
+                Result.Ok(frag) => try mut_d.replace_all(effective_target, Option.Some(frag)),
+                Result.Err(e) => Result.Err(e),
+            }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+            rep
+        }
+        Option.None => {
+            dom_fragment_parse_failure(mut vm)?
+            Result.Ok(())
+        }
+    }
+    match outcome {
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            dom_slotchange_for_context(mut vm, effective_target)?
+            dom_lifecycle_after_remove(mut vm, effective_target)?
+            let roots = Vec.new<u64>()
+            roots.push(effective_target)
+            dom_ce_after_insert(mut vm, roots)?
+            dom_img_after_tree(mut vm, effective_target)?
+        },
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }
@@ -193,7 +273,13 @@ priv fn dom_set_outer_html(mut vm: Vm, target: u64, html: str) -> () fails { JsE
         }
     }
     match outcome {
-        Result.Ok(_) => dom_done_mutate(mut vm)?,
+        Result.Ok(_) => {
+            dom_done_mutate(mut vm)?
+            dom_slotchange_for_context(mut vm, parent)?
+            let roots = Vec.new<u64>()
+            roots.push(parent)
+            dom_ce_after_insert(mut vm, roots)?
+        },
         Result.Err(e) => {
             let ex = dom_exception_for(mut vm, e)?
             fail .Thrown { value: ex }

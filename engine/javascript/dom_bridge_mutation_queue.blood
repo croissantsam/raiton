@@ -164,7 +164,23 @@ priv fn vm_notify_mutation_observers(mut vm: Vm) -> u64 fails { JsError } {
                             let cargs = Vec.new<Value>()
                             cargs.push(rec_arr)
                             cargs.push(wrapper)
-                            let _ = vm_call_sync(mut vm, cb, wrapper, cargs)?
+                            let cb_res: Result<Value, JsError> = try vm_call_sync(mut vm, cb, wrapper, cargs)
+                            match cb_res {
+                                Result.Ok(_) => {}
+                                Result.Err(_) => {
+                                    let report_win = match vm.rt.get_property(cb, "__raiton_realm_window")? {
+                                        Value.Undefined => vm.global,
+                                        Value.Null => vm.global,
+                                        other => other,
+                                    }
+                                    let handler = vm.rt.get_property(report_win, "onerror")?
+                                    if vm_is_callable(handler) {
+                                        let hargs = Vec.new<Value>()
+                                        let h_res: Result<Value, JsError> = try vm_call_sync(mut vm, handler, report_win, hargs)
+                                        let _ = h_res
+                                    }
+                                }
+                            }
                             delivered = delivered + 1
                             if delivered >= MAX_MICROTASKS_PER_CHECKPOINT {
                                 fail .ResourceLimit { kind: "microtasks", limit: MAX_MICROTASKS_PER_CHECKPOINT }
@@ -207,4 +223,17 @@ priv fn vm_checkpoint(mut vm: Vm) -> u64 fails { JsError } {
         }
     }
     total
+}
+
+// Hidden runner hook: run a microtask checkpoint between parser-inserted
+// script stages so parser-time MutationObserver records deliver in order.
+pub fn dom_run_microtask_checkpoint(mut vm: Vm) -> () fails { JsError } {
+    let _ = vm_checkpoint(mut vm)?
+    ()
+}
+
+// Hidden test-harness hook: run a VM GC with synced roots for TestUtils.gc().
+pub fn dom_run_gc_checkpoint(mut vm: Vm) -> () {
+    let _ = vm.collect()
+    ()
 }

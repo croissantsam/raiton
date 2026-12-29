@@ -111,6 +111,7 @@ pub struct Chunk {
     pub name: str,
     pub kind: str,
     pub bytecode_bytes: u64,
+    pub strict: bool,
 }
 
 pub struct Bytecode {
@@ -253,6 +254,7 @@ priv fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
         name: "",
         kind: "",
         bytecode_bytes: 0,
+        strict: false,
     })
     Compiler {
         chunks: chunks,
@@ -404,6 +406,7 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
         name: b.name,
         kind: b.kind,
         bytecode_bytes: b.bytes,
+        strict: b.strict,
     }
     chunk
 }
@@ -708,122 +711,6 @@ priv fn comp_add_continue_jump(mut c: Compiler) -> () fails { JsError } {
     comp_add_continue_jump_labeled(mut c, Option.None)?
 }
 
-// ---------- hoisting ----------
-
-// Basic instantiation hoisting: emit var declarations (no initializer)
-// and function declarations (compiled chunks) at the top of each
-// function/script chunk. Nested function bodies are separate chunks.
-priv fn comp_hoist_stmts(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
-    for stmt in stmts {
-        comp_hoist_stmt(mut c, stmt)?;
-    }
-}
-
-priv fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
-    match stmt {
-        Stmt.Block { body } => comp_hoist_stmts(mut c, body)?,
-        Stmt.Variable { kind, declarations } => {
-            if kind == "var" {
-                for d in declarations {
-                    comp_declare_pattern_names(mut c, "var", d.pattern)?
-                }
-            }
-        }
-        Stmt.If { condition: _, consequent, alternate } => {
-            comp_hoist_stmt(mut c, consequent)?
-            match alternate {
-                Option.Some(alt) => comp_hoist_stmt(mut c, alt)?,
-                Option.None => (),
-            }
-        }
-        Stmt.While { condition: _, body } => comp_hoist_stmt(mut c, body)?,
-        Stmt.DoWhile { body, condition: _ } => comp_hoist_stmt(mut c, body)?,
-        Stmt.For { init, condition: _, update: _, body } => {
-            match init {
-                Option.Some(ForInit.Variable { kind, declarations }) => {
-                    if kind == "var" {
-                        for d in declarations {
-                            comp_declare_pattern_names(mut c, "var", d.pattern)?
-                        }
-                    }
-                }
-                _ => (),
-            }
-            comp_hoist_stmt(mut c, body)?
-        }
-        Stmt.FunctionDeclaration { name, params, body } => {
-            let fname = name.clone()
-            let chunk = comp_function_chunk(mut c, fname, params, "function", body)?
-            comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
-        }
-        Stmt.FunctionDeclarationPattern { name, params, body } => {
-            let fname = name.clone()
-            let chunk = comp_function_chunk_params(mut c, fname, params, "function", body)?
-            comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
-        }
-        Stmt.AsyncFunctionDeclaration { name, params, body } => {
-            let fname = name.clone()
-            let chunk = comp_function_chunk(mut c, fname, params, "async-function", body)?
-            comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
-        }
-        Stmt.AsyncFunctionDeclarationPattern { name, params, body } => {
-            let fname = name.clone()
-            let chunk = comp_function_chunk_params(mut c, fname, params, "async-function", body)?
-            comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
-        }
-        Stmt.ForIn { left, right: _, body } => {
-            match left {
-                ForHead.Variable { kind, name } => {
-                    if kind == "var" {
-                        comp_emit(mut c, Instr.DeclareName { kind: "var", name: name.clone() })?
-                    }
-                }
-                ForHead.VariablePattern { kind, pattern } => {
-                    if kind == "var" {
-                        comp_declare_pattern_names(mut c, "var", pattern)?
-                    }
-                }
-                _ => (),
-            }
-            comp_hoist_stmt(mut c, body)?
-        }
-        Stmt.ForOf { left, right: _, body } => {
-            match left {
-                ForHead.Variable { kind, name } => {
-                    if kind == "var" {
-                        comp_emit(mut c, Instr.DeclareName { kind: "var", name: name.clone() })?
-                    }
-                }
-                ForHead.VariablePattern { kind, pattern } => {
-                    if kind == "var" {
-                        comp_declare_pattern_names(mut c, "var", pattern)?
-                    }
-                }
-                _ => (),
-            }
-            comp_hoist_stmt(mut c, body)?
-        }
-        Stmt.Try { body, handler, finalizer } => {
-            comp_hoist_stmts(mut c, body)?
-            match handler {
-                Option.Some(h) => comp_hoist_stmts(mut c, h.body)?,
-                Option.None => (),
-            }
-            match finalizer {
-                Option.Some(f) => comp_hoist_stmts(mut c, f)?,
-                Option.None => (),
-            }
-        }
-        Stmt.Switch { discriminant: _, cases } => {
-            for sc in cases {
-                comp_hoist_stmts(mut c, sc.consequent)?
-            }
-        }
-        Stmt.Labeled { label: _, body } => comp_hoist_stmt(mut c, body)?,
-        _ => (),
-    }
-}
-
 // ---------- statements ----------
 
 priv fn compile_stmts(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
@@ -837,6 +724,7 @@ priv fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<Ca
         Option.Some(h) => {
             let push_at = comp_emit_catch_push(mut c)?
             comp_enter_scope(mut c)?
+            comp_hoist_block_functions(mut c, body)?
             compile_stmts(mut c, body)?
             comp_exit_scope(mut c)?
             comp_emit_catch_pop(mut c)?
@@ -857,6 +745,7 @@ priv fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<Ca
                     Option.None => comp_emit(mut c, Instr.Pop)?,
                 },
             }
+            comp_hoist_block_functions(mut c, h.body)?
             compile_stmts(mut c, h.body)?
             comp_exit_scope(mut c)?
             let m = c.builders.len()
@@ -865,6 +754,7 @@ priv fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<Ca
         }
         Option.None => {
             comp_enter_scope(mut c)?
+            comp_hoist_block_functions(mut c, body)?
             compile_stmts(mut c, body)?
             comp_exit_scope(mut c)?
         }
@@ -887,6 +777,7 @@ priv fn comp_try_stmt(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchCla
             comp_emit_catch_pop(mut c)?
             let fctx = comp_pop_finalizer(mut c)?
             // Normal completion: run the finalizer once.
+            comp_hoist_block_functions(mut c, fctx.body)?
             compile_stmts(mut c, fctx.body)?
             let over = comp_emit_placeholder(mut c, Instr.Jump(0))?
             // Exception path: outer handler caught a value from try/catch.
@@ -899,6 +790,7 @@ priv fn comp_try_stmt(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchCla
             comp_emit(mut c, Instr.DeclareName { kind: "let", name: hidden.clone() })?
             comp_emit(mut c, Instr.SetName(hidden.clone()))?
             comp_emit(mut c, Instr.Pop)?
+            comp_hoist_block_functions(mut c, fctx.body)?
             compile_stmts(mut c, fctx.body)?
             comp_emit(mut c, Instr.GetName(hidden))?
             comp_emit(mut c, Instr.Throw)?
@@ -1271,6 +1163,7 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
         Stmt.Debugger => comp_emit(mut c, Instr.Nop)?,
         Stmt.Block { body } => {
             comp_enter_scope(mut c)?
+            comp_hoist_block_functions(mut c, body)?
             compile_stmts(mut c, body)?
             comp_exit_scope(mut c)?
         }
@@ -1500,6 +1393,9 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
             comp_emit(mut c, Instr.SetName(disc_name.clone()))?
             comp_emit(mut c, Instr.Pop)?
             comp_enter_scope(mut c)?
+            for sc0 in cases.clone() {
+                comp_hoist_block_functions(mut c, sc0.consequent)?
+            }
             let scope_l = outer_d + 1
             comp_push_loop_full(mut c, scope_l, scope_l, outer_cd, outer_cd, label, false, true, Option.None)
             let case_jumps = Vec.new<u64>()
@@ -1814,12 +1710,12 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
     if is_async_fn {
         mut_push = comp_emit_catch_push(mut c)?
     }
-    comp_hoist_stmts(mut c, stmts)?
     for b in binds {
         let hidden = b.0.clone()
         comp_emit(mut c, Instr.GetName(hidden))?
         comp_bind_pattern_value(mut c, b.1, Option.Some("let"))?
     }
+    comp_hoist_stmts(mut c, stmts)?
     compile_stmts(mut c, stmts)?
     if is_async_fn {
         comp_emit_catch_pop(mut c)?
@@ -1888,14 +1784,14 @@ priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: Arrow
         Option.Some(rn) => c.builders[bn - 1].rest_param = Option.Some(rn),
         Option.None => (),
     }
-    match body.clone() {
-        ArrowBody.Block(stmts) => comp_hoist_stmts(mut c, stmts)?,
-        ArrowBody.Expression(_) => (),
-    }
     for b in binds {
         let hidden = b.0.clone()
         comp_emit(mut c, Instr.GetName(hidden))?
         comp_bind_pattern_value(mut c, b.1, Option.Some("let"))?
+    }
+    match body.clone() {
+        ArrowBody.Block(stmts) => comp_hoist_stmts(mut c, stmts)?,
+        ArrowBody.Expression(_) => (),
     }
     match body {
         ArrowBody.Expression(e) => {
@@ -1961,14 +1857,14 @@ priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body:
         Option.Some(rn) => c.builders[bn - 1].rest_param = Option.Some(rn),
         Option.None => (),
     }
-    match body.clone() {
-        ArrowBody.Block(stmts) => comp_hoist_stmts(mut c, stmts)?,
-        ArrowBody.Expression(_) => (),
-    }
     for b in binds {
         let hidden = b.0.clone()
         comp_emit(mut c, Instr.GetName(hidden))?
         comp_bind_pattern_value(mut c, b.1, Option.Some("let"))?
+    }
+    match body.clone() {
+        ArrowBody.Block(stmts) => comp_hoist_stmts(mut c, stmts)?,
+        ArrowBody.Expression(_) => (),
     }
     let wrap_push = comp_emit_catch_push(mut c)?
     match body {
@@ -2058,6 +1954,22 @@ priv fn comp_binop_for_assign(op: str) -> str {
     }
 }
 
+priv fn comp_emit_named_function(mut c: Compiler, fname: str, chunk: u64) -> () fails { JsError } {
+    let k = comp_add_constant(mut c, Constant.Function(chunk))?
+    if fname != "" {
+        comp_enter_scope(mut c)?
+        comp_emit(mut c, Instr.PushConstant(k))?
+        comp_emit(mut c, Instr.Dup)?
+        comp_emit(mut c, Instr.DeclareName { kind: "let", name: fname.clone() })?
+        comp_emit(mut c, Instr.SetName(fname.clone()))?
+        comp_emit(mut c, Instr.Pop)?
+        comp_exit_scope(mut c)?
+    } else {
+        comp_emit(mut c, Instr.PushConstant(k))?
+    }
+    ()
+}
+
 priv fn compile_expr(mut c: Compiler, expr: Expr) -> () fails { JsError } {
     compile_expr_owned(mut c, expr.clone())?
 }
@@ -2135,8 +2047,7 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                 Option.None => "",
             }
             let chunk = comp_function_chunk(mut c, fname, params, "function", body)?
-            let k = comp_add_constant(mut c, Constant.Function(chunk))?
-            comp_emit(mut c, Instr.PushConstant(k))?
+            comp_emit_named_function(mut c, fname, chunk)?
         }
         Expr.Arrow { params, body } => {
             let chunk = comp_arrow_chunk(mut c, params, body)?
@@ -2149,8 +2060,7 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                 Option.None => "",
             }
             let chunk = comp_function_chunk_params(mut c, fname, params, "function", body)?
-            let k = comp_add_constant(mut c, Constant.Function(chunk))?
-            comp_emit(mut c, Instr.PushConstant(k))?
+            comp_emit_named_function(mut c, fname, chunk)?
         }
         Expr.ArrowPattern { params, body } => {
             let chunk = comp_arrow_chunk_params(mut c, params, body)?
@@ -2173,8 +2083,7 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                 Option.None => "",
             }
             let chunk = comp_function_chunk(mut c, fname, params, "async-function", body)?
-            let k = comp_add_constant(mut c, Constant.Function(chunk))?
-            comp_emit(mut c, Instr.PushConstant(k))?
+            comp_emit_named_function(mut c, fname, chunk)?
         }
         Expr.AsyncFunctionPattern { name, params, body } => {
             let fname = match name {
@@ -2182,8 +2091,7 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                 Option.None => "",
             }
             let chunk = comp_function_chunk_params(mut c, fname, params, "async-function", body)?
-            let k = comp_add_constant(mut c, Constant.Function(chunk))?
-            comp_emit(mut c, Instr.PushConstant(k))?
+            comp_emit_named_function(mut c, fname, chunk)?
         }
         Expr.Await(argument) => {
             compile_expr(mut c, argument)?

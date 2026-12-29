@@ -14,8 +14,9 @@ Slice 48 adds `focus_within.blood`: `:focus-within` matches the focused
 element and its flat-tree ancestors (following assigned slots and shadow
 hosts, stopping at unassigned light children). Slice 72 adds
 `pseudo_state.blood`: `:modal` matches a dialog marked modal in DOM state,
-`:popover-open` matches open popover state, and `:open`/`:defined` keep
-their existing checks; other dynamic pseudo-classes still match false.
+`:popover-open` matches open popover state, and `:open` keeps its existing
+check; slice 101 makes `:defined` use DOM custom-defined state for custom
+element names; other dynamic pseudo-classes still match false.
 `match.blood` drops under the 1000-line limit.
 
 Slice 47 fixes selector-list parsing when a compound after whitespace starts
@@ -57,3 +58,11 @@ matching live in `pseudo_state.blood`; `|` selectors match only
 no-namespace elements; `has_specified_namespace` scans nested selector
 arguments except forgiving `:is`/`:where`/`:has`. Limits: selector-heavy
 WPT files take about 20s.
+
+M4d slice 128 (2026-12-29): `:fullscreen` matching lives in `pseudo_state.blood` and uses per-document fullscreen state from `engine/dom/top_layer.blood`.
+
+Slice 132: `serialize.blood` provides selector/An+B canonical serialization for CSSOM `selectorText`; `selector_anb.blood` accepts `-n- <signless>`; `css/selectors` WPT baseline added (4374 PASS floor).
+
+Slice 134 adds `:focus` and `:focus-visible` matching in `match.blood`/`focus_within.blood` (focused element from the document arena plus simplified document focus-visible flag and texty/contenteditable control fallback).
+
+Slice 135 completes the focus/form-state selector cluster: `focus_match.blood` holds `:hover`/`:active`/`:focus`/`:focus-visible`/`:focus-within` matching with top-layer stop in `focus_within.blood`; `selectors.blood` accepts `-webkit-` vendor pseudo-elements and rejects pseudo-elements after pseudo-elements, `serialize.blood` escapes pseudo-element idents; `form_state_match.blood` plus `form_state_default.blood` implement enabled/disabled/checked/required/optional/read-only/read-write/placeholder-shown/default/valid/invalid/user-valid/user-invalid/in-range/out-of-range; `pseudo_form.blood` delegates validity to the shared helper. Tests: `slice135_tests.blood`.
