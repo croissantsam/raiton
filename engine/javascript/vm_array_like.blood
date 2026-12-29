@@ -24,6 +24,9 @@ priv fn vm_coll_intrinsic_length(mut vm: Vm, v: Value) -> Option<u64> fails { Js
     if fast >= 0 {
         return Option.Some(fast.to_u64())
     }
+    if vm.rt.has_own_property(v, COLL_DIRTY)? {
+        return Option.None
+    }
     if vm.rt.has_own_property(v, "length")? {
         return Option.None
     }

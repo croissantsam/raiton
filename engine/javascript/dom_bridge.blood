@@ -71,6 +71,17 @@ priv fn dom_root_id(mut vm: Vm) -> u64 {
     }
 }
 
+priv fn dom_has_children_of(mut vm: Vm, id: u64) -> bool {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = if id < d.nodes.len() { !d.nodes[id].children.is_empty() } else { false }
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => false,
+    }
+}
+
 priv fn dom_children_of(mut vm: Vm, id: u64) -> Vec<u64> {
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
@@ -300,7 +311,7 @@ priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Opt
         dom_pointer_release_subtree(mut vm, child)?
     }
     let roots = dom_roots_for_insert(mut vm, child)
-    let live_info = dom_live_range_tree_insert_info(mut vm, parent, child, reference)
+    let live_info = dom_live_range_tree_insert_info(mut vm, parent, child, reference)?
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -315,6 +326,9 @@ priv fn dom_op_insert_before(mut vm: Vm, parent: u64, child: u64, reference: Opt
     }
     match outcome {
         Result.Ok(_) => {
+            if dom_subtree_has_id(mut vm, child) {
+                dom_id_epoch_bump(mut vm)?
+            }
             dom_live_range_tree_insert_finish(mut vm, live_info)?
             dom_focus_clear_for_removed(mut vm, child)
             dom_refresh_and_schedule(mut vm)?
@@ -338,7 +352,8 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
         dom_focus_note_removed(mut vm, child)?
         dom_ni_pre_remove(mut vm, child)?
     }
-    let old_idx = if is_child { dom_child_index_in(mut vm, parent, child) } else { 0 }
+    let has_ranges = vm.rt.has_own_property(vm.dom_wrappers, RANGE_NEXT)?
+    let old_idx = if is_child && has_ranges { dom_child_index_in(mut vm, parent, child) } else { 0 }
     let unload_frames = dom_subtree_connected_frames(mut vm, child)?
     let nav_frames = dom_navigation_subtree_frames(mut vm, child)?
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
@@ -355,6 +370,9 @@ priv fn dom_op_remove_child(mut vm: Vm, parent: u64, child: u64) -> () fails { J
     }
     match outcome {
         Result.Ok(_) => {
+            if is_child && dom_subtree_has_id(mut vm, child) {
+                dom_id_epoch_bump(mut vm)?
+            }
             if is_child {
                 dom_live_range_adjust_remove(mut vm, child, parent, old_idx)?
             }

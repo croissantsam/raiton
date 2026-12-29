@@ -25,6 +25,7 @@ priv const COLL_VKEYS: str = "__raiton_coll_vkeys"
 priv const COLL_CACHE: str = "__raiton_collections"
 priv const COLL_LIVE_LIST: str = "__raiton_live_collections"
 priv const COLL_HTML: str = "__raiton_coll_html"
+priv const COLL_DIRTY: str = "__raiton_coll_dirty"
 
 priv fn dom_ascii_lower(s: str) -> str {
     let bytes = std.bytes.of_str(s)
@@ -66,7 +67,38 @@ priv fn dom_coll_bind_slot(mut vm: Vm, coll: Value, items: Value) -> () fails { 
     vm.rt.set_collection_slot(coll, items, mut_getter)?
 }
 
+priv fn dom_collection_ensure(mut vm: Vm, coll: Value) -> () fails { JsError } {
+    if !vm.rt.has_own_property(coll, COLL_DIRTY)? {
+        return ()
+    }
+    let root = match vm.rt.get_property(coll, COLL_ROOT)? {
+        Value.Number(v) => v.to_u64(),
+        _ => 0,
+    }
+    let mode = match vm.rt.get_property(coll, COLL_MODE)? {
+        Value.String(_) => vm_to_key(vm, vm.rt.get_property(coll, COLL_MODE)?)?,
+        _ => "",
+    }
+    let filter = match vm.rt.get_property(coll, COLL_FILTER)? {
+        Value.String(_) => vm_to_key(vm, vm.rt.get_property(coll, COLL_FILTER)?)?,
+        _ => "",
+    }
+    let html_fixed = match vm.rt.get_property(coll, COLL_HTML)? {
+        Value.Boolean(b) => b,
+        _ => true,
+    }
+    let _ = vm.rt.delete_property(coll, COLL_DIRTY)?
+    if mode != "" {
+        let ids = dom_collection_ids(mut vm, root, mode, filter, html_fixed)?
+        dom_collection_fill(mut vm, coll, ids)?
+    }
+    ()
+}
+
 priv fn dom_coll_items_of(mut vm: Vm, coll: Value) -> Value fails { JsError } {
+    if dom_collection_is(mut vm, coll)? {
+        dom_collection_ensure(mut vm, coll)?
+    }
     if vm.rt.is_collection_obj(coll) {
         let bound = vm.rt.collection_items(coll)?
         if vm_is_object_like(bound) {
@@ -130,6 +162,9 @@ priv fn dom_virtual_key_is_virtual(mut vm: Vm, obj: Value, key: str) -> bool fai
 }
 
 priv fn dom_collection_key_is_virtual(mut vm: Vm, coll: Value, key: str) -> bool fails { JsError } {
+    if vm.rt.is_collection_obj(coll) {
+        dom_collection_ensure(mut vm, coll)?
+    }
     dom_virtual_key_is_virtual(mut vm, coll, key)?
 }
 
@@ -703,25 +738,8 @@ priv fn dom_refresh_collections(mut vm: Vm) -> () fails { JsError } {
     let i: u64 = 0
     while i < n {
         let coll = vm.rt.array_get(live, i)?
-        let root = match vm.rt.get_property(coll, COLL_ROOT)? {
-            Value.Number(v) => v.to_u64(),
-            _ => 0,
-        }
-        let mode = match vm.rt.get_property(coll, COLL_MODE)? {
-            Value.String(_) => vm_to_key(vm, vm.rt.get_property(coll, COLL_MODE)?)?,
-            _ => "",
-        }
-        let filter = match vm.rt.get_property(coll, COLL_FILTER)? {
-            Value.String(_) => vm_to_key(vm, vm.rt.get_property(coll, COLL_FILTER)?)?,
-            _ => "",
-        }
-        if mode != "" {
-            let html_fixed = match vm.rt.get_property(coll, COLL_HTML)? {
-                Value.Boolean(b) => b,
-                _ => true,
-            }
-            let ids = dom_collection_ids(mut vm, root, mode, filter, html_fixed)?
-            dom_collection_fill(mut vm, coll, ids)?
+        if !vm.rt.has_own_property(coll, COLL_DIRTY)? {
+            vm_define_hidden_prop(mut vm, coll, COLL_DIRTY, Value.Boolean(true))?
         }
         i = i + 1
     }

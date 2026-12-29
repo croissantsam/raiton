@@ -726,6 +726,7 @@ priv fn dom_anchor_set_part(mut vm: Vm, id: u64, part: str, value: str) -> () fa
 }
 
 priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> bool fails { JsError } {
+    dom_style_epoch_bump(mut vm)?
     let id = dom_require_this_node(mut vm, this_val)?
     if name == "disabled" {
         let v = vm_truthy(vm, dom_arg(args, 0))?

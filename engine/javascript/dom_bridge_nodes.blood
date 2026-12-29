@@ -27,7 +27,7 @@ priv fn dom_op_pre_insert(mut vm: Vm, node: u64, parent: u64, reference: Option<
         dom_pointer_release_subtree(mut vm, node)?
     }
     let roots = dom_roots_for_insert(mut vm, node)
-    let live_info = dom_live_range_tree_insert_info(mut vm, parent, node, reference)
+    let live_info = dom_live_range_tree_insert_info(mut vm, parent, node, reference)?
     let outcome: Result<(), raiton.dom.DomError> = match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {
             let mut_d = d
@@ -42,6 +42,9 @@ priv fn dom_op_pre_insert(mut vm: Vm, node: u64, parent: u64, reference: Option<
     }
     match outcome {
         Result.Ok(_) => {
+            if dom_subtree_has_id(mut vm, node) {
+                dom_id_epoch_bump(mut vm)?
+            }
             dom_live_range_tree_insert_finish(mut vm, live_info)?
             dom_focus_clear_for_removed(mut vm, node)
             dom_refresh_and_schedule(mut vm)?
@@ -92,6 +95,9 @@ priv fn dom_op_replace_child(mut vm: Vm, parent: u64, node: u64, child: u64) -> 
     }
     match outcome {
         Result.Ok(_) => {
+            if dom_subtree_has_id(mut vm, node) || dom_subtree_has_id(mut vm, child) {
+                dom_id_epoch_bump(mut vm)?
+            }
             match node_oldp {
                 Option.Some(p) => dom_live_range_adjust_remove(mut vm, node, p, node_oldidx)?,
                 Option.None => {}
@@ -154,6 +160,7 @@ priv fn dom_op_replace_all(mut vm: Vm, parent: u64, node: Option<u64>) -> () fai
     }
     match outcome {
         Result.Ok(_) => {
+            dom_id_epoch_bump(mut vm)?
             match mut_noldp {
                 Option.Some(p) => {
                     if p != parent {

@@ -231,6 +231,18 @@ priv fn tree_insert_validated(mut d: Document, node: u64, parent: u64, reference
         Option.None => {}
     }
     let is_frag = is_fragment_node(d, node)
+    if !is_frag && reference.is_none() {
+        let pn = d.nodes[parent].children.len()
+        let prev_sib: Option<u64> = if pn > 0 {
+            Option.Some(d.nodes[parent].children[pn - 1])
+        } else {
+            Option.None
+        }
+        d.nodes[parent].children.push(node)
+        d.nodes[node].parent = Option.Some(parent)
+        queue_tree_mutation_record(mut d, parent, Vec.filled<u64>(1, node), Vec.new<u64>(), prev_sib, Option.None)
+        return ()
+    }
     let nodes = Vec.new<u64>()
     if is_frag {
         let kids = d.children_of(node)

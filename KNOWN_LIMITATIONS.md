@@ -91,7 +91,10 @@ Missing, documented simplifications:
   is treated as true. @layer ordering is ignored (source order).
 - Relative units (em, %, vh…) are not resolved to used values;
   specified values are the computed values in this milestone.
-- No incremental invalidation: compute_styles recomputes wholesale.
+- Style invalidation is coarse (slice 139): `getComputedStyle` caches per element keyed by a
+  mutation/state epoch and recomputes only the ancestor path, but the cache is cleared on
+  any style-relevant mutation and root `compute_styles` still recomputes whole trees;
+  there is no selector-dependency dirty-subtree tracking yet.
 - UA stylesheet is a documented subset (display defaults, heading
   sizes, bold/italic, link color/underline, body margins).
 
@@ -1193,7 +1196,7 @@ Missing, documented simplifications:
   3201 PASS/16 FAIL/7 TIMEOUT (floor 3201); total tests 476. The root
   `JavaScript execution failed` files that use `eval` (`Node-contains.html`,
   `Node-compareDocumentPosition.html`, `Node-properties.html`) still report
-  ERROR: long synchronous harness runs hit the 16 MiB default heap limit.
+  ERROR: long synchronous harness runs hit the default JS heap limit (64 MiB since slice 139).
   M4d slice 88 fixes nested GC scopes in `vm.blood` with helpers in
   `runtime_gc_scope.blood` and moved root syncing in `vm_gc_roots.blood`.
   Nested callback execution keeps outer host and temporary roots, resyncs
@@ -2253,3 +2256,5 @@ Slice 135 limits: focus cluster implements the testharness-observable focus time
 
 Slice 137 (2026-12-29): CSSOM nested rule/value validation and selector remaining gaps. Implemented nested at-rule CSSOM children, `CSSStyleSheet` constructor/`replaceSync`/`adoptedStyleSheets`, `insertRule`/`deleteRule`, strict `CSS.supports(selector())`; `@scope` start/`:scope` substitution and nested `&` replacement; minimal `HTMLMediaElement` playback/sound state (`muted`/`paused`/`seeking`/`playing`/`currentTime`/`src`/`play`/`pause`/`load`) with `:muted`/`:playing`/`:paused`/`:seeking`; fullscreen/modal/popover removal cleanup and fullscreenchange scheduling; `:dir()` auto/bidi inheritance, `:heading()` local-name parsing, `:lang()` subtag length, An+B INT clamp, `will-change`, border/accent-color shorthands and computed `currentcolor`. Limits still remain: shadow featureless host matching, namespace URI attribute case sensitivity, `::part()` invalidation, user-action/hover/target top-layer timing, media loading pseudo-classes (`:stalled`/`:buffering`), CSSOM `selectorText` style propagation, and selector complexity timeout. `css/selectors` baseline floor 6069 (PASS 6069 / FAIL 60 / TIMEOUT 10 of 6139 tests).
 Slice 138 (2026-12-29): selector top-layer/active/hover timing, featureless shadow host matching, namespace URI attribute case semantics, `::part()` invalidation, media loading pseudo-classes and CSSOM `selectorText` style propagation. Implemented pointerDown/active/hover chains across shadow hosts, `Stylesheet.scope_root` shadow-scoped stylesheets with `::slotted` light-element allowance, featureless host enforcement only for shadow-scoped rules, `@namespace` prefix/URI resolution and URI-valued attribute matching, `::part()` element style matching via part attributes, `:stalled`/`:buffering` media state markers, and CSSOM `selectorText` rule-text rewriting that preserves sibling rules. Limits: `invalidation/has-complexity.html` and `invalidation/target-pseudo-in-has.html` still time out; one invalid-token forgiving `:is()` selector is accepted by querySelector/insertRule (`parsing/parse-is-where.html`); selector invalidation still recomputes all styles rather than using an incremental invalidation engine; `::part()` invalidation for dynamic part-token changes is handled by recomputation only. `css/selectors` baseline floor 6137 (PASS 6137 / FAIL 1 / TIMEOUT 1 of 6139 tests).
+
+Slice 139 (2026-12-29): closed the selectors suite and started style invalidation caching. Limits: style invalidation is epoch-coarse (any style-relevant mutation or state/event clears the per-element `getComputedStyle` cache, then only the ancestor path is recomputed); root `compute_styles` used by layout/paint still recomputes whole trees and there is no dependency graph for dirty-subtree propagation. `css/selectors` baseline floor 6146 (PASS 6146 / FAIL 0 / TIMEOUT 0 of 6146 tests, 576 files); six unrelated files remain ERROR (missing WPT helper scripts or unsupported JS patterns) and did not contribute tests.

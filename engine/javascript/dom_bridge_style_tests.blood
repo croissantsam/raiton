@@ -14,3 +14,10 @@ test "dom bridge window named id lookup" {
     let (r, _vm) = dom_eval("<!DOCTYPE html><html><body><div id=container></div></body></html>", js)?
     assert r == "DIV|true|ReferenceError,none"
 }
+
+test "dom bridge getComputedStyle cache invalidates on style changes" {
+    let js = "let out = []; let st = document.createElement('style'); st.textContent = '.red { color: green; } .blue { color: blue; }'; document.head.appendChild(st); let el = document.createElement('div'); el.className = 'red'; document.body.appendChild(el); let a = getComputedStyle(el); let b = getComputedStyle(el); out.push(a === b); out.push(a.color); el.className = 'blue'; out.push(getComputedStyle(el).color); el.style.color = 'red'; out.push(getComputedStyle(el).color); el.remove(); out.push(getComputedStyle(el).color); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><head></head><body></body></html>", js)?
+    assert r == "true|rgb(0, 128, 0)|rgb(0, 0, 255)|rgb(255, 0, 0)|rgb(255, 0, 0)"
+}
+

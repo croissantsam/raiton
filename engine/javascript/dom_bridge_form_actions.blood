@@ -155,6 +155,10 @@ priv fn dom_activate_element(mut vm: Vm, id: u64) -> () fails { JsError } {
         }
         return ()
     }
+    if tag == "a" || tag == "area" {
+        dom_anchor_navigate(mut vm, id)?
+        return ()
+    }
     if tag == "label" {
         let desc = dom_preorder_of(mut vm, id)
         let i: u64 = 1

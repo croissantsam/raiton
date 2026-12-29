@@ -148,6 +148,9 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
     if iface == "ElementInternals" {
         return dom_internals_attr_get(mut vm, name, this_val)?
     }
+    if iface == "Location" {
+        return dom_location_attr_get(mut vm, name, this_val)?
+    }
     if iface == "URL" {
         return dom_url_attr_get(mut vm, name, this_val)?
     }
@@ -743,6 +746,10 @@ priv fn dom_clear_children(mut vm: Vm, id: u64) -> () fails { JsError } {
 }
 
 priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> () fails { JsError } {
+    if iface == "Location" {
+        dom_location_attr_set(mut vm, name, this_val, args)?
+        return ()
+    }
     if iface == "URL" {
         dom_url_attr_set(mut vm, name, this_val, args)?
         return ()

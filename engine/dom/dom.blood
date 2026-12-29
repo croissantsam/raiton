@@ -481,36 +481,46 @@ pub fn Document.remove_child(mut d: Document, parent: u64, child: u64) -> () fai
     if child >= d.nodes.len() {
         fail .NoSuchNode { index: child }
     }
-    let pnode = d.nodes[parent].clone()
-    let siblings = pnode.children.clone()
-    let kept = Vec.new<u64>()
+    let clen = d.nodes[parent].children.len()
+    let idx = clen
     let i = 0
-    let found = false
-    let prev_sib: Option<u64> = Option.None
-    let next_sib: Option<u64> = Option.None
-    while i < siblings.len() {
-        if siblings[i] == child {
-            found = true
-            if !kept.is_empty() {
-                prev_sib = Option.Some(kept[kept.len() - 1])
-            }
-            if i + 1 < siblings.len() {
-                next_sib = Option.Some(siblings[i + 1])
-            }
-        } else {
-            kept.push(siblings[i])
+    while i < clen {
+        if d.nodes[parent].children[i] == child {
+            idx = i
+            break
         }
         i = i + 1
     }
-    if !found {
+    if idx == clen {
         fail .NoSuchNode { index: child }
     }
-    let new_parent = d.nodes[parent].clone()
-    new_parent.children = move kept
-    d.nodes[parent] = move new_parent
-    let cnode = d.nodes[child].clone()
-    cnode.parent = Option.None
-    d.nodes[child] = move cnode
+    let prev_sib: Option<u64> = if idx > 0 {
+        Option.Some(d.nodes[parent].children[idx - 1])
+    } else {
+        Option.None
+    }
+    let next_sib: Option<u64> = if idx + 1 < clen {
+        Option.Some(d.nodes[parent].children[idx + 1])
+    } else {
+        Option.None
+    }
+    if idx + 1 == clen {
+        let popped: Option<u64> = try d.nodes[parent].children.pop()
+        let _ = popped
+    } else {
+        let kept = Vec.new<u64>()
+        let j = 0
+        while j < clen {
+            if j != idx {
+                kept.push(d.nodes[parent].children[j])
+            }
+            j = j + 1
+        }
+        let new_parent = d.nodes[parent].clone()
+        new_parent.children = move kept
+        d.nodes[parent] = move new_parent
+    }
+    d.nodes[child].parent = Option.None
     add_transient_observers(mut d, child, parent)
     if !d.form_reset_suppressed {
         d.clear_top_layer_in_subtree(child)

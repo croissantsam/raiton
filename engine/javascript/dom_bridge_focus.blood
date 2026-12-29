@@ -216,6 +216,18 @@ priv fn dom_focus_modality_set(mut vm: Vm, modality: str) -> () fails { JsError 
     ()
 }
 
+priv fn dom_focus_visible_get(mut vm: Vm, doc: u64) -> bool {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let _ = doc
+            let v = d.is_focus_visible()
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => false,
+    }
+}
+
 priv fn dom_focus_visible_set(mut vm: Vm, doc: u64, visible: bool) {
     match std.mem.replace(mut vm.dom_doc, Option.None) {
         Option.Some(d) => {

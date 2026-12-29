@@ -25,6 +25,9 @@ priv fn dom_op_set_attribute(mut vm: Vm, el: u64, name: str, value: str) -> () f
     }
     match outcome {
         Result.Ok(_) => {
+            if lname == "id" {
+                dom_id_epoch_bump(mut vm)?
+            }
             dom_done_mutate(mut vm)?
             if transition_attr {
                 dom_transition_after(mut vm, el)?
@@ -83,6 +86,9 @@ priv fn dom_op_remove_attribute(mut vm: Vm, el: u64, name: str) -> () fails { Js
     }
     match outcome {
         Result.Ok(_) => {
+            if lname == "id" {
+                dom_id_epoch_bump(mut vm)?
+            }
             dom_done_mutate(mut vm)?
             if transition_attr {
                 dom_transition_after(mut vm, el)?

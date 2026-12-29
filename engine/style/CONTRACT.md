@@ -129,3 +129,5 @@ clipping stacks). Multi-token `overflow` values beyond one/two keywords
 remain unexpanded.
 
 Slice 132: `ComputedStyles.custom_properties` exposes serialized custom properties via `raiton.css.serialize_custom_components`.
+
+Slice 139 (2026-12-29): `compute_styles_for_target(doc, style_root, sheets, medium, target)` computes only the ancestor path to `target`; `getComputedStyle` caches per-element declarations keyed by a JavaScript-side style epoch and dynamic state, invalidated by DOM/attribute/state/event epochs, so unchanged queries return the cached declaration and style changes recompute only the queried ancestor path.

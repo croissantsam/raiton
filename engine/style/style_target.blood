@@ -1,0 +1,225 @@
+namespace raiton.style
+
+// Targeted computed-style entry points (slice 139): full root walk for
+// layout/tests and ancestor-path-only walk for getComputedStyle.
+
+pub fn compute_styles_for_root(doc: raiton.dom.Document, style_root: u64, author_sheets: Vec<raiton.css.Stylesheet>, medium: str) -> ComputedStyles {
+    compute_styles_selected(doc, style_root, author_sheets, medium, Option.None)
+}
+
+pub fn compute_styles_for_target(doc: raiton.dom.Document, style_root: u64, author_sheets: Vec<raiton.css.Stylesheet>, medium: str, target: u64) -> ComputedStyles {
+    compute_styles_selected(doc, style_root, author_sheets, medium, Option.Some(target))
+}
+
+priv fn compute_styles_selected(doc: raiton.dom.Document, style_root: u64, author_sheets: Vec<raiton.css.Stylesheet>, medium: str, target: Option<u64>) -> ComputedStyles {
+    let defs = property_defs()
+    let initials = Vec.new<Vec<raiton.css.ComponentValue>>()
+    let di = 0
+    while di < defs.len() {
+        initials.push(initial_components(defs[di].initial.clone()))
+        di = di + 1
+    }
+    let ua_sheet: raiton.css.Stylesheet = match try raiton.css.parse_stylesheet(UA_CSS) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raiton.css.Stylesheet { rules: Vec.new<raiton.css.Rule>(), scope_root: 0 },
+    }
+    let ua_flats = Vec.new<FlatRule>()
+    let ua_counter: u64 = 0
+    collect_rules(rule_items(ua_sheet), Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut ua_flats, mut ua_counter)
+    let author_flats = Vec.new<FlatRule>()
+    let author_counter: u64 = 0
+    let si = 0
+    while si < author_sheets.len() {
+        let start_len = author_flats.len()
+        let items = rule_items(author_sheets[si].clone())
+        let ns_map = namespace_map(items)
+        collect_rules(items, Option.None, medium, Vec.new<Vec<raiton.css.ComponentValue>>(), Option.None, mut author_flats, mut author_counter)
+        let sheet_scope = raiton.css.stylesheet_scope(author_sheets[si].clone())
+        let fi_sc = start_len
+        while fi_sc < author_flats.len() {
+            author_flats[fi_sc].scope_root = sheet_scope
+            fi_sc = fi_sc + 1
+        }
+        if ns_map.len() > 0 {
+            let fi2 = start_len
+            while fi2 < author_flats.len() {
+                let old_sel = author_flats[fi2].selectors.clone()
+                author_flats[fi2].selectors = raiton.selectors.resolve_namespaces(old_sel, ns_map)
+                fi2 = fi2 + 1
+            }
+        }
+        si = si + 1
+    }
+
+    let interner = raiton.core.Interner.new()
+    let by_node = Vec.new<Vec<(u64, Vec<raiton.css.ComponentValue>)>>()
+    let ni = 0
+    while ni < doc.node_count() {
+        by_node.push(Vec.new<(u64, Vec<raiton.css.ComponentValue>)>())
+        ni = ni + 1
+    }
+
+    let order = match target {
+        Option.Some(t) => {
+            let path = Vec.new<u64>()
+            let cur: Option<u64> = Option.Some(t)
+            let guard: u64 = 0
+            while guard < 1000000 {
+                match cur {
+                    Option.Some(id) => {
+                        path.push(id)
+                        cur = doc.shadow_including_parent(id)
+                    }
+                    Option.None => break,
+                }
+                guard = guard + 1
+            }
+            let rev = Vec.new<u64>()
+            let pi: u64 = path.len()
+            let mut_pi = pi
+            while mut_pi > 0 {
+                rev.push(path[mut_pi - 1])
+                mut_pi = mut_pi - 1
+            }
+            rev
+        }
+        Option.None => doc.shadow_including_preorder(style_root),
+    }
+    let oi = 0
+    while oi < order.len() {
+        let el = order[oi]
+        if doc.is_element(el) {
+            // Best candidate per supported property.
+            let best_keys = Vec.new<Option<CandidateKey>>()
+            let best_vals = Vec.new<Vec<raiton.css.ComponentValue>>()
+            let ua_vals = Vec.new<Option<Vec<raiton.css.ComponentValue>>>()
+            let bi = 0
+            while bi < defs.len() {
+                best_keys.push(Option.None)
+                best_vals.push(Vec.new<raiton.css.ComponentValue>())
+                ua_vals.push(Option.None)
+                bi = bi + 1
+            }
+            // Custom property winners: (name, key, value)
+            let custom_winners = Vec.new<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>()
+
+            apply_origin_flats(doc, el, ua_flats, 0, by_node, interner, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+            apply_origin_flats(doc, el, author_flats, 1, by_node, interner, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+            match doc.get_attribute_null_ns(el, "style") {
+                Option.Some(style_text) => {
+                    match try raiton.css.parse_declaration_list(style_text) {
+                        Result.Ok(decls) => {
+                            let dj = 0
+                            while dj < decls.len() {
+                                let key = CandidateKey { tier: tier_for(2, decls[dj].important), spec: (0, 0, 0), order: dj }
+                                apply_candidate(decls[dj], move key, 2, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                                dj = dj + 1
+                            }
+                        }
+                        Result.Err(_) => {}
+                    }
+                }
+                Option.None => {}
+            }
+
+            let computed = Vec.new<(u64, Vec<raiton.css.ComponentValue>)>()
+            let parent_el: Option<u64> = match doc.parent_of(el) {
+                Option.Some(p) => {
+                    let p2 = if doc.is_shadow_root(p) {
+                        match doc.shadow_host_of(p) {
+                            Option.Some(h) => h,
+                            Option.None => p,
+                        }
+                    } else {
+                        p
+                    }
+                    if doc.is_element(p2) {
+                        Option.Some(p2)
+                    } else {
+                        Option.None
+                    }
+                }
+                Option.None => Option.None,
+            }
+            // Raw custom properties: inherited (parent's substituted
+            // values) overridden by this element's cascade winners.
+            let raw_customs = Vec.new<(str, Vec<raiton.css.ComponentValue>)>()
+            let invalid_customs = Vec.new<str>()
+            match parent_el {
+                Option.Some(p) => {
+                    let parent_props = by_node[p].clone()
+                    let ci2 = 0
+                    while ci2 < parent_props.len() {
+                        let (pid, pval) = parent_props[ci2].clone()
+                        let pname: str = match try interner.get(pid) {
+                            Result.Ok(s) => s,
+                            Result.Err(_) => "",
+                        }
+                        if pname.starts_with("--") {
+                            raw_customs.push((pname, pval))
+                        }
+                        ci2 = ci2 + 1
+                    }
+                }
+                Option.None => {}
+            }
+            let wi = 0
+            while wi < custom_winners.len() {
+                let (wname, _wkey, wval) = custom_winners[wi].clone()
+                match css_wide_keyword(wval) {
+                    Option.Some(k) => {
+                        if k == "initial" {
+                            let kept = Vec.new<(str, Vec<raiton.css.ComponentValue>)>()
+                            let ri = 0
+                            while ri < raw_customs.len() {
+                                if raw_customs[ri].0 != wname {
+                                    kept.push(raw_customs[ri].clone())
+                                }
+                                ri = ri + 1
+                            }
+                            raw_customs = kept
+                            invalid_customs.push(wname.clone())
+                        }
+                    }
+                    Option.None => {
+                        set_named_custom(mut raw_customs, wname, wval.clone())
+                    }
+                }
+                wi = wi + 1
+            }
+            let resolver = VarResolver.new(raw_customs.clone(), invalid_customs.clone())
+            // Resolve supported properties (with var() substitution).
+            let pi = 0
+            while pi < defs.len() {
+                let def = defs[pi]
+                let value = resolve_property(pi, def, initials[pi], best_keys[pi], best_vals[pi], ua_vals[pi], parent_el, interner, by_node, defs, mut resolver)
+                let pid = interner.intern(def.name)
+                computed.push((pid, value))
+                pi = pi + 1
+            }
+            // Store resolved custom properties. Guaranteed-invalid
+            // ones (cyclic, or `initial`) are stored as ABSENT: child
+            // elements then see them as undefined, which correctly
+            // triggers var() fallbacks (get() returns None for them —
+            // documented deviation from browsers' "" serialization).
+            let ri2 = 0
+            while ri2 < raw_customs.len() {
+                let cname = raw_customs[ri2].0.clone()
+                let resolved = resolver.resolve_custom(cname)
+                match resolved {
+                    Option.Some(v) => {
+                        let cid = interner.intern(cname)
+                        set_custom(mut computed, cid, v)
+                    }
+                    Option.None => {}
+                }
+                ri2 = ri2 + 1
+            }
+            by_node[el] = move computed
+        }
+        oi = oi + 1
+    }
+    ComputedStyles { interner: interner, by_node: by_node }
+}
+
+

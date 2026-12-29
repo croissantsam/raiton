@@ -304,6 +304,7 @@ priv fn dom_ce_method_call(
             let ex = dom_make_exception(mut vm, "SyntaxError", "Invalid custom element name.")?
             fail .Thrown { value: ex }
         }
+        dom_style_epoch_bump(mut vm)?
         let ctor = args[1]
         if !vm_is_callable(ctor) {
             let ex = dom_type_error(mut vm, "Constructor is not callable.")?

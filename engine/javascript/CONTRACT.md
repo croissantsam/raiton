@@ -96,7 +96,7 @@ APIs, mark-and-sweep `collect()` returning `GcStats`, inline unit tests,
 `bench_runtime_gc`, and a runtime/GC fuzz test in
 `tests/fuzz/fuzz_tests.blood`. Pinned exact public signatures:
 
-- Limits/constants: `DEFAULT_HEAP_LIMIT_BYTES = 16777216`,
+- Limits/constants: `DEFAULT_HEAP_LIMIT_BYTES = 67108864`,
   `DEFAULT_MAX_STACK_DEPTH = 1024`,
   `DEFAULT_MAX_BYTECODE_BYTES = 4194304`,
   `DEFAULT_MAX_SOURCE_BYTES = 16777216`, plus M4a
@@ -2341,7 +2341,7 @@ M4d slice 87 — global eval subset (2026-12-28):
   Other sources run as a function body and return undefined (declarations
   stay inside the eval function). Tests in `vm_eval_tests.blood`. Limits:
   no direct-eval var environment; long synchronous harness loops still hit
-  the 16 MiB default heap limit.
+  the 64 MiB default heap limit (raised from 16 MiB in slice 139 for large DOM/JS stress tests).
 
 M4d slice 88 — nested GC scopes (2026-12-28):
   `vm_roots_push` / `vm_sync_roots_nested` in `vm_gc_roots.blood` append

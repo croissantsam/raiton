@@ -12,9 +12,75 @@ namespace raiton.javascript
 // globals fall back to document.getElementById, then embed/form/img/object
 // elements with a matching name attribute (slice 43). Collections and frames
 // are not modeled.
+priv const WN_CACHE: str = "__raiton_window_named_cache"
+priv const WN_EPOCH: str = "__raiton_id_epoch"
+
+priv fn dom_id_epoch_of(mut vm: Vm) -> u64 fails { JsError } {
+    match vm.rt.get_property(vm.global, WN_EPOCH)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_id_epoch_bump(mut vm: Vm) -> () fails { JsError } {
+    let e = dom_id_epoch_of(mut vm)?
+    vm_define_hidden_prop(mut vm, vm.global, WN_EPOCH, Value.Number((e + 1).to_f64()))?
+    ()
+}
+
+priv fn dom_subtree_has_id(mut vm: Vm, root: u64) -> bool {
+    if root == 0 {
+        return false
+    }
+    match dom_get_attribute_null_ns_of(mut vm, root, "id") {
+        Option.Some(_) => return true,
+        Option.None => {}
+    }
+    if !dom_has_children_of(mut vm, root) {
+        return false
+    }
+    let order = dom_preorder_of(mut vm, root)
+    let i: u64 = 1
+    while i < order.len() {
+        match dom_get_attribute_null_ns_of(mut vm, order[i], "id") {
+            Option.Some(_) => return true,
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    false
+}
+
 priv fn dom_window_named_lookup_opt(mut vm: Vm, key: str) -> Option<Value> fails { JsError } {
+    let epoch = dom_id_epoch_of(mut vm)?
+    let cache = if vm.rt.has_own_property(vm.global, WN_CACHE)? {
+        vm.rt.get_property(vm.global, WN_CACHE)?
+    } else {
+        let o = dom_blank_object(mut vm)?
+        vm_define_hidden_prop(mut vm, vm.global, WN_CACHE, o)?
+        o
+    }
+    let ck = "id:${epoch}:${key}"
+    if vm.rt.has_own_property(cache, ck)? {
+        match vm.rt.get_property(cache, ck)? {
+            Value.Number(n) => {
+                let id = n.to_u64()
+                let still = match dom_get_attribute_null_ns_of(mut vm, id, "id") {
+                    Option.Some(v) => v == key,
+                    Option.None => false,
+                }
+                if still && dom_iframe_connected(mut vm, id)? {
+                    return Option.Some(dom_wrap_node(mut vm, id)?)
+                }
+            }
+            _ => {}
+        }
+    }
     match dom_get_element_by_id_of(mut vm, key) {
-        Option.Some(id) => return Option.Some(dom_wrap_node(mut vm, id)?),
+        Option.Some(id) => {
+            vm.rt.set_property(cache, ck, Value.Number(id.to_f64()))?
+            return Option.Some(dom_wrap_node(mut vm, id)?)
+        }
         Option.None => {}
     }
     match dom_window_named_element_by_name(mut vm, key) {

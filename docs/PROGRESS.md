@@ -1,16 +1,13 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 138 (selector top-layer/active/hover timing,
-featureless shadow matching, namespace URI attribute case semantics,
-`::part()` invalidation, media loading pseudo-classes and CSSOM
-`selectorText` propagation). This is a labelled estimate, not a precise measurement. Each area
+Last updated: 2026-12-29, slice 139 (closed selectors suite: `has-complexity`, `target-pseudo-in-has`, `parse-is-where`; started epoch-based `getComputedStyle` cache and ancestor-only style invalidation). This is a labelled estimate, not a precise measurement. Each area
 score is a simple rubric mean; the overall score is the weighted sum of the
 area scores. Change the method and the numbers together when a slice changes
 the evidence.
 
 ## Overall
 
-**Overall score: 42%** (weighted sum 42.14, rounded down to the nearest percent).
+**Overall score: 42%** (weighted sum 42.84, rounded down to the nearest percent).
 
 Formula: `overall = sum(weight_i / 100 * area_score_i)` where the weights add
 up to 100. All `area_score_i` are percentages from 0 to 100.
@@ -18,8 +15,8 @@ up to 100. All `area_score_i` are percentages from 0 to 100.
 | Area | Weight | Area score | Weighted points | Method (sub-scores) |
 |---|---:|---:|---:|---|
 | HTML/DOM | 12 | 50 | 6.00 | Equal-weight mean of: DOM core/tree/events/Live collections 85% (WPT nodes 14249/14249 tested, collections 60/60, traversal 1610/1610; 53 crash/helper files NOTRUN); HTML tokenizer/tree builder/forms/shadow/top-layer 50% (subset coverage rubric); HTML application APIs 15% (media, editing, history and similar APIs are very partial). |
-| CSS parsing and selectors | 12 | 83 | 9.96 | Equal-weight mean of: `css/css-syntax` WPT ratio 99% (510 PASS / 1 FAIL of 511 tests); `css/selectors` WPT ratio 100% (6137 PASS of 6139 tests); CSSOM parsing/nested-rule/value validation breadth 50% (rubric: nested rule children, insertRule/deleteRule, CSSStyleSheet constructor/adoptedStyleSheets, strict selector support and subset value validation). |
-| Style and cascade | 10 | 40 | 4.00 | Equal-weight mean of: cascade/specificity/var/CSS-wide/animations/transitions 60% (rubric from landed contract/slices); property coverage 35% (about 78 longhands plus partial shorthands out of the full CSS property set); invalidation and dynamic state 25% (rubric: limited invalidation, form/focus/top-layer states partial). |
+| CSS parsing and selectors | 12 | 83 | 9.96 | Equal-weight mean of: `css/css-syntax` WPT ratio 99% (510 PASS / 1 FAIL of 511 tests); `css/selectors` WPT ratio 100% (6146 PASS of 6146 tests); CSSOM parsing/nested-rule/value validation breadth 50% (rubric: nested rule children, insertRule/deleteRule, CSSStyleSheet constructor/adoptedStyleSheets, strict selector support and subset value validation). |
+| Style and cascade | 10 | 47 | 4.70 | Equal-weight mean of: cascade/specificity/var/CSS-wide/animations/transitions 60% (rubric from landed contract/slices); property coverage 35% (about 78 longhands plus partial shorthands out of the full CSS property set); invalidation and dynamic state 45% (rubric: epoch-based per-element `getComputedStyle` cache, ancestor-only recomputation, style epoch bumps on DOM/attribute/state/event changes; dependency-precise dirty-subtree invalidation and full dynamic-state coverage remain partial). |
 | Layout | 12 | 30 | 3.60 | Equal-weight mean of: block/inline/margin collapsing/positioned subset 55% (rubric); flex/grid/table/multicol/writing modes/containment 15% (rubric: mostly missing); fragmentation/images/intrinsic sizing/viewport units 20% (rubric: partial). |
 | Paint and raster | 10 | 31 | 3.10 | Equal-weight mean of: `css/css-backgrounds` SVG reftest ratio 39% (229 PASS / 585 selected); display list/clip/opacity/stacking/SVG serialization subset 45% (rubric); fonts/text shaping/images/GPU compositor 10% (stub text metrics, PNG data URIs only, compositor PLANNED). |
 | JavaScript runtime | 15 | 38 | 5.70 | Equal-weight mean of: language/runtime/GC/event loop/builtins subset 60% (rubric from M4b/M4c/M4d); remaining standard library, Proxy/Reflect, locale/timezone and advanced regex 30% (rubric); Test262/conformance evidence 25% (rubric: no Test262 baseline yet). |
@@ -28,7 +25,7 @@ up to 100. All `area_score_i` are percentages from 0 to 100.
 | Platform and browser UI | 8 | 5 | 0.40 | Equal-weight mean of: browser/platform/storage/workers/canvas/compositor/WebGL/WebGPU 0% (all modules PLANNED, no code); CLI/pipeline driver only 10% (rubric: single-process command-line driver, no tab/browser UI). |
 | Tests and conformance | 5 | 50 | 2.50 | Equal-weight mean of: unit/integration/property/fuzz suites and finish gate 70% (582 `blood test` cases, fuzz/property suites, lint gate); WPT suites/baselines 60% (URL, nodes, collections, traversal, css-syntax, selectors have baselines); real-browser conformance breadth 20% (most WPT, Test262 and reftests are not run yet). |
 
-Weighted sum: `6.00 + 9.96 + 4.00 + 3.60 + 3.10 + 5.70 + 3.84 + 3.04 + 0.40 + 2.50 = 42.14`.
+Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 3.10 + 5.70 + 3.84 + 3.04 + 0.40 + 2.50 = 42.84`.
 
 ## How to check a number
 
@@ -54,3 +51,4 @@ Weighted sum: `6.00 + 9.96 + 4.00 + 3.60 + 3.10 + 5.70 + 3.84 + 3.04 + 0.40 + 2.
   passing; selectors area 75 -> 78 (score 9.36), overall 41.54 -> 41%.
 - Slice 137: CSSOM nested invalid-rule/value validation, `@scope` and CSS nesting (`&` replacement with complex parents), media pseudo-class element APIs (`HTMLMediaElement` muted/playing/paused/seeking state), fullscreen and modal/popover removal events, `:has()` nested forgiving serialization and `:dir()`/`:lang()`/`:heading()`/An+B clamp fixes. Evidence: `css/selectors` 6069 PASS / 60 FAIL / 10 TIMEOUT (576 files); `css/css-syntax` unchanged at 510 PASS / 1 FAIL; `blood test` 582 passing; selectors area 78 -> 83 (score 9.96), overall 41.54 -> 42.14 (42%).
 - Slice 138: selector top-layer/active/hover and pointer timing, shadow featureless host matching (`featureless-006`/`007`), `@namespace` URI attribute case semantics, `::part()` matching/invalidation, `:stalled`/`:buffering` media loading pseudo-classes, CSSOM `selectorText` style propagation (preserving sibling rules), strict selector list handling in `::slotted` shadow styles, and small parser/matching edges. Evidence: `css/selectors` 6137 PASS / 1 FAIL / 1 TIMEOUT (576 files, floor 6137); `css/css-syntax` unchanged at 510 PASS / 1 FAIL; `blood test` 582 passing; selectors area stays 83 (score 9.96), overall stays 42.14 (42%).
+- Slice 139: closed the selectors suite (`has-complexity`, `target-pseudo-in-has`, `parse-is-where`) and started incremental style invalidation with a per-element `getComputedStyle` epoch cache and ancestor-only `compute_styles_for_target`. Evidence: `css/selectors` 6146 PASS / 0 FAIL / 0 TIMEOUT (576 files, floor 6146); `css/css-syntax` unchanged at 510 PASS / 1 FAIL; `blood test` 583 passing; style invalidation rubric 25 -> 45, style area 40 -> 47 (score 4.70), overall weighted sum 42.14 -> 42.84, overall stays 42% (needs +0.16; next fastest raise is M3 paint/rendering: gradients/fonts/`object-fit`/image formats/pixel reftest comparison).

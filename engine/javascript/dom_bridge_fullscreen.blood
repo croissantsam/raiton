@@ -141,6 +141,7 @@ priv fn dom_fs_dispatch_changes(mut vm: Vm, docs: Vec<u64>) -> () fails { JsErro
 }
 
 priv fn dom_fullscreen_apply(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    dom_style_epoch_bump(mut vm)?
     let mode = match dom_arg(args, 0) {
         Value.Number(n) => n.to_u64(),
         _ => 0,

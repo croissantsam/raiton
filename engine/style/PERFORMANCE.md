@@ -8,6 +8,6 @@ large between runs; re-measure before comparing).
 
 Known costs: peek/interner copies in candidate application and
 per-property parent lookups clone small vectors. Incremental
-invalidation (recompute only affected subtrees) is future work
+invalidation: slice 139 added ancestor-only `compute_styles_for_target` and a per-element `getComputedStyle` cache invalidated by style epochs; dependency-precise dirty-subtree invalidation is future work
 with the layout engine; measure before/after per
 PERFORMANCE_RULES.md.

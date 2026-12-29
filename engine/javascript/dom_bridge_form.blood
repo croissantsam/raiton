@@ -185,6 +185,12 @@ priv fn dom_form_collection_ids(mut vm: Vm, form: u64, mode: str) -> Option<Vec<
 // lookup first, then the HTMLFormElement named getter. Keeps vm.blood the
 // same size (slice 34/35 rule for oversized files).
 priv fn dom_legacy_read_chain(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError } {
+    if vm.rt.is_collection_obj(obj) {
+        match obj {
+            Value.Object(_) => dom_collection_ensure(mut vm, obj)?,
+            _ => (),
+        }
+    }
     let val = vm_read_chain(mut vm, obj, obj, key)?
     match val {
         Value.Undefined => {}

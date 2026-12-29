@@ -303,7 +303,10 @@ priv fn dom_live_range_replace_data(mut vm: Vm, node: u64, offset: u64, count: u
     }
 }
 
-priv fn dom_live_range_tree_insert_info(mut vm: Vm, parent: u64, child: u64, reference: Option<u64>) -> LiveInsertInfo {
+priv fn dom_live_range_tree_insert_info(mut vm: Vm, parent: u64, child: u64, reference: Option<u64>) -> LiveInsertInfo fails { JsError } {
+    if !vm.rt.has_own_property(vm.dom_wrappers, RANGE_NEXT)? {
+        return LiveInsertInfo { node: child, parent: parent, oldp: Option.None, oldidx: 0, insertidx: 0, count: 0 }
+    }
     let oldp = dom_parent_of(mut vm, child)
     let oldidx = match oldp {
         Option.Some(p) => dom_child_index_in(mut vm, p, child),

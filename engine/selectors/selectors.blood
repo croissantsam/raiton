@@ -524,6 +524,9 @@ priv fn parse_pseudo_simple(mut cur: Cursor, after_part: bool, after_slotted: bo
                         }
                     }
                     if lower == "is" || lower == "where" {
+                        if comps_have_bad_token(contents) {
+                            return Option.None
+                        }
                         let farg = parse_forgiving_pseudo_arg(contents, false)
                         if after_part {
                             return Option.Some(SimpleSelector.PseudoClass { name: lower, arg: Option.Some(forgiving_part_adjust(farg)) })

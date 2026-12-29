@@ -296,6 +296,34 @@ priv fn comps_trim_ws(comps: Vec<raiton.css.ComponentValue>) -> Vec<raiton.css.C
     comps.slice(a, mut_b)
 }
 
+pub fn comps_have_bad_token(comps: Vec<raiton.css.ComponentValue>) -> bool {
+    let i: u64 = 0
+    while i < comps.len() {
+        match comps[i].clone() {
+            raiton.css.ComponentValue.Token(t) => {
+                match t {
+                    raiton.css.Token.RightParen => return true,
+                    raiton.css.Token.RightSquare => return true,
+                    raiton.css.Token.RightCurly => return true,
+                    _ => {}
+                }
+            }
+            raiton.css.ComponentValue.SimpleBlock { opening: _, contents } => {
+                if comps_have_bad_token(contents) {
+                    return true
+                }
+            }
+            raiton.css.ComponentValue.Function { name: _, contents } => {
+                if comps_have_bad_token(contents) {
+                    return true
+                }
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
 pub fn parse_forgiving_pseudo_arg(move contents: Vec<raiton.css.ComponentValue>, force_false: bool) -> PseudoArg {
     let branches = comps_split_commas(contents)
     let valid = Vec.new<ComplexSelector>()

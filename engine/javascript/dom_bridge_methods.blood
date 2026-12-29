@@ -21,6 +21,7 @@ priv fn dom_dispatch_path(mut vm: Vm, target: u64) -> Vec<u64> {
 }
 
 priv fn dom_dispatch_event(mut vm: Vm, this_val: Value, ev: Value) -> Value fails { JsError } {
+    dom_style_epoch_bump(mut vm)?
     let target_id = dom_require_this_node(mut vm, this_val)?
     let ev_type = match dom_event_value(mut vm, ev, EV_TYPE)? {
         Value.String(_) => vm_to_key(vm, dom_event_value(mut vm, ev, EV_TYPE)?)?,
@@ -148,8 +149,8 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     }
     if iface == "__location" {
         if name == "toString" {
-            if vm_is_object_like(this_val) && (vm.rt.has_own_property(this_val, "href")?) {
-                return vm.rt.get_property(this_val, "href")?
+            if vm_is_object_like(this_val) && (vm.rt.has_own_property(this_val, "__raiton_location_doc")?) {
+                return dom_location_attr_get(mut vm, "href", this_val)?
             }
         }
         return Value.Undefined

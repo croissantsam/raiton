@@ -76,6 +76,12 @@ pub fn Runtime.collection_fast_len(rt: Runtime, v: Value) -> i64 {
             if !slot.collection || slot.coll_len_version != rt.len_version {
                 return -1
             }
+            if match slot.properties.lookup(COLL_DIRTY) {
+                Option.Some(_) => true,
+                Option.None => false,
+            } {
+                return -1
+            }
             let proto_same = match slot.coll_proto {
                 Value.Object(ph) => match slot.prototype {
                     Value.Object(oh) => ph.index() == oh.index() && ph.generation() == oh.generation(),
@@ -165,6 +171,12 @@ pub fn Runtime.collection_item_at(rt: Runtime, v: Value, n: f64) -> Option<Value
             }
             let slot = rt.objects[h.index()]
             if !slot.collection {
+                return Option.None
+            }
+            if match slot.properties.lookup(COLL_DIRTY) {
+                Option.Some(_) => true,
+                Option.None => false,
+            } {
                 return Option.None
             }
             match slot.coll_items {

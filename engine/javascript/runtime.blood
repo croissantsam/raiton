@@ -22,7 +22,7 @@ namespace raiton.javascript
 // up front; a breach after automatic collection still returns
 // JsError.ResourceLimit with kind "heap" (or "string_length").
 
-pub const DEFAULT_HEAP_LIMIT_BYTES: u64 = 16777216
+pub const DEFAULT_HEAP_LIMIT_BYTES: u64 = 67108864
 pub const DEFAULT_MAX_STACK_DEPTH: u64 = 1024
 pub const DEFAULT_MAX_BYTECODE_BYTES: u64 = 4194304
 pub const DEFAULT_MAX_SOURCE_BYTES: u64 = 16777216

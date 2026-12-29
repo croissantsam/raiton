@@ -17,6 +17,9 @@ priv fn vm_key_is_internal(key: str) -> bool {
 }
 
 priv fn vm_own_property_keys(mut vm: Vm, target: Value) -> Vec<str> fails { JsError } {
+    if vm.rt.is_collection_obj(target) {
+        dom_collection_ensure(mut vm, target)?
+    }
     if dom_vkeys_present(mut vm, target)? {
         let out = Vec.new<str>()
         let vk = vm.rt.get_property(target, "__raiton_coll_vkeys")?
