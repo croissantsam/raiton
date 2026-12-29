@@ -162,3 +162,7 @@ global access); both dispatch through `vm_extra.blood` native ids 4100-4299.
 
 Slice 142 adds `vm_reflect.blood` (Reflect subset, native ids 4300-4399)
 and expands `vm_proxy.blood` with Proxy constructor and get/set/has/deleteProperty/ownKeys/apply/construct traps.
+
+Slice 143 adds `vm_date_extra.blood` (extended ISO Date.parse offsets),
+`vm_intl.blood` (lazy Intl NumberFormat/DateTimeFormat basics) and
+`vm_regexp_extra.blood` (named groups and match indices).

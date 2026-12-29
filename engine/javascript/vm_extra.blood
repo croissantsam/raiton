@@ -18,5 +18,8 @@ priv fn vm_extra_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Val
     if id >= 4300 && id < 4400 {
         return vm_reflect_native_call(mut vm, id, this_val, args, construct_obj)?
     }
+    if id >= 4400 && id < 4500 {
+        return vm_intl_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
     fail .Unsupported { feature: "extra native id" }
 }

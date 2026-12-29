@@ -823,6 +823,9 @@ pub fn vm_ta_lazy_global(mut vm: Vm, obj: Value, key: str) -> Option<Value> fail
     if key == "Reflect" {
         return Option.Some(vm_reflect_init(mut vm, vm.object_proto)?)
     }
+    if key == "Intl" {
+        return Option.Some(vm_intl_init(mut vm, vm.object_proto)?)
+    }
     let kind = if key == "Uint8Array" {
         "u8"
     } else if key == "Int8Array" {

@@ -171,6 +171,14 @@ priv fn rx_find_from(prog: RegexProgram, data: [u8], from: u64) -> Option<RegexM
     found
 }
 
+pub fn regex_match_at(prog: RegexProgram, subject: str, at: u64) -> Option<RegexMatch> fails { JsError } {
+    let data = std.bytes.of_str(subject)
+    if at > data.len() {
+        return Option.None
+    }
+    rx_exec_at(prog, data, at)?
+}
+
 pub fn regex_find(prog: RegexProgram, subject: str, from: u64) -> Option<RegexMatch> fails { JsError } {
     let data = std.bytes.of_str(subject)
     if from > data.len() {
@@ -222,13 +230,13 @@ priv fn rx_exec_at(prog: RegexProgram, data: [u8], start_pos: u64) -> Option<Reg
                         if mut_pos < data.len() {
                             if prog.unicode {
                                 let dec = rx_decode_utf8(data, mut_pos)
-                                if dec.0 != 10 && dec.0 != 13 && mut_pos + 1 <= data.len() {
+                                if (prog.dot_all || (dec.0 != 10 && dec.0 != 13)) && mut_pos + 1 <= data.len() {
                                     mut_pos = dec.1
                                     mut_pc = mut_pc + 1
                                 } else {
                                     active = false
                                 }
-                            } else if data[mut_pos] != 10 && data[mut_pos] != 13 {
+                            } else if prog.dot_all || (data[mut_pos] != 10 && data[mut_pos] != 13) {
                                 mut_pos = mut_pos + 1
                                 mut_pc = mut_pc + 1
                             } else {

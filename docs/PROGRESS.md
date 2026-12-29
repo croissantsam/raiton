@@ -1,13 +1,13 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 142 (M4b runtime: Proxy traps and Reflect subset). This is a labelled estimate, not a precise measurement. Each area
+Last updated: 2026-12-29, slice 143 (M4b runtime: Date ISO offsets, Intl basics, RegExp flags/groups). This is a labelled estimate, not a precise measurement. Each area
 score is a simple rubric mean; the overall score is the weighted sum of the
 area scores. Change the method and the numbers together when a slice changes
 the evidence.
 
 ## Overall
 
-**Overall score: 44%** (weighted sum 44.09, rounded down to the nearest percent).
+**Overall score: 44%** (weighted sum 44.39, rounded down to the nearest percent).
 
 Formula: `overall = sum(weight_i / 100 * area_score_i)` where the weights add
 up to 100. All `area_score_i` are percentages from 0 to 100.
@@ -19,13 +19,13 @@ up to 100. All `area_score_i` are percentages from 0 to 100.
 | Style and cascade | 10 | 47 | 4.70 | Equal-weight mean of: cascade/specificity/var/CSS-wide/animations/transitions 60% (rubric from landed contract/slices); property coverage 35% (80 longhands plus partial shorthands out of the full CSS property set); invalidation and dynamic state 45% (rubric: epoch-based per-element `getComputedStyle` cache, ancestor-only recomputation, style epoch bumps on DOM/attribute/state/event changes; dependency-precise dirty-subtree invalidation and full dynamic-state coverage remain partial). |
 | Layout | 12 | 30 | 3.60 | Equal-weight mean of: block/inline/margin collapsing/positioned subset 55% (rubric); flex/grid/table/multicol/writing modes/containment 15% (rubric: mostly missing); fragmentation/images/intrinsic sizing/viewport units 20% (rubric: partial). |
 | Paint and raster | 10 | 39 | 3.90 | Equal-weight mean of: `css/css-backgrounds` SVG reftest ratio 39% (229 PASS / 585 selected, unchanged); display list/clip/opacity/stacking/SVG serialization subset 52% (rubric: slice 140 adds two-stop linear gradients, SVG linearGradient, `object-fit` paint and text attributes); fonts/text shaping/images/GPU compositor 25% (rubric: bold/letter-spacing paint subset, PNG palette+tRNS and 24/32-bit BMP decoders, no real shaping or GPU compositor). |
-| JavaScript runtime | 15 | 41 | 6.15 | Equal-weight mean of: language/runtime/GC/event loop/builtins subset 63% (rubric from M4b/M4c/M4d plus Symbol, typed arrays, Proxy traps and Reflect subset); remaining standard library, locale/timezone and advanced regex 34% (rubric); Test262/conformance evidence 25% (rubric: no Test262 baseline yet). |
+| JavaScript runtime | 15 | 43 | 6.45 | Equal-weight mean of: language/runtime/GC/event loop/builtins subset 64% (rubric from M4b/M4c/M4d plus Symbol, typed arrays, Proxy/Reflect, Date offsets, Intl basics, RegExp flags/named groups); remaining standard library, locale/timezone and advanced regex 40% (rubric); Test262/conformance evidence 25% (rubric: no Test262 baseline yet). |
 | WebIDL bindings | 8 | 48 | 3.84 | Equal-weight mean of: WebIDL parser/binding table/DOM bridge (117 interfaces) 65% (rubric); generated bindings/idlharness coverage/remaining interfaces 30% (rubric; no idlharness baseline yet). |
 | Networking and fetch | 8 | 38 | 3.04 | Equal-weight mean of: URL parser generated corpus 100% (864/864 generated cases); HTTP/TLS/connection/cache/Fetch transport engine 0% (M5 modules are PLANNED, no transport code); local fetch/test-harness shim 15% (rubric). |
 | Platform and browser UI | 8 | 5 | 0.40 | Equal-weight mean of: browser/platform/storage/workers/canvas/compositor/WebGL/WebGPU 0% (all modules PLANNED, no code); CLI/pipeline driver only 10% (rubric: single-process command-line driver, no tab/browser UI). |
-| Tests and conformance | 5 | 50 | 2.50 | Equal-weight mean of: unit/integration/property/fuzz suites and finish gate 70% (598 `blood test` cases, fuzz/property suites, lint gate); WPT suites/baselines 60% (URL, nodes, collections, traversal, css-syntax, selectors have baselines); real-browser conformance breadth 20% (most WPT, Test262 and reftests are not run yet). |
+| Tests and conformance | 5 | 50 | 2.50 | Equal-weight mean of: unit/integration/property/fuzz suites and finish gate 70% (601 `blood test` cases, fuzz/property suites, lint gate); WPT suites/baselines 60% (URL, nodes, collections, traversal, css-syntax, selectors have baselines); real-browser conformance breadth 20% (most WPT, Test262 and reftests are not run yet). |
 
-Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 3.90 + 6.15 + 3.84 + 3.04 + 0.40 + 2.50 = 44.09`.
+Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 3.90 + 6.45 + 3.84 + 3.04 + 0.40 + 2.50 = 44.39`.
 
 ## How to check a number
 
@@ -57,3 +57,5 @@ Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 3.90 + 6.15 + 3.84 + 3.04 + 0.40 + 2.
 - Slice 141: M4b runtime Symbol and typed arrays. First-class Symbol values with `Symbol()`, well-known symbols, `Symbol.for`/`keyFor`, `description`, `toString`, `valueOf`, `Object.getOwnPropertySymbols`, symbol property keys and `typeof === "symbol"`. Typed arrays (`ArrayBuffer`, `Uint8Array`, `Int8Array`, `Uint8ClampedArray`, `Uint16Array`, `Int16Array`, `Uint32Array`, `Int32Array`, `Float32Array`, `Float64Array`) with shared buffers, views, slicing, `set`, `subarray`, `fill`, `indexOf`, `includes`, iteration, `map`, `forEach`, `from`/`of` and value conversion, initialized lazily so small-heap tests keep their budget. `blood test` 595 passing; JavaScript runtime area 38 -> 40 (weighted 6.00); overall weighted sum 43.64 -> 43.94 (43%).
 
 - Slice 142: M4b runtime Proxy and Reflect. Proxy constructor, handler storage, get/set/has/deleteProperty/ownKeys/apply/construct traps with target forwarding when traps are absent, revocable proxies, and callable proxy construct handling. Reflect subset (`get`, `set`, `has`, `deleteProperty`, `ownKeys`, `apply`, `construct`, `getPrototypeOf`, `setPrototypeOf`, `defineProperty`, `isExtensible`). Reflect is installed lazily on global access to keep the small-heap promise test passing. `blood test` 598 passing; JavaScript runtime area 40 -> 41 (weighted 6.15); overall weighted sum 43.94 -> 44.09 (44%).
+
+- Slice 143: M4b runtime Date/locale/RegExp. Extended `Date.parse` ISO subset (date-only, year-month, date-time with optional seconds/fraction, `Z` and `+/-HH:MM`/`+/-HHMM` offsets, leap-day/month validation). `Intl` basics with `NumberFormat` (en/de-style grouping, fraction options, `useGrouping`) and `DateTimeFormat` (UTC date/time field formatting), installed lazily. RegExp adds `s` (dotAll), `y` (sticky), `d` (hasIndices) flags/properties, `.indices` match indices and named groups `(?<name>...)` with `match.groups`; `v` remains unsupported. `blood test` 601 passing; JavaScript runtime area 41 -> 43 (weighted 6.45); overall weighted sum 44.09 -> 44.39 (44%).

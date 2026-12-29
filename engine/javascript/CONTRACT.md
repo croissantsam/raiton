@@ -491,7 +491,9 @@ Uint8/Int8/Uint8Clamped/Uint16/Int16/Uint32/Int32/Float32/Float64Array
 with shared buffers and core methods).
 
 Slice 142 landed the Proxy constructor with core traps and a Reflect
-subset (`vm_proxy.blood`, `vm_reflect.blood`).
+subset (`vm_proxy.blood`, `vm_reflect.blood`). Slice 143 landed extended
+ISO Date.parse offsets, Intl NumberFormat/DateTimeFormat basics, and
+RegExp `s`/`y`/`d` flags, match indices and named capture groups.
 
 Not yet landed in M4b: remaining built-in objects/methods listed in
 `KNOWN_LIMITATIONS.md` (Map/Set/Date/BigInt,

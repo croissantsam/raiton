@@ -52,6 +52,7 @@ priv struct RxParser {
     pos: u64,
     groups: u64,
     unicode: bool,
+    names: Vec<(str, u64)>,
 }
 
 priv struct RxClassAtom {
@@ -78,6 +79,10 @@ pub struct RegexProgram {
     pub ignore_case: bool,
     pub multiline: bool,
     pub unicode: bool,
+    pub dot_all: bool,
+    pub sticky: bool,
+    pub has_indices: bool,
+    pub named_groups: Vec<(str, u64)>,
     pub source: str,
     pub flags: str,
     step_limit: u64,
@@ -471,11 +476,25 @@ priv fn rx_parse_atom(mut p: RxParser) -> RxNode fails { JsError } {
         p.pos = p.pos + 1
         let capture: Option<u64> = Option.None
         let noncap = false
+        let group_name = ""
         if p.pos < data.len() && data[p.pos] == 63 {
             p.pos = p.pos + 1
             if p.pos < data.len() && data[p.pos] == 58 {
                 p.pos = p.pos + 1
                 noncap = true
+            } else if p.pos + 1 < data.len() && data[p.pos] == 60 && data[p.pos + 1] != 61 && data[p.pos + 1] != 33 {
+                p.pos = p.pos + 1
+                let nb = std.bytes.of_str(p.pattern)
+                let nbuf = Vec.new<u8>()
+                while p.pos < nb.len() && nb[p.pos] != 62 {
+                    nbuf.push(nb[p.pos])
+                    p.pos = p.pos + 1
+                }
+                if p.pos >= nb.len() || nbuf.is_empty() {
+                    fail .SyntaxError { offset: p.pos }
+                }
+                p.pos = p.pos + 1
+                group_name = std.bytes.to_str(nbuf) ?? ""
             } else {
                 fail .Unsupported { feature: "regexp group" }
             }
@@ -483,6 +502,9 @@ priv fn rx_parse_atom(mut p: RxParser) -> RxNode fails { JsError } {
         if !noncap {
             capture = Option.Some(p.groups + 1)
             p.groups = p.groups + 1
+            if group_name.len() > 0 {
+                p.names.push((group_name.clone(), p.groups))
+            }
         }
         let body = rx_parse_alt_list(mut p)?
         if p.pos >= data.len() || data[p.pos] != 41 {
@@ -696,6 +718,9 @@ pub fn regex_compile(source: str, flags: str) -> RegexProgram fails { JsError } 
     let icase = false
     let multiline = false
     let unicode = false
+    let dot_all = false
+    let sticky = false
+    let has_indices = false
     let i: u64 = 0
     while i < fdata.len() {
         let b = fdata[i]
@@ -719,14 +744,29 @@ pub fn regex_compile(source: str, flags: str) -> RegexProgram fails { JsError } 
                 fail .SyntaxError { offset: i }
             }
             unicode = true
-        } else if b == 100 || b == 115 || b == 118 || b == 121 {
+        } else if b == 115 {
+            if dot_all {
+                fail .SyntaxError { offset: i }
+            }
+            dot_all = true
+        } else if b == 121 {
+            if sticky {
+                fail .SyntaxError { offset: i }
+            }
+            sticky = true
+        } else if b == 100 {
+            if has_indices {
+                fail .SyntaxError { offset: i }
+            }
+            has_indices = true
+        } else if b == 118 {
             fail .Unsupported { feature: "regexp flags" }
         } else {
             fail .SyntaxError { offset: i }
         }
         i = i + 1
     }
-    let p = RxParser { pattern: source.clone(), pos: 0, groups: 0, unicode: unicode }
+    let p = RxParser { pattern: source.clone(), pos: 0, groups: 0, unicode: unicode, names: Vec.new<(str, u64)>() }
     let body = rx_parse_alt_list(mut p)?
     if p.pos < std.bytes.of_str(source).len() {
         fail .SyntaxError { offset: p.pos }
@@ -745,6 +785,10 @@ pub fn regex_compile(source: str, flags: str) -> RegexProgram fails { JsError } 
         ignore_case: icase,
         multiline: multiline,
         unicode: unicode,
+        dot_all: dot_all,
+        sticky: sticky,
+        has_indices: has_indices,
+        named_groups: p.names,
         source: source.clone(),
         flags: flags.clone(),
         step_limit: REGEXP_STEP_LIMIT,
@@ -782,7 +826,11 @@ test "regexp compile, find and syntax errors" {
             _ => assert false,
         },
     }
-    match try regex_compile("a", "s") {
+    let prog_s = regex_compile("a.b", "s")?
+    assert prog_s.dot_all
+    let prog_y = regex_compile("a", "y")?
+    assert prog_y.sticky
+    match try regex_compile("a", "v") {
         Result.Ok(_) => assert false,
         Result.Err(e) => match e {
             JsError.Unsupported { feature } => assert feature == "regexp flags",

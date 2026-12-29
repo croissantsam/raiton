@@ -1,0 +1,140 @@
+namespace raiton.javascript
+
+// Extended ISO Date.parse subset: date-only, year-month, date-time with
+// optional seconds/fraction and Z or +/-HH:MM offsets (slice 143).
+
+priv fn vm_date_parse_num(s: str) -> i64 {
+    match vm_parse_uint_part(s) {
+        Option.Some(v) => v.to_i64(),
+        Option.None => -1,
+    }
+}
+
+priv fn vm_date_days_in_month(y: i64, m: i64) -> i64 {
+    if m == 2 {
+        let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
+        if leap { 29 } else { 28 }
+    } else if m == 4 || m == 6 || m == 9 || m == 11 {
+        30
+    } else {
+        31
+    }
+}
+
+pub fn vm_date_parse_ext(s: str) -> f64 {
+    let t = s.trim()
+    if t.len() < 7 {
+        return std.f64.NAN
+    }
+    let data = std.bytes.of_str(t)
+    let mut_end = data.len()
+    let offset_min: i64 = 0
+    let mut_off = offset_min
+    let has_time = data.len() > 10 && (data[10] == 84 || data[10] == 32)
+    if data.len() > 0 && data[data.len() - 1] == 90 {
+        mut_end = data.len() - 1
+    } else if has_time {
+        let zi = data.len()
+        let found = false
+        while zi > 10 && !found {
+            zi = zi - 1
+            if data[zi] == 43 || data[zi] == 45 {
+                found = true
+            }
+        }
+        if found {
+            let sign: i64 = if data[zi] == 43 { 1 } else { -1 }
+            let zpart = t[zi + 1..t.len()]
+            let zlen = zpart.len()
+            let mut_hh = 0
+            let mut_mm = 0
+            if zlen == 5 && zpart[2..3] == ":" {
+                mut_hh = vm_date_parse_num(zpart[0..2])
+                mut_mm = vm_date_parse_num(zpart[3..5])
+            } else if zlen == 4 {
+                mut_hh = vm_date_parse_num(zpart[0..2])
+                mut_mm = vm_date_parse_num(zpart[2..4])
+            } else if zlen == 2 {
+                mut_hh = vm_date_parse_num(zpart[0..2])
+            } else {
+                return std.f64.NAN
+            }
+            if mut_hh < 0 || mut_hh > 23 || mut_mm < 0 || mut_mm > 59 {
+                return std.f64.NAN
+            }
+            mut_off = sign * (mut_hh * 60 + mut_mm)
+            mut_end = zi
+        }
+    }
+    let body = t[0..mut_end]
+    if body.len() != 7 && body.len() != 10 && body.len() != 16 && body.len() != 19 && body.len() != 20 && body.len() != 23 && body.len() != 24 {
+        // Allow variable fraction digit lengths by trimming to 23.
+        if body.len() > 23 && body.len() <= 27 {
+            let _ = body
+        } else if !(body.len() > 10 && body.len() < 24) {
+            return std.f64.NAN
+        }
+    }
+    if body.len() < 7 || body[4..5] != "-" {
+        return std.f64.NAN
+    }
+    let y = vm_date_parse_num(body[0..4])
+    let mo = vm_date_parse_num(body[5..7])
+    if y < 0 || mo < 1 || mo > 12 {
+        return std.f64.NAN
+    }
+    let mut_d: i64 = 1
+    if body.len() > 7 {
+        if body.len() < 10 || body[7..8] != "-" {
+            return std.f64.NAN
+        }
+        mut_d = vm_date_parse_num(body[8..10])
+        if mut_d < 1 || mut_d > vm_date_days_in_month(y, mo) {
+            return std.f64.NAN
+        }
+    }
+    let mut_h: i64 = 0
+    let mut_mi: i64 = 0
+    let mut_se: i64 = 0
+    let mut_ms: i64 = 0
+    if body.len() > 10 {
+        if !has_time || body[13..14] != ":" {
+            return std.f64.NAN
+        }
+        mut_h = vm_date_parse_num(body[11..13])
+        mut_mi = vm_date_parse_num(body[14..16])
+        if mut_h < 0 || mut_h > 23 || mut_mi < 0 || mut_mi > 59 {
+            return std.f64.NAN
+        }
+        if body.len() == 16 {
+            // HH:MM only
+        } else if body.len() >= 19 && body[16..17] == ":" {
+            mut_se = vm_date_parse_num(body[17..19])
+            if mut_se < 0 || mut_se > 59 {
+                return std.f64.NAN
+            }
+            if body.len() > 19 {
+                if body[19..20] != "." || body.len() < 21 || body.len() > 24 {
+                    return std.f64.NAN
+                }
+                let frac = body[20..body.len()]
+                let flen = frac.len()
+                if flen < 1 || flen > 3 {
+                    return std.f64.NAN
+                }
+                let mut_ms0 = vm_date_parse_num(frac)
+                if mut_ms0 < 0 {
+                    return std.f64.NAN
+                }
+                if flen == 1 { mut_ms0 = mut_ms0 * 100 }
+                else if flen == 2 { mut_ms0 = mut_ms0 * 10 }
+                mut_ms = mut_ms0
+            }
+        } else {
+            return std.f64.NAN
+        }
+    }
+    let days = vm_date_days_from_civil(y, mo, mut_d)
+    let ms = days * 86400000 + mut_h * 3600000 + mut_mi * 60000 + mut_se * 1000 + mut_ms - mut_off * 60000
+    ms.to_f64()
+}

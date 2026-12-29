@@ -2586,69 +2586,7 @@ priv fn vm_parse_uint_part(s: str) -> Option<u64> {
 }
 
 priv fn vm_date_parse(s: str) -> f64 {
-    let t = s.trim()
-    if t.len() != 10 && t.len() != 19 && t.len() != 20 && t.len() != 23 && t.len() != 24 {
-        return std.f64.NAN
-    }
-    if t[4..5] != "-" || t[7..8] != "-" {
-        return std.f64.NAN
-    }
-    let y: u64 = match vm_parse_uint_part(t[0..4]) {
-        Option.Some(v) => v,
-        Option.None => return std.f64.NAN,
-    }
-    let mo: u64 = match vm_parse_uint_part(t[5..7]) {
-        Option.Some(v) => v,
-        Option.None => return std.f64.NAN,
-    }
-    let d: u64 = match vm_parse_uint_part(t[8..10]) {
-        Option.Some(v) => v,
-        Option.None => return std.f64.NAN,
-    }
-    if mo < 1 || mo > 12 || d < 1 || d > 31 {
-        return std.f64.NAN
-    }
-    let mut_h: u64 = 0
-    let mut_mi: u64 = 0
-    let mut_se: u64 = 0
-    let mut_ms: u64 = 0
-    if t.len() > 10 {
-        if t[10..11] != "T" || t[13..14] != ":" || t[16..17] != ":" {
-            return std.f64.NAN
-        }
-        mut_h = match vm_parse_uint_part(t[11..13]) {
-            Option.Some(v) => v,
-            Option.None => return std.f64.NAN,
-        }
-        mut_mi = match vm_parse_uint_part(t[14..16]) {
-            Option.Some(v) => v,
-            Option.None => return std.f64.NAN,
-        }
-        mut_se = match vm_parse_uint_part(t[17..19]) {
-            Option.Some(v) => v,
-            Option.None => return std.f64.NAN,
-        }
-        if mut_h > 23 || mut_mi > 59 || mut_se > 59 {
-            return std.f64.NAN
-        }
-        if t.len() == 23 || t.len() == 24 {
-            if t[19..20] != "." {
-                return std.f64.NAN
-            }
-            mut_ms = match vm_parse_uint_part(t[20..23]) {
-                Option.Some(v) => v,
-                Option.None => return std.f64.NAN,
-            }
-        }
-        if t.len() == 20 || t.len() == 24 {
-            if t[t.len() - 1..t.len()] != "Z" {
-                return std.f64.NAN
-            }
-        }
-    }
-    let days = vm_date_days_from_civil(y.to_i64(), mo.to_i64(), d.to_i64())
-    let ms = days * 86400000 + mut_h.to_i64() * 3600000 + mut_mi.to_i64() * 60000 + mut_se.to_i64() * 1000 + mut_ms.to_i64()
-    ms.to_f64()
+    vm_date_parse_ext(s)
 }
 
 priv fn vm_date_from_components(mut vm: Vm, args: Vec<Value>, utc_mode: bool) -> f64 fails { JsError } {
@@ -3098,6 +3036,10 @@ priv fn vm_make_regexp(mut vm: Vm, source: str, flags: str) -> Value fails { JsE
     vm.rt.set_property(o, "global", Value.Boolean(prog.global))?
     vm.rt.set_property(o, "ignoreCase", Value.Boolean(prog.ignore_case))?
     vm.rt.set_property(o, "multiline", Value.Boolean(prog.multiline))?
+    vm.rt.set_property(o, "dotAll", Value.Boolean(prog.dot_all))?
+    vm.rt.set_property(o, "sticky", Value.Boolean(prog.sticky))?
+    vm.rt.set_property(o, "hasIndices", Value.Boolean(prog.has_indices))?
+    vm.rt.set_property(o, "unicode", Value.Boolean(prog.unicode))?
     vm.rt.set_property(o, "lastIndex", Value.Number(0.0))?
     o
 }
@@ -3130,6 +3072,7 @@ priv fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value
     }
     let prog = vm_regexp_program(mut vm, rx)?
     let global = prog.global
+    let sticky = prog.sticky
     let groups = prog.groups
     let subject = match subject_val {
         Value.String(_) => vm.rt.string_value(subject_val)?,
@@ -3138,7 +3081,7 @@ priv fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value
     let slen = std.bytes.of_str(subject).len()
     let from: u64 = 0
     let bad_start = false
-    if global {
+    if global || sticky {
         let li = vm.rt.get_property(rx, "lastIndex")?
         match li {
             Value.Number(n) => {
@@ -3158,9 +3101,14 @@ priv fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value
         vm.rt.set_property(rx, "lastIndex", Value.Number(0.0))?
         return Value.Null
     }
-    match regex_find(prog, subject, from)? {
+    let found = if sticky {
+        regex_match_at(prog, subject, from)?
+    } else {
+        regex_find(prog, subject, from)?
+    }
+    match found {
         Option.Some(m) => {
-            if global {
+            if global || sticky {
                 vm.rt.set_property(rx, "lastIndex", Value.Number(m.end.to_f64()))?
             }
             let out = vm_new_array(mut vm)?
@@ -3184,10 +3132,11 @@ priv fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value
             vm.rt.set_property(out, "index", Value.Number(m.start.to_f64()))?
             let inp = vm.rt.alloc_string(subject)?
             vm.rt.set_property(out, "input", inp)?
+            vm_attach_regexp_extras(mut vm, out, subject, m, prog)?
             out
         }
         Option.None => {
-            if global {
+            if global || sticky {
                 vm.rt.set_property(rx, "lastIndex", Value.Number(0.0))?
             }
             Value.Null
@@ -8781,7 +8730,7 @@ test "vm RegExp values and string regex methods" {
     assert vm_eval_bool("try { new RegExp('a', 'gg'); return false; } catch (e) { return e instanceof SyntaxError; }")?
     assert vm_error_label("return new RegExp('[');") == "SyntaxError"
     // Unsupported regex features are reported, not silently ignored.
-    assert vm_error_label("return /a/s;") == "regexp flags"
+    assert vm_error_label("return /a/v;") == "regexp flags"
     assert vm_error_label("return /(a)\\1/;") == "regexp backreference"
     assert vm_error_label("return /(?=a)/;") == "regexp group"
     assert vm_eval_str("return 'a'.replace(/a/, function() { return 'b'; });")? == "b"
