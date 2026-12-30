@@ -155,7 +155,6 @@ pub fn Runtime.env_set_own_data(mut rt: Runtime, target: Value, key: str, value:
                     }
                     i = i + 1
                 }
-                return false
             }
             match rt.objects[h.index()].properties.lookup(key) {
                 Option.Some(p) => {
