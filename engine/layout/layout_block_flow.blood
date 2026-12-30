@@ -169,7 +169,7 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
         content_height = min_h
     }
     let box_height = bt + pt + content_height + pb + bb
-    let tag: str = doc.tag_name(el) ?? ""
+    let tag: str = layout_box_tag(doc, styles, el)
     let box_id = b.new_box(BoxKind.Block, Option.Some(el), tag, "")
     b.set_rect(box_id, Rect { x: cb_x + hz.margin_left, y: border_top_y, width: hz.border_l + hz.pad_l + hz.content_width + hz.pad_r + hz.border_r, height: box_height })
     let ci = 0

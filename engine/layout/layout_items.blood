@@ -36,16 +36,44 @@ priv fn run_has_content(doc: raiton.dom.Document, nodes: Vec<u64>) -> bool {
     false
 }
 
+priv fn pseudo_content_text(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    let raw = trim_ws_text(style_text(styles, el, "content"))
+    let b = std.bytes.of_str(raw)
+    if b.len() < 2 {
+        return ""
+    }
+    let q = b[0]
+    if q != 34 && q != 39 {
+        return ""
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1
+    while i < b.len() {
+        if b[i] == q {
+            break
+        }
+        if b[i] == 92 && i + 1 < b.len() {
+            i = i + 1
+        }
+        out.push_byte(b[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
 priv fn container_items(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> Vec<Item> {
     let items = Vec.new<Item>()
     let run = Vec.new<u64>()
-    let kids = layout_children_of(doc, el)
+    let kids = layout_children_of(doc, styles, el)
     let i = 0
     while i < kids.len() {
         let child = kids[i]
         if doc.is_text(child) {
             run.push(child)
-        } else if doc.is_element(child) {
+        } else if doc.is_element(child) || raiton.style.is_pseudo_id(styles, child) {
             let disp = display_of(styles, child)
             if disp == "none" || layout_is_absolute(styles, child) {
             } else if float_side(styles, child) != "" {

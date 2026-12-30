@@ -55,7 +55,7 @@ pub fn float_outer_width(doc: raiton.dom.Document, styles: raiton.style.Computed
         }
     }
     let max_child: i64 = 0
-    let kids = layout_children_of(doc, el)
+    let kids = layout_children_of(doc, styles, el)
     let i = 0
     while i < kids.len() {
         let kid = kids[i]

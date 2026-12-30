@@ -54,3 +54,5 @@ Slice 138: stylesheet shadow scope (`scope_root`) with scoped rule filtering and
 Slice 140: adds the `object-fit` property definition (`fill` initial) consumed by paint.
 
 Slice 139: `style_target.blood` adds ancestor-path-only `compute_styles_for_target` for queried elements; `getComputedStyle` caches declarations per element keyed by a style mutation/state epoch so unchanged reads do not recompute, and style-affecting DOM, attribute, focus/hover/active, fullscreen, location, custom-element and event updates bump the epoch to invalidate. Root `compute_styles` remains wholesale for layout/paint; selector-dependency dirty-subtree tracking is future work.
+
+Slice 184 adds `style_generated.blood` (`compute_generated_pseudos`, synthetic `::before`/`::after` node ids inheriting from their owner, gated by non-empty `content`), `ComputedStyles.pseudo_owners` with `pseudo_name_of`/`is_pseudo_id`/`pseudo_children_ids`, and the initial `mask-image` property.

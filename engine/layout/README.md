@@ -28,3 +28,5 @@ children) plus seeded property test (sane rects + determinism over random
 documents).
 
 Slice 183 adds `aspect-ratio` height resolution for definite widths (block, absolute, flex and inline-block), plus the style property definition.
+
+Slice 184 inserts generated `::before`/`::after` pseudo children into layout flows (`layout_children_of`), treats pseudo ids as boxes/items in block/absolute/flex/float/inline layout, and anchors absolute `::before` boxes at the parent content start.

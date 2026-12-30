@@ -1,9 +1,9 @@
-# WPT page-script gap (sized note, slice 183)
+# WPT page-script gap (sized note, slice 184)
 
 The static reftest runner paints the document without executing page scripts.
 A failing test below needs a script (`<script>`, `reftest-wait`, or a `dom`/`script`
 meta flag) to reach its reference state. Counts are failing selected tests in
-`css/css-backgrounds/` and `css/css-images/` after slice 183 (pooled 902/1094; 453/585 backgrounds, 449/509 images). The per-group script triage below was done at slice 179; at slice 183 there are 132 failing backgrounds and 60 failing images, and the script-needing subset has not been re-triaged.
+`css/css-backgrounds/` and `css/css-images/` after slice 184 (pooled 905/1094; 454/585 backgrounds, 451/509 images). The per-group script triage below was done at slice 179; at slice 184 there are 131 failing backgrounds and 58 failing images, and the script-needing subset has not been re-triaged.
 
 | Suite / failing group | What fails | Script-needing tests |
 |---|---|---:|

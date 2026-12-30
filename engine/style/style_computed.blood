@@ -68,6 +68,71 @@ pub fn ComputedStyles.set_text(mut styles: ComputedStyles, el: u64, property: st
     styles.by_node[el] = out
 }
 
+pub fn pseudo_count(styles: ComputedStyles) -> u64 {
+    styles.pseudo_owners.len()
+}
+
+pub fn pseudo_name_of(styles: ComputedStyles, id: u64) -> Option<str> {
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].1 == id {
+            return Option.Some(styles.pseudo_owners[i].2.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn is_pseudo_id(styles: ComputedStyles, id: u64) -> bool {
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].1 == id {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn pseudo_child_id(styles: ComputedStyles, owner: u64, name: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].0 == owner && styles.pseudo_owners[i].2 == name {
+            return Option.Some(styles.pseudo_owners[i].1)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn pseudo_children_ids(styles: ComputedStyles, owner: u64) -> Vec<u64> {
+    let before = Vec.new<u64>()
+    let after = Vec.new<u64>()
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].0 == owner {
+            if styles.pseudo_owners[i].2 == "before" {
+                before.push(styles.pseudo_owners[i].1)
+            } else {
+                after.push(styles.pseudo_owners[i].1)
+            }
+        }
+        i = i + 1
+    }
+    let out = Vec.new<u64>()
+    let bi: u64 = 0
+    while bi < before.len() {
+        out.push(before[bi])
+        bi = bi + 1
+    }
+    let ai: u64 = 0
+    while ai < after.len() {
+        out.push(after[ai])
+        ai = ai + 1
+    }
+    out
+}
+
 // All custom properties (name, serialized resolved value) present on an
 // element, in source/interner-independent declaration order. Used by
 // getComputedStyle in the DOM bridge (slice 132).

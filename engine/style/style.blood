@@ -19,6 +19,8 @@ namespace raiton.style
 pub struct ComputedStyles {
     interner: raiton.core.Interner,
     by_node: Vec<Vec<(u64, Vec<raiton.css.ComponentValue>)>>,
+    // Generated pseudo-element nodes: (owner node id, synthetic node id, name).
+    pseudo_owners: Vec<(u64, u64, str)>,
 }
 
 // PropDef and property_defs live in style_props.blood.

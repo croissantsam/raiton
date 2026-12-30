@@ -11,7 +11,7 @@ priv fn flex_style(styles: raiton.style.ComputedStyles, el: u64, prop: str) -> s
 
 priv fn flex_item_list(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> Vec<u64> {
     let out = Vec.new<u64>()
-    let kids = layout_children_of(doc, el)
+    let kids = layout_children_of(doc, styles, el)
     let i: u64 = 0
     while i < kids.len() {
         let k = kids[i]
@@ -32,7 +32,7 @@ pub fn layout_flex_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
     let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
     let content_top = border_top_y + bt + pt
     let box_x = cb_x + hz.margin_left
-    let tag: str = doc.tag_name(el) ?? ""
+    let tag: str = layout_box_tag(doc, styles, el)
     let box_id = b.new_box(BoxKind.Block, Option.Some(el), tag, "")
     let kids = flex_item_list(doc, styles, el)
     let dir = flex_style(styles, el, "flex-direction")

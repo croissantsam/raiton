@@ -105,6 +105,7 @@ priv fn property_defs() -> Vec<PropDef> {
     defs.push(PropDef { name: "vertical-align", inherited: false, initial: "baseline" })
     defs.push(PropDef { name: "box-sizing", inherited: false, initial: "content-box" })
     defs.push(PropDef { name: "aspect-ratio", inherited: false, initial: "auto" })
+    defs.push(PropDef { name: "mask-image", inherited: false, initial: "none" })
     defs.push(PropDef { name: "top", inherited: false, initial: "auto" })
     defs.push(PropDef { name: "right", inherited: false, initial: "auto" })
     defs.push(PropDef { name: "bottom", inherited: false, initial: "auto" })

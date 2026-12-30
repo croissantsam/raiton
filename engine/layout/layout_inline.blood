@@ -93,11 +93,12 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
         atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), ahem: is_ahem_font(styles, owner_el), line_px: line_height_px(doc, styles, owner_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: false })
         return
     }
-    if doc.is_element(node) {
+    let is_pseudo = raiton.style.is_pseudo_id(styles, node)
+    if doc.is_element(node) || is_pseudo {
         if display_of(styles, node) == "none" {
             return
         }
-        if lower_text(doc.tag_name(node) ?? "") == "br" {
+        if !is_pseudo && lower_text(doc.tag_name(node) ?? "") == "br" {
             atoms.push(Atom { text: "", path: path.clone(), font_px: font_size_px(doc, styles, container_el), ahem: is_ahem_font(styles, container_el), line_px: line_height_px(doc, styles, container_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: true })
             return
         }
@@ -110,11 +111,18 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             return
         }
         path.push(node)
-        let kids = layout_children_of(doc, node)
-        let i = 0
-        while i < kids.len() {
-            collect_atoms(doc, styles, kids[i], mut path, container_el, mut atoms)
-            i = i + 1
+        if is_pseudo {
+            let ptxt = pseudo_content_text(styles, node)
+            if !ptxt.is_empty() {
+                atoms.push(Atom { text: ptxt, path: path.clone(), font_px: font_size_px(doc, styles, node), ahem: is_ahem_font(styles, node), line_px: line_height_px(doc, styles, node), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: false })
+            }
+        } else {
+            let kids = layout_children_of(doc, styles, node)
+            let i = 0
+            while i < kids.len() {
+                collect_atoms(doc, styles, kids[i], mut path, container_el, mut atoms)
+                i = i + 1
+            }
         }
         let popped: Option<u64> = try path.pop()
         let _ = popped

@@ -43,3 +43,5 @@ handling for background tiles and replaced elements, and float margins
 in layout.
 
 Slice 183 adds `raster_named.blood` (148 CSS named colors), `raster_color_func.blood` (`hsl()`/`hwb()`), `paint_text_shadow.blood` (full color/blur parser), and `raster_blur.blood` (box-blur text/shadow masks). Gradients gain conic/radial centers, closest-side, stop-based repeating span, calc stop positions, and HSL/HWB hue interpolation; blurred box-shadow uses `PaintItem.ShadowBlur`.
+
+Slice 184 adds `PaintItem.FillMask` and `raster_gradient.draw_fill_mask`: linear/radial/conic gradient `mask-image` values modulate the alpha of solid background fills. Pseudo-element boxes paint backgrounds/borders/clips and block pseudo text.

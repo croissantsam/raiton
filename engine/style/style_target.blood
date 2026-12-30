@@ -219,7 +219,13 @@ priv fn compute_styles_selected(doc: raiton.dom.Document, style_root: u64, autho
         }
         oi = oi + 1
     }
-    ComputedStyles { interner: interner, by_node: by_node }
+    let pseudo_owners = Vec.new<(u64, u64, str)>()
+    match target {
+        Option.None => compute_generated_pseudos(doc, order.clone(), ua_flats, author_flats, defs, initials, mut interner, mut by_node, mut pseudo_owners),
+        Option.Some(_) => {}
+    }
+    let _ = order
+    ComputedStyles { interner: interner, by_node: by_node, pseudo_owners: pseudo_owners }
 }
 
 

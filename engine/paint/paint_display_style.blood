@@ -14,6 +14,26 @@ priv fn style_text(styles: raiton.style.ComputedStyles, el: u64, prop: str) -> s
     }
 }
 
+priv fn pseudo_text_content(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    let raw = trim_text(style_text(styles, el, "content"))
+    let b = std.bytes.of_str(raw)
+    if b.len() < 2 { return "" }
+    let q = b[0]
+    if q != 34 && q != 39 { return "" }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 1
+    while i < b.len() {
+        if b[i] == q { break }
+        if b[i] == 92 && i + 1 < b.len() { i = i + 1 }
+        out.push_byte(b[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
 priv fn gs_own_str(s: str) -> str {
     let data = std.bytes.of_str(s)
     let out = std.bytes.Bytes.new()

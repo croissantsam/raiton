@@ -469,6 +469,9 @@ pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
             PaintItem.Fill { rect, color } => {
                 draw_fill(mut img, rect, color, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)
             }
+            PaintItem.FillMask { rect, color, mask } => {
+                draw_fill_mask(mut img, rect, color, mask, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+            }
             PaintItem.FillRing { rect, inner, color, r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y, q0x, q0y, q1x, q1y, q2x, q2y, q3x, q3y } => {
                 let ro = RoundClip { x: rect.x, y: rect.y, w: rect.width, h: rect.height, x0: r0x, y0: r0y, x1: r1x, y1: r1y, x2: r2x, y2: r2y, x3: r3x, y3: r3y }
                 let ri = RoundClip { x: inner.x, y: inner.y, w: inner.width, h: inner.height, x0: q0x, y0: q0y, x1: q1x, y1: q1y, x2: q2x, y2: q2y, x3: q3x, y3: q3y }

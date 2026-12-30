@@ -101,6 +101,27 @@ priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Docu
 }
 
 
+priv fn mask_gradient_raw(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    let raw = trim_text(style_text(styles, el, "mask-image"))
+    let low = lower_text(raw.clone())
+    if raw.is_empty() || low == "none" {
+        return ""
+    }
+    match raiton.paint.parse_linear_gradient(raw.clone()) {
+        Option.Some(_) => return raw,
+        Option.None => {}
+    }
+    match raiton.paint.parse_radial_gradient(raw.clone()) {
+        Option.Some(_) => return raw,
+        Option.None => {}
+    }
+    match raiton.paint.parse_conic_gradient(raw) {
+        Option.Some(_) => return raw,
+        Option.None => {}
+    }
+    ""
+}
+
 priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, box: raiton.layout.Box, mut items: Vec<PaintItem>, skip_outset: bool) {
     let bt = border_used_width(styles, el, "top")
     let br = border_used_width(styles, el, "right")
@@ -337,15 +358,24 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     }
     let rr = gs_clip_radii(styles, el, r, bt, br, bb, bl, pt, pr, pb, pl, bg_clip.clone())
     let rr_any = rr.0 > 0 || rr.1 > 0 || rr.2 > 0 || rr.3 > 0 || rr.4 > 0 || rr.5 > 0 || rr.6 > 0 || rr.7 > 0
+    let mask_raw = mask_gradient_raw(styles, el)
     if bg != "" && lower_text(trim_text(bg)) != "transparent" && !skip_bg_text_early {
         let ci: u64 = 0
         while ci < mut_clips.len() {
             if rr_any && !border_area {
                 items.push(PaintItem.PushRoundClip { rect: mut_clips[ci], r0x: rr.0, r0y: rr.1, r1x: rr.2, r1y: rr.3, r2x: rr.4, r2y: rr.5, r3x: rr.6, r3y: rr.7 })
-                items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+                if mask_raw != "" {
+                    items.push(PaintItem.FillMask { rect: mut_clips[ci], color: bg.clone(), mask: mask_raw.clone() })
+                } else {
+                    items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+                }
                 items.push(PaintItem.PopClip)
             } else {
-                items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+                if mask_raw != "" && !border_area {
+                    items.push(PaintItem.FillMask { rect: mut_clips[ci], color: bg.clone(), mask: mask_raw.clone() })
+                } else {
+                    items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+                }
             }
             ci = ci + 1
         }
@@ -479,6 +509,19 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
                 let orient = if o_raw == "none" { "none" } else { "from-image" }
                 items.push(PaintItem.Image { rect: r, src: c_img, fit: "fill", pos: "0 0", orient: orient, view: "" })
             }
+        }
+    }
+    if raiton.style.is_pseudo_id(styles, el) && r.width > 0 && r.height > 0 {
+        let ptxt = pseudo_text_content(styles, el)
+        if trim_text(ptxt) != "" {
+            let pcolor = style_text(styles, el, "color")
+            let pfsize = font_px(styles, el)
+            let pls_raw = lower_text(trim_text(style_text(styles, el, "letter-spacing")))
+            let pls: i64 = if pls_raw == "normal" || pls_raw.is_empty() { 0 } else { parse_px_int(pls_raw) }
+            let pweight = lower_text(trim_text(style_text(styles, el, "font-weight")))
+            let pbold = pweight == "bold" || pweight == "bolder" || pweight == "600" || pweight == "700" || pweight == "800" || pweight == "900"
+            let prect = raiton.layout.Rect { x: r.x + bl + pl, y: r.y + bt + pt, width: r.width - bl - br - pl - pr, height: r.height - bt - bb - pt - pb }
+            items.push(PaintItem.Text { rect: prect, text: ptxt, color: pcolor, font_size: pfsize, letter_spacing: pls, bold: pbold, ahem: paint_ahem(styles, el), blur: 0 })
         }
     }
     if (tag == "img" || tag == "embed" || tag == "object" || tag == "canvas" || tag == "video") && r.width > 0 && r.height > 0 {
