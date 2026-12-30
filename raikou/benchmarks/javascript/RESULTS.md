@@ -20,8 +20,9 @@ on all 25. There is no remaining time or memory loss in this table. The closest
 margin is `literal_objects` at 0.82x (still a clear ~18% median advantage;
 direct repeated runs gave ~20-21 ms vs Node ~25-27 ms). The next tightest are
 `string_concat` at 0.37x and `numeric_loop`/`nested_arrays` at 0.36x.
-Remaining gaps are workloads outside these scripts: x86-64 has no backend yet
-(ARM64 only), general non-ASCII strings and very long concatenations still
+Remaining gaps are workloads outside these scripts: the x86-64 backend is now
+implemented and required by CI, but timing results in this file are Darwin
+arm64 only; general non-ASCII strings and very long concatenations still
 fall back or hit limits, indirect calls through non-function values and
 unsupported bytecode still bail out to the interpreter, and each plan disables
 itself after 4 deopts. See `engine/javascript/PERFORMANCE.md`.

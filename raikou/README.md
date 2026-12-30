@@ -3,7 +3,7 @@
 Raikou is the standalone JavaScript engine used by Raiton, the raiiii web
 engine. It contains the ECMAScript language implementation: lexer, parser,
 bytecode compiler, stack VM, GC heap, event loop, Promises, RegExp, built-ins
-and the ARM64 JavaScript JIT. It has no DOM, HTML, CSS, layout, paint, canvas,
+and the ARM64/x86-64 JavaScript JIT. It has no DOM, HTML, CSS, layout, paint, canvas,
 image, URL, fetch, WebIDL or selector code.
 
 The engine lived in `engine/javascript` of the raiiii package. Raikou is a
@@ -27,8 +27,10 @@ blood build
 
 - `arm64-jit`: hot loops and functions compile to ARM64 machine code with a
   transactional bailout to the interpreter.
-- `interpreter+native-kernels (no JIT backend for this CPU)`: on x86-64 the
-  interpreter and the native Blood kernels run; the ARM64 JIT is not entered.
+- `x86_64-jit`: the same plans compile to x86-64 machine code with the same
+  guards and bailouts.
+- `interpreter+native-kernels (no JIT backend for this CPU)`: fallback on
+  other CPUs; the JIT is not entered.
 
 ## Tests and benchmarks
 
@@ -71,10 +73,10 @@ in `__raikou_result`.
 
 `.github/workflows/ci.yml` runs on `ubuntu-latest` (x86-64) and on the public
 ARM64 runner `ubuntu-24.04-arm`. Both jobs install Blood 0.0.23, run checks and
-engine tests, build `raikou`, print `raikou info` to state which execution path
-is active, and run the benchmark checksum verification against Node. The
-x86-64 job does not claim a JIT win: it asserts the interpreter path because
-the x86-64 JIT backend does not exist yet.
+engine tests, build `raikou`, print `raikou info`, and run the benchmark
+checksum verification against Node. Each job requires its native JIT path
+(`x86_64-jit` on x86-64, `arm64-jit` on ARM64) and the JIT tests assert that
+compiled units execute, so CI fails if the JIT is not used.
 
 ## Remote repository
 

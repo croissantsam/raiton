@@ -6,7 +6,7 @@ on:
 
 jobs:
   x86-64:
-    name: x86-64 (interpreter path, no JIT backend)
+    name: x86-64 (JIT path)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,7 @@ jobs:
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           blood check
-      - name: Engine tests (367)
+      - name: Engine tests
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           blood test engine/javascript
@@ -30,10 +30,10 @@ jobs:
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           blood build raikou.main -o ./raikou
-      - name: State the engine path (x86-64 has no JIT backend)
+      - name: State the engine path (x86-64 JIT required)
         run: |
           ./raikou info | tee /tmp/raikou-info.txt
-          grep -q "no JIT backend" /tmp/raikou-info.txt
+          grep -q "arch=x86_64 path=x86_64-jit" /tmp/raikou-info.txt
       - name: Benchmarks and Node checksum verification
         run: node benchmarks/javascript/run.js --reps 1
 
@@ -55,7 +55,7 @@ jobs:
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           blood check
-      - name: Engine tests (367)
+      - name: Engine tests
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           blood test engine/javascript
@@ -63,9 +63,9 @@ jobs:
         run: |
           export PATH="$HOME/.blood/bin:$PATH"
           blood build raikou.main -o ./raikou
-      - name: State the engine path (ARM64 JIT)
+      - name: State the engine path (ARM64 JIT required)
         run: |
           ./raikou info | tee /tmp/raikou-info.txt
-          grep -q "arm64-jit" /tmp/raikou-info.txt
+          grep -q "arch=arm64 path=arm64-jit" /tmp/raikou-info.txt
       - name: Benchmarks and Node checksum verification
         run: node benchmarks/javascript/run.js --reps 1

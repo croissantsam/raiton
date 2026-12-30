@@ -200,9 +200,11 @@ var info = runOnce(raikouBin, ["info"]);
 if (info.status === 0 && info.stdout !== "") {
   console.log("- Raikou path: `" + info.stdout + "`.");
 } else if (process.arch === "arm64") {
-  console.log("- Raikou path: ARM64 JIT (hot loops/functions compiled to ARM64 machine code; cold code runs in the interpreter).");
+  console.log("- Raikou path: ARM64 JIT expected (hot loops/functions compiled to ARM64 machine code; cold code runs in the interpreter).");
+} else if (process.arch === "x64") {
+  console.log("- Raikou path: x86-64 JIT expected (hot loops/functions compiled to x86-64 machine code; cold code runs in the interpreter).");
 } else {
-  console.log("- Raikou path: interpreter + native Blood kernels (no x86-64 JIT backend yet).");
+  console.log("- Raikou path: interpreter + native Blood kernels (no JIT backend for this CPU).");
 }
 console.log("- Each script checksum is compared with Node before timing; any difference fails the run.");
 for (var k = 0; k < rows.length; k++) {

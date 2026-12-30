@@ -60,11 +60,11 @@ result, the runner reports the script as unsupported instead of skipping it.
 - One untimed run per engine checks support and warms up.
 - Then each engine runs the script 5 times; the table reports best and median.
 - Slowdown is Raikou median / Node median.
-- Raikou compiles hot top-level loops and hot functions to ARM64 machine code
-  after a warm-up threshold, executing generated pages directly and
-  deoptimizing to the interpreter when type assumptions fail. Guarded
-  Blood-native kernels still cover a few recognized shapes. Cold code runs in
-  the fast interpreter.
+- Raikou compiles hot top-level loops and hot functions to native machine
+  code (ARM64 or x86-64) after a warm-up threshold, executing generated pages
+  directly and deoptimizing to the interpreter when type assumptions fail.
+  Guarded Blood-native kernels still cover a few recognized shapes. Cold code
+  runs in the fast interpreter.
 
 Latest measured results (final `--reps 5` run, 25 scripts):
 [RESULTS.md](RESULTS.md). Raikou is faster than Node by median on all 25

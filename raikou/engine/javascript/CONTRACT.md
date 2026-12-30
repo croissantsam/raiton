@@ -667,7 +667,8 @@ update that names the new Test262/WPT categories first (§2.3).
   bytecode bytes, call/VM stack depth, maximum string length, maximum
   job queue length. Limit breach is `ResourceLimit`, never OOM/trap.
 - GC policy for M4: mark-and-sweep, deterministic trigger hooks for
-  tests, bounded by `heap_limit_bytes`. No JIT, no moving GC in M4.
+  tests, bounded by `heap_limit_bytes`. No JIT in the M4 baseline (ARM64 and
+  x86-64 JIT backends landed later); no moving GC in M4.
 - Memory budgets and measurements (peak heap, allocation count, job
   queue size) are recorded in `engine/javascript/PERFORMANCE.md` and
   `docs/memory/` when M4a/M4b land. Bench baselines go in
@@ -720,7 +721,7 @@ update that names the new Test262/WPT categories first (§2.3).
 
 ## Out of scope for M4
 
-- JIT compilation, moving/incremental GC, SharedArrayBuffer/Atomics,
+- JIT compilation in M4 (ARM64 and x86-64 backends landed later), moving/incremental GC, SharedArrayBuffer/Atomics,
   WebAssembly, `Intl`, full ECMAScript modules, workers/threads.
   Each requires a later ADR/contract update if pursued.
 - WebIDL binding codegen language is Blood (production code is

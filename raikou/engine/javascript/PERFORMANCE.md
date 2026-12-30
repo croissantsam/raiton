@@ -249,7 +249,19 @@ Loop threshold is 12 backedges and function threshold is 24 calls.
 (`Vm.run_jit` in `jit_exec.blood`, wired in `main.blood`); existing tests and
 `Vm.run` stay on the non-JIT path unless they call `run_jit`.
 
-Limitations: ARM64 only (no x86-64 backend yet); property keys and
+Both ARM64 and x86-64 are supported from the same analysis and plans
+(`jit_analyze.blood`, `jit_emit.blood`). The operation layer `je_*` in
+`jit_asm.blood` dispatches to native ARM64 words or to `jit_x86_ops.blood`,
+which implements the same operations and guards on x86-64 over a virtual
+ARM-like register frame (`X0..X30`, `D0..D31`, NZCV) held in memory pointed to
+by `r15`; `jit_x86.blood` holds the x86-64 encoder and `jit_x86_ops.blood`
+the per-unit trampoline that maps the libffi call into that frame. The
+x86-64 backend was compiled and checked locally on macOS x86-64 under
+Rosetta using Blood 0.0.27 (repository remains pinned to 0.0.23); CI on
+`ubuntu-latest` runs the x86-64 JIT natively and requires `x86_64-jit` plus the
+JIT execution tests. No native x86-64 timing numbers are claimed here.
+
+Limitations: property keys and
 accessor/prototype semantics use only plain own data slots; up to 64
 properties per object; property key cache limited to 24 slots, with a pool of
 8 double constants in the remaining shadow slots; plans bail out on unsupported
@@ -280,7 +292,7 @@ constant pool (fractional/out-of-range values fall back to `fmod`); dynamic
 property get dispatches arrays quickly; numeric add is tested before strings;
 UpdateName drops its stored value when immediately popped.
 
-Remaining JIT gaps: x86-64 backend is not implemented (ARM64 only). General
+Remaining JIT gaps: general
 non-ASCII strings and concatenations beyond the fixed buffer limit still use
 fallback paths, indirect calls through non-function values and unsupported
 bytecode bail out to the interpreter, and property cache/constant pool sizes
