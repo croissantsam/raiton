@@ -23,3 +23,18 @@ test "functions that use arguments still get the arguments object" {
     let js = "function f(a, b) { return arguments.length + ':' + arguments[0] + ':' + arguments[1]; } return f(1, 2);"
     assert vm_eval_str(js)? == "2:1:2"
 }
+
+test "own property fast path respects accessors and non-writable" {
+    let js = "var o = { a: 1, get b() { return this.a + 1; }, set b(v) { this.a = v; } }; Object.defineProperty(o, 'c', { value: 5, writable: false }); o.a = 10; var out = [o.a, o.b]; o.b = 7; out.push(o.a); o.c = 99; out.push(o.c); var p = Object.create({ z: 42 }); out.push(p.z); return out.join(',');"
+    assert vm_eval_str(js)? == "10,11,7,5,42"
+}
+
+test "global var and let bindings update from nested functions" {
+    let js = "var g = 1; let h = 2; function inc() { g++; h += 3; return g + ':' + h; } var out = [inc(), inc(), g, h]; return out.join(',');"
+    assert vm_eval_str(js)? == "2:5,3:8,3,8"
+}
+
+test "cached string constants render and compare" {
+    let js = "var a = 'abc'; var b = 'abc'; return a + b + ':' + (a === b) + ':' + a.length;"
+    assert vm_eval_str(js)? == "abcabc:true:3"
+}

@@ -75,6 +75,17 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
     let key = vm_to_key(vm, key_val)?
     vm_private_brand_check(vm, obj, key)?
     match obj {
+        Value.Object(_) => {
+            if !vm.rt.is_collection_obj(obj) && !vm.rt.is_typed_array(obj) && !vm.rt.is_boxed(obj) && !vm.rt.is_array(obj) && !vm.rt.is_regexp(obj) {
+                match vm.rt.env_get_own_data(obj, key) {
+                    Option.Some(v) => return v,
+                    Option.None => (),
+                }
+            }
+        }
+        _ => (),
+    }
+    match obj {
         Value.Null => fail .TypeError,
         Value.Undefined => fail .TypeError,
         Value.Object(_) => {
@@ -154,6 +165,9 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
 priv fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails { JsError } {
     if key == "length" {
         vm.rt.note_length_write()
+    }
+    if vm.rt.fast_set_own(obj, key, val) {
+        return ()
     }
     match vm.rt.find_descriptor(obj, key)? {
         Option.Some(desc) => {

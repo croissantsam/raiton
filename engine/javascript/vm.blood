@@ -62,6 +62,7 @@ pub struct Vm {
     dom_protos: Vec<(str, Value)>,
     dom_members: Vec<(str, str)>,
     resources: Vec<(str, str)>,
+    const_strings: Vec<Vec<Value>>,
 }
 
 @derive(Copy)
@@ -177,6 +178,7 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.
         dom_protos: Vec.new<(str, Value)>(),
         dom_members: Vec.new<(str, str)>(),
         resources: Vec.new<(str, str)>(),
+        const_strings: Vec.new<Vec<Value>>(),
     }
     vm_init_builtins(mut vm)?
     if vm.dom_doc.is_some() {
@@ -7461,8 +7463,22 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             match c {
                 Constant.Number(n) => vm.stack.push(Value.Number(n)),
                 Constant.String(s) => {
-                    let v = vm.rt.alloc_string(s)?
-                    vm.stack.push(v)
+                    let chunk_i = vm.frames[fi].chunk
+                    while vm.const_strings.len() <= chunk_i {
+                        vm.const_strings.push(Vec.new<Value>())
+                    }
+                    while vm.const_strings[chunk_i].len() <= idx {
+                        vm.const_strings[chunk_i].push(Value.Undefined)
+                    }
+                    let cached = vm.const_strings[chunk_i][idx]
+                    match cached {
+                        Value.String(_) => vm.stack.push(cached),
+                        _ => {
+                            let v = vm.rt.alloc_string(s)?
+                            vm.const_strings[chunk_i][idx] = v
+                            vm.stack.push(v)
+                        }
+                    }
                 }
                 Constant.RegExp { pattern, flags } => {
                     let rx = vm_make_regexp(mut vm, pattern, flags)?

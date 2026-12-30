@@ -274,6 +274,56 @@ pub fn Runtime.alloc_env(mut rt: Runtime, proto: Value) -> Value fails { JsError
     o
 }
 
+// Write an existing own writable data property in place. Returns false for
+// missing properties, accessors, non-writable or frozen objects so the
+// caller falls back to the full descriptor-aware path.
+pub fn Runtime.fast_set_own(mut rt: Runtime, target: Value, key: str, value: Value) -> bool {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            if rt.objects[h.index()].env {
+                let n = rt.objects[h.index()].env_names.len()
+                let i: u64 = 0
+                while i < n {
+                    if rt.objects[h.index()].env_names[i] == key {
+                        if rt.objects[h.index()].frozen {
+                            return false
+                        }
+                        rt.objects[h.index()].env_vals[i] = value
+                        return true
+                    }
+                    i = i + 1
+                }
+            }
+            if rt.objects[h.index()].frozen {
+                return false
+            }
+            match rt.objects[h.index()].properties.lookup(key) {
+                Option.Some(p) => {
+                    if p.accessor || !p.writable {
+                        return false
+                    }
+                    let updated = PropertyRecord {
+                        value: value,
+                        getter: p.getter,
+                        setter: p.setter,
+                        accessor: false,
+                        writable: p.writable,
+                        enumerable: p.enumerable,
+                        configurable: p.configurable,
+                    }
+                    rt.objects[h.index()].properties.insert(key.clone(), updated)
+                    true
+                }
+                Option.None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 // Bind one own data property on a fresh environment object with direct
 // heap accounting, skipping extensibility/descriptor checks.
 pub fn Runtime.env_define_fast(mut rt: Runtime, target: Value, key: str, value: Value) -> () fails { JsError } {
