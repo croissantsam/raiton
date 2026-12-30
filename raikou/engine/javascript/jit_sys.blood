@@ -34,11 +34,12 @@ extern service JitSys {
     fn round_addr() -> std.ffi.CFn<fn(f64) -> f64>
 }
 
-// True only on the CPU the machine-code backend emits for. Other hosts keep
-// the interpreter and native Blood kernels and never execute ARM64 pages.
+// True on each CPU with a machine-code backend: AArch64 (ARM64) and x86-64.
+// Other hosts keep the interpreter and native Blood kernels.
 pub fn jit_arch_supported() -> bool {
     match std.os.host_arch_raw() {
         Option.Some(std.os.CpuArch.Aarch64) => true,
+        Option.Some(std.os.CpuArch.X86_64) => true,
         _ => false,
     }
 }

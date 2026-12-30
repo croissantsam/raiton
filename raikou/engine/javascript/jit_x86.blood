@@ -1,0 +1,319 @@
+namespace raikou.javascript
+
+// Small x86-64 machine-code encoder used by the x86-64 JIT backend.
+// The backend keeps ARM-style virtual registers in a 528-byte memory file
+// addressed through r15; the ARM-oriented emission code in jit_emit.blood,
+// jit_helpers.blood and jit_strings.blood is reused unchanged.
+
+pub const X64_RAX: u32 = 0
+pub const X64_RCX: u32 = 1
+pub const X64_RDX: u32 = 2
+pub const X64_RBX: u32 = 3
+pub const X64_RSP: u32 = 4
+pub const X64_RBP: u32 = 5
+pub const X64_RSI: u32 = 6
+pub const X64_RDI: u32 = 7
+pub const X64_R8: u32 = 8
+pub const X64_R9: u32 = 9
+pub const X64_R10: u32 = 10
+pub const X64_R11: u32 = 11
+pub const X64_R15: u32 = 15
+
+pub const X64_FLAGS_OFF: u64 = 512
+pub const X64_D_BASE: u64 = 256
+
+// x86 condition codes.
+pub const X64_CC_O: u32 = 0
+pub const X64_CC_NO: u32 = 1
+pub const X64_CC_B: u32 = 2
+pub const X64_CC_AE: u32 = 3
+pub const X64_CC_E: u32 = 4
+pub const X64_CC_NE: u32 = 5
+pub const X64_CC_BE: u32 = 6
+pub const X64_CC_A: u32 = 7
+pub const X64_CC_S: u32 = 8
+pub const X64_CC_NS: u32 = 9
+pub const X64_CC_P: u32 = 10
+pub const X64_CC_NP: u32 = 11
+pub const X64_CC_L: u32 = 12
+pub const X64_CC_GE: u32 = 13
+pub const X64_CC_LE: u32 = 14
+pub const X64_CC_G: u32 = 15
+
+pub fn jx_rex(mut a: JitAsm, w: bool, r: u32, x: u32, b: u32) {
+    let mut_v: u8 = 64
+    if w {
+        mut_v = mut_v | 8
+    }
+    if r >= 8 {
+        mut_v = mut_v | 4
+    }
+    if x >= 8 {
+        mut_v = mut_v | 2
+    }
+    if b >= 8 {
+        mut_v = mut_v | 1
+    }
+    if mut_v != 64 {
+        jit_x86_u8(mut a, mut_v)
+    }
+}
+
+pub fn jx_modrm_reg(mut a: JitAsm, reg: u32, rm: u32) {
+    jit_x86_u8(mut a, (192 | ((reg & 7) << 3) | (rm & 7)).to_u8())
+}
+
+pub fn jx_modrm_mem(mut a: JitAsm, reg: u32, base: u32, disp: u64) {
+    jit_x86_u8(mut a, (128 | ((reg & 7) << 3) | (base & 7)).to_u8())
+    if (base & 7) == 4 {
+        jit_x86_u8(mut a, 36)
+    }
+    jit_x86_u32(mut a, (disp & 4294967295).to_u32())
+}
+
+pub fn jx_mov_r64_r64(mut a: JitAsm, dst: u32, src: u32) {
+    jx_rex(mut a, true, src, 0, dst)
+    jit_x86_u8(mut a, 137)
+    jx_modrm_reg(mut a, src, dst)
+}
+
+pub fn jx_mov_r64_imm64(mut a: JitAsm, dst: u32, imm: u64) {
+    jx_rex(mut a, true, 0, 0, dst)
+    jit_x86_u8(mut a, (184 | (dst & 7)).to_u8())
+    jit_x86_u64(mut a, imm)
+}
+
+pub fn jx_mov_r32_imm32(mut a: JitAsm, dst: u32, imm: u32) {
+    jx_rex(mut a, false, 0, 0, dst)
+    jit_x86_u8(mut a, (184 | (dst & 7)).to_u8())
+    jit_x86_u32(mut a, imm)
+}
+
+pub fn jx_alu_rr(mut a: JitAsm, opcode: u8, dst: u32, src: u32) {
+    jx_rex(mut a, true, src, 0, dst)
+    jit_x86_u8(mut a, opcode)
+    jx_modrm_reg(mut a, src, dst)
+}
+
+pub fn jx_add_rr(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr(mut a, 1, dst, src) }
+pub fn jx_sub_rr(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr(mut a, 41, dst, src) }
+pub fn jx_and_rr(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr(mut a, 33, dst, src) }
+pub fn jx_or_rr(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr(mut a, 9, dst, src) }
+pub fn jx_xor_rr(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr(mut a, 49, dst, src) }
+pub fn jx_cmp_rr(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr(mut a, 57, dst, src) }
+pub fn jx_test_rr(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr(mut a, 133, dst, src) }
+
+pub fn jx_alu_rr32(mut a: JitAsm, opcode: u8, dst: u32, src: u32) {
+    jx_rex(mut a, false, src, 0, dst)
+    jit_x86_u8(mut a, opcode)
+    jx_modrm_reg(mut a, src, dst)
+}
+
+pub fn jx_xor_rr32(mut a: JitAsm, dst: u32, src: u32) { jx_alu_rr32(mut a, 49, dst, src) }
+
+pub fn jx_alu_imm8(mut a: JitAsm, ext: u32, dst: u32, imm: u8) {
+    jx_rex(mut a, true, 0, 0, dst)
+    jit_x86_u8(mut a, 131)
+    jx_modrm_reg(mut a, ext, dst)
+    jit_x86_u8(mut a, imm)
+}
+
+pub fn jx_mov_r64_mem(mut a: JitAsm, dst: u32, base: u32, disp: u64) {
+    jx_rex(mut a, true, dst, 0, base)
+    jit_x86_u8(mut a, 139)
+    jx_modrm_mem(mut a, dst, base, disp)
+}
+
+pub fn jx_mov_mem_r64(mut a: JitAsm, base: u32, disp: u64, src: u32) {
+    jx_rex(mut a, true, src, 0, base)
+    jit_x86_u8(mut a, 137)
+    jx_modrm_mem(mut a, src, base, disp)
+}
+
+pub fn jx_movzx_r32_m8(mut a: JitAsm, dst: u32, base: u32, disp: u64) {
+    jx_rex(mut a, false, dst, 0, base)
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, 182)
+    jx_modrm_mem(mut a, dst, base, disp)
+}
+
+pub fn jx_movzx_r32_r8(mut a: JitAsm, dst: u32, src: u32) {
+    if dst >= 8 || src >= 8 || (dst >= 4 && dst < 8) || (src >= 4 && src < 8) {
+        let mut_v: u8 = 64
+        if dst >= 8 { mut_v = mut_v | 4 }
+        if src >= 8 { mut_v = mut_v | 1 }
+        jit_x86_u8(mut a, mut_v)
+    }
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, 182)
+    jx_modrm_reg(mut a, dst, src)
+}
+
+pub fn jx_mov_m8_r8(mut a: JitAsm, base: u32, disp: u64, src: u32) {
+    let mut_v: u8 = 64
+    if src >= 8 { mut_v = mut_v | 4 }
+    if base >= 8 { mut_v = mut_v | 1 }
+    if mut_v != 64 || (src >= 4 && src < 8) {
+        jit_x86_u8(mut a, mut_v)
+    }
+    jit_x86_u8(mut a, 136)
+    jx_modrm_mem(mut a, src, base, disp)
+}
+
+pub fn jx_shift_imm(mut a: JitAsm, ext: u32, reg: u32, count: u8) {
+    jx_rex(mut a, true, 0, 0, reg)
+    jit_x86_u8(mut a, 193)
+    jx_modrm_reg(mut a, ext, reg)
+    jit_x86_u8(mut a, count)
+}
+
+pub fn jx_shift_cl(mut a: JitAsm, ext: u32, reg: u32) {
+    jx_rex(mut a, true, 0, 0, reg)
+    jit_x86_u8(mut a, 211)
+    jx_modrm_reg(mut a, ext, reg)
+}
+
+pub fn jx_imul_rr(mut a: JitAsm, dst: u32, src: u32) {
+    // 0F AF /r: reg = dst, r/m = src (Intel form imul dst, src).
+    jx_rex(mut a, true, dst, 0, src)
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, 175)
+    jx_modrm_reg(mut a, dst, src)
+}
+
+pub fn jx_mul_r(mut a: JitAsm, src: u32) {
+    jx_rex(mut a, true, 0, 0, src)
+    jit_x86_u8(mut a, 247)
+    jx_modrm_reg(mut a, 4, src)
+}
+
+pub fn jx_div_r(mut a: JitAsm, src: u32, signed: bool) {
+    jx_rex(mut a, true, 0, 0, src)
+    jit_x86_u8(mut a, 247)
+    let ext: u32 = if signed { 7 } else { 6 }
+    jx_modrm_reg(mut a, ext, src)
+}
+
+pub fn jx_cqo(mut a: JitAsm) {
+    jit_x86_u8(mut a, 72)
+    jit_x86_u8(mut a, 153)
+}
+
+pub fn jx_setcc(mut a: JitAsm, cc: u32, reg: u32) {
+    let mut_v: u8 = 64
+    if reg >= 8 { mut_v = mut_v | 1 }
+    // A REX prefix is required for SPL/BPL/SIL/DIL; low legacy regs are fine.
+    if mut_v != 64 || (reg >= 4 && reg < 8) {
+        jit_x86_u8(mut a, mut_v)
+    }
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, (144 | (cc & 15)).to_u8())
+    jx_modrm_reg(mut a, 0, reg)
+}
+
+pub fn jx_jcc(mut a: JitAsm, cc: u32, label: u64) {
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, (128 | (cc & 15)).to_u8())
+    jit_x86_fix(mut a, label, 1, cc)
+}
+
+pub fn jx_jmp(mut a: JitAsm, label: u64) {
+    jit_x86_u8(mut a, 233)
+    jit_x86_fix(mut a, label, 0, 0)
+}
+
+pub fn jx_call(mut a: JitAsm, label: u64) {
+    jit_x86_u8(mut a, 232)
+    jit_x86_fix(mut a, label, 2, 0)
+}
+
+pub fn jx_e_ret(mut a: JitAsm) { jit_x86_u8(mut a, 195) }
+pub fn jx_e_nop(mut a: JitAsm) { jit_x86_u8(mut a, 144) }
+
+pub fn jx_jmp_reg(mut a: JitAsm, reg: u32) {
+    jx_rex(mut a, false, 0, 0, reg)
+    jit_x86_u8(mut a, 255)
+    jx_modrm_reg(mut a, 4, reg)
+}
+
+pub fn jx_call_reg(mut a: JitAsm, reg: u32) {
+    jx_rex(mut a, false, 0, 0, reg)
+    jit_x86_u8(mut a, 255)
+    jx_modrm_reg(mut a, 2, reg)
+}
+
+pub fn jx_push_r64(mut a: JitAsm, reg: u32) {
+    if reg >= 8 {
+        jit_x86_u8(mut a, 65)
+    }
+    jit_x86_u8(mut a, (80 | (reg & 7)).to_u8())
+}
+
+pub fn jx_pop_r64(mut a: JitAsm, reg: u32) {
+    if reg >= 8 {
+        jit_x86_u8(mut a, 65)
+    }
+    jit_x86_u8(mut a, (88 | (reg & 7)).to_u8())
+}
+
+pub fn jx_alu_rsp_imm32(mut a: JitAsm, ext: u32, imm: u32) {
+    jit_x86_u8(mut a, 72)
+    jit_x86_u8(mut a, 129)
+    jx_modrm_reg(mut a, ext, X64_RSP)
+    jit_x86_u32(mut a, imm)
+}
+
+pub fn jx_movq_xmm_gpr(mut a: JitAsm, xmm: u32, gpr: u32) {
+    jit_x86_u8(mut a, 102)
+    let rex: u8 = (72u32 | (if xmm >= 8 { 4u32 } else { 0u32 }) | (if gpr >= 8 { 1u32 } else { 0u32 })).to_u8()
+    jit_x86_u8(mut a, rex)
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, 110)
+    jx_modrm_reg(mut a, xmm, gpr)
+}
+
+pub fn jx_movq_gpr_xmm(mut a: JitAsm, gpr: u32, xmm: u32) {
+    jit_x86_u8(mut a, 102)
+    let rex: u8 = (72u32 | (if xmm >= 8 { 4u32 } else { 0u32 }) | (if gpr >= 8 { 1u32 } else { 0u32 })).to_u8()
+    jit_x86_u8(mut a, rex)
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, 126)
+    jx_modrm_reg(mut a, xmm, gpr)
+}
+
+pub fn jx_sse_rr(mut a: JitAsm, prefix: u8, opcode: u8, dst_xmm: u32, src_xmm: u32) {
+    jit_x86_u8(mut a, prefix)
+    if dst_xmm >= 8 || src_xmm >= 8 {
+        let mut_v: u8 = 64
+        if dst_xmm >= 8 { mut_v = mut_v | 4 }
+        if src_xmm >= 8 { mut_v = mut_v | 1 }
+        jit_x86_u8(mut a, mut_v)
+    }
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, opcode)
+    jx_modrm_reg(mut a, dst_xmm, src_xmm)
+}
+
+pub fn jx_cvttsd2si_r64_xmm(mut a: JitAsm, dst_gpr: u32, src_xmm: u32) {
+    jit_x86_u8(mut a, 242)
+    let mut_v: u8 = 72
+    if dst_gpr >= 8 { mut_v = mut_v | 4 }
+    if src_xmm >= 8 { mut_v = mut_v | 1 }
+    jit_x86_u8(mut a, mut_v)
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, 44)
+    jx_modrm_reg(mut a, dst_gpr, src_xmm)
+}
+
+pub fn jx_cvtsi2sd_xmm_r64(mut a: JitAsm, dst_xmm: u32, src_gpr: u32) {
+    jit_x86_u8(mut a, 242)
+    let mut_v: u8 = 72
+    if dst_xmm >= 8 { mut_v = mut_v | 4 }
+    if src_gpr >= 8 { mut_v = mut_v | 1 }
+    jit_x86_u8(mut a, mut_v)
+    jit_x86_u8(mut a, 15)
+    jit_x86_u8(mut a, 42)
+    jx_modrm_reg(mut a, dst_xmm, src_gpr)
+}
+
+

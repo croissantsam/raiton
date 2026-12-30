@@ -47,7 +47,7 @@ pub fn main() fails { std.sys.IoError } {
                 Option.None => "unknown",
             }
             let path = if raikou.javascript.jit_arch_supported() {
-                "arm64-jit"
+                if arch == "x86_64" { "x86_64-jit" } else { "arm64-jit" }
             } else {
                 "interpreter+native-kernels (no JIT backend for this CPU)"
             }

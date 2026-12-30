@@ -1,6 +1,6 @@
 namespace raikou.javascript
 
-// Shared compiler state and abstract stack analysis for the ARM64 JIT.
+// Shared compiler state and abstract stack analysis for the ARM64/x86-64 JIT.
 // A compiled unit starts from depth zero; branch targets join stack shapes
 // (and direct-call metadata) so codegen always addresses the right slots.
 

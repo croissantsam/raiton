@@ -1,6 +1,6 @@
 namespace raikou.javascript
 
-// ARM64 code generation for supported JS bytecode instructions.
+// Architecture-independent code generation for supported JS bytecode instructions.
 // Stack values live in the frame after the local slots: eval slot p is at
 // offset (local_count + p) * 8 from x20. x19 = shadow buffer pointer,
 // x20 = frame base, x21 = bailout sentinel, x22 = 44-bit payload mask.

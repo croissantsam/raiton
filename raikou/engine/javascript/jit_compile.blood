@@ -483,11 +483,18 @@ pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u6
     }
     jc_compile_extra_fns(mut mut_jc, vm)
     jc_emit_indirect_helper(mut mut_jc)
+    if jit_x86_mode(mut_jc.asm) {
+        let tramp = jit_new_label(mut mut_jc.asm)
+        jit_place(mut mut_jc.asm, tramp)
+        jx_emit_trampoline(mut mut_jc.asm, entry)
+        entry = tramp
+    }
     let page = jit_asm_finish(mut mut_jc.asm)
     if page == 0 {
         return Option.None
     }
-    let entry_addr = page + jit_label_word(mut_jc.asm, entry) * 4
+    let scale: u64 = if jit_x86_mode(mut_jc.asm) { 1 } else { 4 }
+    let entry_addr = page + jit_label_word(mut_jc.asm, entry) * scale
     let slot_names = if kind == 2 {
         match jit_fn_names(vm, ci) {
             Option.Some(v) => v,

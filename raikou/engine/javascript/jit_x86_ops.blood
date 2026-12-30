@@ -1,0 +1,695 @@
+namespace raikou.javascript
+
+// x86-64 implementations of the je_* operation interface. All virtual ARM
+// registers live in the shadow register file at [r15 + 8*index]; X0..X30 are
+// at offsets 0..240, D0..D31 at 256..504 and the ARM NZCV nibble at 512.
+// Operations preserve the ARM64 instruction semantics, including guards for
+// division by zero and INT64_MIN / -1.
+
+pub fn jx_xoff(xr: u32) -> u64 { xr.to_u64() * 8 }
+pub fn jx_doff(dr: u32) -> u64 { X64_D_BASE + dr.to_u64() * 8 }
+
+pub fn jx_ld_x(mut a: JitAsm, host: u32, xr: u32) {
+    jx_mov_r64_mem(mut a, host, X64_R15, jx_xoff(xr))
+}
+pub fn jx_st_x(mut a: JitAsm, host: u32, xr: u32) {
+    jx_mov_mem_r64(mut a, X64_R15, jx_xoff(xr), host)
+}
+pub fn jx_ld_d(mut a: JitAsm, host: u32, dr: u32) {
+    jx_mov_r64_mem(mut a, host, X64_R15, jx_doff(dr))
+}
+pub fn jx_st_d(mut a: JitAsm, host: u32, dr: u32) {
+    jx_mov_mem_r64(mut a, X64_R15, jx_doff(dr), host)
+}
+pub fn jx_ld_flags(mut a: JitAsm, host: u32) {
+    jx_mov_r64_mem(mut a, host, X64_R15, X64_FLAGS_OFF)
+}
+pub fn jx_st_flags(mut a: JitAsm, host: u32) {
+    jx_mov_mem_r64(mut a, X64_R15, X64_FLAGS_OFF, host)
+}
+
+pub fn jx_mov_imm(mut a: JitAsm, rd: u32, val: u64) {
+    jx_mov_r64_imm64(mut a, X64_RAX, val)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_mov(mut a: JitAsm, rd: u32, rn: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_add_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_add_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_sub_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_sub_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_add_imm(mut a: JitAsm, rd: u32, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_mov_r64_imm64(mut a, X64_RCX, imm & 4095)
+    jx_add_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_sub_imm(mut a: JitAsm, rd: u32, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_mov_r64_imm64(mut a, X64_RCX, imm & 4095)
+    jx_sub_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_add_lsl3(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_shift_imm(mut a, 4, X64_RCX, 3)
+    jx_add_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_ldrb(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_movzx_r32_m8(mut a, X64_RCX, X64_RAX, imm)
+    jx_st_x(mut a, X64_RCX, rt)
+}
+
+pub fn jx_strb(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RDX, rt)
+    jx_mov_m8_r8(mut a, X64_RAX, imm, X64_RDX)
+}
+
+pub fn jx_ldrb_reg(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_add_rr(mut a, X64_RAX, X64_RCX)
+    jx_movzx_r32_m8(mut a, X64_RCX, X64_RAX, 0)
+    jx_st_x(mut a, X64_RCX, rt)
+}
+
+pub fn jx_strb_reg(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_add_rr(mut a, X64_RAX, X64_RCX)
+    jx_ld_x(mut a, X64_RDX, rt)
+    jx_mov_m8_r8(mut a, X64_RAX, 0, X64_RDX)
+}
+
+pub fn jx_ldr(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_mov_r64_mem(mut a, X64_RCX, X64_RAX, imm)
+    jx_st_x(mut a, X64_RCX, rt)
+}
+
+pub fn jx_str(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rt)
+    jx_mov_mem_r64(mut a, X64_RAX, imm, X64_RCX)
+}
+
+pub fn jx_ldr_idx(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_add_rr(mut a, X64_RAX, X64_RCX)
+    jx_mov_r64_mem(mut a, X64_RCX, X64_RAX, 0)
+    jx_st_x(mut a, X64_RCX, rt)
+}
+
+pub fn jx_str_idx(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_add_rr(mut a, X64_RAX, X64_RCX)
+    jx_ld_x(mut a, X64_RDX, rt)
+    jx_mov_mem_r64(mut a, X64_RAX, 0, X64_RDX)
+}
+
+pub fn jx_ldr_d(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_mov_r64_mem(mut a, X64_RCX, X64_RAX, imm)
+    jx_st_d(mut a, X64_RCX, rt)
+}
+
+pub fn jx_and_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_and_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_orr_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_or_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_eor_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_xor_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_mul(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_imul_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_umulh(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_mul_r(mut a, X64_RCX)
+    jx_st_x(mut a, X64_RDX, rd)
+}
+
+pub fn jx_msub(mut a: JitAsm, rd: u32, rn: u32, rm: u32, ra: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_imul_rr(mut a, X64_RAX, X64_RCX)
+    jx_ld_x(mut a, X64_RDX, ra)
+    jx_sub_rr(mut a, X64_RDX, X64_RAX)
+    jx_st_x(mut a, X64_RDX, rd)
+}
+
+pub fn jx_lsl_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
+    if s == 0 {
+        jx_mov(mut a, rd, rn)
+    } else {
+        jx_ld_x(mut a, X64_RAX, rn)
+        jx_shift_imm(mut a, 4, X64_RAX, (s & 63).to_u8())
+        jx_st_x(mut a, X64_RAX, rd)
+    }
+}
+
+pub fn jx_lsr_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
+    if s == 0 {
+        jx_mov(mut a, rd, rn)
+    } else {
+        jx_ld_x(mut a, X64_RAX, rn)
+        jx_shift_imm(mut a, 5, X64_RAX, (s & 63).to_u8())
+        jx_st_x(mut a, X64_RAX, rd)
+    }
+}
+
+pub fn jx_asr_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
+    if s == 0 {
+        jx_mov(mut a, rd, rn)
+    } else {
+        jx_ld_x(mut a, X64_RAX, rn)
+        jx_shift_imm(mut a, 7, X64_RAX, (s & 63).to_u8())
+        jx_st_x(mut a, X64_RAX, rd)
+    }
+}
+
+pub fn jx_lslv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_shift_cl(mut a, 4, X64_RAX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_lsrv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_shift_cl(mut a, 5, X64_RAX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_asrv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_shift_cl(mut a, 7, X64_RAX)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_sdiv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    let lz = jit_new_label(mut a)
+    let ldo = jit_new_label(mut a)
+    let ldone = jit_new_label(mut a)
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_test_rr(mut a, X64_RCX, X64_RCX)
+    jx_jcc(mut a, X64_CC_E, lz)
+    jx_mov_r64_imm64(mut a, X64_RDX, 9223372036854775808)
+    jx_cmp_rr(mut a, X64_RAX, X64_RDX)
+    jx_jcc(mut a, X64_CC_NE, ldo)
+    jx_mov_r64_imm64(mut a, X64_RDX, 18446744073709551615)
+    jx_cmp_rr(mut a, X64_RCX, X64_RDX)
+    jx_jcc(mut a, X64_CC_E, ldone)
+    jit_place(mut a, ldo)
+    jx_cqo(mut a)
+    jx_div_r(mut a, X64_RCX, true)
+    jx_jmp(mut a, ldone)
+    jit_place(mut a, lz)
+    jx_xor_rr(mut a, X64_RAX, X64_RAX)
+    jit_place(mut a, ldone)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_udiv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    let lz = jit_new_label(mut a)
+    let ldone = jit_new_label(mut a)
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_test_rr(mut a, X64_RCX, X64_RCX)
+    jx_jcc(mut a, X64_CC_E, lz)
+    jx_xor_rr32(mut a, X64_RDX, X64_RDX)
+    jx_div_r(mut a, X64_RCX, false)
+    jx_jmp(mut a, ldone)
+    jit_place(mut a, lz)
+    jx_xor_rr(mut a, X64_RAX, X64_RAX)
+    jit_place(mut a, ldone)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+// Save ARM NZCV flags from the x86 flags produced by a 64-bit cmp.
+pub fn jx_capture_cmp_flags(mut a: JitAsm) {
+    jx_setcc(mut a, X64_CC_B, X64_R8)
+    jx_setcc(mut a, X64_CC_E, X64_R9)
+    jx_setcc(mut a, X64_CC_S, X64_R10)
+    jx_setcc(mut a, X64_CC_O, X64_R11)
+    jx_movzx_r32_r8(mut a, X64_R8, X64_R8)
+    jx_movzx_r32_r8(mut a, X64_R9, X64_R9)
+    jx_movzx_r32_r8(mut a, X64_R10, X64_R10)
+    jx_movzx_r32_r8(mut a, X64_R11, X64_R11)
+    jx_xor_rr(mut a, X64_RDX, X64_RDX)
+    // C = !CF, bit 1.
+    jx_mov_r64_r64(mut a, X64_RAX, X64_R8)
+    jx_alu_imm8(mut a, 6, X64_RAX, 1)
+    jx_shift_imm(mut a, 4, X64_RAX, 1)
+    jx_or_rr(mut a, X64_RDX, X64_RAX)
+    // Z, bit 2.
+    jx_mov_r64_r64(mut a, X64_RAX, X64_R9)
+    jx_shift_imm(mut a, 4, X64_RAX, 2)
+    jx_or_rr(mut a, X64_RDX, X64_RAX)
+    // N, bit 3.
+    jx_mov_r64_r64(mut a, X64_RAX, X64_R10)
+    jx_shift_imm(mut a, 4, X64_RAX, 3)
+    jx_or_rr(mut a, X64_RDX, X64_RAX)
+    // V, bit 0.
+    jx_or_rr(mut a, X64_RDX, X64_R11)
+    jx_st_flags(mut a, X64_RDX)
+}
+
+// Save ARM NZCV flags from UCOMISD (unordered sets Z=C=1 in x86, ARM sets C=1).
+pub fn jx_capture_fcmp_flags(mut a: JitAsm) {
+    jx_setcc(mut a, X64_CC_B, X64_R8)
+    jx_setcc(mut a, X64_CC_E, X64_R9)
+    jx_setcc(mut a, X64_CC_P, X64_R10)
+    jx_movzx_r32_r8(mut a, X64_R8, X64_R8)
+    jx_movzx_r32_r8(mut a, X64_R9, X64_R9)
+    jx_movzx_r32_r8(mut a, X64_R10, X64_R10)
+    jx_xor_rr(mut a, X64_RDX, X64_RDX)
+    // V = PF, bit 0.
+    jx_or_rr(mut a, X64_RDX, X64_R10)
+    // r11 = !PF.
+    jx_mov_r64_imm64(mut a, X64_RAX, 1)
+    jx_mov_r64_r64(mut a, X64_R11, X64_R10)
+    jx_xor_rr(mut a, X64_R11, X64_RAX)
+    // Z = ZF & !PF, bit 2.
+    jx_mov_r64_r64(mut a, X64_RAX, X64_R9)
+    jx_and_rr(mut a, X64_RAX, X64_R11)
+    jx_shift_imm(mut a, 4, X64_RAX, 2)
+    jx_or_rr(mut a, X64_RDX, X64_RAX)
+    // C = !CF | PF, bit 1.
+    jx_mov_r64_imm64(mut a, X64_RCX, 1)
+    jx_mov_r64_r64(mut a, X64_RAX, X64_R8)
+    jx_xor_rr(mut a, X64_RAX, X64_RCX)
+    jx_or_rr(mut a, X64_RAX, X64_R10)
+    jx_shift_imm(mut a, 4, X64_RAX, 1)
+    jx_or_rr(mut a, X64_RDX, X64_RAX)
+    // N = CF & !PF, bit 3.
+    jx_mov_r64_r64(mut a, X64_RAX, X64_R8)
+    jx_and_rr(mut a, X64_RAX, X64_R11)
+    jx_shift_imm(mut a, 4, X64_RAX, 3)
+    jx_or_rr(mut a, X64_RDX, X64_RAX)
+    jx_st_flags(mut a, X64_RDX)
+}
+
+pub fn jx_cmp_r(mut a: JitAsm, rn: u32, rm: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_ld_x(mut a, X64_RCX, rm)
+    jx_cmp_rr(mut a, X64_RAX, X64_RCX)
+    jx_capture_cmp_flags(mut a)
+}
+
+pub fn jx_cmp_imm(mut a: JitAsm, rn: u32, imm: u64) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_mov_r64_imm64(mut a, X64_RCX, imm & 4095)
+    jx_cmp_rr(mut a, X64_RAX, X64_RCX)
+    jx_capture_cmp_flags(mut a)
+}
+
+pub fn jx_flag_bit(mut a: JitAsm, dst: u32, bit: u32) {
+    jx_ld_flags(mut a, dst)
+    if bit > 0 {
+        jx_shift_imm(mut a, 5, dst, bit.to_u8())
+    }
+    jx_alu_imm8(mut a, 4, dst, 1)
+}
+
+pub fn jx_bool_not(mut a: JitAsm, dst: u32) { jx_alu_imm8(mut a, 6, dst, 1) }
+
+pub fn jx_eval_cond(mut a: JitAsm, cond: u32) {
+    if cond == 0 {
+        jx_flag_bit(mut a, X64_RAX, 2)
+    } else if cond == 1 {
+        jx_flag_bit(mut a, X64_RAX, 2)
+        jx_bool_not(mut a, X64_RAX)
+    } else if cond == 2 {
+        jx_flag_bit(mut a, X64_RAX, 1)
+    } else if cond == 3 {
+        jx_flag_bit(mut a, X64_RAX, 1)
+        jx_bool_not(mut a, X64_RAX)
+    } else if cond == 4 {
+        jx_flag_bit(mut a, X64_RAX, 3)
+    } else if cond == 5 {
+        jx_flag_bit(mut a, X64_RAX, 3)
+        jx_bool_not(mut a, X64_RAX)
+    } else if cond == 6 {
+        jx_flag_bit(mut a, X64_RAX, 0)
+    } else if cond == 7 {
+        jx_flag_bit(mut a, X64_RAX, 0)
+        jx_bool_not(mut a, X64_RAX)
+    } else if cond == 8 {
+        // HI: C & !Z.
+        jx_flag_bit(mut a, X64_RCX, 1)
+        jx_flag_bit(mut a, X64_RDX, 2)
+        jx_bool_not(mut a, X64_RDX)
+        jx_mov_r64_r64(mut a, X64_RAX, X64_RCX)
+        jx_and_rr(mut a, X64_RAX, X64_RDX)
+    } else if cond == 9 {
+        // LS: !C | Z.
+        jx_flag_bit(mut a, X64_RCX, 1)
+        jx_bool_not(mut a, X64_RCX)
+        jx_flag_bit(mut a, X64_RDX, 2)
+        jx_mov_r64_r64(mut a, X64_RAX, X64_RCX)
+        jx_or_rr(mut a, X64_RAX, X64_RDX)
+    } else if cond == 10 {
+        // GE: N == V.
+        jx_flag_bit(mut a, X64_RCX, 3)
+        jx_flag_bit(mut a, X64_RDX, 0)
+        jx_xor_rr(mut a, X64_RCX, X64_RDX)
+        jx_bool_not(mut a, X64_RCX)
+        jx_mov_r64_r64(mut a, X64_RAX, X64_RCX)
+    } else if cond == 11 {
+        // LT: N != V.
+        jx_flag_bit(mut a, X64_RCX, 3)
+        jx_flag_bit(mut a, X64_RDX, 0)
+        jx_xor_rr(mut a, X64_RCX, X64_RDX)
+        jx_mov_r64_r64(mut a, X64_RAX, X64_RCX)
+    } else if cond == 12 {
+        // GT: !Z & (N == V).
+        jx_flag_bit(mut a, X64_RCX, 3)
+        jx_flag_bit(mut a, X64_RDX, 0)
+        jx_xor_rr(mut a, X64_RCX, X64_RDX)
+        jx_bool_not(mut a, X64_RCX)
+        jx_flag_bit(mut a, X64_RDX, 2)
+        jx_bool_not(mut a, X64_RDX)
+        jx_mov_r64_r64(mut a, X64_RAX, X64_RCX)
+        jx_and_rr(mut a, X64_RAX, X64_RDX)
+    } else {
+        // LE (13): Z | (N != V).
+        jx_flag_bit(mut a, X64_RCX, 2)
+        jx_flag_bit(mut a, X64_RDX, 3)
+        jx_flag_bit(mut a, X64_RSI, 0)
+        jx_xor_rr(mut a, X64_RDX, X64_RSI)
+        jx_mov_r64_r64(mut a, X64_RAX, X64_RCX)
+        jx_or_rr(mut a, X64_RAX, X64_RDX)
+    }
+}
+
+pub fn jx_bcond(mut a: JitAsm, cond: u32, label: u64) {
+    jx_eval_cond(mut a, cond)
+    jx_test_rr(mut a, X64_RAX, X64_RAX)
+    jx_jcc(mut a, X64_CC_NE, label)
+}
+
+pub fn jx_csel(mut a: JitAsm, rd: u32, rn: u32, rm: u32, cond: u32) {
+    let luse_rm = jit_new_label(mut a)
+    let ldone = jit_new_label(mut a)
+    jx_eval_cond(mut a, cond)
+    jx_test_rr(mut a, X64_RAX, X64_RAX)
+    jx_jcc(mut a, X64_CC_E, luse_rm)
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_jmp(mut a, ldone)
+    jit_place(mut a, luse_rm)
+    jx_ld_x(mut a, X64_RAX, rm)
+    jit_place(mut a, ldone)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_cbz(mut a: JitAsm, rt: u32, label: u64) {
+    jx_ld_x(mut a, X64_RAX, rt)
+    jx_test_rr(mut a, X64_RAX, X64_RAX)
+    jx_jcc(mut a, X64_CC_E, label)
+}
+
+pub fn jx_cbnz(mut a: JitAsm, rt: u32, label: u64) {
+    jx_ld_x(mut a, X64_RAX, rt)
+    jx_test_rr(mut a, X64_RAX, X64_RAX)
+    jx_jcc(mut a, X64_CC_NE, label)
+}
+
+pub fn jx_fmov_dx(mut a: JitAsm, dd: u32, rn: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fmov_xd(mut a: JitAsm, rd: u32, dn: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_fadd(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_ld_d(mut a, X64_RCX, dm)
+    jx_movq_xmm_gpr(mut a, 1, X64_RCX)
+    jx_sse_rr(mut a, 242, 88, 0, 1)
+    jx_movq_gpr_xmm(mut a, X64_RAX, 0)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fsub(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_ld_d(mut a, X64_RCX, dm)
+    jx_movq_xmm_gpr(mut a, 1, X64_RCX)
+    jx_sse_rr(mut a, 242, 92, 0, 1)
+    jx_movq_gpr_xmm(mut a, X64_RAX, 0)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fmul(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_ld_d(mut a, X64_RCX, dm)
+    jx_movq_xmm_gpr(mut a, 1, X64_RCX)
+    jx_sse_rr(mut a, 242, 89, 0, 1)
+    jx_movq_gpr_xmm(mut a, X64_RAX, 0)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fdiv(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_ld_d(mut a, X64_RCX, dm)
+    jx_movq_xmm_gpr(mut a, 1, X64_RCX)
+    jx_sse_rr(mut a, 242, 94, 0, 1)
+    jx_movq_gpr_xmm(mut a, X64_RAX, 0)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fmsub(mut a: JitAsm, dd: u32, dn: u32, dm: u32, da: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_ld_d(mut a, X64_RCX, dm)
+    jx_movq_xmm_gpr(mut a, 1, X64_RCX)
+    jx_sse_rr(mut a, 242, 89, 0, 1)
+    jx_ld_d(mut a, X64_RDX, da)
+    jx_movq_xmm_gpr(mut a, 2, X64_RDX)
+    jx_sse_rr(mut a, 242, 92, 2, 0)
+    jx_movq_gpr_xmm(mut a, X64_RAX, 2)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fabs(mut a: JitAsm, dd: u32, dn: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_mov_r64_imm64(mut a, X64_RCX, 9223372036854775807)
+    jx_and_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fneg(mut a: JitAsm, dd: u32, dn: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_mov_r64_imm64(mut a, X64_RCX, 9223372036854775808)
+    jx_xor_rr(mut a, X64_RAX, X64_RCX)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_frintz(mut a: JitAsm, dd: u32, dn: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_cvttsd2si_r64_xmm(mut a, X64_RAX, 0)
+    jx_cvtsi2sd_xmm_r64(mut a, 0, X64_RAX)
+    jx_movq_gpr_xmm(mut a, X64_RAX, 0)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_fcmp(mut a: JitAsm, dn: u32, dm: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_ld_d(mut a, X64_RCX, dm)
+    jx_movq_xmm_gpr(mut a, 1, X64_RCX)
+    jx_sse_rr(mut a, 102, 46, 0, 1)
+    jx_capture_fcmp_flags(mut a)
+}
+
+pub fn jx_fcmp_zero(mut a: JitAsm, dn: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_xor_rr(mut a, X64_RCX, X64_RCX)
+    jx_movq_xmm_gpr(mut a, 1, X64_RCX)
+    jx_sse_rr(mut a, 102, 46, 0, 1)
+    jx_capture_fcmp_flags(mut a)
+}
+
+pub fn jx_fcsel(mut a: JitAsm, dd: u32, dn: u32, dm: u32, cond: u32) {
+    let luse_rm = jit_new_label(mut a)
+    let ldone = jit_new_label(mut a)
+    jx_eval_cond(mut a, cond)
+    jx_test_rr(mut a, X64_RAX, X64_RAX)
+    jx_jcc(mut a, X64_CC_E, luse_rm)
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_jmp(mut a, ldone)
+    jit_place(mut a, luse_rm)
+    jx_ld_d(mut a, X64_RAX, dm)
+    jit_place(mut a, ldone)
+    jx_st_d(mut a, X64_RAX, dd)
+}
+
+pub fn jx_scvtf(mut a: JitAsm, dd: u32, rn: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_cvtsi2sd_xmm_r64(mut a, 0, X64_RAX)
+    jx_movq_gpr_xmm(mut a, X64_RCX, 0)
+    jx_st_d(mut a, X64_RCX, dd)
+}
+
+pub fn jx_ucvtf(mut a: JitAsm, dd: u32, rn: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_cvtsi2sd_xmm_r64(mut a, 0, X64_RAX)
+    jx_movq_gpr_xmm(mut a, X64_RCX, 0)
+    jx_st_d(mut a, X64_RCX, dd)
+}
+
+pub fn jx_fcvtzs(mut a: JitAsm, rd: u32, dn: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_cvttsd2si_r64_xmm(mut a, X64_RAX, 0)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_fcvtzu(mut a: JitAsm, rd: u32, dn: u32) {
+    jx_ld_d(mut a, X64_RAX, dn)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_cvttsd2si_r64_xmm(mut a, X64_RAX, 0)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_stp_pre(mut a: JitAsm, r1: u32, r2: u32) {
+    jx_alu_rsp_imm32(mut a, 5, 16)
+    jx_ld_x(mut a, X64_RAX, r1)
+    jx_mov_mem_r64(mut a, X64_RSP, 0, X64_RAX)
+    jx_ld_x(mut a, X64_RAX, r2)
+    jx_mov_mem_r64(mut a, X64_RSP, 8, X64_RAX)
+}
+
+pub fn jx_ldp_post(mut a: JitAsm, r1: u32, r2: u32) {
+    jx_mov_r64_mem(mut a, X64_RAX, X64_RSP, 0)
+    jx_st_x(mut a, X64_RAX, r1)
+    jx_mov_r64_mem(mut a, X64_RAX, X64_RSP, 8)
+    jx_st_x(mut a, X64_RAX, r2)
+    jx_alu_rsp_imm32(mut a, 0, 16)
+}
+
+pub fn jx_sub_sp(mut a: JitAsm, n: u64) {
+    jx_alu_rsp_imm32(mut a, 5, (n & 4095).to_u32())
+}
+
+pub fn jx_add_sp(mut a: JitAsm, n: u64) {
+    jx_alu_rsp_imm32(mut a, 0, (n & 4095).to_u32())
+}
+
+pub fn jx_sp_from(mut a: JitAsm, rn: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_mov_r64_r64(mut a, X64_RSP, X64_RAX)
+}
+
+pub fn jx_x_from_sp(mut a: JitAsm, rd: u32) {
+    jx_mov_r64_r64(mut a, X64_RAX, X64_RSP)
+    jx_st_x(mut a, X64_RAX, rd)
+}
+
+pub fn jx_and_rsp_align(mut a: JitAsm) {
+    jit_x86_u8(mut a, 72)
+    jit_x86_u8(mut a, 131)
+    jit_x86_u8(mut a, 228)
+    jit_x86_u8(mut a, 240)
+}
+
+pub fn jx_call_abs(mut a: JitAsm, addr: u64) {
+    jx_ld_d(mut a, X64_RAX, 0)
+    jx_movq_xmm_gpr(mut a, 0, X64_RAX)
+    jx_ld_d(mut a, X64_RAX, 1)
+    jx_movq_xmm_gpr(mut a, 1, X64_RAX)
+    jx_mov_r64_imm64(mut a, X64_RAX, addr)
+    jx_mov_r64_r64(mut a, X64_RBP, X64_RSP)
+    jx_and_rsp_align(mut a)
+    jx_call_reg(mut a, X64_RAX)
+    jx_mov_r64_r64(mut a, X64_RSP, X64_RBP)
+    jx_movq_gpr_xmm(mut a, X64_RAX, 0)
+    jx_st_d(mut a, X64_RAX, 0)
+}
+
+pub fn jx_b(mut a: JitAsm, label: u64) { jx_jmp(mut a, label) }
+pub fn jx_bl(mut a: JitAsm, label: u64) { jx_call(mut a, label) }
+pub fn jx_ret(mut a: JitAsm) { jit_x86_u8(mut a, 195) }
+pub fn jx_nop(mut a: JitAsm) { jit_x86_u8(mut a, 144) }
+
+pub fn jx_br(mut a: JitAsm, rn: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_jmp_reg(mut a, X64_RAX)
+}
+
+pub fn jx_blr(mut a: JitAsm, rn: u32) {
+    jx_ld_x(mut a, X64_RAX, rn)
+    jx_call_reg(mut a, X64_RAX)
+}
+
+// Entry trampoline: converts the SysV (shadow, args_ptr, nargs) call into the
+// virtual ARM64 register convention and returns virtual X0 in RAX.
+pub fn jx_emit_trampoline(mut a: JitAsm, entry_label: u64) {
+    jx_push_r64(mut a, X64_RBP)
+    jx_push_r64(mut a, X64_R15)
+    jx_alu_rsp_imm32(mut a, 5, 536)
+    jx_mov_r64_r64(mut a, X64_R15, X64_RSP)
+    jx_mov_mem_r64(mut a, X64_R15, 0, X64_RDI)
+    jx_mov_mem_r64(mut a, X64_R15, 8, X64_RSI)
+    jx_mov_mem_r64(mut a, X64_R15, 16, X64_RDX)
+    jx_call(mut a, entry_label)
+    jx_mov_r64_mem(mut a, X64_RAX, X64_R15, 0)
+    jx_alu_rsp_imm32(mut a, 0, 536)
+    jx_pop_r64(mut a, X64_R15)
+    jx_pop_r64(mut a, X64_RBP)
+    jit_x86_u8(mut a, 195)
+}

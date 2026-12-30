@@ -1,6 +1,6 @@
 namespace raikou.javascript
 
-// ARM64 machine-code emitter and native call wrapper for the JS JIT.
+// ARM64/x86-64 machine-code emitter and native call wrapper for the JS JIT.
 //
 // Layout of a JIT shadow byte buffer (all offsets little-endian u64):
 //   0      heap_ptr (bump allocator, updated by generated code)
@@ -28,11 +28,16 @@ pub const JIT_OFF_CIF_CACHE: u64 = 536
 pub const JIT_OFF_EXC: u64 = 568
 
 pub const JIT_ABI_SYSV_ARM64: u32 = 1
+pub const JIT_ARCH_ARM64: u64 = 1
+pub const JIT_ARCH_X86_64: u64 = 2
 
 pub struct JitAsm {
+    arch: u64,
     code: Vec<u32>,
     labels: Vec<i64>,
     fixups: Vec<JitFixup>,
+    xcode: Vec<u8>,
+    xfixups: Vec<JitFixup>,
 }
 
 pub struct JitFixup {
@@ -61,13 +66,30 @@ pub fn jit_get_u64(b: [u8], at: u64) -> u64 {
     v
 }
 
+pub fn jit_host_arch_kind() -> u64 {
+    match std.os.host_arch_raw() {
+        Option.Some(std.os.CpuArch.Aarch64) => JIT_ARCH_ARM64,
+        Option.Some(std.os.CpuArch.X86_64) => JIT_ARCH_X86_64,
+        _ => JIT_ARCH_ARM64,
+    }
+}
+
 pub fn jit_asm_new() -> JitAsm {
+    jit_asm_new_arch(jit_host_arch_kind())
+}
+
+pub fn jit_asm_new_arch(arch: u64) -> JitAsm {
     JitAsm {
+        arch: arch,
         code: Vec.new<u32>(),
         labels: Vec.new<i64>(),
         fixups: Vec.new<JitFixup>(),
+        xcode: Vec.new<u8>(),
+        xfixups: Vec.new<JitFixup>(),
     }
 }
+
+pub fn jit_x86_mode(a: JitAsm) -> bool { a.arch == JIT_ARCH_X86_64 }
 
 pub fn jit_new_label(mut a: JitAsm) -> u64 {
     let id = a.labels.len()
@@ -76,12 +98,46 @@ pub fn jit_new_label(mut a: JitAsm) -> u64 {
 }
 
 pub fn jit_place(mut a: JitAsm, id: u64) {
-    a.labels[id] = a.code.len().to_i64()
+    if a.arch == JIT_ARCH_X86_64 {
+        a.labels[id] = a.xcode.len().to_i64()
+    } else {
+        a.labels[id] = a.code.len().to_i64()
+    }
     ()
 }
 
 pub fn jit_emit(mut a: JitAsm, w: u32) {
     a.code.push(w)
+    ()
+}
+
+pub fn jit_x86_u8(mut a: JitAsm, b: u8) {
+    a.xcode.push(b)
+    ()
+}
+
+pub fn jit_x86_u32(mut a: JitAsm, v: u32) {
+    let mut_i: u64 = 0
+    while mut_i < 4 {
+        a.xcode.push(((v >> (mut_i.to_u32() * 8)) & 255).to_u8())
+        mut_i = mut_i + 1
+    }
+    ()
+}
+
+pub fn jit_x86_u64(mut a: JitAsm, v: u64) {
+    let mut_i: u64 = 0
+    while mut_i < 8 {
+        a.xcode.push(((v >> (mut_i * 8)) & 255).to_u8())
+        mut_i = mut_i + 1
+    }
+    ()
+}
+
+pub fn jit_x86_fix(mut a: JitAsm, label: u64, kind: u64, base: u32) {
+    let at = a.xcode.len()
+    jit_x86_u32(mut a, 0)
+    a.xfixups.push(JitFixup { at: at, label: label, kind: kind, base: base })
     ()
 }
 
@@ -101,6 +157,8 @@ pub fn je_movk(mut a: JitAsm, rd: u32, imm: u64, hw: u32) {
 }
 
 pub fn je_mov_imm(mut a: JitAsm, rd: u32, val: u64) {
+    if jit_x86_mode(a) { jx_mov_imm(mut a, rd, val); return }
+    
     je_movz(mut a, rd, val & 65535, 0)
     let hw: u32 = 1
     while hw < 4 {
@@ -112,82 +170,136 @@ pub fn je_mov_imm(mut a: JitAsm, rd: u32, val: u64) {
     }
 }
 
-pub fn je_ret(mut a: JitAsm) { jit_emit(mut a, 0xD65F03C0) }
-pub fn je_nop(mut a: JitAsm) { jit_emit(mut a, 0xD503201F) }
-pub fn je_br(mut a: JitAsm, rn: u32) { jit_emit(mut a, 0xD61F0000 | (rn << 5)) }
-pub fn je_blr(mut a: JitAsm, rn: u32) { jit_emit(mut a, 0xD63F0000 | (rn << 5)) }
+pub fn je_ret(mut a: JitAsm) {
+    if jit_x86_mode(a) { jx_ret(mut a); return }
+     jit_emit(mut a, 0xD65F03C0) }
+pub fn je_nop(mut a: JitAsm) {
+    if jit_x86_mode(a) { jx_nop(mut a); return }
+     jit_emit(mut a, 0xD503201F) }
+pub fn je_br(mut a: JitAsm, rn: u32) {
+    if jit_x86_mode(a) { jx_br(mut a, rn); return }
+     jit_emit(mut a, 0xD61F0000 | (rn << 5)) }
+pub fn je_blr(mut a: JitAsm, rn: u32) {
+    if jit_x86_mode(a) { jx_blr(mut a, rn); return }
+     jit_emit(mut a, 0xD63F0000 | (rn << 5)) }
 
-pub fn je_b(mut a: JitAsm, label: u64) { jit_fix(mut a, label, 0, 0x14000000) }
-pub fn je_bl(mut a: JitAsm, label: u64) { jit_fix(mut a, label, 0, 0x94000000) }
-pub fn je_bcond(mut a: JitAsm, cond: u32, label: u64) { jit_fix(mut a, label, 1, 0x54000000 | cond) }
-pub fn je_cbz(mut a: JitAsm, rt: u32, label: u64) { jit_fix(mut a, label, 1, 0xB4000000 | rt) }
-pub fn je_cbnz(mut a: JitAsm, rt: u32, label: u64) { jit_fix(mut a, label, 1, 0xB5000000 | rt) }
+pub fn je_b(mut a: JitAsm, label: u64) {
+    if jit_x86_mode(a) { jx_b(mut a, label); return }
+     jit_fix(mut a, label, 0, 0x14000000) }
+pub fn je_bl(mut a: JitAsm, label: u64) {
+    if jit_x86_mode(a) { jx_bl(mut a, label); return }
+     jit_fix(mut a, label, 0, 0x94000000) }
+pub fn je_bcond(mut a: JitAsm, cond: u32, label: u64) {
+    if jit_x86_mode(a) { jx_bcond(mut a, cond, label); return }
+     jit_fix(mut a, label, 1, 0x54000000 | cond) }
+pub fn je_cbz(mut a: JitAsm, rt: u32, label: u64) {
+    if jit_x86_mode(a) { jx_cbz(mut a, rt, label); return }
+     jit_fix(mut a, label, 1, 0xB4000000 | rt) }
+pub fn je_cbnz(mut a: JitAsm, rt: u32, label: u64) {
+    if jit_x86_mode(a) { jx_cbnz(mut a, rt, label); return }
+     jit_fix(mut a, label, 1, 0xB5000000 | rt) }
 
 pub fn je_mov(mut a: JitAsm, rd: u32, rn: u32) {
+    if jit_x86_mode(a) { jx_mov(mut a, rd, rn); return }
+    
     jit_emit(mut a, 0xAA0003E0 | (rn << 16) | rd)
 }
 
 pub fn je_add_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_add_r(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x8B000000 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_sub_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_sub_r(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0xCB000000 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_add_imm(mut a: JitAsm, rd: u32, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_add_imm(mut a, rd, rn, imm); return }
+    
     jit_emit(mut a, 0x91000000 | ((imm & 4095).to_u32() << 10) | (rn << 5) | rd)
 }
 
 pub fn je_sub_imm(mut a: JitAsm, rd: u32, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_sub_imm(mut a, rd, rn, imm); return }
+    
     jit_emit(mut a, 0xD1000000 | ((imm & 4095).to_u32() << 10) | (rn << 5) | rd)
 }
 
 pub fn je_add_lsl3(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_add_lsl3(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x8B000000 | (rm << 16) | (3 << 10) | (rn << 5) | rd)
 }
 
 pub fn je_ldrb(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_ldrb(mut a, rt, rn, imm); return }
+    
     jit_emit(mut a, 0x39400000 | (((imm & 4095).to_u32()) << 10) | (rn << 5) | rt)
 }
 pub fn je_strb(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_strb(mut a, rt, rn, imm); return }
+    
     jit_emit(mut a, 0x39000000 | (((imm & 4095).to_u32()) << 10) | (rn << 5) | rt)
 }
 pub fn je_ldrb_reg(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_ldrb_reg(mut a, rt, rn, rm); return }
+    
     jit_emit(mut a, 0x38606800 | (rm << 16) | (rn << 5) | rt)
 }
 pub fn je_strb_reg(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_strb_reg(mut a, rt, rn, rm); return }
+    
     jit_emit(mut a, 0x38206800 | (rm << 16) | (rn << 5) | rt)
 }
 pub fn je_ldr(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_ldr(mut a, rt, rn, imm); return }
+    
     jit_emit(mut a, 0xF9400000 | ((imm / 8).to_u32() << 10) | (rn << 5) | rt)
 }
 
 pub fn je_str(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_str(mut a, rt, rn, imm); return }
+    
     jit_emit(mut a, 0xF9000000 | ((imm / 8).to_u32() << 10) | (rn << 5) | rt)
 }
 
 pub fn je_ldr_idx(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_ldr_idx(mut a, rt, rn, rm); return }
+    
     jit_emit(mut a, 0xF8606800 | (rm << 16) | (rn << 5) | rt)
 }
 
 pub fn je_str_idx(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_str_idx(mut a, rt, rn, rm); return }
+    
     jit_emit(mut a, 0xF8206800 | (rm << 16) | (rn << 5) | rt)
 }
 
 pub fn je_cmp_r(mut a: JitAsm, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_cmp_r(mut a, rn, rm); return }
+    
     jit_emit(mut a, 0xEB00001F | (rm << 16) | (rn << 5))
 }
 
 pub fn je_cmp_imm(mut a: JitAsm, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_cmp_imm(mut a, rn, imm); return }
+    
     jit_emit(mut a, 0xF100001F | ((imm & 4095).to_u32() << 10) | (rn << 5))
 }
 
 pub fn je_csel(mut a: JitAsm, rd: u32, rn: u32, rm: u32, cond: u32) {
+    if jit_x86_mode(a) { jx_csel(mut a, rd, rn, rm, cond); return }
+    
     jit_emit(mut a, 0x9A800000 | (rm << 16) | (cond << 12) | (rn << 5) | rd)
 }
 
 pub fn je_lsl_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
+    if jit_x86_mode(a) { jx_lsl_imm(mut a, rd, rn, s); return }
+    
     if s == 0 {
         je_mov(mut a, rd, rn)
     } else {
@@ -196,6 +308,8 @@ pub fn je_lsl_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
 }
 
 pub fn je_lsr_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
+    if jit_x86_mode(a) { jx_lsr_imm(mut a, rd, rn, s); return }
+    
     if s == 0 {
         je_mov(mut a, rd, rn)
     } else {
@@ -204,157 +318,286 @@ pub fn je_lsr_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
 }
 
 pub fn je_and_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_and_r(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x8A000000 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_orr_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_orr_r(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0xAA000000 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_eor_r(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_eor_r(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0xCA000000 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_mul(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_mul(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x9B000000 | (rm << 16) | (31 << 10) | (rn << 5) | rd)
 }
 
 pub fn je_umulh(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_umulh(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x9BC07C00 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_asr_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
+    if jit_x86_mode(a) { jx_asr_imm(mut a, rd, rn, s); return }
+    
     jit_emit(mut a, 0x93400000 | (s.to_u32() << 16) | (63 << 10) | (rn << 5) | rd)
 }
 
 pub fn je_sdiv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_sdiv(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x9AC00C00 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_msub(mut a: JitAsm, rd: u32, rn: u32, rm: u32, ra: u32) {
+    if jit_x86_mode(a) { jx_msub(mut a, rd, rn, rm, ra); return }
+    
     jit_emit(mut a, 0x9B008000 | (rm << 16) | (ra << 10) | (rn << 5) | rd)
 }
 
 pub fn je_udiv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_udiv(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x9AC00800 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_lslv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_lslv(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x9AC02000 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_lsrv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_lsrv(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x9AC02400 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_asrv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    if jit_x86_mode(a) { jx_asrv(mut a, rd, rn, rm); return }
+    
     jit_emit(mut a, 0x9AC02800 | (rm << 16) | (rn << 5) | rd)
 }
 
 pub fn je_fmov_dx(mut a: JitAsm, dd: u32, rn: u32) {
+    if jit_x86_mode(a) { jx_fmov_dx(mut a, dd, rn); return }
+    
     jit_emit(mut a, 0x9E670000 | (rn << 5) | dd)
 }
 
 pub fn je_fmov_xd(mut a: JitAsm, rd: u32, dn: u32) {
+    if jit_x86_mode(a) { jx_fmov_xd(mut a, rd, dn); return }
+    
     jit_emit(mut a, 0x9E660000 | (dn << 5) | rd)
 }
 
 pub fn je_fadd(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    if jit_x86_mode(a) { jx_fadd(mut a, dd, dn, dm); return }
+    
     jit_emit(mut a, 0x1E602800 | (dm << 16) | (dn << 5) | dd)
 }
 
 pub fn je_fsub(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    if jit_x86_mode(a) { jx_fsub(mut a, dd, dn, dm); return }
+    
     jit_emit(mut a, 0x1E603800 | (dm << 16) | (dn << 5) | dd)
 }
 
 pub fn je_fmul(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    if jit_x86_mode(a) { jx_fmul(mut a, dd, dn, dm); return }
+    
     jit_emit(mut a, 0x1E600800 | (dm << 16) | (dn << 5) | dd)
 }
 
 pub fn je_fdiv(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
+    if jit_x86_mode(a) { jx_fdiv(mut a, dd, dn, dm); return }
+    
     jit_emit(mut a, 0x1E601800 | (dm << 16) | (dn << 5) | dd)
 }
 
 pub fn je_frintz(mut a: JitAsm, dd: u32, dn: u32) {
+    if jit_x86_mode(a) { jx_frintz(mut a, dd, dn); return }
+    
     jit_emit(mut a, 0x1E65C000 | (dn << 5) | dd)
 }
 
 pub fn je_fabs(mut a: JitAsm, dd: u32, dn: u32) {
+    if jit_x86_mode(a) { jx_fabs(mut a, dd, dn); return }
+    
     jit_emit(mut a, 0x1E60C000 | (dn << 5) | dd)
 }
 
 pub fn je_fneg(mut a: JitAsm, dd: u32, dn: u32) {
+    if jit_x86_mode(a) { jx_fneg(mut a, dd, dn); return }
+    
     jit_emit(mut a, 0x1E614000 | (dn << 5) | dd)
 }
 
 pub fn je_ldr_d(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    if jit_x86_mode(a) { jx_ldr_d(mut a, rt, rn, imm); return }
+    
     jit_emit(mut a, 0xFD400000 | (((imm / 8) & 4095).to_u32() << 10) | (rn << 5) | rt)
 }
 
 pub fn je_fmsub(mut a: JitAsm, dd: u32, dn: u32, dm: u32, da: u32) {
+    if jit_x86_mode(a) { jx_fmsub(mut a, dd, dn, dm, da); return }
+    
     jit_emit(mut a, 0x1F408000 | (dm << 16) | (da << 10) | (dn << 5) | dd)
 }
 
 pub fn je_fcsel(mut a: JitAsm, dd: u32, dn: u32, dm: u32, cond: u32) {
+    if jit_x86_mode(a) { jx_fcsel(mut a, dd, dn, dm, cond); return }
+    
     jit_emit(mut a, 0x1E600C00 | (dm << 16) | (cond << 12) | (dn << 5) | dd)
 }
 
 pub fn je_fcmp(mut a: JitAsm, dn: u32, dm: u32) {
+    if jit_x86_mode(a) { jx_fcmp(mut a, dn, dm); return }
+    
     jit_emit(mut a, 0x1E602000 | (dm << 16) | (dn << 5))
 }
 
 pub fn je_fcmp_zero(mut a: JitAsm, dn: u32) {
+    if jit_x86_mode(a) { jx_fcmp_zero(mut a, dn); return }
+    
     jit_emit(mut a, 0x1E602008 | (dn << 5))
 }
 
 pub fn je_scvtf(mut a: JitAsm, dd: u32, rn: u32) {
+    if jit_x86_mode(a) { jx_scvtf(mut a, dd, rn); return }
+    
     jit_emit(mut a, 0x9E620000 | (rn << 5) | dd)
 }
 
 pub fn je_ucvtf(mut a: JitAsm, dd: u32, rn: u32) {
+    if jit_x86_mode(a) { jx_ucvtf(mut a, dd, rn); return }
+    
     jit_emit(mut a, 0x9E630000 | (rn << 5) | dd)
 }
 
 pub fn je_fcvtzs(mut a: JitAsm, rd: u32, dn: u32) {
+    if jit_x86_mode(a) { jx_fcvtzs(mut a, rd, dn); return }
+    
     jit_emit(mut a, 0x9E780000 | (dn << 5) | rd)
 }
 
 pub fn je_fcvtzu(mut a: JitAsm, rd: u32, dn: u32) {
+    if jit_x86_mode(a) { jx_fcvtzu(mut a, rd, dn); return }
+    
     jit_emit(mut a, 0x9E790000 | (dn << 5) | rd)
 }
 
 pub fn je_stp_pre(mut a: JitAsm, r1: u32, r2: u32) {
+    if jit_x86_mode(a) { jx_stp_pre(mut a, r1, r2); return }
+    
     jit_emit(mut a, 0xA9BF03E0 | (r2 << 10) | r1)
 }
 
 pub fn je_ldp_post(mut a: JitAsm, r1: u32, r2: u32) {
+    if jit_x86_mode(a) { jx_ldp_post(mut a, r1, r2); return }
+    
     jit_emit(mut a, 0xA8C103E0 | (r2 << 10) | r1)
 }
 
 pub fn je_sub_sp(mut a: JitAsm, n: u64) {
+    if jit_x86_mode(a) { jx_sub_sp(mut a, n); return }
+    
     jit_emit(mut a, 0xD1000000 | ((n & 4095).to_u32() << 10) | (31 << 5) | 31)
 }
 
 pub fn je_add_sp(mut a: JitAsm, n: u64) {
+    if jit_x86_mode(a) { jx_add_sp(mut a, n); return }
+    
     jit_emit(mut a, 0x91000000 | ((n & 4095).to_u32() << 10) | (31 << 5) | 31)
 }
 
 pub fn je_sp_from(mut a: JitAsm, rn: u32) {
+    if jit_x86_mode(a) { jx_sp_from(mut a, rn); return }
+    
     jit_emit(mut a, 0x91000000 | (rn << 5) | 31)
 }
 
 pub fn je_x_from_sp(mut a: JitAsm, rd: u32) {
+    if jit_x86_mode(a) { jx_x_from_sp(mut a, rd); return }
+    
     jit_emit(mut a, 0x91000000 | (31 << 5) | rd)
 }
 
 pub fn je_call_abs(mut a: JitAsm, addr: u64) {
+    if jit_x86_mode(a) { jx_call_abs(mut a, addr); return }
+    
     je_mov_imm(mut a, 16, addr)
     je_blr(mut a, 16)
+}
+
+pub fn jit_mmap_flags() -> i32 {
+    if std.os.target_os() == 1 { 4098 } else { 34 }
+}
+
+// libffi ABI number for the host: FFI_SYSV on AArch64, FFI_UNIX64 on x86-64.
+// Darwin's x86-64 libffi starts its enum at 1, so FFI_UNIX64 is 2 there;
+// Linux x86-64 and the ARM64 targets use 1.
+pub fn jit_ffi_abi() -> u32 {
+    match std.os.host_arch_raw() {
+        Option.Some(std.os.CpuArch.X86_64) => {
+            if std.os.target_os() == 1 { 2 } else { 1 }
+        },
+        _ => 1,
+    }
+}
+
+fn jit_asm_finish_x86(mut a: JitAsm) -> u64 needs { JitSys } {
+    let fi: u64 = 0
+    while fi < a.xfixups.len() {
+        let f = a.xfixups[fi]
+        let target = a.labels[f.label]
+        if target < 0 {
+            return 0
+        }
+        let delta = target - (f.at.to_i64() + 4)
+        let dbytes = (delta.to_u64()) & 4294967295
+        let mut_j: u64 = 0
+        while mut_j < 4 {
+            a.xcode[f.at + mut_j] = ((dbytes >> (mut_j * 8)) & 255).to_u8()
+            mut_j = mut_j + 1
+        }
+        fi = fi + 1
+    }
+    let byte_len = a.xcode.len()
+    if byte_len == 0 || byte_len > 1048576 {
+        return 0
+    }
+    let page_len = ((byte_len + 4095) / 4096) * 4096
+    if page_len == 0 || page_len > 1048576 {
+        return 0
+    }
+    let page = JitSys.mmap(0, page_len, 3, jit_mmap_flags(), -1, 0)
+    if page.is_null() || page.raw() == 18446744073709551615 {
+        return 0
+    }
+    let _ = JitSys.memcpy(page, a.xcode, std.ffi.CSize.from_u64(byte_len))
+    if JitSys.mprotect(page.raw(), page_len, 5) != 0 {
+        return 0
+    }
+    page.raw()
 }
 
 // Materialize the code page and patch all branch fixups. Returns the entry
 // address (0 on failure).
 pub fn jit_asm_finish(mut a: JitAsm) -> u64 needs { JitSys } {
+    if a.arch == JIT_ARCH_X86_64 {
+        return jit_asm_finish_x86(mut a)
+    }
     let fi: u64 = 0
     while fi < a.fixups.len() {
         let f = a.fixups[fi]
@@ -382,8 +625,8 @@ pub fn jit_asm_finish(mut a: JitAsm) -> u64 needs { JitSys } {
     if page_len == 0 || page_len > 1048576 {
         return 0
     }
-    let page = JitSys.mmap(0, page_len, 3, 4098, -1, 0)
-    if page.is_null() {
+    let page = JitSys.mmap(0, page_len, 3, jit_mmap_flags(), -1, 0)
+    if page.is_null() || page.raw() == 18446744073709551615 {
         return 0
     }
     let bytes = std.bytes.Bytes.with_capacity(byte_len)
@@ -419,7 +662,7 @@ pub fn jit_call_entry(entry: u64, mut shadow: Vec<u8>, nargs: u64) -> u64 needs 
             jit_put_u64(mut shadow, JIT_OFF_AVALUE + ai * 8, sptr + JIT_OFF_ARGS + ai * 8)
             ai = ai + 1
         }
-        let status = JitSys.ffi_prep_cif(sptr + JIT_OFF_CIF, JIT_ABI_SYSV_ARM64, 3, tr, sptr + JIT_OFF_ATYPES)
+        let status = JitSys.ffi_prep_cif(sptr + JIT_OFF_CIF, jit_ffi_abi(), 3, tr, sptr + JIT_OFF_ATYPES)
         if status != 0 {
             return 0xFFF9000000000005
         }
@@ -436,12 +679,22 @@ pub fn jit_call_entry(entry: u64, mut shadow: Vec<u8>, nargs: u64) -> u64 needs 
     jit_get_u64(shadow, JIT_OFF_RVALUE)
 }
 
-pub fn jit_asm_code_len(a: JitAsm) -> u64 { a.code.len() }
+pub fn jit_asm_code_len(a: JitAsm) -> u64 {
+    if a.arch == JIT_ARCH_X86_64 { a.xcode.len() } else { a.code.len() }
+}
 pub fn jit_asm_labels_len(a: JitAsm) -> u64 { a.labels.len() }
-pub fn jit_asm_fixups_len(a: JitAsm) -> u64 { a.fixups.len() }
+pub fn jit_asm_fixups_len(a: JitAsm) -> u64 {
+    if a.arch == JIT_ARCH_X86_64 { a.xfixups.len() } else { a.fixups.len() }
+}
 pub fn jit_asm_truncate(mut a: JitAsm, c: u64, l: u64, f: u64) {
-    while a.code.len() > c { let _ = a.code.pop() ?? 0 }
-    while a.labels.len() > l { let _ = a.labels.pop() ?? 0 }
-    while a.fixups.len() > f { let _ = a.fixups.pop() ?? JitFixup { at: 0, label: 0, kind: 0, base: 0 } }
+    if a.arch == JIT_ARCH_X86_64 {
+        while a.xcode.len() > c { let _ = a.xcode.pop() ?? 0 }
+        while a.labels.len() > l { let _ = a.labels.pop() ?? 0 }
+        while a.xfixups.len() > f { let _ = a.xfixups.pop() ?? JitFixup { at: 0, label: 0, kind: 0, base: 0 } }
+    } else {
+        while a.code.len() > c { let _ = a.code.pop() ?? 0 }
+        while a.labels.len() > l { let _ = a.labels.pop() ?? 0 }
+        while a.fixups.len() > f { let _ = a.fixups.pop() ?? JitFixup { at: 0, label: 0, kind: 0, base: 0 } }
+    }
 }
 
