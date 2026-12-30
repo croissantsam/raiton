@@ -245,7 +245,6 @@ pub fn decode_svg(text: str) -> Option<Image> {
         Option.None => 0,
     }
     let b = std.bytes.of_str(low)
-    let end = b.len()
     let mut_i = start
     let mut_e: u64 = 0
     while mut_i < b.len() && b[mut_i] != 62 {
