@@ -870,9 +870,11 @@ fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u
     je_bcond(mut jc.asm, 0, bi_shift)
     je_cmp_imm(mut jc.asm, 13, 6)
     je_bcond(mut jc.asm, 8, bi_str)
-    je_cmp_imm(mut jc.asm, 2, 1)
-    je_bcond(mut jc.asm, 0, bi_arg)
-    je_b(mut jc.asm, bail)
+    if argc == 1 {
+        je_b(mut jc.asm, bi_arg)
+    } else {
+        je_b(mut jc.asm, bail)
+    }
     jit_place(mut jc.asm, bi_shift)
     je_ldr(mut jc.asm, 9, 20, off_this)
     jit_guard_tagged(mut jc.asm, 9, bail)
