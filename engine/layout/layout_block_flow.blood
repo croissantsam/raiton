@@ -7,6 +7,13 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
     if disp0 == "flex" || disp0 == "inline-flex" {
         return layout_flex_element(mut b, doc, styles, el, cb_x, border_top_y, cb_width, is_root)
     }
+    if disp0 == "grid" || disp0 == "inline-grid" {
+        return layout_grid_element(mut b, doc, styles, el, cb_x, border_top_y, cb_width, is_root)
+    }
+    let tag0 = lower_text(doc.tag_name(el) ?? "")
+    if tag0 == "table" || disp0 == "table" || disp0 == "inline-table" {
+        return layout_table_element(mut b, doc, styles, el, cb_x, border_top_y, cb_width, is_root)
+    }
     let hz = resolve_horizontal(styles, doc, el, cb_width)
     let bt = border_width_px(styles, doc, el, "border-top-width")
     let bb = border_width_px(styles, doc, el, "border-bottom-width")

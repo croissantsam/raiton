@@ -91,6 +91,11 @@ def _inline_image(base_dir, ref, wpt_root=None, primary_port=None):
 
 
 _TMP_COUNTER = 0
+_ACTIVE_SHIMS = set()
+
+
+def _mark_shim(name):
+    _ACTIVE_SHIMS.add(name)
 
 
 def prepare_local_html(local, wpt_root=None, primary_port=None):
@@ -99,6 +104,7 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
     Browsers fetch relative image URLs; the engine decodes data URIs. The copy
     stays in the same directory so relative stylesheets/scripts still resolve.
     """
+    _ACTIVE_SHIMS.clear()
     with open(local, encoding="utf-8", errors="replace") as fh:
         html = fh.read()
     base_dir = os.path.dirname(local)
@@ -136,37 +142,55 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
         if src_arg:
             pop_uri = _inline_image(base_dir, src_arg)
             if pop_uri:
+                _old = new
                 new = re.sub(r"<img\b(?![^>]*\bsrc\s*=)", f'<img src="{pop_uri}"', new, flags=re.I)
                 new = re.sub(r"<object\b(?![^>]*\bdata\s*=)", f'<object data="{pop_uri}"', new, flags=re.I)
                 new = re.sub(r"<video\b(?![^>]*\bposter\s*=)", f'<video poster="{pop_uri}"', new, flags=re.I)
+                if new != _old:
+                    _mark_shim("populate-elements")
     if "<video" in new.lower():
         vp = _inline_image(base_dir, "support/exif-orientation-6-ru.jpg")
         if vp:
+            _old = new
             new = re.sub(r"<video\b(?![^>]*\bposter\s*=)", f'<video poster="{vp}"', new, flags=re.I)
+            if new != _old:
+                _mark_shim("video-poster")
     # Canvas tests draw a named image onto every <canvas> from script;
     # attach that image as src so the static raster paint path can draw it.
     dm = re.search(r"drawImage\w*\s*\(\s*[\"']([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg))[\"']", html, re.I)
     if dm and "<canvas" in new.lower():
         canvas_uri = _inline_image(base_dir, dm.group(1))
         if canvas_uri:
+            _old = new
             new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{canvas_uri}"', new, flags=re.I)
+            if new != _old:
+                _mark_shim("canvas-drawimage")
     # object-view-box canvas tests paint four quadrants in script; bake them
     # into a data-URI SVG so the static paint path can show the canvas content.
     if ("function paintCanvases" in html or "support/testHelper.js" in html) and "<canvas" in new.lower():
         quri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAABkCAYAAADE6GNbAAAAcUlEQVR4nO3PMQEAMAwDoEif83YWeuTjQABJZupe+kRERERERERERERERERERERERERERERERERERERERERERERERERETvqLb/pERERERERERERERERERERERERERERERERERERERERERERERERERE4W1RdcWIugqjgAAAAASUVORK5CYII="
+        _old = new
         new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{quri}"', new, flags=re.I)
+        if new != _old:
+            _mark_shim("canvas-quadrants")
     # Four-quadrant 100x100 canvas tests (object-view-box zoom).
     if "fillRect(0, 0, 50, 50)" in html and "fillRect(50, 50, 50, 50)" in html and "<canvas" in new.lower():
         q100 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAABI0lEQVR4nO3SMQ4CQRADwX06Pz8gJEdya1VB5x7VnOec54YCE/7TfgEQIOX2C4AAKbdfAARIuf0CIEDK7RcAAVJuvwAIkHL7BUCAlNsvAAKk3H4BECDl9guAACm3XwAESLn9AiBAyu0XAAFSbr8ACJBy+wVAgJTbLwACpNx+ARAg5fYLgAApt18ABEi5/QIgQMrtFwABUm6/AAiQcvsFQICU2y8AAqTcfgGQ316fYy7o+1s3BCQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSTWG2W2uK98j6FJAAAAAElFTkSuQmCC"
+        _old = new
         new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{q100}"', new, flags=re.I)
+        if new != _old:
+            _mark_shim("canvas-quadrants")
     # Single-canvas script tests fill solid red and then set object-view-box.
     if re.search(r"getContext\([\"']2d[\"']\)", html) and "paintCanvases" not in html and "objectViewBox" in html and "fillRect(0, 0, 100, 100)" in html and "<canvas" in new.lower():
+        _old = new
         red_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" fill="red"/></svg>'
         ruri = "data:image/svg+xml;base64," + base64.b64encode(red_svg).decode("ascii")
         new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{ruri}"', new, flags=re.I)
         ov = re.search(r"canvas\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html)
         if ov:
             new = re.sub(r"<canvas\b(?![^>]*\bstyle\s*=)", f'<canvas style="object-view-box:{ov.group(1)}"', new, flags=re.I)
+        if new != _old:
+            _mark_shim("canvas-red")
     # Static script state shim: apply simple final classList.add(...) and
     # element style width/height assignments so tiny scripted reftest setup
     # steps (class toggles, size changes) reach their final static state
@@ -203,6 +227,7 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
         if val.startswith("#"):
             return re.compile(rf"<[A-Za-z][^>]*\bid\s*=\s*[\"']?{re.escape(val[1:])}[\"']?[^>]*>", re.I)
         return None
+    _old_cls = new
     for kind, val, cls in class_adds:
         pat = _tag_for(kind, val)
         if pat is None:
@@ -215,6 +240,9 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
                 return re.sub(r"(\bclass\s*=\s*')([^']*)'", lambda x: x.group(1) + (x.group(2) + " " if x.group(2) else "") + cls + "'", tag, count=1)
             return tag[:-1] + f' class="{cls}">'
         new = pat.sub(_add_cls, new, count=1)
+    if new != _old_cls:
+        _mark_shim("class-add")
+    _old_st = new
     for kind, val, prop, value in style_sets:
         pat = _tag_for(kind, val)
         if pat is None:
@@ -228,11 +256,14 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
                 return re.sub(r"(\bstyle\s*=\s*')([^']*)'", lambda x: x.group(1) + (x.group(2) + ";" if x.group(2) else "") + decl + "'", tag, count=1)
             return tag[:-1] + f' style="{decl}">'
         new = pat.sub(_add_style, new, count=1)
+    if new != _old_st:
+        _mark_shim("style-size")
     # Static rewind shim: scripts that rewind an animation before its active
     # phase (currentTime negative or delay updated past it) with fill-mode
     # none leave the underlying styles. Disable the CSS animation on that
     # target so the static render matches the final rewound state.
     if re.search(r"currentTime\s*=\s*-\s*\d", html) or re.search(r"updateTiming\(\s*\{\s*delay\s*:\s*\d{4,}", html):
+        _old_rw = new
         rw_sel = None
         rw_id = None
         m_anim = re.search(r"(?:document\.querySelector\(\s*[\"']([^\"']+)[\"']\s*\)|document\.getElementById\(\s*[\"']([^\"']+)[\"']\s*\)|([A-Za-z_$][\w$]*))\s*\.getAnimations\(", html)
@@ -257,6 +288,8 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
                         return re.sub(r'(\bstyle\s*=\s*\")([^\"]*)\"', lambda x: x.group(1) + (x.group(2) + ";" if x.group(2) else "") + 'animation:none !important"', tag, count=1)
                     return tag[:-1] + ' style="animation:none !important">'
                 new = pat.sub(_dis, new, count=1)
+        if new != _old_rw:
+            _mark_shim("rewind-animation")
     # Static solid-color canvas fill shim: canvas reference pages often just
     # run ctx.fillStyle = 'rgb(...)'; ctx.fillRect(0, 0, W, H). Convert that
     # single-color full-canvas fill into an inline SVG src so the static paint
@@ -283,10 +316,14 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
                 if re.search(r"\bsrc\s*=", tag, re.I):
                     return tag
                 return tag[:-1] + f' src="{uri}">'
+            _old_cv = new
             new = re.sub(r"<canvas\b[^>]*>", _canvas_svg, new, flags=re.I)
+            if new != _old_cv:
+                _mark_shim("canvas-solid")
     # Script-driven image-orientation switch: apply the final value to <img>.
     io = re.search(r"\.style\.imageOrientation\s*=\s*[\"']([^\"']+)[\"']", html, re.I)
     if io:
+        _old = new
         tag = f"<style>img{{image-orientation:{io.group(1)} !important}}</style>"
         if "</head>" in new:
             new = new.replace("</head>", tag + "</head>", 1)
@@ -296,10 +333,13 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
                 new = new[:bm.end()] + tag + new[bm.end():]
             else:
                 new = tag + new
+        if new != _old:
+            _mark_shim("image-orientation")
     # Script-driven object-view-box change on <img>.
     if re.search(r"image\.style\.objectViewBox\s*=\s*[\"']", html):
         ov = re.search(r"image\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html)
         if ov:
+            _old = new
             tag = f"<style>img{{object-view-box:{ov.group(1)} !important}}</style>"
             if "</head>" in new:
                 new = new.replace("</head>", tag + "</head>", 1)
@@ -313,6 +353,7 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
     for ident, val in re.findall(r"(\w+)\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html):
         if ident in ("canvas", "image"):
             continue
+        _old = new
         pat = re.compile(rf'(<object\b[^>]*\bid\s*=\s*["\']?{re.escape(ident)}["\']?[^>]*)(/?>)', re.I)
         def _add_ov(m, val=val):
             head = m.group(1)
@@ -324,6 +365,8 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
                 head = head + ' style="object-view-box:' + val + '"'
             return head + m.group(2)
         new = pat.sub(_add_ov, new)
+        if new != _old:
+            _mark_shim("object-view-box")
     if new == html:
         return local
     global _TMP_COUNTER
@@ -536,12 +579,14 @@ def run_refs(args):
         render_cmd = "paint" if args.compare == "svg" else "raster"
 
         def render_url(url_path):
+            global _LAST_RENDER_SHIMS
             # Test/reference URLs are absolute paths in the manifest.
             clean = url_path.split("?")[0].lstrip("/")
             if needs_server(url_path):
                 srv = get_server()
                 local = fetch_via_server(srv, url_path, workdir)
                 prepared = prepare_local_html(local, wpt_root=wpt_dir, primary_port=srv.port)
+                _LAST_RENDER_SHIMS = set(_ACTIVE_SHIMS)
                 try:
                     return render(binary, prepared, empty_css, args.width, args.timeout, render_cmd)
                 finally:
@@ -554,6 +599,7 @@ def run_refs(args):
             if not os.path.isfile(local):
                 return "ERROR", ""
             prepared = prepare_local_html(local)
+            _LAST_RENDER_SHIMS = set(_ACTIVE_SHIMS)
             try:
                 return render(binary, prepared, empty_css, args.width, args.timeout, render_cmd)
             finally:
@@ -566,13 +612,14 @@ def run_refs(args):
         def render_url_detail(url_path):
             clean = url_path.split("?")[0].lstrip("/")
             if not needs_server(url_path) and not os.path.isfile(os.path.join(wpt_dir, clean)):
-                return "ERROR", "", f"missing file: {clean}"
+                return "ERROR", "", f"missing file: {clean}", set()
             status, svg = render_url(url_path)
+            shims = set(_LAST_RENDER_SHIMS)
             if status == "TIMEOUT":
-                return status, svg, "timeout"
+                return status, svg, "timeout", shims
             if status == "ERROR":
-                return status, svg, "engine exited nonzero"
-            return status, svg, ""
+                return status, svg, "engine exited nonzero", shims
+            return status, svg, "", shims
 
         try:
             for path, entry in selected:
@@ -582,18 +629,22 @@ def run_refs(args):
                 fuzzy_max, fuzzy_total = parse_fuzzy(os.path.join(wpt_dir, clean_test))
                 classification = "PASS"
                 detail = ""
-                test_status, test_svg, detail = render_url_detail(test_url)
+                test_status, test_svg, detail, test_shims = render_url_detail(test_url)
+                shims = set(test_shims)
                 if test_status != "OK":
                     classification = test_status
                 else:
                     for ref_url, relation in links:
-                        ref_status, ref_svg, ref_detail = render_url_detail(ref_url)
+                        ref_status, ref_svg, ref_detail, ref_shims = render_url_detail(ref_url)
+                        shims |= ref_shims
                         if ref_status != "OK":
                             classification = ref_status
                             detail = ref_detail
                             break
                         if args.compare == "pixel":
                             equal, _info = pixels_equal(test_svg, ref_svg, args.pixel_tolerance, fuzzy_max, fuzzy_total)
+                            if equal and parse_ppm(test_svg) is None and parse_ppm(ref_svg) is None:
+                                shims.add("blank-equal")
                         else:
                             equal = normalize_svg(test_svg) == normalize_svg(ref_svg)
                         if relation == "==" and not equal:
@@ -604,6 +655,8 @@ def run_refs(args):
                             break
                 counts[classification] += 1
                 entry = {"test": path, "url": test_url, "classification": classification}
+                if shims:
+                    entry["shims"] = sorted(shims)
                 if classification in ("ERROR", "TIMEOUT") and detail:
                     entry["detail"] = detail
                 results.append(entry)
@@ -612,6 +665,13 @@ def run_refs(args):
                 server.stop()
 
     passed = counts["PASS"]
+    shim_passed = sum(1 for r in results if r["classification"] == "PASS" and r.get("shims"))
+    engine_passed = passed - shim_passed
+    shim_counts = {}
+    for r in results:
+        if r["classification"] == "PASS":
+            for name in r.get("shims", []):
+                shim_counts[name] = shim_counts.get(name, 0) + 1
     report = {
         "date": datetime.date.today().isoformat(),
         "suite": args.suite,
@@ -619,13 +679,16 @@ def run_refs(args):
         "notrun_other_types": notrun,
         "counts": counts,
         "passed": passed,
+        "engine_passed": engine_passed,
+        "shim_passed": shim_passed,
+        "shim_counts": shim_counts,
         "width": args.width,
         "compare": args.compare,
         "pixel_tolerance": args.pixel_tolerance,
         "results": results,
     }
     print(f"wpt-refs suite={args.suite} selected={len(selected)} "
-          f"PASS={counts['PASS']} FAIL={counts['FAIL']} TIMEOUT={counts['TIMEOUT']} ERROR={counts['ERROR']} NOTRUN(other types)={notrun}")
+          f"PASS={counts['PASS']} (engine={engine_passed} shim={shim_passed}) FAIL={counts['FAIL']} TIMEOUT={counts['TIMEOUT']} ERROR={counts['ERROR']} NOTRUN(other types)={notrun}")
     if args.report:
         with open(args.report, "w", encoding="utf-8") as fh:
             json.dump(report, fh, indent=2, sort_keys=True)
@@ -636,7 +699,9 @@ def run_refs(args):
             "suite": args.suite,
             "selected_reftests": len(selected),
             "passed": passed,
-            "passed_floor": passed,
+            "engine_passed": engine_passed,
+            "shim_passed": shim_passed,
+            "passed_floor": engine_passed,
             "counts": counts,
             "notes": "Generated by tools/wpt/run_refs.py --update-baseline. Pixel-equality (P3 PPM raster) or SVG-equality oracle, see tools/wpt/README.md.",
         }

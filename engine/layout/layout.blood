@@ -704,7 +704,7 @@ priv fn content_visibility_of(styles: raiton.style.ComputedStyles, el: u64) -> s
 }
 
 priv fn is_block_level(display: str) -> bool {
-    display == "flex" || display == "inline-flex" || display == "block" || display == "list-item" || display == "table" || display == "table-row" || display == "table-row-group" || display == "table-header-group" || display == "table-footer-group" || display == "table-cell" || display == "table-column" || display == "table-column-group" || display == "table-caption" || display == "flow-root"
+    display == "flex" || display == "inline-flex" || display == "block" || display == "list-item" || display == "table" || display == "table-row" || display == "table-row-group" || display == "table-header-group" || display == "table-footer-group" || display == "table-cell" || display == "table-column" || display == "table-column-group" || display == "table-caption" || display == "flow-root" || display == "grid" || display == "inline-grid" || display == "inline-table"
 }
 
 // Item enum and container_items live in layout_items.blood.

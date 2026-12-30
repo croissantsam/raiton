@@ -1,0 +1,385 @@
+namespace raiton.layout
+
+// Basic CSS table layout (auto table layout subset): table/thead/tbody/tfoot,
+// tr, td/th rows and cells, auto column widths from intrinsic text widths,
+// specified cell widths, colspan, table width distribution and row stretching.
+// Out of scope (documented): border-collapse, border-spacing, rowspan,
+// captions, vertical-align, percentage column redistribution details.
+
+priv fn table_parse_pos_int(raw: str) -> i64 {
+    let b = std.bytes.of_str(trim_ws_text(raw))
+    let v: i64 = 0
+    let i: u64 = 0
+    let digits: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c >= 48 && c <= 57 {
+            v = v * 10 + (c - 48).to_i64()
+            digits = digits + 1
+        } else if digits > 0 {
+            break
+        }
+        i = i + 1
+    }
+    if digits == 0 { 0 } else { v }
+}
+
+priv fn table_colspan(doc: raiton.dom.Document, cell: u64) -> i64 {
+    match doc.get_attribute_null_ns(cell, "colspan") {
+        Option.Some(v) => {
+            let n = table_parse_pos_int(v)
+            if n < 1 { 1 } else { n }
+        }
+        Option.None => 1,
+    }
+}
+
+priv fn table_is_row_tag(doc: raiton.dom.Document, el: u64, styles: raiton.style.ComputedStyles) -> bool {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    tag == "tr" || display_of(styles, el) == "table-row"
+}
+
+priv fn table_is_cell(doc: raiton.dom.Document, el: u64, styles: raiton.style.ComputedStyles) -> bool {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    tag == "td" || tag == "th" || display_of(styles, el) == "table-cell"
+}
+
+priv fn table_is_group(doc: raiton.dom.Document, el: u64, styles: raiton.style.ComputedStyles) -> bool {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    let d = display_of(styles, el)
+    tag == "thead" || tag == "tbody" || tag == "tfoot" || d == "table-row-group" || d == "table-header-group" || d == "table-footer-group"
+}
+
+priv fn table_collect_rows(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> Vec<u64> {
+    let rows = Vec.new<u64>()
+    let kids = layout_children_of(doc, styles, el)
+    let i: u64 = 0
+    while i < kids.len() {
+        let k = kids[i]
+        if doc.is_element(k) {
+            if table_is_row_tag(doc, k, styles) {
+                rows.push(k)
+            } else if table_is_group(doc, k, styles) {
+                let gk = layout_children_of(doc, styles, k)
+                let j: u64 = 0
+                while j < gk.len() {
+                    let g = gk[j]
+                    if doc.is_element(g) && table_is_row_tag(doc, g, styles) {
+                        rows.push(g)
+                    }
+                    j = j + 1
+                }
+            }
+        }
+        i = i + 1
+    }
+    rows
+}
+
+priv fn table_row_cells(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, row: u64) -> Vec<u64> {
+    let cells = Vec.new<u64>()
+    let kids = layout_children_of(doc, styles, row)
+    let i: u64 = 0
+    while i < kids.len() {
+        let k = kids[i]
+        if doc.is_element(k) && display_of(styles, k) != "none" && table_is_cell(doc, k, styles) {
+            cells.push(k)
+        }
+        i = i + 1
+    }
+    cells
+}
+
+priv fn table_cell_edges(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, cell: u64, avail: i64) -> i64 {
+    let bl = border_width_px(styles, doc, cell, "border-left-width")
+    let br = border_width_px(styles, doc, cell, "border-right-width")
+    let pl = resolve_len_value(prop_len(styles, doc, cell, "padding-left"), avail)
+    let pr = resolve_len_value(prop_len(styles, doc, cell, "padding-right"), avail)
+    bl + br + pl + pr
+}
+
+priv fn table_cell_intrinsic(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, cell: u64, avail: i64) -> i64 {
+    let extra = table_cell_edges(doc, styles, cell, avail)
+    match prop_len(styles, doc, cell, "width") {
+        Len.Length(v) => v + extra,
+        Len.Percent(p) => avail * p / 10000 + extra,
+        Len.Auto => {
+            let text = trim_ws_text(doc.text_content(cell))
+            let fpx = font_size_px(doc, styles, cell)
+            let tw = text_width_px(text, fpx, is_ahem_font(styles, cell))
+            tw + extra
+        }
+    }
+}
+
+pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_x: i64, border_top_y: i64, cb_width: i64, is_root: bool) -> u64 {
+    let hz = resolve_horizontal(styles, doc, el, cb_width)
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_width)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_width)
+    let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
+    let content_top = border_top_y + bt + pt
+    let avail = hz.content_width
+    let rows = table_collect_rows(doc, styles, el)
+    let cells_by_row = Vec.new<Vec<u64>>()
+    let starts_by_row = Vec.new<Vec<u64>>()
+    let spans_by_row = Vec.new<Vec<u64>>()
+    let mut_cols: u64 = 0
+    let ri: u64 = 0
+    let ci: u64 = 0
+    while ri < rows.len() {
+        let cells = table_row_cells(doc, styles, rows[ri])
+        let starts = Vec.new<u64>()
+        let spans = Vec.new<u64>()
+        let mut_c: u64 = 0
+        ci = 0
+        while ci < cells.len() {
+            let sp = table_colspan(doc, cells[ci])
+            starts.push(mut_c)
+            spans.push(sp.to_u64())
+            mut_c = mut_c + sp.to_u64()
+            ci = ci + 1
+        }
+        if mut_c > mut_cols { mut_cols = mut_c }
+        cells_by_row.push(cells)
+        starts_by_row.push(starts)
+        spans_by_row.push(spans)
+        ri = ri + 1
+    }
+    let col_w = Vec.new<i64>()
+    let col_auto = Vec.new<bool>()
+    let k: u64 = 0
+    while k < mut_cols {
+        col_w.push(0)
+        col_auto.push(true)
+        k = k + 1
+    }
+    // First pass: natural / specified widths per column.
+    ri = 0
+    while ri < cells_by_row.len() {
+        let cells = cells_by_row[ri]
+        let starts = starts_by_row[ri]
+        let spans = spans_by_row[ri]
+        ci = 0
+        while ci < cells.len() {
+            let cell = cells[ci]
+            let st = starts[ci]
+            let sp = spans[ci]
+            let desired = table_cell_intrinsic(doc, styles, cell, avail)
+            let specified = match prop_len(styles, doc, cell, "width") {
+                Len.Auto => false,
+                _ => true,
+            }
+            if sp <= 1 {
+                if st < col_w.len() {
+                    if desired > col_w[st] {
+                        col_w[st] = desired
+                    }
+                    if specified {
+                        col_auto[st] = false
+                    }
+                }
+            } else {
+                let end = st + sp
+                let sum: i64 = 0
+                let mut_q: u64 = st
+                while mut_q < end && mut_q < col_w.len() {
+                    sum = sum + col_w[mut_q]
+                    if specified { col_auto[mut_q] = false }
+                    mut_q = mut_q + 1
+                }
+                if desired > sum && st < col_w.len() {
+                    let add = desired - sum
+                    let last = if end > 0 {
+                        let e = if end > col_w.len() { col_w.len() } else { end }
+                        e - 1
+                    } else { st }
+                    if last >= st && last < col_w.len() {
+                        col_w[last] = col_w[last] + add
+                    }
+                }
+            }
+            ci = ci + 1
+        }
+        ri = ri + 1
+    }
+    let base_sum: i64 = 0
+    k = 0
+    while k < col_w.len() {
+        base_sum = base_sum + col_w[k]
+        k = k + 1
+    }
+    let width_len = prop_len(styles, doc, el, "width")
+    let auto_table = match width_len {
+        Len.Auto => true,
+        _ => false,
+    }
+    let mut_content_w = available_for_table(avail, base_sum, auto_table)
+    if auto_table {
+        if base_sum > avail {
+            mut_content_w = avail
+            table_shrink_columns(mut col_w, col_auto, mut_content_w)
+        }
+    } else {
+        if base_sum < mut_content_w {
+            let extra = mut_content_w - base_sum
+            let auto_n: i64 = 0
+            k = 0
+            while k < col_auto.len() {
+                if col_auto[k] { auto_n = auto_n + 1 }
+                k = k + 1
+            }
+            if auto_n > 0 {
+                let each = extra / auto_n
+                let rem = extra - each * auto_n
+                let idx: i64 = 0
+                k = 0
+                while k < col_w.len() {
+                    if col_auto[k] {
+                        col_w[k] = col_w[k] + each
+                        if idx == 0 { col_w[k] = col_w[k] + rem }
+                        idx = idx + 1
+                    }
+                    k = k + 1
+                }
+            }
+        } else if base_sum > mut_content_w {
+            table_shrink_columns(mut col_w, col_auto, mut_content_w)
+            mut_content_w = table_sum_cols(col_w)
+        }
+    }
+    let table_box = b.new_box(BoxKind.Block, Option.Some(el), layout_box_tag(doc, styles, el), "")
+    let row_ids = Vec.new<u64>()
+    let mut_cy = content_top
+    ri = 0
+    while ri < rows.len() {
+        let row_el = rows[ri]
+        let row_box = b.new_box(BoxKind.Block, Option.Some(row_el), layout_box_tag(doc, styles, row_el), "")
+        let cells = cells_by_row[ri]
+        let starts = starts_by_row[ri]
+        let spans = spans_by_row[ri]
+        let cell_ids = Vec.new<u64>()
+        let mut_row_h: i64 = 0
+        ci = 0
+        while ci < cells.len() {
+            let cell = cells[ci]
+            let st = starts[ci]
+            let sp = spans[ci]
+            let cw: i64 = 0
+            let mut_q: u64 = st
+            let end = st + sp
+            let mut_x = content_x
+            let px_i: u64 = 0
+            while px_i < col_w.len() {
+                if px_i < st { mut_x = mut_x + col_w[px_i] }
+                px_i = px_i + 1
+            }
+            while mut_q < end && mut_q < col_w.len() {
+                cw = cw + col_w[mut_q]
+                mut_q = mut_q + 1
+            }
+            let cid = layout_block_element(mut b, doc, styles, cell, mut_x, mut_cy, cw, false)
+            let ch = b.boxes[cid].rect.height
+            if ch > mut_row_h { mut_row_h = ch }
+            cell_ids.push(cid)
+            ci = ci + 1
+        }
+        match used_height_px(styles, doc, row_el, mut_content_w) {
+            Option.Some(h) => {
+                if h > mut_row_h { mut_row_h = h }
+            }
+            Option.None => {}
+        }
+        b.set_rect(row_box, Rect { x: content_x, y: mut_cy, width: mut_content_w, height: mut_row_h })
+        ci = 0
+        while ci < cell_ids.len() {
+            let cid = cell_ids[ci]
+            let rr = b.boxes[cid].rect
+            b.set_rect(cid, Rect { x: rr.x, y: rr.y, width: rr.width, height: mut_row_h })
+            b.add_child(row_box, cid)
+            ci = ci + 1
+        }
+        row_ids.push(row_box)
+        mut_cy = mut_cy + mut_row_h
+        ri = ri + 1
+    }
+    let mut_content_h = mut_cy - content_top
+    match used_height_px(styles, doc, el, mut_content_w) {
+        Option.Some(h) => { mut_content_h = h }
+        Option.None => {}
+    }
+    match max_height_px(styles, doc, el, cb_width) {
+        Option.Some(mh) => {
+            if mut_content_h > mh { mut_content_h = mh }
+        }
+        Option.None => {}
+    }
+    let min_h = min_height_px(styles, doc, el, cb_width)
+    if mut_content_h < min_h { mut_content_h = min_h }
+    let box_h = bt + pt + mut_content_h + pb + bb
+    b.set_rect(table_box, Rect { x: cb_x + hz.margin_left, y: border_top_y, width: hz.border_l + hz.pad_l + mut_content_w + hz.pad_r + hz.border_r, height: box_h })
+    ri = 0
+    while ri < row_ids.len() {
+        b.add_child(table_box, row_ids[ri])
+        ri = ri + 1
+    }
+    b.place_absolute_children(doc, styles, el, table_box, content_x, mut_cy)
+    table_box
+}
+
+priv fn available_for_table(avail: i64, base_sum: i64, auto_table: bool) -> i64 {
+    if auto_table {
+        if base_sum < avail { base_sum } else { avail }
+    } else {
+        avail
+    }
+}
+
+priv fn table_sum_cols(col_w: Vec<i64>) -> i64 {
+    let s: i64 = 0
+    let i: u64 = 0
+    while i < col_w.len() {
+        s = s + col_w[i]
+        i = i + 1
+    }
+    s
+}
+
+priv fn table_shrink_columns(mut col_w: Vec<i64>, col_auto: Vec<bool>, target: i64) {
+    let total = table_sum_cols(col_w)
+    if total <= target || total <= 0 {
+        return
+    }
+    let excess = total - target
+    let auto_sum: i64 = 0
+    let i: u64 = 0
+    while i < col_w.len() {
+        if col_auto[i] { auto_sum = auto_sum + col_w[i] }
+        i = i + 1
+    }
+    let mut_rem = excess
+    if auto_sum > 0 {
+        i = 0
+        while i < col_w.len() {
+            if col_auto[i] {
+                let cut = excess * col_w[i] / auto_sum
+                let c = if cut > col_w[i] { col_w[i] } else { cut }
+                col_w[i] = col_w[i] - c
+                mut_rem = mut_rem - c
+            }
+            i = i + 1
+        }
+    }
+    if mut_rem > 0 {
+        // Still too wide: trim all columns proportionally.
+        let scale_total = table_sum_cols(col_w)
+        if scale_total > 0 {
+            i = 0
+            while i < col_w.len() {
+                col_w[i] = col_w[i] - col_w[i] * mut_rem / scale_total
+                i = i + 1
+            }
+        }
+    }
+}

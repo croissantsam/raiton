@@ -1,0 +1,105 @@
+namespace raiton.layout
+
+// Slice 186 tests: basic table auto layout and fixed/frac grid layout.
+
+test "table auto layout sizes cells from specified widths and stretches row" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-spacing:0} #a{width:60px;height:20px} #b{width:40px;height:30px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a></td><td id=b></td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rt = rect_for(t, d, "t")
+    assert rt.x == 0 && rt.y == 0 && rt.width == 100 && rt.height == 30
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.y == 0 && ra.width == 60 && ra.height == 30
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 60 && rb.y == 0 && rb.width == 40 && rb.height == 30
+}
+
+test "table explicit width gives extra space to auto column" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{width:200px;border-spacing:0} #a{width:50px;height:10px} #b{height:10px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a></td><td id=b>abcd</td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rt = rect_for(t, d, "t")
+    assert rt.width == 200
+    let ra = rect_for(t, d, "a")
+    assert ra.width == 50
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 50 && rb.width == 150
+}
+
+test "table auto width shrinks to intrinsic text widths" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} table{border-spacing:0} td{font-size:16px;height:12px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a>ab</td><td id=b>abcd</td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rt = rect_for(t, d, "t")
+    assert rt.width == 48
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.width == 16
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 16 && rb.width == 32
+}
+
+test "table cell colspan spans columns" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} table{border-spacing:0} td{height:10px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a colspan=2 style='width:100px'></td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rt = rect_for(t, d, "t")
+    assert rt.width == 100
+    let ra = rect_for(t, d, "a")
+    assert ra.width == 100
+}
+
+test "grid fixed columns with gap and auto rows" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:300px;grid-template-columns:100px 50px;gap:10px} #a{height:20px} #b{height:30px} #c{height:40px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div><div id=c></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let rg = rect_for(t, d, "g")
+    assert rg.width == 300 && rg.height == 80
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.y == 0 && ra.width == 100 && ra.height == 20
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 110 && rb.y == 0 && rb.width == 50 && rb.height == 30
+    let rc = rect_for(t, d, "c")
+    assert rc.x == 0 && rc.y == 40 && rc.width == 100 && rc.height == 40
+}
+
+test "grid fr columns divide free space" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:300px;grid-template-columns:1fr 2fr} #a{height:10px} #b{height:10px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.width == 100
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 100 && rb.width == 200
+}
+
+test "grid repeat expands fixed columns" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:300px;grid-template-columns:repeat(3, 1fr)} #a,#b,#c{height:10px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div><div id=c></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    let rb = rect_for(t, d, "b")
+    let rc = rect_for(t, d, "c")
+    assert ra.x == 0 && ra.width == 100
+    assert rb.x == 100 && rb.width == 100
+    assert rc.x == 200 && rc.width == 100
+}
+
+test "grid padding and border offset content" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:270px;padding:10px;border:5px solid black;grid-template-columns:1fr 2fr} #a{height:10px} #b{height:10px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 15 && ra.width == 90
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 105 && rb.width == 180
+    let rg = rect_for(t, d, "g")
+    assert rg.width == 300 && rg.height == 40
+}

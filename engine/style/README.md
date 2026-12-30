@@ -58,3 +58,5 @@ Slice 139: `style_target.blood` adds ancestor-path-only `compute_styles_for_targ
 Slice 184 adds `style_generated.blood` (`compute_generated_pseudos`, synthetic `::before`/`::after` node ids inheriting from their owner, gated by non-empty `content`), `ComputedStyles.pseudo_owners` with `pseudo_name_of`/`is_pseudo_id`/`pseudo_children_ids`, and the initial `mask-image` property.
 
 Slice 185 adds `style_animation_apply.blood`, `style_animation_color.blood`, `style_animation_run.blood`: static CSS animation evaluation at a 250 ms virtual clock, with `cubic-bezier()`/`steps()`/ease easing, keyframe segments, per-keyframe timing, `var()`/`currentcolor` substitution, premultiplied color interpolation, multiple animation fallback/order and animation longhand properties. Documented limits: no transitions, no WAAPI timeline, no additive/accumulate keyframes, no hsl/oklch interpolation.
+
+Slice 186 adds grid-related property definitions (`grid-template-columns`, `grid-template-rows`, `gap`, `row-gap`, `column-gap`; property count 118).
