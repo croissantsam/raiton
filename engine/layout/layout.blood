@@ -657,7 +657,9 @@ pub fn layout_document_root(doc: raiton.dom.Document, doc_id: u64, styles: raito
                 return LayoutTree { boxes: b.boxes, root: rid }
             }
             let root_id = layout_block_element(mut b, doc, styles, root_el, 0, 0, viewport_width, true)
-            LayoutTree { boxes: b.boxes, root: root_id }
+            let tree = LayoutTree { boxes: b.boxes, root: root_id }
+            apply_relative_offsets(mut tree, doc, styles)
+            tree
         }
         Option.None => {
             let rid = b.new_box(BoxKind.AnonymousBlock, Option.None, "", "")

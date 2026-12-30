@@ -19,6 +19,23 @@ pub fn Runtime.define_property(mut rt: Runtime, target: Value, key: str, move de
         if rt.objects[h.index()].frozen {
             fail .TypeError
         }
+        if rt.objects[h.index()].env && !desc.accessor && desc.writable && desc.enumerable && desc.configurable {
+            let env_n = rt.objects[h.index()].env_names.len()
+            let env_i: u64 = 0
+            while env_i < env_n {
+                if rt.objects[h.index()].env_names[env_i] == key {
+                    rt.objects[h.index()].env_vals[env_i] = desc.value
+                    return ()
+                }
+                env_i = env_i + 1
+            }
+            let env_cost: u64 = PROPERTY_BYTES + std.bytes.of_str(key).len()
+            reserve_heap(mut rt, env_cost)?
+            rt.objects[h.index()].bytes = rt.objects[h.index()].bytes + env_cost
+            rt.objects[h.index()].env_names.push(key.clone())
+            rt.objects[h.index()].env_vals.push(desc.value)
+            return ()
+        }
         let existed = rt.objects[h.index()].properties.contains(key)
         if !existed {
             if !rt.objects[h.index()].extensible {

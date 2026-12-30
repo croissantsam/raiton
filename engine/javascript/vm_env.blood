@@ -13,10 +13,14 @@ priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
                 Option.Some(v) => return v,
                 Option.None => (),
             }
-            let parent = vm.rt.prototype_of(cur)?
-            match parent {
-                Value.Object(_) => cur = parent,
-                _ => running = false,
+            match vm.rt.find_descriptor(cur, name)? {
+                Option.Some(desc) => return vm_read_descriptor(mut vm, cur, desc)?,
+                Option.None => {
+                    match vm_ta_lazy_global(mut vm, cur, name)? {
+                        Option.Some(tv) => return tv,
+                        Option.None => return dom_env_missing_global(mut vm, name)?,
+                    }
+                }
             }
         } else {
             match vm.rt.env_get_own_data(cur, name) {

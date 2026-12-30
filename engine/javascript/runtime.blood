@@ -1898,6 +1898,16 @@ pub fn Runtime.own_descriptor(rt: Runtime, target: Value, key: str) -> Option<Pr
             if !rt_object_valid(rt, h) {
                 fail .InvalidHandle
             }
+            if rt.objects[h.index()].env {
+                let n = rt.objects[h.index()].env_names.len()
+                let i: u64 = 0
+                while i < n {
+                    if rt.objects[h.index()].env_names[i] == key {
+                        return Option.Some(property_data(rt.objects[h.index()].env_vals[i]))
+                    }
+                    i = i + 1
+                }
+            }
             match rt.objects[h.index()].properties.lookup(key) {
                 Option.Some(p) => Option.Some(p),
                 Option.None => Option.None,
@@ -2002,6 +2012,20 @@ pub fn Runtime.set_property(mut rt: Runtime, target: Value, key: str, value: Val
             Value.Object(hh) => hh,
             _ => Handle { index: 0, generation: 0 },
         }
+        if rt.objects[h.index()].env {
+            let env_n = rt.objects[h.index()].env_names.len()
+            let env_i: u64 = 0
+            while env_i < env_n {
+                if rt.objects[h.index()].env_names[env_i] == key {
+                    if rt.objects[h.index()].frozen {
+                        return ()
+                    }
+                    rt.objects[h.index()].env_vals[env_i] = value
+                    return ()
+                }
+                env_i = env_i + 1
+            }
+        }
         if !rt.objects[h.index()].extensible || rt.objects[h.index()].frozen {
             match own_property(rt, target, key)? {
                 Option.Some(p) => {
@@ -2047,7 +2071,12 @@ pub fn Runtime.set_property(mut rt: Runtime, target: Value, key: str, value: Val
         }
         rt_temp_pop(mut rt)
         rt_temp_pop(mut rt)
-        rt.objects[h.index()].properties.insert(move key.clone(), property_data(value))
+        if rt.objects[h.index()].env {
+            rt.objects[h.index()].env_names.push(key.clone())
+            rt.objects[h.index()].env_vals.push(value)
+        } else {
+            rt.objects[h.index()].properties.insert(move key.clone(), property_data(value))
+        }
     } else {
         let h: Handle = match target {
             Value.Function(hh) => hh,
@@ -2124,6 +2153,27 @@ pub fn Runtime.delete_property(mut rt: Runtime, target: Value, key: str) -> bool
         }
         if rt.objects[h.index()].frozen {
             return false
+        }
+        if rt.objects[h.index()].env {
+            let env_n = rt.objects[h.index()].env_names.len()
+            let env_i: u64 = 0
+            while env_i < env_n {
+                if rt.objects[h.index()].env_names[env_i] == key {
+                    let removed_n: Option<str> = try rt.objects[h.index()].env_names.remove(env_i)
+                    let _ = removed_n
+                    let removed_v: Option<Value> = try rt.objects[h.index()].env_vals.remove(env_i)
+                    let _ = removed_v
+                    let cost = PROPERTY_BYTES + std.bytes.of_str(key).len()
+                    if rt.objects[h.index()].bytes >= cost {
+                        rt.objects[h.index()].bytes = rt.objects[h.index()].bytes - cost
+                    }
+                    if rt.heap_bytes >= cost {
+                        rt.heap_bytes = rt.heap_bytes - cost
+                    }
+                    return true
+                }
+                env_i = env_i + 1
+            }
         }
         let existing = rt.objects[h.index()].properties.lookup(key)
         match existing {

@@ -125,7 +125,10 @@ pub fn Runtime.env_get_own_data(rt: Runtime, target: Value, key: str) -> Option<
                     }
                     i = i + 1
                 }
-                return Option.None
+                match rt.objects[h.index()].properties.lookup(key) {
+                    Option.Some(p) => if !p.accessor { return Option.Some(p.value) } else { return Option.None },
+                    Option.None => return Option.None,
+                }
             }
             match rt.objects[h.index()].properties.lookup(key) {
                 Option.Some(p) => if !p.accessor { Option.Some(p.value) } else { Option.None },
@@ -240,6 +243,19 @@ pub fn Runtime.is_env(rt: Runtime, v: Value) -> bool {
     match v {
         Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].env,
         _ => false,
+    }
+}
+
+// Mark an existing object (the global object) as environment-backed: new
+// bindings go to its fast ordered vector, existing properties stay in the map.
+pub fn Runtime.mark_env_object(mut rt: Runtime, v: Value) -> () {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].env = true
+            }
+        }
+        _ => (),
     }
 }
 
