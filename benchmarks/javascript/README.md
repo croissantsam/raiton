@@ -37,6 +37,13 @@ node benchmarks/javascript/run.js --raiton /path/to/raiton
 | `11_sieve_primes.js` | Sieve of Eratosthenes up to 50,000 (array writes, booleans) |
 | `12_insertion_sort.js` | Insertion sort of 4,000 pseudo-random numbers (nested loops, swaps) |
 | `13_mandelbrot_sum.js` | Mandelbrot escape iterations on a 60x60 grid (floating point, `while`, `&&`) |
+| `14_literal_objects.js` | Allocate/update 1,200 object literals in nested loops |
+| `15_nested_arrays.js` | Nested array literals, row indexing and `push` |
+| `16_many_properties.js` | 200 objects with a 24-property literal, read/update loop |
+| `17_string_methods.js` | String concat, `length`, `charCodeAt`, `slice`, `indexOf` |
+| `18_try_catch.js` | `try`/`catch` in loops and a throwing helper |
+| `19_callbacks.js` | Functions passed as arguments and invoked via callbacks |
+| `20_native_methods.js` | `Math.sqrt/abs/floor/sin/round` and `Array.push/shift` |
 
 Each script sets `__raiton_result` to a deterministic checksum string. `raiton js`
 prints that value; Node ignores it. If `raiton js` exits nonzero or prints no
@@ -54,10 +61,11 @@ result, the runner reports the script as unsupported instead of skipping it.
   Blood-native kernels still cover a few recognized shapes. Cold code runs in
   the fast interpreter.
 
-Latest measured results (general ARM64 JIT pass):
-[RESULTS.md](RESULTS.md). Raiton is faster than Node and uses less peak RSS on
-all thirteen benchmarks (eight original plus five general programs) in the
-latest median-of-5 run (times include startup).
+Latest measured results (JIT literal/coverage pass):
+[RESULTS.md](RESULTS.md). Raiton is faster on 15 of 20 benchmarks and slower on
+literal-heavy objects, string methods, try/catch, callbacks and native methods
+(see RESULTS.md for the full table, including one try/catch case where Raiton
+uses more peak RSS than Node). Times include startup.
 
 Baselines and module methodology: `docs/performance/README.md`,
 `PERFORMANCE_RULES.md`.

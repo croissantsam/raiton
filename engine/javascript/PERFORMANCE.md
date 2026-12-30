@@ -3,12 +3,12 @@
 ## Cross-engine benchmarks (Raiton vs Node/V8)
 
 Measured with `node benchmarks/javascript/run.js --reps 5` (Node v24.15.0,
-Darwin arm64, wall-clock per process including startup) after the general
-ARM64 JIT pass: Raiton is faster by median on all 13 scripts (0.05x-0.86x of
-Node time). Original 8 scripts run in 4.1-10.9 ms versus Node 25.2-86.6 ms;
-the 5 general programs (matrix multiply, object state, sieve, insertion
-sort, Mandelbrot) run in 6.1-23.9 ms versus Node 26.4-27.8 ms. Peak RSS is
-4.9-11.9 MB versus Node 46.7-57.8 MB. Details and per-run history:
+Darwin arm64, wall-clock per process including startup) after the JIT
+literals/semantics pass: Raiton is faster by median on 15 of 20 scripts
+(0.05x-0.50x of Node time) and slower on 5: literal_objects 1.89x,
+string_methods 1.83x, try_catch 1.60x, callbacks 2.95x, native_methods 2.67x.
+Peak RSS is lower than Node on 19 of 20 scripts (4.8-15.5 MB); try_catch is
+higher (59.4 MB vs 47.8 MB). Details and per-run history:
 `benchmarks/javascript/RESULTS.md`.
 
 Fast interpreter pieces: compact `Copy` `Op` bytecode built from `Chunk.code`
@@ -256,3 +256,24 @@ in the interpreter); property keys and accessor/prototype semantics use only
 plain own data slots; 16 properties per object and bailout on unsupported
 bytecode instructions or type changes. Cold code and uncompiled literal
 creation still pay interpreter cost.
+
+### JIT literals, heap growth and coverage pass
+
+The shadow buffer now grows with transparent retry when array/object pushes
+exhaust the heap, without counting a deopt. Generated helpers `new_obj` and
+`new_arr` allocate shadow records and link them into an allocation log; after
+a successful run the runtime creates the VM objects/arrays, registers them as
+traces and commits their contents. Plain objects support up to 64 properties
+(record size 1040 bytes). `NewObject`, `NewArray` and `ArrayAppend` are
+compiled; all loops in benchmarks 09-13 compile with zero deopts. `PushCatch`,
+`PopCatch`, `EnterScope` and `ExitScope` compile as no-ops and `Throw` bails
+out to the interpreter, so try/catch loops run natively when no exception
+occurs.
+
+Remaining JIT gaps: computed dynamic string keys and general string value
+operations (concat/length/charCodeAt/slice/indexOf) still use the interpreter;
+native `Math`/`Array`/`String` methods are not compiled; indirect callbacks
+(calling a function value passed as an argument) are not compiled; object
+materialization/commit makes large literal-object update loops slower than
+V8; try/catch loop execution uses more VM heap than Node. x86-64 backend is
+not implemented (ARM64 only).

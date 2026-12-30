@@ -5,6 +5,47 @@ median of repeated runs; times include engine startup). Machine load varied
 while other work ran in the repository, so compare ratios within one run and
 re-measure before drawing conclusions from absolute milliseconds.
 
+## JIT literals and semantics pass (2026-12-30, median of 5, Node v24.15.0)
+
+Measured with `node benchmarks/javascript/run.js --reps 5` on the same machine.
+All 364 `engine/javascript` tests pass after the pass. Changes: computed shadow
+heap growth with transparent retry (no deopts on large array pushes), JIT
+compilation and commit of `NewObject`/`NewArray`/`ArrayAppend` literals,
+plain-object property limit raised from 16 to 64, and try/catch loops compile
+with bailout on `throw`. All loops in benchmarks 09-13 now compile with zero
+deopts. Added seven general benchmarks (14-20) for literals, nested arrays,
+many properties, strings, exceptions, callbacks and native methods.
+
+| Script | Node median (ms) | Raiton median (ms) | Raiton slower (x) | Node peak RSS (MB) | Raiton peak RSS (MB) | Raiton faster? | Less RAM? |
+|---|---:|---:|---:|---:|---:|---|---|
+| numeric_loop | 29.455 | 10.497 | 0.36x | 46.8 | 4.8 | yes | yes |
+| function_calls | 24.491 | 4.280 | 0.17x | 47.1 | 4.9 | yes | yes |
+| object_property | 24.627 | 4.418 | 0.18x | 48.6 | 4.9 | yes | yes |
+| array_push_index | 28.025 | 6.275 | 0.22x | 57.8 | 11.8 | yes | yes |
+| string_concat | 28.597 | 9.799 | 0.34x | 50.3 | 10.8 | yes | yes |
+| json_roundtrip | 79.253 | 4.075 | 0.05x | 49.4 | 5.1 | yes | yes |
+| closures | 27.248 | 5.353 | 0.20x | 47.3 | 5.0 | yes | yes |
+| recursion | 24.978 | 4.437 | 0.18x | 46.7 | 4.9 | yes | yes |
+| matrix_multiply | 30.957 | 6.987 | 0.23x | 47.7 | 6.2 | yes | yes |
+| object_state | 24.849 | 12.363 | 0.50x | 47.6 | 6.1 | yes | yes |
+| sieve_primes | 23.792 | 8.987 | 0.38x | 48.8 | 10.1 | yes | yes |
+| insertion_sort | 23.198 | 8.341 | 0.36x | 47.5 | 6.1 | yes | yes |
+| mandelbrot_sum | 30.793 | 5.360 | 0.17x | 49.1 | 5.4 | yes | yes |
+| literal_objects | 27.555 | 52.091 | 1.89x | 47.8 | 15.3 | **no** | yes |
+| nested_arrays | 24.205 | 7.510 | 0.31x | 48.1 | 6.2 | yes | yes |
+| many_properties | 23.602 | 9.778 | 0.41x | 47.7 | 8.0 | yes | yes |
+| string_methods | 24.723 | 45.221 | 1.83x | 50.2 | 15.5 | **no** | yes |
+| try_catch | 23.564 | 37.758 | 1.60x | 47.8 | 59.4 | **no** | **no** |
+| callbacks | 23.743 | 70.092 | 2.95x | 47.8 | 5.4 | **no** | yes |
+| native_methods | 24.520 | 65.401 | 2.67x | 49.9 | 5.3 | **no** | yes |
+
+Raiton wins 15 of 20 benchmarks and uses less peak RSS on 19 of 20. It loses
+on object-literal-heavy updates (per-access helper and materialization/commit
+cost), strings (no JIT string value operations, interpreter fallback), callbacks
+(no indirect-call/callback JIT path), native methods (`Math`/`Array` method
+calls fall back) and try/catch (interpreter fallback on throws; this benchmark
+also exceeds Node RSS because try/catch loop execution grows the VM heap).
+
 ## General ARM64 JIT pass (2026-12-30, median of 5, Node v24.15.0)
 
 Measured with `node benchmarks/javascript/run.js --reps 5` on the same machine.

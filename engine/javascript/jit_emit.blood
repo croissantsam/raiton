@@ -652,6 +652,14 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
             jit_emit_get_property(mut jc, fs, depth)
             true
         }
+        Instr.PushCatch { catch_ip: _ } => true,
+        Instr.PopCatch => true,
+        Instr.EnterScope => true,
+        Instr.ExitScope => true,
+        Instr.Throw => {
+            je_b(mut jc.asm, bail)
+            true
+        }
         Instr.NewObject => {
             je_bl(mut jc.asm, jc.helpers.new_obj)
             jit_bail_eq21(mut jc.asm, 0, bail)
