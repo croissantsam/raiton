@@ -6,6 +6,8 @@ namespace raiton.paint
 
 pub struct BackgroundStyle {
     image: str,
+    image_res: i64,
+    orientation: str,
     size: str,
     pos: str,
     repeat: str,
@@ -219,9 +221,11 @@ priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, 
         }
         return (ow, rh)
     }
-    let w = bg_len(t0, ow)
+    let mw = bg_len(t0, ow)
+    let w = if mw < 0 { -999999999 } else { mw }
     let t1 = if toks.len() > 1 { toks[1].clone() } else { "auto" }
-    let h = bg_len(t1, oh)
+    let mh = bg_len(t1, oh)
+    let h = if mh < 0 { -999999999 } else { mh }
     let has_vb = vw > 0 && vh > 0
     if w == -999999999 && h == -999999999 {
         let base_w = if has_vb { sw } else if aw > 0 { aw } else if has_ratio { sw } else if sw > 0 && !is_svg { sw } else { ow }
@@ -393,23 +397,38 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     let origin = mut_origin
     let clip = bg_box("clip", st.clip, border, pad, content)
     let tiles = Vec.new<raiton.layout.Rect>()
-    let sw0: i64 = match raiton.images.decode_data_uri(st.image) {
+    let ori0 = raiton.images.data_uri_orientation(st.image)
+    let swap0 = ori0 >= 5 && ori0 <= 8 && bg_lower(bg_trim(st.orientation)) != "none"
+    let mut_sw0: i64 = match raiton.images.decode_data_uri(st.image) {
         Option.Some(im) => im.width().to_i64(),
         Option.None => 0,
     }
-    let sh0: i64 = match raiton.images.decode_data_uri(st.image) {
+    let mut_sh0: i64 = match raiton.images.decode_data_uri(st.image) {
         Option.Some(im) => im.height().to_i64(),
         Option.None => 0,
     }
-    let mut_sw = sw0
-    let mut_sh = sh0
+    if swap0 {
+        let tmp0 = mut_sw0
+        mut_sw0 = mut_sh0
+        mut_sh0 = tmp0
+    }
+    let sw0 = mut_sw0
+    let sh0 = mut_sh0
+    if st.image_res > 0 && st.image_res != 1000 && st.image != "none" {
+        let mut_sw0s = sw0 * 1000 / st.image_res
+        let mut_sh0s = sh0 * 1000 / st.image_res
+        if mut_sw0s > 0 { mut_sw0 = mut_sw0s }
+        if mut_sh0s > 0 { mut_sh0 = mut_sh0s }
+    }
+    let mut_sw = mut_sw0
+    let mut_sh = mut_sh0
     if st.image != "none" && (mut_sw <= 0 || mut_sh <= 0) {
         mut_sw = origin.width
         mut_sh = origin.height
     }
     let sw_use = mut_sw
     let sh_use = mut_sh
-    if (st.image != "none" && (sw_use <= 0 || sh_use <= 0)) || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
+    if (st.image != "none" && (sw_use <= 0 || sh_use <= 0)) || clip.width <= 0 || clip.height <= 0 {
         return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
     }
     let metrics = raiton.images.svg_metrics(st.image)
@@ -500,26 +519,33 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
             mut_ystep = step
             mut_sy = py - ((py - clip.y + step - 1) / step) * step
         }
+        let mut_tw = if rx == "round" { mut_xstep } else { iw }
+        let mut_th = if ry == "round" { mut_ystep } else { ih }
+        let stoks_r = bg_tokens(bg_lower(bg_trim(st.size)))
+        let auto_x = stoks_r.len() == 0 || stoks_r[0] == "auto"
+        let auto_y = stoks_r.len() == 0 || (stoks_r.len() == 1 && stoks_r[0] != "cover" && stoks_r[0] != "contain" && stoks_r[0] != "auto") || (stoks_r.len() > 1 && stoks_r[1] == "auto")
+        if rx == "round" && mut_xstep != iw && auto_y && ih > 0 && iw > 0 {
+            mut_th = ih * mut_xstep / iw
+        }
+        if ry == "round" && mut_ystep != ih && auto_x && iw > 0 && ih > 0 {
+            mut_tw = iw * mut_ystep / ih
+        }
+        if rx != "round" && rx != "space" && mut_tw != iw { mut_xstep = mut_tw }
+        if ry != "round" && ry != "space" && mut_th != ih { mut_ystep = mut_th }
         let mut_xn: i64 = if rx == "no-repeat" {
             1
-        } else if rx == "round" {
-            let n = (clip.x + clip.width - mut_sx + mut_xstep - 1) / mut_xstep
-            if n < 1 { 1 } else { n }
         } else if rx == "space" {
             mut_cx
         } else {
-            let n = (px + origin.width - mut_sx + iw - 1) / iw
+            let n = (px + origin.width - mut_sx + mut_xstep - 1) / mut_xstep
             if n < 1 { 1 } else { n }
         }
         let mut_yn: i64 = if ry == "no-repeat" {
             1
-        } else if ry == "round" {
-            let n = (clip.y + clip.height - mut_sy + mut_ystep - 1) / mut_ystep
-            if n < 1 { 1 } else { n }
         } else if ry == "space" {
             mut_cy
         } else {
-            let n = (py + origin.height - mut_sy + ih - 1) / ih
+            let n = (py + origin.height - mut_sy + mut_ystep - 1) / mut_ystep
             if n < 1 { 1 } else { n }
         }
         let sx = mut_sx
@@ -528,8 +554,8 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         let ystep = mut_ystep
         let xn = mut_xn
         let yn = mut_yn
-        let tw = if rx == "round" { xstep } else { iw }
-        let th = if ry == "round" { ystep } else { ih }
+        let tw = mut_tw
+        let th = mut_th
         // Default-position round tiles use exact fractional boundaries so an
         // odd count covers the area with no gap and no clipped extra tile.
         if rx == "round" && ry == "round" && px == origin.x && py == origin.y {

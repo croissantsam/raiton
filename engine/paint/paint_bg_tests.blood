@@ -1,7 +1,7 @@
 namespace raiton.paint
 
 priv fn bg_test_style(size: str, repeat: str) -> BackgroundStyle {
-    BackgroundStyle { image: "none", size: size.clone(), pos: "0 0", repeat: repeat.clone(), origin: "padding-box", clip: "border-box", attachment: "scroll", viewport_w: 800, viewport_h: 600 }
+    BackgroundStyle { image: "none", image_res: 1000, orientation: "from-image", size: size.clone(), pos: "0 0", repeat: repeat.clone(), origin: "padding-box", clip: "border-box", attachment: "scroll", viewport_w: 800, viewport_h: 600 }
 }
 
 test "background repeat round even tiles" {
