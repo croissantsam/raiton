@@ -31,6 +31,7 @@ pub struct JitCompiler {
     pub sin: u64,
     pub cos: u64,
     pub round: u64,
+    pub str_ops: bool,
     pub failed: bool,
 }
 
@@ -47,6 +48,9 @@ pub struct JitFnState {
     pub depth: u64,
     pub metas: Vec<u64>,
     pub code_len: u64,
+    pub catch_ip: u64,
+    pub catch_depth: u64,
+    pub catch_lbl: u64,
 }
 
 pub fn jit_same_value(a: Value, b: Value) -> bool {
@@ -361,6 +365,20 @@ pub fn jit_analyze(vm: Vm, ci: u64, start: u64, end: u64, exit_ip: u64, is_loop:
                 let r = jit_abs_join(mut states, mut work, t, ns.clone(), start, end, exit_ip, is_loop, code_len)
                 if !r.ok { return Option.None }
                 let r2 = jit_abs_join(mut states, mut work, ip + 1, ns, start, end, exit_ip, is_loop, code_len)
+                if !r2.ok { return Option.None }
+            }
+            Instr.PushCatch { catch_ip: cip } => {
+                let mut_ec = ns.clone()
+                mut_ec.push(0)
+                let r = jit_abs_join(mut states, mut work, cip, mut_ec, start, end, exit_ip, is_loop, code_len)
+                if !r.ok { return Option.None }
+                let nxt = ip + 1
+                if is_loop {
+                    if nxt >= end { return Option.None }
+                } else {
+                    if nxt > code_len { return Option.None }
+                }
+                let r2 = jit_abs_join(mut states, mut work, nxt, ns, start, end, exit_ip, is_loop, code_len)
                 if !r2.ok { return Option.None }
             }
             Instr.Return => {

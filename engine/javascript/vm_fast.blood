@@ -349,6 +349,26 @@ priv fn vm_execute_run(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64
             }
             vm_invoke(mut vm, callee, this_val, ordered, Option.None)?
         }
+        Op.PushCatch(catch_ip) => {
+            let fi = vm.frames.len() - 1
+            let cur_env = vm.frames[fi].env
+            vm.frames[fi].handlers.push(VmHandler {
+                catch_ip: catch_ip,
+                sp: vm.stack.len(),
+                env: cur_env,
+            })
+        }
+        Op.PopCatch => {
+            let fi = vm.frames.len() - 1
+            let hn = vm.frames[fi].handlers.len()
+            if hn == 0 {
+                fail .Unsupported { feature: "vm handler stack" }
+            }
+            match try vm.frames[fi].handlers.pop() {
+                Result.Ok(_) => (),
+                Result.Err(_) => fail .Unsupported { feature: "vm handler stack" },
+            }
+        }
         Op.ToNumber => {
             let v = vm_pop(mut vm)
             let n = vm_to_number(mut vm, v)?

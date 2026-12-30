@@ -25,6 +25,27 @@ fn jit_bail_eq21(mut a: JitAsm, reg: u32, bail: u64) {
     je_bcond(mut a, 0, bail)
 }
 
+fn jit_bail_if_throw(mut a: JitAsm, reg: u32, bail: u64) {
+    je_mov_imm(mut a, 10, JIT_VAL_THROW)
+    je_cmp_r(mut a, reg, 10)
+    je_bcond(mut a, 0, bail)
+}
+
+fn jit_emit_throw_check(mut jc: JitCompiler, fs: JitFnState, bail: u64) {
+    if fs.is_loop && fs.catch_ip != 0 {
+        let ok = jit_new_label(mut jc.asm)
+        je_mov_imm(mut jc.asm, 10, JIT_VAL_THROW)
+        je_cmp_r(mut jc.asm, 0, 10)
+        je_bcond(mut jc.asm, 1, ok)
+        je_ldr(mut jc.asm, 9, 19, JIT_OFF_EXC)
+        je_str(mut jc.asm, 9, 20, jit_slot_off(fs, fs.catch_depth))
+        je_b(mut jc.asm, fs.catch_lbl)
+        jit_place(mut jc.asm, ok)
+    } else {
+        jit_bail_if_throw(mut jc.asm, 0, bail)
+    }
+}
+
 fn jit_guard_tagged(mut a: JitAsm, reg: u32, bail: u64) {
     je_lsr_imm(mut a, 11, reg, 48)
     je_mov_imm(mut a, 12, 0xFFF9)
@@ -172,6 +193,7 @@ fn jit_emit_math_key(mut jc: JitCompiler, kid: u64, id: u64, done: u64) {
 }
 
 fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
+    jc.str_ops = true
     let bail = fs.bailout
     let base = depth - 2
     let off_obj = jit_slot_off(fs, base)
@@ -472,6 +494,7 @@ fn jit_emit_unary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str) {
 }
 
 fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u64) {
+    jc.str_ops = true
     let bail = fs.bailout
     let base = depth - argc - 2
     let callee_meta = if base + 1 < fs.metas.len() { fs.metas[base + 1] } else { 0 }
@@ -490,6 +513,7 @@ fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u
         je_mov_imm(mut jc.asm, 2, argc)
         je_bl(mut jc.asm, label)
         jit_bail_eq21(mut jc.asm, 0, bail)
+        jit_emit_throw_check(mut jc, fs, bail)
         je_str(mut jc.asm, 0, 20, off_dst)
         return ()
     }
@@ -615,6 +639,7 @@ fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u
     je_mov_imm(mut jc.asm, 2, argc)
     je_bl(mut jc.asm, jc.indirect)
     jit_bail_eq21(mut jc.asm, 0, bail)
+    jit_emit_throw_check(mut jc, fs, bail)
     je_str(mut jc.asm, 0, 20, off_dst)
     jit_place(mut jc.asm, end_lbl2)
 }
@@ -635,6 +660,7 @@ fn jit_emit_call_indirect(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc:
     je_mov_imm(mut jc.asm, 2, argc)
     je_bl(mut jc.asm, jc.indirect)
     jit_bail_eq21(mut jc.asm, 0, bail)
+    jit_emit_throw_check(mut jc, fs, bail)
     je_str(mut jc.asm, 0, 20, off_dst)
 }
 
@@ -856,12 +882,38 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
             jit_emit_get_property(mut jc, fs, depth)
             true
         }
-        Instr.PushCatch { catch_ip: _ } => true,
-        Instr.PopCatch => true,
+        Instr.PushCatch { catch_ip: cip } => {
+            match jit_target_label(mut jc, mut fs, cip) {
+                Option.Some(lbl) => {
+                    fs.catch_ip = cip
+                    fs.catch_depth = depth
+                    fs.catch_lbl = lbl
+                    true
+                }
+                Option.None => false,
+            }
+        }
+        Instr.PopCatch => {
+            fs.catch_ip = 0
+            true
+        },
         Instr.EnterScope => true,
         Instr.ExitScope => true,
         Instr.Throw => {
-            je_b(mut jc.asm, bail)
+            if fs.is_loop {
+                if fs.catch_ip != 0 {
+                    je_ldr(mut jc.asm, 9, 20, jit_slot_off(fs, depth - 1))
+                    je_str(mut jc.asm, 9, 20, jit_slot_off(fs, fs.catch_depth))
+                    je_b(mut jc.asm, fs.catch_lbl)
+                } else {
+                    je_b(mut jc.asm, bail)
+                }
+            } else {
+                je_ldr(mut jc.asm, 9, 20, jit_slot_off(fs, depth - 1))
+                je_str(mut jc.asm, 9, 19, JIT_OFF_EXC)
+                je_mov_imm(mut jc.asm, 0, JIT_VAL_THROW)
+                je_b(mut jc.asm, fs.ret_lbl)
+            }
             true
         }
         Instr.NewObject => {

@@ -816,10 +816,14 @@ priv fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<Ca
     match handler {
         Option.Some(h) => {
             let push_at = comp_emit_catch_push(mut c)?
-            comp_enter_scope(mut c)?
-            comp_hoist_block_functions(mut c, body)?
-            compile_stmts(mut c, body)?
-            comp_exit_scope(mut c)?
+            if comp_stmts_need_scope(body.clone()) {
+                comp_enter_scope(mut c)?
+                comp_hoist_block_functions(mut c, body)?
+                compile_stmts(mut c, body)?
+                comp_exit_scope(mut c)?
+            } else {
+                compile_stmts(mut c, body)?
+            }
             comp_emit_catch_pop(mut c)?
             let over = comp_emit_placeholder(mut c, Instr.Jump(0))?
             let n = c.builders.len()
@@ -846,10 +850,14 @@ priv fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<Ca
             comp_patch_jump(mut c, over, end)?
         }
         Option.None => {
-            comp_enter_scope(mut c)?
-            comp_hoist_block_functions(mut c, body)?
-            compile_stmts(mut c, body)?
-            comp_exit_scope(mut c)?
+            if comp_stmts_need_scope(body.clone()) {
+                comp_enter_scope(mut c)?
+                comp_hoist_block_functions(mut c, body)?
+                compile_stmts(mut c, body)?
+                comp_exit_scope(mut c)?
+            } else {
+                compile_stmts(mut c, body)?
+            }
         }
     }
 }

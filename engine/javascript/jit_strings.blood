@@ -414,6 +414,7 @@ pub fn jit_emit_is_str(mut a: JitAsm, reg: u32, target: u64) {
 
 // String-aware "+" emit; numeric path falls back to the existing helper.
 pub fn jit_emit_add(mut jc: JitCompiler, fs: JitFnState, depth: u64, off_l: u64, off_r: u64, bail: u64) {
+    jc.str_ops = true
     let num_lbl = jsl(mut jc.asm)
     let str_lbl = jsl(mut jc.asm)
     let done_lbl = jsl(mut jc.asm)

@@ -13,6 +13,7 @@ pub struct JitPlan {
     pub slot_names: Vec<str>,
     pub param_count: u64,
     pub keys: Vec<str>,
+    pub no_store: Vec<u64>,
     pub bind_names: Vec<str>,
     pub bind_values: Vec<Value>,
     pub shadow: Vec<u8>,
@@ -23,6 +24,7 @@ pub struct JitPlan {
     pub val_kinds: Vec<u64>,
     pub val_offs: Vec<u64>,
     pub traces: Vec<JitTrace>,
+    pub str_ops: bool,
 }
 
 pub struct JitTrace {
@@ -201,6 +203,7 @@ fn jit_jc_new() -> JitCompiler needs { JitSys } {
         sin: JitSys.sin_addr().raw(),
         cos: JitSys.cos_addr().raw(),
         round: JitSys.round_addr().raw(),
+        str_ops: false,
         failed: false,
     }
 }
@@ -232,6 +235,9 @@ fn jit_compile_fn_into(mut jc: JitCompiler, vm: Vm, ci: u64, entry_label: u64) -
         depth: 0,
         metas: Vec.new<u64>(),
         code_len: code_len,
+        catch_ip: 0,
+        catch_depth: 0,
+        catch_lbl: 0,
     }
     jit_place(mut jc.asm, entry_label)
     jit_emit_prologue(mut jc, fs, frame)
@@ -333,6 +339,9 @@ fn jit_compile_loop_into(mut jc: JitCompiler, vm: Vm, ci: u64, h: u64, j: u64, e
         depth: 0,
         metas: Vec.new<u64>(),
         code_len: code_len,
+        catch_ip: 0,
+        catch_depth: 0,
+        catch_lbl: 0,
     }
     jit_place(mut jc.asm, entry_label)
     jit_emit_prologue(mut jc, fs, frame)
@@ -479,6 +488,26 @@ pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u6
         }
     }
     let param_count = if kind == 2 { vm.bc.chunks[ci].params.len() } else { 0 }
+    let no_store = Vec.filled<u64>(slot_names.len(), 0)
+    if kind == 1 {
+        let bi: u64 = 0
+        while bi < slot_names.len() {
+            let nm = slot_names[bi].clone()
+            let ip2: u64 = start
+            while ip2 <= end_incl {
+                match vm.bc.chunks[ci].code[ip2].clone() {
+                    Instr.DeclareName { kind: dk, name } => {
+                        if dk != "var" && name == nm {
+                            no_store[bi] = 1
+                        }
+                    }
+                    _ => (),
+                }
+                ip2 = ip2 + 1
+            }
+            bi = bi + 1
+        }
+    }
     let raw_heap = JIT_OFF_SLOTS + slot_names.len() * 8
     let heap_start = ((raw_heap + 15) / 16) * 16
     let shadow = Vec.filled<u8>(heap_start + 16384, 0)
@@ -491,6 +520,7 @@ pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u6
         slot_names: slot_names,
         param_count: param_count,
         keys: mut_jc.keys,
+        no_store: no_store,
         bind_names: mut_jc.bind_names,
         bind_values: mut_jc.bind_values,
         shadow: shadow,
@@ -501,6 +531,7 @@ pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u6
         val_kinds: Vec.new<u64>(),
         val_offs: Vec.new<u64>(),
         traces: Vec.new<JitTrace>(),
+        str_ops: mut_jc.str_ops,
     })
 }
 

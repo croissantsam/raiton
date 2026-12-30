@@ -187,6 +187,9 @@ fn jit_shadow_string_raw(mut plan: JitPlan, text: str) -> Option<u64> {
 }
 
 fn jit_prepare_keys(mut plan: JitPlan) {
+    if !plan.str_ops {
+        return ()
+    }
     let count = plan.keys.len()
     let tbl_opt = jit_shadow_alloc(mut plan, count * 8 + 8)
     let tbl = match tbl_opt {
@@ -606,6 +609,9 @@ fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64) ->
         }
         return Option.None
     }
+    if rv == JIT_VAL_THROW {
+        return Option.None
+    }
     match jit_decode_value(mut vm, plan, rv) {
         Option.Some(res) => {
             if !jit_register_new_allocs(mut vm, mut plan) {
@@ -634,12 +640,13 @@ fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitS
         let mat_ok = true
         while si < plan.slot_names.len() {
             let name = plan.slot_names[si].clone()
-            let cur_opt: Option<Value> = try vm_env_get(mut vm, name)
-            let cur = match cur_opt {
-                Option.Some(x) => x,
-                Option.None => {
-                    mat_ok = false
-                    break
+            let cur: Value = if si < plan.no_store.len() && plan.no_store[si] != 0 {
+                Value.Undefined
+            } else {
+                let cur_opt: Option<Value> = try vm_env_get(mut vm, name)
+                match cur_opt {
+                    Option.Some(x) => x,
+                    Option.None => Value.Undefined,
                 }
             }
             let enc_opt = jit_mat_value(mut vm, mut plan, cur)
@@ -682,12 +689,14 @@ fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitS
         jit_commit_traces(mut vm, mut plan)
         let ci2: u64 = 0
         while ci2 < plan.slot_names.len() {
-            let name = plan.slot_names[ci2].clone()
-            match jit_decode_value(mut vm, plan, jit_get_u64(plan.shadow, JIT_OFF_SLOTS + ci2 * 8)) {
-                Option.Some(v) => {
-                    let _ = try vm_env_set(mut vm, name, v)
+            if ci2 >= plan.no_store.len() || plan.no_store[ci2] == 0 {
+                let name = plan.slot_names[ci2].clone()
+                match jit_decode_value(mut vm, plan, jit_get_u64(plan.shadow, JIT_OFF_SLOTS + ci2 * 8)) {
+                    Option.Some(v) => {
+                        let _ = try vm_env_set(mut vm, name, v)
+                    }
+                    Option.None => return Option.None,
                 }
-                Option.None => return Option.None,
             }
             ci2 = ci2 + 1
         }

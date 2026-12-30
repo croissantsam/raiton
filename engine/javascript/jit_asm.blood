@@ -23,6 +23,8 @@ const JIT_OFF_RVALUE: u64 = 448
 const JIT_OFF_ARGS: u64 = 512
 const JIT_OFF_FNARGS: u64 = 576
 const JIT_OFF_SLOTS: u64 = 704
+const JIT_OFF_CIF_CACHE: u64 = 536
+const JIT_OFF_EXC: u64 = 568
 
 const JIT_ABI_SYSV_ARM64: u32 = 1
 
@@ -374,13 +376,21 @@ pub fn jit_label_word(a: JitAsm, id: u64) -> u64 {
 
 pub fn jit_call_entry(entry: u64, mut shadow: Vec<u8>, nargs: u64) -> u64 needs { JitSys } {
     let sptr = JitSys.memset(mut shadow, 0, std.ffi.CSize.from_u64(0)).raw()
-    let tu = JitSys.type_u64()
-    let tr = tu.raw()
-    let ai: u64 = 0
-    while ai < 3 {
-        jit_put_u64(mut shadow, JIT_OFF_ATYPES + ai * 8, tr)
-        jit_put_u64(mut shadow, JIT_OFF_AVALUE + ai * 8, sptr + JIT_OFF_ARGS + ai * 8)
-        ai = ai + 1
+    let cached = jit_get_u64(shadow, JIT_OFF_CIF_CACHE)
+    if cached != sptr {
+        let tu = JitSys.type_u64()
+        let tr = tu.raw()
+        let ai: u64 = 0
+        while ai < 3 {
+            jit_put_u64(mut shadow, JIT_OFF_ATYPES + ai * 8, tr)
+            jit_put_u64(mut shadow, JIT_OFF_AVALUE + ai * 8, sptr + JIT_OFF_ARGS + ai * 8)
+            ai = ai + 1
+        }
+        let status = JitSys.ffi_prep_cif(sptr + JIT_OFF_CIF, JIT_ABI_SYSV_ARM64, 3, tr, sptr + JIT_OFF_ATYPES)
+        if status != 0 {
+            return 0xFFF9000000000005
+        }
+        jit_put_u64(mut shadow, JIT_OFF_CIF_CACHE, sptr)
     }
     jit_put_u64(mut shadow, JIT_OFF_ARGS, sptr)
     if nargs > 0 {
@@ -389,10 +399,6 @@ pub fn jit_call_entry(entry: u64, mut shadow: Vec<u8>, nargs: u64) -> u64 needs 
         jit_put_u64(mut shadow, JIT_OFF_ARGS + 8, 0)
     }
     jit_put_u64(mut shadow, JIT_OFF_ARGS + 16, nargs)
-    let status = JitSys.ffi_prep_cif(sptr + JIT_OFF_CIF, JIT_ABI_SYSV_ARM64, 3, tr, sptr + JIT_OFF_ATYPES)
-    if status != 0 {
-        return 0xFFF9000000000005
-    }
     JitSys.ffi_call(sptr + JIT_OFF_CIF, entry, sptr + JIT_OFF_RVALUE, sptr + JIT_OFF_AVALUE)
     jit_get_u64(shadow, JIT_OFF_RVALUE)
 }
