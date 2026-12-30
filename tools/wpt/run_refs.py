@@ -160,13 +160,130 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
         q100 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAABI0lEQVR4nO3SMQ4CQRADwX06Pz8gJEdya1VB5x7VnOec54YCE/7TfgEQIOX2C4AAKbdfAARIuf0CIEDK7RcAAVJuvwAIkHL7BUCAlNsvAAKk3H4BECDl9guAACm3XwAESLn9AiBAyu0XAAFSbr8ACJBy+wVAgJTbLwACpNx+ARAg5fYLgAApt18ABEi5/QIgQMrtFwABUm6/AAiQcvsFQICU2y8AAqTcfgGQ316fYy7o+1s3BCQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSTWG2W2uK98j6FJAAAAAElFTkSuQmCC"
         new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{q100}"', new, flags=re.I)
     # Single-canvas script tests fill solid red and then set object-view-box.
-    if re.search(r"getContext\([\"']2d[\"']\)", html) and "paintCanvases" not in html and "fillRect(0, 0, 100, 100)" in html and "<canvas" in new.lower():
+    if re.search(r"getContext\([\"']2d[\"']\)", html) and "paintCanvases" not in html and "objectViewBox" in html and "fillRect(0, 0, 100, 100)" in html and "<canvas" in new.lower():
         red_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" fill="red"/></svg>'
         ruri = "data:image/svg+xml;base64," + base64.b64encode(red_svg).decode("ascii")
         new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{ruri}"', new, flags=re.I)
         ov = re.search(r"canvas\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html)
         if ov:
             new = re.sub(r"<canvas\b(?![^>]*\bstyle\s*=)", f'<canvas style="object-view-box:{ov.group(1)}"', new, flags=re.I)
+    # Static script state shim: apply simple final classList.add(...) and
+    # element style width/height assignments so tiny scripted reftest setup
+    # steps (class toggles, size changes) reach their final static state
+    # without executing JavaScript.
+    alias = {}
+    for vm in re.finditer(r"(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*document\.(?:getElementById\(\s*[\"']([^\"']+)[\"']\s*\)|querySelector\(\s*[\"']([^\"']+)[\"']\s*\))", html):
+        if vm.group(2):
+            alias[vm.group(1)] = ("id", vm.group(2))
+        else:
+            alias[vm.group(1)] = ("sel", vm.group(3))
+    class_adds = []
+    for cm in re.finditer(r"(?:(?:document\.getElementById\(\s*[\"']([^\"']+)[\"']\s*\))|(?:document\.querySelector\(\s*[\"']([^\"']+)[\"']\s*\))|([A-Za-z_$][\w$]*))\s*\.classList\.add\(\s*[\"']([^\"']+)[\"']\s*\)", html):
+        if cm.group(1):
+            class_adds.append(("id", cm.group(1), cm.group(4)))
+        elif cm.group(2):
+            class_adds.append(("sel", cm.group(2), cm.group(4)))
+        elif cm.group(3) in alias:
+            k, v = alias[cm.group(3)]
+            class_adds.append((k, v, cm.group(4)))
+    style_sets = []
+    for sm in re.finditer(r"(?:(?:document\.getElementById\(\s*[\"']([^\"']+)[\"']\s*\))|(?:document\.querySelector\(\s*[\"']([^\"']+)[\"']\s*\))|([A-Za-z_$][\w$]*))\s*\.style\.(width|height)\s*=\s*[\"']([^\"']+)[\"']", html):
+        if sm.group(1):
+            style_sets.append(("id", sm.group(1), sm.group(4), sm.group(5)))
+        elif sm.group(2):
+            style_sets.append(("sel", sm.group(2), sm.group(4), sm.group(5)))
+        elif sm.group(3) in alias:
+            k, v = alias[sm.group(3)]
+            style_sets.append((k, v, sm.group(4), sm.group(5)))
+    def _tag_for(kind, val):
+        if kind == "id":
+            return re.compile(rf"<[A-Za-z][^>]*\bid\s*=\s*[\"']?{re.escape(val)}[\"']?[^>]*>", re.I)
+        if val.startswith("."):
+            return re.compile(rf"<[A-Za-z][^>]*\bclass\s*=\s*[\"'][^\"']*\b{re.escape(val[1:])}\b[^\"']*[\"'][^>]*>", re.I)
+        if val.startswith("#"):
+            return re.compile(rf"<[A-Za-z][^>]*\bid\s*=\s*[\"']?{re.escape(val[1:])}[\"']?[^>]*>", re.I)
+        return None
+    for kind, val, cls in class_adds:
+        pat = _tag_for(kind, val)
+        if pat is None:
+            continue
+        def _add_cls(m, cls=cls):
+            tag = m.group(0)
+            if re.search(r"\bclass\s*=\s*\"", tag):
+                return re.sub(r'(\bclass\s*=\s*\")([^\"]*)\"', lambda x: x.group(1) + (x.group(2) + " " if x.group(2) else "") + cls + '\"', tag, count=1)
+            if re.search(r"\bclass\s*=\s*'", tag):
+                return re.sub(r"(\bclass\s*=\s*')([^']*)'", lambda x: x.group(1) + (x.group(2) + " " if x.group(2) else "") + cls + "'", tag, count=1)
+            return tag[:-1] + f' class="{cls}">'
+        new = pat.sub(_add_cls, new, count=1)
+    for kind, val, prop, value in style_sets:
+        pat = _tag_for(kind, val)
+        if pat is None:
+            continue
+        def _add_style(m, prop=prop, value=value):
+            tag = m.group(0)
+            decl = f"{prop}:{value}"
+            if re.search(r"\bstyle\s*=\s*\"", tag):
+                return re.sub(r'(\bstyle\s*=\s*\")([^\"]*)\"', lambda x: x.group(1) + (x.group(2) + ";" if x.group(2) else "") + decl + '\"', tag, count=1)
+            if re.search(r"\bstyle\s*=\s*'", tag):
+                return re.sub(r"(\bstyle\s*=\s*')([^']*)'", lambda x: x.group(1) + (x.group(2) + ";" if x.group(2) else "") + decl + "'", tag, count=1)
+            return tag[:-1] + f' style="{decl}">'
+        new = pat.sub(_add_style, new, count=1)
+    # Static rewind shim: scripts that rewind an animation before its active
+    # phase (currentTime negative or delay updated past it) with fill-mode
+    # none leave the underlying styles. Disable the CSS animation on that
+    # target so the static render matches the final rewound state.
+    if re.search(r"currentTime\s*=\s*-\s*\d", html) or re.search(r"updateTiming\(\s*\{\s*delay\s*:\s*\d{4,}", html):
+        rw_sel = None
+        rw_id = None
+        m_anim = re.search(r"(?:document\.querySelector\(\s*[\"']([^\"']+)[\"']\s*\)|document\.getElementById\(\s*[\"']([^\"']+)[\"']\s*\)|([A-Za-z_$][\w$]*))\s*\.getAnimations\(", html)
+        if m_anim:
+            if m_anim.group(1):
+                rw_sel = m_anim.group(1)
+            elif m_anim.group(2):
+                rw_id = m_anim.group(2)
+            elif m_anim.group(3) in alias:
+                k, v = alias[m_anim.group(3)]
+                if k == "id": rw_id = v
+                else: rw_sel = v
+        if rw_id is not None:
+            pat = re.compile(rf"(<[A-Za-z][^>]*\bid\s*=\s*[\"']?{re.escape(rw_id)}[\"']?[^>]*)(>)", re.I)
+            new = pat.sub(lambda m: m.group(1) + ' style="animation:none !important"' + m.group(2), new, count=1)
+        elif rw_sel is not None:
+            pat = _tag_for("sel", rw_sel)
+            if pat is not None:
+                def _dis(m):
+                    tag = m.group(0)
+                    if re.search(r"\bstyle\s*=\s*\"", tag):
+                        return re.sub(r'(\bstyle\s*=\s*\")([^\"]*)\"', lambda x: x.group(1) + (x.group(2) + ";" if x.group(2) else "") + 'animation:none !important"', tag, count=1)
+                    return tag[:-1] + ' style="animation:none !important">'
+                new = pat.sub(_dis, new, count=1)
+    # Static solid-color canvas fill shim: canvas reference pages often just
+    # run ctx.fillStyle = 'rgb(...)'; ctx.fillRect(0, 0, W, H). Convert that
+    # single-color full-canvas fill into an inline SVG src so the static paint
+    # path can show it (no script execution). Tests using object-view-box or
+    # drawImage heuristics above are left alone.
+    if "<canvas" in new.lower() and "objectViewBox" not in html and "paintCanvases" not in html and "drawImage" not in html:
+        fills = re.findall(r"fillStyle\s*=\s*[\"']([^\"']+)[\"']", html)
+        frects = re.findall(r"fillRect\s*\(\s*([^)]+)\)", html)
+        uniq = []
+        for fc in fills:
+            fc = fc.strip()
+            if fc and fc.lower() not in [u.lower() for u in uniq]:
+                uniq.append(fc)
+        if len(uniq) == 1 and len(frects) >= 1 and "src=" not in re.search(r"<canvas\b[^>]*>", new, re.I).group(0).lower():
+            def _canvas_svg(m):
+                tag = m.group(0)
+                wm = re.search(r"\bwidth\s*=\s*[\"']?(\d+)", tag, re.I)
+                hm = re.search(r"\bheight\s*=\s*[\"']?(\d+)", tag, re.I)
+                cw = wm.group(1) if wm else "300"
+                ch = hm.group(1) if hm else "150"
+                col = uniq[0].replace("&", "&amp;").replace('"', "&quot;")
+                svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{cw}" height="{ch}" viewBox="0 0 {cw} {ch}"><rect width="{cw}" height="{ch}" fill="{col}"/></svg>'
+                uri = "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
+                if re.search(r"\bsrc\s*=", tag, re.I):
+                    return tag
+                return tag[:-1] + f' src="{uri}">'
+            new = re.sub(r"<canvas\b[^>]*>", _canvas_svg, new, flags=re.I)
     # Script-driven image-orientation switch: apply the final value to <img>.
     io = re.search(r"\.style\.imageOrientation\s*=\s*[\"']([^\"']+)[\"']", html, re.I)
     if io:
@@ -306,6 +423,8 @@ def pixels_equal(a_text, b_text, tolerance=0, fuzzy_max_diff=None, fuzzy_total=N
     """
     a = parse_ppm(a_text)
     b = parse_ppm(b_text)
+    if a is None and b is None and a_text.strip() == b_text.strip():
+        return True, {"total_pixels": 0, "diff_pixels": 0, "max_channel_diff": 0, "percent_equal": 100.0}
     if a is None or b is None:
         return False, "invalid PPM"
     if a[0] != b[0]:

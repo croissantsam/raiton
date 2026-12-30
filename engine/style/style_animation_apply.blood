@@ -1,0 +1,500 @@
+namespace raiton.style
+
+// Static CSS animation evaluation at a virtual clock time (slice 185).
+// Applies active @keyframes animation values to computed styles so static
+// reftests with negative animation delays render their paused state.
+// Scope: animation shorthand + timing-function/delay/name/duration/fill/
+// direction/iteration longhands, cubic-bezier()/steps()/ease timing,
+// Colors/numbers interpolation; limits: no JS/WAAPI, transitions, hsl/oklch.
+
+const CA_CLOCK_MS: f64 = 250.0
+
+pub struct CaAnim {
+    name: str,
+    duration_ms: f64,
+    delay_ms: f64,
+    timing: str,
+    iterations: f64,
+    infinite: bool,
+    direction: str,
+    fill: str,
+    paused: bool,
+}
+
+pub struct CaFrame {
+    offset: f64,
+    props: Vec<(str, str)>,
+}
+
+priv fn ca_trim(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn ca_slice(s: str, a: u64, b: u64) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = a
+    while i < b && i < bs.len() {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Split s on top-level sep (comma or whitespace) honoring (), [], quotes.
+pub fn ca_split_top(s: str, sep: u8) -> Vec<str> {
+    let out = Vec.new<str>()
+    let b = std.bytes.of_str(s)
+    let mut_depth: i64 = 0
+    let mut_q: u8 = 0
+    let mut_i: u64 = 0
+    let mut_start: u64 = 0
+    let mut_in = false
+    while mut_i < b.len() {
+        let c = b[mut_i]
+        if mut_q != 0 {
+            if c == 92 && mut_i + 1 < b.len() {
+                mut_i = mut_i + 2
+            } else {
+                if c == mut_q { mut_q = 0 }
+                mut_i = mut_i + 1
+            }
+        } else if c == 34 || c == 39 {
+            if !mut_in {
+                mut_start = mut_i
+                mut_in = true
+            }
+            mut_q = c
+            mut_i = mut_i + 1
+        } else if c == 40 || c == 91 {
+            if !mut_in {
+                mut_start = mut_i
+                mut_in = true
+            }
+            mut_depth = mut_depth + 1
+            mut_i = mut_i + 1
+        } else if c == 41 || c == 93 {
+            if mut_depth > 0 { mut_depth = mut_depth - 1 }
+            mut_i = mut_i + 1
+        } else {
+            let is_sep = mut_depth == 0 && if sep == 32 {
+                c == 32 || c == 9 || c == 10 || c == 13
+            } else {
+                c == sep
+            }
+            if is_sep {
+                if mut_in {
+                    out.push(ca_slice(s, mut_start, mut_i))
+                    mut_in = false
+                }
+                mut_i = mut_i + 1
+            } else {
+                if !mut_in {
+                    mut_start = mut_i
+                    mut_in = true
+                }
+                mut_i = mut_i + 1
+            }
+        }
+    }
+    if mut_in {
+        out.push(ca_slice(s, mut_start, b.len()))
+    }
+    out
+}
+
+pub fn ca_time_ms(tok: str) -> Option<f64> {
+    let low = sel_lower(ca_trim(tok))
+    let bs = std.bytes.of_str(low)
+    if bs.len() < 2 {
+        return Option.None
+    }
+    let mut_s = ""
+    let mut_mul: f64 = 0.0
+    if low.ends_with("ms") {
+        mut_s = ca_slice(low, 0, bs.len() - 2)
+        mut_mul = 1.0
+    } else if low.ends_with("s") {
+        mut_s = ca_slice(low, 0, bs.len() - 1)
+        mut_mul = 1000.0
+    } else {
+        return Option.None
+    }
+    let num = ca_parse_f64(mut_s)
+    match num {
+        Option.Some(v) => Option.Some(v * mut_mul),
+        Option.None => Option.None,
+    }
+}
+
+priv fn ca_parse_f64(s: str) -> Option<f64> {
+    let bs = std.bytes.of_str(s)
+    if bs.len() == 0 {
+        return Option.None
+    }
+    let i: u64 = 0
+    let sign: f64 = 1.0
+    let mut_ii = i
+    if bs[0] == 45 {
+        sign = -1.0
+        mut_ii = 1
+    } else if bs[0] == 43 {
+        mut_ii = 1
+    }
+    let whole: f64 = 0.0
+    let frac: f64 = 0.0
+    let scale: f64 = 0.1
+    let dot = false
+    let digits: u64 = 0
+    while mut_ii < bs.len() {
+        let b = bs[mut_ii]
+        if b == 46 {
+            dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = (b - 48).to_f64()
+            if dot {
+                frac = frac + d * scale
+                scale = scale * 0.1
+            } else {
+                whole = whole * 10.0 + d
+            }
+            digits = digits + 1
+        } else {
+            return Option.None
+        }
+        mut_ii = mut_ii + 1
+    }
+    if digits == 0 {
+        return Option.None
+    }
+    Option.Some(sign * (whole + frac))
+}
+
+priv fn ca_bezier_comp(u: f64, p1: f64, p2: f64) -> f64 {
+    let v = 1.0 - u
+    return 3.0 * v * v * u * p1 + 3.0 * v * u * u * p2 + u * u * u
+}
+
+priv fn ca_cubic(x1: f64, y1: f64, x2: f64, y2: f64, x: f64) -> f64 {
+    let mut_lo: f64 = 0.0
+    let mut_hi: f64 = 1.0
+    let mut_u: f64 = 0.5
+    let k: u64 = 0
+    let mut_kk = k
+    while mut_kk < 32 {
+        mut_u = (mut_lo + mut_hi) / 2.0
+        let cx = ca_bezier_comp(mut_u, x1, x2)
+        if cx < x {
+            mut_lo = mut_u
+        } else {
+            mut_hi = mut_u
+        }
+        mut_kk = mut_kk + 1
+    }
+    ca_bezier_comp((mut_lo + mut_hi) / 2.0, y1, y2)
+}
+
+priv fn ca_steps_eval(n: i64, pos: str, x: f64) -> f64 {
+    let mut_x = x
+    if mut_x < 0.0 { mut_x = 0.0 }
+    if mut_x > 1.0 { mut_x = 1.0 }
+    let nn = if n < 1 { 1 } else { n }
+    let nf = nn.to_f64()
+    if pos == "jump-start" || pos == "start" {
+        let k = std.f64.floor(mut_x * nf) + 1.0
+        let capped = if k > nf { nf } else { k }
+        return capped / nf
+    }
+    if pos == "jump-none" {
+        if nn <= 1 { return if mut_x < 1.0 { 0.0 } else { 1.0 } }
+        let k = std.f64.floor(mut_x * nf)
+        let capped = if k > nf - 1.0 { nf - 1.0 } else { k }
+        return capped / (nf - 1.0)
+    }
+    if pos == "jump-both" {
+        let k = std.f64.floor(mut_x * nf) + 1.0
+        return k / (nf + 1.0)
+    }
+    let k = std.f64.floor(mut_x * nf)
+    let capped = if k > nf { nf } else { k }
+    capped / nf
+}
+
+pub fn ca_ease(spec: str, x: f64) -> f64 {
+    let low = sel_lower(ca_trim(spec))
+    if low == "" || low == "linear" {
+        return x
+    }
+    if low == "ease" {
+        return ca_cubic(0.25, 0.1, 0.25, 1.0, x)
+    }
+    if low == "ease-in" {
+        return ca_cubic(0.42, 0.0, 1.0, 1.0, x)
+    }
+    if low == "ease-out" {
+        return ca_cubic(0.0, 0.0, 0.58, 1.0, x)
+    }
+    if low == "ease-in-out" {
+        return ca_cubic(0.42, 0.0, 0.58, 1.0, x)
+    }
+    if low == "step-start" {
+        return ca_steps_eval(1, "jump-start", x)
+    }
+    if low == "step-end" {
+        return ca_steps_eval(1, "jump-end", x)
+    }
+    if low.starts_with("cubic-bezier(") && low.ends_with(")") {
+        let args = ca_split_top(ca_slice(low.clone(), 13, low.len() - 1), 44)
+        if args.len() == 4 {
+            let x1 = ca_parse_f64(ca_trim(args[0].clone())) ?? 0.0
+            let y1 = ca_parse_f64(ca_trim(args[1].clone())) ?? 0.0
+            let x2 = ca_parse_f64(ca_trim(args[2].clone())) ?? 1.0
+            let y2 = ca_parse_f64(ca_trim(args[3].clone())) ?? 1.0
+            return ca_cubic(x1, y1, x2, y2, x)
+        }
+        return x
+    }
+    if low.starts_with("steps(") && low.ends_with(")") {
+        let inner = ca_slice(low.clone(), 6, low.len() - 1)
+        let args = ca_split_top(inner, 44)
+        if args.len() >= 1 {
+            let n = ca_parse_f64(ca_trim(args[0].clone())) ?? 1.0
+            let mut_pos = "jump-end"
+            if args.len() >= 2 {
+                mut_pos = sel_lower(ca_trim(args[1].clone()))
+                if mut_pos == "end" { mut_pos = "jump-end" }
+                if mut_pos == "start" { mut_pos = "jump-start" }
+            }
+            return ca_steps_eval(std.f64.round(n).to_i64(), mut_pos, x)
+        }
+        return x
+    }
+    x
+}
+
+priv fn ca_timing_tok(tok: str) -> bool {
+    let low = sel_lower(tok)
+    low == "linear" || low == "ease" || low == "ease-in" || low == "ease-out" || low == "ease-in-out" || low == "step-start" || low == "step-end" || low.starts_with("cubic-bezier(") || low.starts_with("steps(") || low.starts_with("linear(")
+}
+
+priv fn ca_parse_anim_one(src: str, long_timing: str, long_delay: str) -> Option<CaAnim> {
+    let toks = ca_split_top(ca_trim(src), 32)
+    let aname = ""
+    let duration: f64 = 0.0
+    let delay: f64 = 0.0
+    let saw_duration = false
+    let saw_delay = false
+    let timing = ""
+    let iterations: f64 = 1.0
+    let infinite = false
+    let direction = "normal"
+    let fill = "none"
+    let paused = false
+    let mut_i: u64 = 0
+    while mut_i < toks.len() {
+        let tok = toks[mut_i].clone()
+        let low = sel_lower(tok)
+        match ca_time_ms(tok.clone()) {
+            Option.Some(ms) => {
+                if !saw_duration {
+                    duration = ms
+                    saw_duration = true
+                } else if !saw_delay {
+                    delay = ms
+                    saw_delay = true
+                }
+            }
+            Option.None => {
+                if low == "infinite" {
+                    infinite = true
+                } else if low == "normal" || low == "reverse" || low == "alternate" || low == "alternate-reverse" {
+                    direction = low.clone()
+                } else if low == "none" || low == "forwards" || low == "backwards" || low == "both" {
+                    fill = low.clone()
+                } else if low == "running" {
+                } else if low == "paused" {
+                    paused = true
+                } else if ca_timing_tok(tok.clone()) {
+                    timing = low.clone()
+                } else {
+                    let num = ca_parse_f64(low)
+                    match num {
+                        Option.Some(v) => { iterations = v }
+                        Option.None => {
+                            if aname == "" {
+                                aname = ca_trim(tok)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        mut_i = mut_i + 1
+    }
+    if aname == "" || duration <= 0.0 {
+        return Option.None
+    }
+    if timing == "" {
+        if long_timing != "" {
+            timing = long_timing.clone()
+        } else {
+            timing = "ease"
+        }
+    }
+    if !saw_delay && long_delay != "" {
+        match ca_time_ms(long_delay) {
+            Option.Some(d) => { delay = d }
+            Option.None => {}
+        }
+    }
+    Option.Some(CaAnim { name: aname.clone(), duration_ms: duration, delay_ms: delay, timing: timing.clone(), iterations: iterations, infinite: infinite, direction: direction.clone(), fill: fill.clone(), paused: paused })
+}
+
+pub fn ca_animation_list(anim_raw: str, timing_raw: str, delay_raw: str) -> Vec<CaAnim> {
+    let out = Vec.new<CaAnim>()
+    let raw = ca_trim(anim_raw)
+    if raw == "" || sel_lower(raw.clone()) == "none" {
+        return out
+    }
+    let parts = ca_split_top(raw, 44)
+    let timings = ca_split_top(ca_trim(timing_raw), 44)
+    let delays = ca_split_top(ca_trim(delay_raw), 44)
+    let mut_i: u64 = 0
+    while mut_i < parts.len() {
+        let lt = if timings.len() == 0 {
+            ""
+        } else if timings.len() == 1 {
+            ca_trim(timings[0])
+        } else if mut_i < timings.len() {
+            ca_trim(timings[mut_i])
+        } else {
+            ""
+        }
+        let ld = if delays.len() == 0 {
+            ""
+        } else if delays.len() == 1 {
+            ca_trim(delays[0])
+        } else if mut_i < delays.len() {
+            ca_trim(delays[mut_i])
+        } else {
+            ""
+        }
+        match ca_parse_anim_one(parts[mut_i].clone(), lt, ld) {
+            Option.Some(a) => out.push(a),
+            Option.None => {}
+        }
+        mut_i = mut_i + 1
+    }
+    out
+}
+
+pub fn ca_keyframes(sheets: Vec<raiton.css.Stylesheet>, name: str) -> Vec<CaFrame> {
+    let frames = Vec.new<CaFrame>()
+    let si: u64 = 0
+    while si < sheets.len() {
+        let rules = sheets[si].rules.clone()
+        let ri: u64 = 0
+        while ri < rules.len() {
+            match rules[ri].clone() {
+                raiton.css.Rule.At { name: at_name, prelude: at_prelude, block: at_block } => {
+                    if sel_lower(at_name) == "keyframes" {
+                        let matched = false
+                        let pi: u64 = 0
+                        while pi < at_prelude.len() {
+                            match at_prelude[pi].clone() {
+                                raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                                    if v == name { matched = true }
+                                }
+                                raiton.css.ComponentValue.Token(raiton.css.Token.String(v, _)) => {
+                                    if v == name { matched = true }
+                                }
+                                _ => {}
+                            }
+                            pi = pi + 1
+                        }
+                        if matched {
+                            match at_block {
+                                Option.Some(items) => {
+                                    let bi: u64 = 0
+                                    while bi < items.len() {
+                                        match items[bi].clone() {
+                                            raiton.css.BlockItem.Rule(r) => {
+                                                match r.clone() {
+                                                    raiton.css.Rule.Qualified { prelude, declarations, .. } => {
+                                                        let mut_off: f64 = -1.0
+                                                        let qi: u64 = 0
+                                                        while qi < prelude.len() {
+                                                            match prelude[qi].clone() {
+                                                                raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                                                                    let lv = sel_lower(v)
+                                                                    if lv == "from" { mut_off = 0.0 }
+                                                                    if lv == "to" { mut_off = 1.0 }
+                                                                }
+                                                                raiton.css.ComponentValue.Token(raiton.css.Token.Percentage { value, .. }) => {
+                                                                    mut_off = value / 100.0
+                                                                }
+                                                                _ => {}
+                                                            }
+                                                            qi = qi + 1
+                                                        }
+                                                        if mut_off >= 0.0 {
+                                                            let props = Vec.new<(str, str)>()
+                                                            let di: u64 = 0
+                                                            while di < declarations.len() {
+                                                                let pn = sel_lower(ca_trim(declarations[di].name.clone()))
+                                                                let rawv = raiton.css.serialize_components(declarations[di].value.clone())
+                                                                props.push((pn, ca_trim(rawv)))
+                                                                di = di + 1
+                                                            }
+                                                            frames.push(CaFrame { offset: mut_off, props: props })
+                                                        }
+                                                    }
+                                                    _ => {}
+                                                }
+                                            }
+                                            raiton.css.BlockItem.Declarations(_) => {}
+                                        }
+                                        bi = bi + 1
+                                    }
+                                }
+                                Option.None => {}
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            ri = ri + 1
+        }
+        si = si + 1
+    }
+    // insertion sort by offset for determinism
+    let ii: u64 = 1
+    let mut_ii = ii
+    while mut_ii < frames.len() {
+        let cur = frames[mut_ii].clone()
+        let mut_j: i64 = (mut_ii - 1).to_i64()
+        while mut_j >= 0 && frames[mut_j.to_u64()].offset > cur.offset {
+            frames[(mut_j + 1).to_u64()] = frames[mut_j.to_u64()].clone()
+            mut_j = mut_j - 1
+        }
+        frames[(mut_j + 1).to_u64()] = cur
+        mut_ii = mut_ii + 1
+    }
+    frames
+}

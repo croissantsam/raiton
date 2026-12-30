@@ -215,13 +215,14 @@ priv fn compute_styles_selected(doc: raiton.dom.Document, style_root: u64, autho
                 }
                 ri2 = ri2 + 1
             }
+            apply_css_animations(author_sheets, mut computed, interner)
             by_node[el] = move computed
         }
         oi = oi + 1
     }
     let pseudo_owners = Vec.new<(u64, u64, str)>()
     match target {
-        Option.None => compute_generated_pseudos(doc, order.clone(), ua_flats, author_flats, defs, initials, mut interner, mut by_node, mut pseudo_owners),
+        Option.None => compute_generated_pseudos(doc, order, ua_flats, author_flats, defs, initials, mut interner, mut by_node, mut pseudo_owners),
         Option.Some(_) => {}
     }
     let _ = order
