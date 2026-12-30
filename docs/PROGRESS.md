@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 166 (near-zero background sizes, gradient fallback intrinsic size, repeating-conic parsing). Every area
+Last updated: 2026-12-29, slice 167 (background tiling shared by images and gradients with round/space). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -23,7 +23,7 @@ suite is named, the score is 0.
 | CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
 | Style and cascade | 6 | 20 | 1.20 | WPT `css/css-cascade` testharness suite: 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20.7%, floored to 20%. |
 | Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
-| Paint and raster | 12 | 47 | 5.64 | Pixel reftests `css/css-backgrounds` 265/585 and `css/css-images` 260/509; pooled 525/1094 = 48.0%, floored to 47%. |
+| Paint and raster | 12 | 48 | 5.76 | Pixel reftests `css/css-backgrounds` 267/585 and `css/css-images` 260/509; pooled 527/1094 = 48.2%, floored to 48%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | WPT `css/css-images/idlharness.html` 0 PASS / 1 FAIL = 0%; `css/css-cascade/idlharness.html` registered 0 tests. WebIDLParser.js shim lets idlharness run. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
@@ -37,8 +37,8 @@ suite is named, the score is 0.
 | WebSocket | 3 | 0 | 0.00 | WPT `websockets/` (limit 100): 0 PASS / 193 FAIL = 0%. |
 | Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
-Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 5.64 + 0.00 + 0.00 + 6.00 + 0.48
-+ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 31.16`.
+Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 5.76 + 0.00 + 0.00 + 6.00 + 0.48
++ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 31.28`.
 
 All parts of a complete web engine now sit inside the rubric: HTML/DOM, CSS
 parsing/selectors/style/layout/paint, JavaScript (Test262), WebIDL, URL,
@@ -197,3 +197,16 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   uses origin box), and repeating-conic-gradient prefix parsing. Gradient tiling attempt was
   reverted after it lost round/space repeat tests. Pixel reftests: background 263/585 -> 265/585,
   images 260/509 unchanged; pooled 525/1094 = 48.0% (47%). Paint 47, overall 31%.
+
+- Slice 167: background tiling. layout_background now returns full tile rectangles and
+  implements repeat/round/space/no-repeat per axis: round scales tiles to a whole number
+  fitting the positioning area and follows background-position phase; space distributes
+  equal gaps; repeat/no-repeat keep cover logic. Background images and gradients both use
+  the shared tiles, clipped to background-clip. Default background-size auto uses raster
+  intrinsic size (SVG keeps prior metrics path). Added background-position min()/max()
+  with negative free-space ordering and 4-value right/left + top/bottom positions.
+  Added four unit tests for round and space even/non-even tiles.
+  Pixel reftests: background 265/585 -> 267/585 (+2; 9 round/space tests recovered,
+  two position min/max tests fixed, one 4-value round position test still fails),
+  images 260/509 unchanged; pooled 527/1094 = 48.2% (48%). Paint 47 -> 48
+  (weighted 5.64 -> 5.76); overall weighted 31.16 -> 31.28 (31%).

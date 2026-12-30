@@ -347,28 +347,32 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     match gspec {
         Option.Some(g) => {
             let gc = bg_layout.clip
-            let go = bg_layout.origin
-            let need_clip = gc.x != go.x || gc.y != go.y || gc.width != go.width || gc.height != go.height
-            if need_clip {
-                items.push(PaintItem.PushClip { rect: gc })
+            items.push(PaintItem.PushClip { rect: gc })
+            if bg_layout.tiles.is_empty() {
+                items.push(PaintItem.Gradient { rect: bg_layout.origin, angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
+            } else {
+                let gti: u64 = 0
+                while gti < bg_layout.tiles.len() {
+                    items.push(PaintItem.Gradient { rect: bg_layout.tiles[gti], angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
+                    gti = gti + 1
+                }
             }
-            items.push(PaintItem.Gradient { rect: go, angle: g.angle, stops: g.stops, radial: g.radial, repeat: g.repeat, conic: g.conic })
-            if need_clip {
-                items.push(PaintItem.PopClip)
-            }
+            items.push(PaintItem.PopClip)
             gradient_used = true
         }
         Option.None => {}
     }
     if !gradient_used {
         let bg_image = css_url(bg_raw)
-        if bg_image != "" {
+        if bg_image != "" && !bg_layout.tiles.is_empty() {
+            items.push(PaintItem.PushClip { rect: bg_layout.clip })
             let ti: u64 = 0
             while ti < bg_layout.tiles.len() {
                 let tr = bg_layout.tiles[ti]
                 items.push(PaintItem.Image { rect: tr, src: bg_image.clone(), fit: "fill", pos: "0 0" })
                 ti = ti + 1
             }
+            items.push(PaintItem.PopClip)
         }
     }
     if bt > 0 {

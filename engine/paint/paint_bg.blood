@@ -160,12 +160,12 @@ priv fn bg_len(tok: str, base: i64) -> i64 {
     px_v
 }
 
-priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, vw: i64, vh: i64) -> (i64, i64) {
+priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, vw: i64, vh: i64, is_svg: bool) -> (i64, i64) {
     let has_ratio = (vw > 0 && vh > 0) || (aw > 0 && ah > 0)
     let toks = bg_tokens(bg_lower(bg_trim(raw)))
     if toks.len() == 0 || (toks.len() == 1 && toks[0] == "auto") {
-        let base_w = if aw > 0 { aw } else if has_ratio { sw } else { ow }
-        let base_h = if ah > 0 { ah } else if has_ratio { sh } else { oh }
+        let base_w = if aw > 0 { aw } else if has_ratio { sw } else if sw > 0 && !is_svg { sw } else { ow }
+        let base_h = if ah > 0 { ah } else if has_ratio { sh } else if sh > 0 && !is_svg { sh } else { oh }
         return (base_w, base_h)
     }
     let t0 = toks[0].clone()
@@ -231,12 +231,67 @@ priv fn bg_pos_axis(tok: str, free: i64, axis: i64) -> i64 {
     }
 }
 
+priv fn bg_eval_minmax(s: str, free: i64) -> i64 {
+    let b = std.bytes.of_str(bg_lower(bg_trim(s)))
+    let is_max = s.contains("max(")
+    let mut_v1: i64 = 0
+    let mut_v2: i64 = 0
+    let mut_idx: u64 = 0
+    let mut_i: u64 = 0
+    while mut_i < b.len() {
+        if b[mut_i] >= 48 && b[mut_i] <= 57 {
+            let mut_n: i64 = 0
+            while mut_i < b.len() && b[mut_i] >= 48 && b[mut_i] <= 57 {
+                mut_n = mut_n * 10 + (b[mut_i] - 48).to_i64()
+                mut_i = mut_i + 1
+            }
+            if mut_idx == 0 { mut_v1 = mut_n } else { mut_v2 = mut_n }
+            mut_idx = mut_idx + 1
+        } else {
+            mut_i = mut_i + 1
+        }
+    }
+    // Percentages are resolved against the free space first; when free
+    // space is negative, min/max order flips (CSS background-position).
+    let want_max = if free < 0 { !is_max } else { is_max }
+    let pick = if want_max {
+        if mut_v1 > mut_v2 { mut_v1 } else { mut_v2 }
+    } else {
+        if mut_v1 < mut_v2 { mut_v1 } else { mut_v2 }
+    }
+    free * pick / 100
+}
+
 priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -> (i64, i64) {
-    let toks = bg_tokens(bg_lower(bg_trim(raw)))
+    let low = bg_lower(bg_trim(raw))
+    let toks = bg_tokens(low.clone())
     let freex = ow - iw
     let freey = oh - ih
     if toks.len() == 0 {
         return (ox, oy)
+    }
+    if low.starts_with("min(") || low.starts_with("max(") {
+        let lb = std.bytes.of_str(low)
+        let close: u64 = 0
+        let ci: u64 = 0
+        while ci < lb.len() && lb[ci] != 41 {
+            ci = ci + 1
+        }
+        close = if ci < lb.len() { ci + 1 } else { lb.len() }
+        let first = low[0..close]
+        let second = if close < lb.len() { low[close..lb.len()] } else { first }
+        return (ox + bg_eval_minmax(first, freex), oy + bg_eval_minmax(second, freey))
+    }
+    if toks.len() >= 4 {
+        let ta = bg_lower(toks[0].clone())
+        let tc = bg_lower(toks[2].clone())
+        if (ta == "right" || ta == "left") && (tc == "top" || tc == "bottom") {
+            let vx = bg_pos_axis(toks[1].clone(), freex, 0)
+            let vy = bg_pos_axis(toks[3].clone(), freey, 1)
+            let px = if ta == "right" { freex - vx } else { vx }
+            let py = if tc == "bottom" { freey - vy } else { vy }
+            return (ox + px, oy + py)
+        }
     }
     let t0 = toks[0].clone()
     if toks.len() == 1 {
@@ -274,7 +329,7 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
     }
     let metrics = raiton.images.svg_metrics(st.image)
-    let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw_use, sh_use, metrics.0, metrics.1, metrics.2, metrics.3)
+    let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw_use, sh_use, metrics.0, metrics.1, metrics.2, metrics.3, st.image.contains("svg"))
     let mut_iw = iw
     let mut_ih = ih
     if mut_iw <= 0 && iw > -99999 { mut_iw = 1 }
@@ -286,12 +341,125 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     }
     let (px, py) = bg_pos(st.pos, origin.x, origin.y, origin.width, origin.height, iw, ih)
     let rtoks = bg_tokens(bg_lower(bg_trim(st.repeat)))
-    let r0 = if rtoks.len() > 0 { rtoks[0].clone() } else { "repeat" }
-    let r1 = if rtoks.len() > 1 { rtoks[1].clone() } else { r0.clone() }
-    let first_x = r0 != "no-repeat" && r0 != "repeat-y"
-    let first_y = r0 != "no-repeat" && r0 != "repeat-x"
-    let rep_x = if rtoks.len() > 1 { r1 != "no-repeat" && r1 != "repeat-y" } else { first_x }
-    let rep_y = if rtoks.len() > 1 { r1 != "no-repeat" && r1 != "repeat-x" } else { first_y }
+    let mut_rx = "repeat"
+    let mut_ry = "repeat"
+    if rtoks.len() == 1 {
+        let r0 = rtoks[0].clone()
+        if r0 == "repeat-x" {
+            mut_rx = "repeat"
+            mut_ry = "no-repeat"
+        } else if r0 == "repeat-y" {
+            mut_rx = "no-repeat"
+            mut_ry = "repeat"
+        } else {
+            mut_rx = r0.clone()
+            mut_ry = r0.clone()
+        }
+    } else if rtoks.len() >= 2 {
+        mut_rx = rtoks[0].clone()
+        mut_ry = rtoks[1].clone()
+    }
+    let rx = mut_rx
+    let ry = mut_ry
+    // round and space fit whole tiles into the positioning area, then
+    // scale (round) or add gaps (space).  All tiles are full tile rects and
+    // the caller clips them to the paint (background-clip) area.
+    if rx == "round" || ry == "round" || rx == "space" || ry == "space" {
+        let paint_w = origin.width
+        let paint_h = origin.height
+        let mut_cx: i64 = 1
+        let mut_cy: i64 = 1
+        let mut_gx: i64 = 0
+        let mut_gy: i64 = 0
+        if rx == "round" {
+            mut_cx = (paint_w + iw / 2) / iw
+            if mut_cx < 1 { mut_cx = 1 }
+        } else if rx == "space" {
+            mut_cx = paint_w / iw
+            if mut_cx < 1 { mut_cx = 1 }
+            if mut_cx > 1 {
+                mut_gx = (paint_w - mut_cx * iw) / (mut_cx - 1)
+            }
+        }
+        if ry == "round" {
+            mut_cy = (paint_h + ih / 2) / ih
+            if mut_cy < 1 { mut_cy = 1 }
+        } else if ry == "space" {
+            mut_cy = paint_h / ih
+            if mut_cy < 1 { mut_cy = 1 }
+            if mut_cy > 1 {
+                mut_gy = (paint_h - mut_cy * ih) / (mut_cy - 1)
+            }
+        }
+        let mut_xstep = iw + mut_gx
+        let mut_ystep = ih + mut_gy
+        let mut_sx = px
+        let mut_sy = py
+        if rx == "space" && mut_cx > 1 {
+            mut_sx = origin.x
+        }
+        if ry == "space" && mut_cy > 1 {
+            mut_sy = origin.y
+        }
+        if rx == "round" {
+            let sc = paint_w / mut_cx
+            let step = if sc < 1 { 1 } else { sc }
+            mut_xstep = step
+            mut_sx = px - ((px - clip.x + step - 1) / step) * step
+        }
+        if ry == "round" {
+            let sc = paint_h / mut_cy
+            let step = if sc < 1 { 1 } else { sc }
+            mut_ystep = step
+            mut_sy = py - ((py - clip.y + step - 1) / step) * step
+        }
+        let mut_xn: i64 = if rx == "no-repeat" {
+            1
+        } else if rx == "round" {
+            let n = (clip.x + clip.width - mut_sx + mut_xstep - 1) / mut_xstep
+            if n < 1 { 1 } else { n }
+        } else if rx == "space" {
+            mut_cx
+        } else {
+            let n = (px + origin.width - mut_sx + iw - 1) / iw
+            if n < 1 { 1 } else { n }
+        }
+        let mut_yn: i64 = if ry == "no-repeat" {
+            1
+        } else if ry == "round" {
+            let n = (clip.y + clip.height - mut_sy + mut_ystep - 1) / mut_ystep
+            if n < 1 { 1 } else { n }
+        } else if ry == "space" {
+            mut_cy
+        } else {
+            let n = (py + origin.height - mut_sy + ih - 1) / ih
+            if n < 1 { 1 } else { n }
+        }
+        let sx = mut_sx
+        let sy = mut_sy
+        let xstep = mut_xstep
+        let ystep = mut_ystep
+        let xn = mut_xn
+        let yn = mut_yn
+        let tw = if rx == "round" { xstep } else { iw }
+        let th = if ry == "round" { ystep } else { ih }
+        let mut_row: i64 = 0
+        while mut_row < yn {
+            let ty = sy + mut_row * ystep
+            let mut_col: i64 = 0
+            while mut_col < xn {
+                let tx = sx + mut_col * xstep
+                if tw > 0 && th > 0 && tx < clip.x + clip.width && tx + tw > clip.x && ty < clip.y + clip.height && ty + th > clip.y {
+                    tiles.push(raiton.layout.Rect { x: tx, y: ty, width: tw, height: th })
+                }
+                mut_col = mut_col + 1
+            }
+            mut_row = mut_row + 1
+        }
+        return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
+    }
+    let rep_x = rx != "no-repeat" && rx != "repeat-y"
+    let rep_y = ry != "no-repeat" && ry != "repeat-x"
     let start_x = if rep_x {
         px - ((px - clip.x + iw - 1) / iw) * iw
     } else {
@@ -308,12 +476,8 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         let x: i64 = start_x
         let cols: i64 = 0
         while x < clip.x + clip.width && cols < 1024 {
-            let l = max_i64(x, clip.x)
-            let t = max_i64(y, clip.y)
-            let rr = min_i64(x + iw, clip.x + clip.width)
-            let bb2 = min_i64(y + ih, clip.y + clip.height)
-            if rr > l && bb2 > t {
-                tiles.push(raiton.layout.Rect { x: l, y: t, width: rr - l, height: bb2 - t })
+            if x + iw > clip.x && x < clip.x + clip.width && y + ih > clip.y && y < clip.y + clip.height {
+                tiles.push(raiton.layout.Rect { x: x, y: y, width: iw, height: ih })
             }
             if !rep_x {
                 break
