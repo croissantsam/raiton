@@ -22,4 +22,14 @@ extern service JitSys {
     fn fmod_addr() -> std.ffi.CFn<fn(f64, f64) -> f64>
     @c_symbol("pow")
     fn pow_addr() -> std.ffi.CFn<fn(f64, f64) -> f64>
+    @c_symbol("sqrt")
+    fn sqrt_addr() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("floor")
+    fn floor_addr() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("sin")
+    fn sin_addr() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("cos")
+    fn cos_addr() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("round")
+    fn round_addr() -> std.ffi.CFn<fn(f64) -> f64>
 }

@@ -97,6 +97,16 @@ fn jit_decode_value(plan: JitPlan, raw: u64) -> Option<Value> {
         }
         return Option.None
     }
+    if kind == 6 {
+        let vi: u64 = 0
+        while vi < plan.values.len() {
+            if plan.val_kinds[vi] == 6 {
+                return Option.Some(plan.values[vi])
+            }
+            vi = vi + 1
+        }
+        return Option.None
+    }
     if kind == 1 || kind == 2 {
         let ti: u64 = 0
         while ti < plan.traces.len() {
@@ -141,6 +151,24 @@ fn jit_mat_value(mut vm: Vm, mut plan: JitPlan, v: Value) -> Option<u64> {
             }
         }
         Value.Object(_) => {
+            let math_opt: Option<Value> = vm.rt.env_get_own_data(vm.global, "Math")
+            let is_math = match math_opt {
+                Option.Some(mv) => jit_same_value(mv, v),
+                Option.None => false,
+            }
+            if is_math {
+                let mi: u64 = 0
+                while mi < plan.values.len() {
+                    if plan.val_kinds[mi] == 6 {
+                        return Option.Some(JIT_VAL_MATH_OBJ)
+                    }
+                    mi = mi + 1
+                }
+                plan.values.push(v)
+                plan.val_kinds.push(6)
+                plan.val_offs.push(0)
+                return Option.Some(JIT_VAL_MATH_OBJ)
+            }
             match jit_find_token(plan, v) {
                 Option.Some(idx) => {
                     let kind = plan.val_kinds[idx]

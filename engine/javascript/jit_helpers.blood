@@ -16,6 +16,8 @@ const JIT_VAL_ARR: u64 = 0xFFF9200000000000
 const JIT_VAL_STR: u64 = 0xFFF9300000000000
 const JIT_VAL_PUSH: u64 = 0xFFF9400000000000
 const JIT_VAL_FN: u64 = 0xFFF9500000000000
+const JIT_VAL_MATH_OBJ: u64 = 0xFFF9600000000000
+const JIT_VAL_BUILTIN: u64 = 0xFFF9700000000000
 const JIT_PAYLOAD_MASK: u64 = 0xFFFFFFFFFFF
 const JIT_OBJ_MAX_PROPS: u64 = 64
 const JIT_OBJ_REC_BYTES: u64 = 1040
@@ -33,6 +35,7 @@ pub struct JitHelpers {
     to_u32: u64,
     new_obj: u64,
     new_arr: u64,
+    shift: u64,
 }
 
 fn jl(mut a: JitAsm) -> u64 {
@@ -70,6 +73,7 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
     let to_u32 = jl(mut a)
     let new_obj = jl(mut a)
     let new_arr = jl(mut a)
+    let shift = jl(mut a)
 
     // ---------- h_obj_get(x0 boxed obj, x1 key_id) -> value ----------
     jit_place(mut a, obj_get)
@@ -434,6 +438,39 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
     je_mov(mut a, 0, 21)
     je_ret(mut a)
 
+    // ---------- h_shift(x0 boxed array) -> first boxed value ----------
+    jit_place(mut a, shift)
+    let sh_empty = jl(mut a)
+    let sh_loop = jl(mut a)
+    let sh_done = jl(mut a)
+    je_and_r(mut a, 3, 0, 22)
+    je_add_r(mut a, 3, 19, 3)
+    je_ldr(mut a, 4, 3, 0)
+    je_cmp_imm(mut a, 4, 0)
+    je_bcond(mut a, 0, sh_empty)
+    je_ldr(mut a, 5, 3, 16)
+    je_add_r(mut a, 5, 19, 5)
+    je_ldr(mut a, 6, 5, 0)
+    je_mov_imm(mut a, 7, 1)
+    jit_place(mut a, sh_loop)
+    je_cmp_r(mut a, 7, 4)
+    je_bcond(mut a, 10, sh_done)
+    je_add_lsl3(mut a, 9, 5, 7)
+    je_ldr(mut a, 8, 9, 0)
+    je_sub_imm(mut a, 10, 7, 1)
+    je_add_lsl3(mut a, 11, 5, 10)
+    je_str(mut a, 8, 11, 0)
+    je_add_imm(mut a, 7, 7, 1)
+    je_b(mut a, sh_loop)
+    jit_place(mut a, sh_done)
+    je_sub_imm(mut a, 4, 4, 1)
+    je_str(mut a, 4, 3, 0)
+    je_mov(mut a, 0, 6)
+    je_ret(mut a)
+    jit_place(mut a, sh_empty)
+    je_mov_imm(mut a, 0, JIT_VAL_UNDEF)
+    je_ret(mut a)
+
     JitHelpers {
         obj_get: obj_get,
         obj_set: obj_set,
@@ -446,5 +483,6 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
         to_u32: to_u32,
         new_obj: new_obj,
         new_arr: new_arr,
+        shift: shift,
     }
 }

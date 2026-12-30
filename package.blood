@@ -4,7 +4,7 @@ Package {
     entry: "raiton.main"
     toolchain: "0.0.23"
     ffi: Ffi {
-        symbols: ["mmap", "mprotect", "munmap", "memcpy", "memset", "ffi_prep_cif", "ffi_call", "ffi_type_uint64", "ffi_type_double", "ffi_type_pointer", "fmod", "pow"]
+        symbols: ["mmap", "mprotect", "munmap", "memcpy", "memset", "ffi_prep_cif", "ffi_call", "ffi_type_uint64", "ffi_type_double", "ffi_type_pointer", "fmod", "pow", "sqrt", "floor", "sin", "cos", "round"]
         macos: Link { libs: ["ffi"] }
     }
 }

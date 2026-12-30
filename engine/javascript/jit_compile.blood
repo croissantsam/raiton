@@ -196,6 +196,11 @@ fn jit_jc_new() -> JitCompiler needs { JitSys } {
         indirect: indirect,
         fmod: JitSys.fmod_addr().raw(),
         pow: JitSys.pow_addr().raw(),
+        sqrt: JitSys.sqrt_addr().raw(),
+        floor: JitSys.floor_addr().raw(),
+        sin: JitSys.sin_addr().raw(),
+        cos: JitSys.cos_addr().raw(),
+        round: JitSys.round_addr().raw(),
         failed: false,
     }
 }
@@ -498,4 +503,5 @@ pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u6
         traces: Vec.new<JitTrace>(),
     })
 }
+
 

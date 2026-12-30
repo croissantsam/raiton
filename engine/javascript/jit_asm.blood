@@ -393,3 +393,4 @@ pub fn jit_asm_truncate(mut a: JitAsm, c: u64, l: u64, f: u64) {
     while a.labels.len() > l { let _ = a.labels.pop() ?? 0 }
     while a.fixups.len() > f { let _ = a.fixups.pop() ?? JitFixup { at: 0, label: 0, kind: 0, base: 0 } }
 }
+

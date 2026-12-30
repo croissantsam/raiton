@@ -26,6 +26,11 @@ pub struct JitCompiler {
     pub indirect: u64,
     pub fmod: u64,
     pub pow: u64,
+    pub sqrt: u64,
+    pub floor: u64,
+    pub sin: u64,
+    pub cos: u64,
+    pub round: u64,
     pub failed: bool,
 }
 
