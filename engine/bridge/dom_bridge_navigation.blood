@@ -7,14 +7,14 @@ namespace raikou.javascript
 // traversal, interception handlers, committed/finished history updates and
 // fetch/network navigation are out of scope (KNOWN_LIMITATIONS.md).
 
-const NAV_WINDOW: str = "__raikou_nav_window"
-const NAV_ACTIVE: str = "__raikou_nav_active"
-const NAV_EVENT_MARK: str = "__raikou_nav_event"
-const NAV_INTERCEPTED: str = "__raikou_nav_intercepted"
-const NAV_HANDLER: str = "__raikou_nav_handler"
-const NAV_EVENTTARGET: str = "__raikou_event_target"
-const NAV_NAVIGATE_FN: str = "__raikou_nav_navigate_fn"
-const NAV_INTERCEPT_FN: str = "__raikou_nav_intercept_fn"
+const NAV_WINDOW: str = "__raiton_nav_window"
+const NAV_ACTIVE: str = "__raiton_nav_active"
+const NAV_EVENT_MARK: str = "__raiton_nav_event"
+const NAV_INTERCEPTED: str = "__raiton_nav_intercepted"
+const NAV_HANDLER: str = "__raiton_nav_handler"
+const NAV_EVENTTARGET: str = "__raiton_event_target"
+const NAV_NAVIGATE_FN: str = "__raiton_nav_navigate_fn"
+const NAV_INTERCEPT_FN: str = "__raiton_nav_intercept_fn"
 
 priv fn dom_nav_cached_fn(mut vm: Vm, cache_key: str, member: str) -> Value fails { JsError } {
     if vm.rt.has_own_property(vm.global, cache_key)? {
@@ -23,7 +23,7 @@ priv fn dom_nav_cached_fn(mut vm: Vm, cache_key: str, member: str) -> Value fail
             return f
         }
     }
-    let idx = dom_add_member(mut vm, "__raikou_navigation", member)
+    let idx = dom_add_member(mut vm, "__raiton_navigation", member)
     let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
     vm_define_hidden_prop(mut vm, vm.global, cache_key, f)?
@@ -119,7 +119,7 @@ priv fn dom_navigation_navigate(mut vm: Vm, nav: Value, args: Vec<Value>) -> Val
 }
 
 priv fn dom_navigation_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
-    if iface != "__raikou_navigation" {
+    if iface != "__raiton_navigation" {
         return Option.None
     }
     if name == "navigate" {
@@ -133,10 +133,10 @@ priv fn dom_navigation_method_call(mut vm: Vm, iface: str, name: str, this_val: 
 
 priv fn dom_navigation_abort_frame(mut vm: Vm, elem_id: u64) -> () fails { JsError } {
     let ew = dom_wrap_node(mut vm, elem_id)?
-    if !vm.rt.has_own_property(ew, "__raikou_frame_win")? {
+    if !vm.rt.has_own_property(ew, "__raiton_frame_win")? {
         return ()
     }
-    let fw = vm.rt.get_property(ew, "__raikou_frame_win")?
+    let fw = vm.rt.get_property(ew, "__raiton_frame_win")?
     if !vm_is_object_like(fw) || !vm.rt.has_own_property(fw, "navigation")? {
         return ()
     }

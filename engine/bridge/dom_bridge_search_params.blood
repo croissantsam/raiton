@@ -10,11 +10,11 @@ namespace raikou.javascript
 // rather than iterator objects; constructor accepts strings, arrays of
 // pairs and plain records (not arbitrary iterables/FormData).
 
-priv const SP_NAMES: str = "__raikou_sp_names"
-priv const SP_VALUES: str = "__raikou_sp_values"
-priv const SP_OWNER: str = "__raikou_sp_owner"
-priv const SP_SRC: str = "__raikou_sp_src"
-priv const SP_PROTO: str = "__raikou_sp_proto"
+priv const SP_NAMES: str = "__raiton_sp_names"
+priv const SP_VALUES: str = "__raiton_sp_values"
+priv const SP_OWNER: str = "__raiton_sp_owner"
+priv const SP_SRC: str = "__raiton_sp_src"
+priv const SP_PROTO: str = "__raiton_sp_proto"
 
 // ---------- application/x-www-form-urlencoded ----------
 

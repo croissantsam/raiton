@@ -1,8 +1,8 @@
 namespace raikou.javascript
 
-priv const ST_EPOCH: str = "__raikou_style_epoch"
-priv const GCS_CACHE: str = "__raikou_gcs_cache"
-priv const GCS_BASE: str = "__raikou_gcs_cache_base"
+priv const ST_EPOCH: str = "__raiton_style_epoch"
+priv const GCS_CACHE: str = "__raiton_gcs_cache"
+priv const GCS_BASE: str = "__raiton_gcs_cache_base"
 
 priv fn dom_style_epoch_of(mut vm: Vm) -> u64 fails { JsError } {
     match vm.rt.get_property(vm.global, ST_EPOCH)? {
@@ -185,7 +185,7 @@ priv fn dom_get_computed_style_method(mut vm: Vm, args: Vec<Value>) -> Value fai
     } else {
         ""
     }
-    let pref_val = dom_hidden_or(mut vm, vm.global, "__raikou_default_style_title", Value.Undefined)?
+    let pref_val = dom_hidden_or(mut vm, vm.global, "__raiton_default_style_title", Value.Undefined)?
     let preferred = match pref_val {
         Value.Undefined => "",
         Value.Null => "",

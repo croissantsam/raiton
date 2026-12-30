@@ -6,13 +6,13 @@ namespace raikou.javascript
 // object; moveBefore resets endpoints inside a moved subtree to the text
 // at the old parent slot (see dom_selection_after_move).
 
-const SEL_CUR: str = "__raikou_selection_current"
-const S_ACTIVE: str = "__raikou_sel_active"
-const S_AN: str = "__raikou_sel_anchor_node"
-const S_AO: str = "__raikou_sel_anchor_offset"
-const S_FN: str = "__raikou_sel_focus_node"
-const S_FO: str = "__raikou_sel_focus_offset"
-const S_DRAG: str = "__raikou_sel_dragging"
+const SEL_CUR: str = "__raiton_selection_current"
+const S_ACTIVE: str = "__raiton_sel_active"
+const S_AN: str = "__raiton_sel_anchor_node"
+const S_AO: str = "__raiton_sel_anchor_offset"
+const S_FN: str = "__raiton_sel_focus_node"
+const S_FO: str = "__raiton_sel_focus_offset"
+const S_DRAG: str = "__raiton_sel_dragging"
 
 priv fn dom_sel_get_num(mut vm: Vm, obj: Value, key: str) -> u64 fails { JsError } {
     match vm_hidden_get(mut vm, obj, key)? {

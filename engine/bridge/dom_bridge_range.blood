@@ -5,13 +5,13 @@ namespace raikou.javascript
 // collapse live boundary points inside the PI data. Range state is kept
 // on the wrapper as hidden numeric properties.
 
-const RANGE_FLAG: str = "__raikou_range"
-const RANGE_RS: str = "__raikou_range_start_node"
-const RANGE_RSO: str = "__raikou_range_start_offset"
-const RANGE_RE: str = "__raikou_range_end_node"
-const RANGE_REO: str = "__raikou_range_end_offset"
-const RANGE_NEXT: str = "__raikou_range_next"
-const RANGE_SLOT: str = "__raikou_range_"
+const RANGE_FLAG: str = "__raiton_range"
+const RANGE_RS: str = "__raiton_range_start_node"
+const RANGE_RSO: str = "__raiton_range_start_offset"
+const RANGE_RE: str = "__raiton_range_end_node"
+const RANGE_REO: str = "__raiton_range_end_offset"
+const RANGE_NEXT: str = "__raiton_range_next"
+const RANGE_SLOT: str = "__raiton_range_"
 
 priv fn dom_range_read_num(mut vm: Vm, obj: Value, key: str) -> u64 fails { JsError } {
     match vm.rt.get_property(obj, key)? {

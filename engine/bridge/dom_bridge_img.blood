@@ -5,8 +5,8 @@ namespace raikou.javascript
 // moving a <source> out of a <picture> or an <img> into one forces a fresh
 // load task (relevant mutations, moveBefore/relevant-mutations.html).
 
-priv const IMG_SRC_MARK: str = "__raikou_img_src_fired"
-priv const IMG_CB_KEY: str = "__raikou_img_load_cb"
+priv const IMG_SRC_MARK: str = "__raiton_img_src_fired"
+priv const IMG_CB_KEY: str = "__raiton_img_load_cb"
 
 priv fn dom_img_callback(mut vm: Vm) -> Value fails { JsError } {
     if vm.rt.has_own_property(vm.global, IMG_CB_KEY)? {
@@ -15,7 +15,7 @@ priv fn dom_img_callback(mut vm: Vm) -> Value fails { JsError } {
             return old
         }
     }
-    let idx = dom_add_member(mut vm, "__raikou_img_load", "fire")
+    let idx = dom_add_member(mut vm, "__raiton_img_load", "fire")
     let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
     vm_define_hidden_prop(mut vm, vm.global, IMG_CB_KEY, f)?
@@ -134,7 +134,7 @@ priv fn dom_img_fire_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErr
 
 pub fn dom_img_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
     let _ = this_val
-    if iface == "__raikou_img_load" && name == "fire" {
+    if iface == "__raiton_img_load" && name == "fire" {
         return Option.Some(dom_img_fire_method(mut vm, args)?)
     }
     Option.None

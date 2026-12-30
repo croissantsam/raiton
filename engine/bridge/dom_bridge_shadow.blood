@@ -168,7 +168,7 @@ priv fn dom_attach_shadow_method(mut vm: Vm, this_val: Value, args: Vec<Value>) 
     let root = dom_shadow_create_root(mut vm, host, mode)?
     let wrapped = dom_wrap_node(mut vm, root)?
     if delegates {
-        vm_hidden_set(mut vm, wrapped, "__raikou_delegates_focus", Value.Boolean(true))?
+        vm_hidden_set(mut vm, wrapped, "__raiton_delegates_focus", Value.Boolean(true))?
     }
     match reg {
         Option.Some(r) => dom_ce_store_registry(mut vm, root, r)?,
@@ -277,7 +277,7 @@ priv fn dom_shadow_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) 
             }
         }
         if name == "delegatesFocus" {
-            let v = dom_hidden_or(mut vm, this_val, "__raikou_delegates_focus", Value.Boolean(false))?
+            let v = dom_hidden_or(mut vm, this_val, "__raiton_delegates_focus", Value.Boolean(false))?
             match v {
                 Value.Boolean(b) => return Option.Some(Value.Boolean(b)),
                 _ => return Option.Some(Value.Boolean(false)),

@@ -13,6 +13,6 @@
   by engine canvas code (`css/css-backgrounds/animations`,
   `css/css-images/object-fit-*canvas`, `object-view-box-*-canvas`). Run
   `python3 tools/wpt/run_refs.py --wpt-dir ./wpt --suite css/css-images/
-  --compare pixel --bin ./raikou --report ...` and inspect `engine_passed` vs
+  --compare pixel --bin ./raiton --report ...` and inspect `engine_passed` vs
   `shim_passed`.
 - Runner regression tests: `python3 tools/wpt/test_runner.py`.

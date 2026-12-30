@@ -16,7 +16,7 @@ priv fn dom_iframe_connected(mut vm: Vm, id: u64) -> bool fails { JsError } {
                         return true
                     }
                     let w = dom_wrap_node(mut vm, c)?
-                    return vm.rt.has_own_property(w, "__raikou_browsing_doc")?
+                    return vm.rt.has_own_property(w, "__raiton_browsing_doc")?
                 }
                 cur = dom_shadow_parent_of(mut vm, c)
             }

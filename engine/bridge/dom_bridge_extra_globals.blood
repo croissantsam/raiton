@@ -9,23 +9,23 @@ priv fn dom_init_s123_globals(mut vm: Vm) -> () fails { JsError } {
     dom_init_input_action_globals(mut vm)?
     dom_init_fetch_globals(mut vm)?
     dom_init_navigation_globals(mut vm)?
-    let cidx = dom_add_member(mut vm, "Window", "__raikou_microtask_checkpoint")
+    let cidx = dom_add_member(mut vm, "Window", "__raiton_microtask_checkpoint")
     let cf = vm_make_native(mut vm, dom_member_nid(cidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, cf, "length", Value.Number(0.0))?
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_microtask_checkpoint", cf)?
-    let gidx = dom_add_member(mut vm, "Window", "__raikou_gc")
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_microtask_checkpoint", cf)?
+    let gidx = dom_add_member(mut vm, "Window", "__raiton_gc")
     let gf = vm_make_native(mut vm, dom_member_nid(gidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, gf, "length", Value.Number(0.0))?
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_gc", gf)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_gc", gf)?
     ()
 }
 
 priv fn dom_s123_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
-    if iface == "Window" && name == "__raikou_microtask_checkpoint" {
+    if iface == "Window" && name == "__raiton_microtask_checkpoint" {
         dom_run_microtask_checkpoint(mut vm)?
         return Option.Some(Value.Undefined)
     }
-    if iface == "Window" && name == "__raikou_gc" {
+    if iface == "Window" && name == "__raiton_gc" {
         dom_run_gc_checkpoint(mut vm)
         return Option.Some(Value.Undefined)
     }

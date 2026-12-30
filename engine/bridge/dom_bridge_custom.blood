@@ -78,14 +78,14 @@ priv fn dom_ce_ctor_str(mut vm: Vm, ctor: Value, key: str) -> Option<str> fails 
 }
 
 priv fn dom_ce_ctor_name(mut vm: Vm, ctor: Value) -> str fails { JsError } {
-    match dom_ce_ctor_str(mut vm, ctor, "__raikou_ce_name")? {
+    match dom_ce_ctor_str(mut vm, ctor, "__raiton_ce_name")? {
         Option.Some(s) => s,
         Option.None => "",
     }
 }
 
 priv fn dom_ce_ctor_extends(mut vm: Vm, ctor: Value) -> Option<str> fails { JsError } {
-    match dom_ce_ctor_str(mut vm, ctor, "__raikou_ce_extends")? {
+    match dom_ce_ctor_str(mut vm, ctor, "__raiton_ce_extends")? {
         Option.Some(s) => Option.Some(s),
         Option.None => Option.None,
     }
@@ -128,9 +128,9 @@ priv fn dom_ce_iface_tag(iface: str) -> Option<str> {
 priv fn dom_ce_mark_wrapper(
     mut vm: Vm, wrapper: Value, ctor: Value
 ) -> () fails { JsError } {
-    vm_define_hidden_prop(mut vm, wrapper, "__raikou_ce_ctor", ctor)?;
-    vm_define_hidden_prop(mut vm, wrapper, "__raikou_ce_upgraded", Value.Boolean(true))?;
-    vm_define_hidden_prop(mut vm, wrapper, "__raikou_ce_connected", Value.Boolean(false))?;
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_ce_ctor", ctor)?;
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_ce_upgraded", Value.Boolean(true))?;
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_ce_connected", Value.Boolean(false))?;
     match dom_node_id(mut vm, wrapper)? {
         Option.Some(id) => dom_custom_mark_defined(mut vm, id),
         Option.None => {}
@@ -139,14 +139,14 @@ priv fn dom_ce_mark_wrapper(
 }
 
 priv fn dom_ce_is_custom(mut vm: Vm, wrapper: Value) -> bool fails { JsError } {
-    vm.rt.has_own_property(wrapper, "__raikou_ce_ctor")?
+    vm.rt.has_own_property(wrapper, "__raiton_ce_ctor")?
 }
 
 priv fn dom_ce_get_connected(mut vm: Vm, wrapper: Value) -> bool fails { JsError } {
-    if !vm.rt.has_own_property(wrapper, "__raikou_ce_connected")? {
+    if !vm.rt.has_own_property(wrapper, "__raiton_ce_connected")? {
         return false
     }
-    let v = vm.rt.get_property(wrapper, "__raikou_ce_connected")?
+    let v = vm.rt.get_property(wrapper, "__raiton_ce_connected")?
     match v {
         Value.Boolean(b) => b,
         _ => false,
@@ -154,7 +154,7 @@ priv fn dom_ce_get_connected(mut vm: Vm, wrapper: Value) -> bool fails { JsError
 }
 
 priv fn dom_ce_set_connected(mut vm: Vm, wrapper: Value, b: bool) -> () fails { JsError } {
-    vm_define_hidden_prop(mut vm, wrapper, "__raikou_ce_connected", Value.Boolean(b))?;
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_ce_connected", Value.Boolean(b))?;
     ()
 }
 
@@ -247,10 +247,10 @@ priv fn dom_ce_super_init(
     if !vm_is_object_like(proto) {
         return Option.None
     }
-    if !vm.rt.has_own_property(proto, "__raikou_ce_ctor")? {
+    if !vm.rt.has_own_property(proto, "__raiton_ce_ctor")? {
         return Option.None
     }
-    let ctor = vm.rt.get_property(proto, "__raikou_ce_ctor")?
+    let ctor = vm.rt.get_property(proto, "__raiton_ce_ctor")?
     let name = dom_ce_ctor_name(mut vm, ctor)?
     let ext = match dom_ce_ctor_extends(mut vm, ctor)? {
         Option.Some(s) => s,
@@ -263,7 +263,7 @@ priv fn dom_ce_super_init(
     if iface_tag.len() > 0 && dom_ascii_lower_str(iface_tag) != dom_ascii_lower_str(tag) {
         return Option.None
     }
-    if vm.rt.has_own_property(this_val, "__raikou_node")? {
+    if vm.rt.has_own_property(this_val, "__raiton_node")? {
         return Option.Some(this_val)
     }
     let doc = dom_root_id(mut vm)
@@ -275,7 +275,7 @@ priv fn dom_ce_super_init(
     let cache = vm.host_wrappers
     let key = dom_u64_str(id)
     vm.rt.set_property(cache, key, this_val)?
-    vm_define_hidden_prop(mut vm, this_val, "__raikou_node", Value.Number(id.to_f64()))?
+    vm_define_hidden_prop(mut vm, this_val, "__raiton_node", Value.Number(id.to_f64()))?
     dom_ce_mark_wrapper(mut vm, this_val, ctor)?
     dom_inline_init(mut vm, this_val, id)?
     Option.Some(this_val)
@@ -333,19 +333,19 @@ priv fn dom_ce_method_call(
             }
         }
         let ext_name = ext_val.clone()
-        vm_define_hidden_prop(mut vm, ctor, "__raikou_ce_name", vm.rt.alloc_string(cname)?)?
-        vm_define_hidden_prop(mut vm, ctor, "__raikou_ce_extends", vm.rt.alloc_string(ext_name)?)?
-        vm_define_hidden_prop(mut vm, ctor, "__raikou_ce_registry", this_val)?
+        vm_define_hidden_prop(mut vm, ctor, "__raiton_ce_name", vm.rt.alloc_string(cname)?)?
+        vm_define_hidden_prop(mut vm, ctor, "__raiton_ce_extends", vm.rt.alloc_string(ext_name)?)?
+        vm_define_hidden_prop(mut vm, ctor, "__raiton_ce_registry", this_val)?
         let pk = vm.rt.alloc_string("prototype")?
         let proto = vm_get_property(mut vm, ctor, pk)?
         if vm_is_object_like(proto) {
-            vm_define_hidden_prop(mut vm, proto, "__raikou_ce_ctor", ctor)?
+            vm_define_hidden_prop(mut vm, proto, "__raiton_ce_ctor", ctor)?
         }
         vm.rt.set_property(map, cname, ctor)?
         dom_ce_when_resolve(mut vm, this_val, cname, ctor)?
         // Upgrade matching elements already in the registry's document.
-        let root = match vm.rt.has_own_property(this_val, "__raikou_ce_realm_doc")? {
-            true => match vm.rt.get_property(this_val, "__raikou_ce_realm_doc")? {
+        let root = match vm.rt.has_own_property(this_val, "__raiton_ce_realm_doc")? {
+            true => match vm.rt.get_property(this_val, "__raiton_ce_realm_doc")? {
                 Value.Number(n) => n.to_u64(),
                 _ => dom_root_id(mut vm),
             },
@@ -421,7 +421,7 @@ priv fn dom_init_ce_globals(mut vm: Vm) -> () fails { JsError } {
     }
     let ce = dom_blank_object(mut vm)?
     let map = dom_blank_object(mut vm)?
-    vm_define_hidden_prop(mut vm, ce, "__raikou_ce_by_name", map)?
+    vm_define_hidden_prop(mut vm, ce, "__raiton_ce_by_name", map)?
     let names = Vec.new<str>()
     names.push("define")
     names.push("get")

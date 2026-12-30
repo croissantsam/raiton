@@ -62,13 +62,13 @@ priv fn serve_ephemeral() -> () needs { std.sys.Net, std.sys.Fs } fails { std.sy
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?
-    std.sys.write_text("/tmp/raikou_fetch_socket_test_port", "${port}")?
+    std.sys.write_text("/tmp/raiton_fetch_socket_test_port", "${port}")?
     let _ = try serve_echo(listener)
     let _ = try serve_echo(listener)
 }
 
 priv fn run_socket_roundtrip() -> bool needs { std.sys.Net, std.sys.Dns, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
-    let path = "/tmp/raikou_fetch_socket_test_port"
+    let path = "/tmp/raiton_fetch_socket_test_port"
     std.sys.write_text(path, "")?
     let ok = false
     scope {

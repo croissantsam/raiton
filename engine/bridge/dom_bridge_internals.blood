@@ -47,7 +47,7 @@ priv fn dom_ce_is_form_associated(mut vm: Vm, wrapper: Value) -> bool fails { Js
     if !dom_ce_is_custom(mut vm, wrapper)? {
         return false
     }
-    let ctor = vm.rt.get_property(wrapper, "__raikou_ce_ctor")?
+    let ctor = vm.rt.get_property(wrapper, "__raiton_ce_ctor")?
     dom_ce_is_form_associated_ctor(mut vm, ctor)?
 }
 
@@ -69,13 +69,13 @@ priv fn dom_internals_build(mut vm: Vm, id: u64) -> Value fails { JsError } {
         Option.None => vm.object_proto,
     }
     vm.rt.set_prototype(o, proto)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_internals_node", Value.Number(id.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, "__raiton_internals_node", Value.Number(id.to_f64()))?
     let validity = dom_internals_default_validity(mut vm)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_internals_validity", validity)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_internals_valid", Value.Boolean(true))?
-    vm_define_hidden_prop(mut vm, o, "__raikou_internals_message", vm.rt.alloc_string("")?)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_internals_value", Value.Undefined)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_internals_state", Value.Undefined)?
+    vm_define_hidden_prop(mut vm, o, "__raiton_internals_validity", validity)?
+    vm_define_hidden_prop(mut vm, o, "__raiton_internals_valid", Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, o, "__raiton_internals_message", vm.rt.alloc_string("")?)?
+    vm_define_hidden_prop(mut vm, o, "__raiton_internals_value", Value.Undefined)?
+    vm_define_hidden_prop(mut vm, o, "__raiton_internals_state", Value.Undefined)?
     o
 }
 
@@ -87,21 +87,21 @@ priv fn dom_attach_internals_method(mut vm: Vm, this_val: Value) -> Value fails 
         let ex = dom_make_exception(mut vm, "NotSupportedError", "Element is not a custom element.")?
         fail .Thrown { value: ex }
     }
-    if vm.rt.has_own_property(wrapper, "__raikou_internals")? {
+    if vm.rt.has_own_property(wrapper, "__raiton_internals")? {
         let ex = dom_make_exception(mut vm, "InvalidStateError", "ElementInternals already attached.")?
         fail .Thrown { value: ex }
     }
     let o = dom_internals_build(mut vm, id)?
-    vm_define_hidden_prop(mut vm, wrapper, "__raikou_internals", o)?
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_internals", o)?
     o
 }
 
 priv fn dom_internals_this(mut vm: Vm, this_val: Value) -> (u64, Value) fails { JsError } {
-    if !vm_is_object_like(this_val) || !vm.rt.has_own_property(this_val, "__raikou_internals_node")? {
+    if !vm_is_object_like(this_val) || !vm.rt.has_own_property(this_val, "__raiton_internals_node")? {
         let ex = dom_type_error(mut vm, "Illegal invocation.")?
         fail .Thrown { value: ex }
     }
-    let nv = vm.rt.get_property(this_val, "__raikou_internals_node")?
+    let nv = vm.rt.get_property(this_val, "__raiton_internals_node")?
     let id = match nv {
         Value.Number(n) => n.to_u64(),
         _ => {
@@ -124,29 +124,29 @@ priv fn dom_internals_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value 
         return Value.Boolean(true)
     }
     if name == "validity" {
-        return dom_hidden_or(mut vm, internals, "__raikou_internals_validity", Value.Undefined)?
+        return dom_hidden_or(mut vm, internals, "__raiton_internals_validity", Value.Undefined)?
     }
     if name == "states" {
         let out = dom_internals_states_get(mut vm, internals)?
         return out
     }
     if name == "validationMessage" {
-        let valid = dom_hidden_or(mut vm, internals, "__raikou_internals_valid", Value.Boolean(true))?
+        let valid = dom_hidden_or(mut vm, internals, "__raiton_internals_valid", Value.Boolean(true))?
         match valid {
             Value.Boolean(true) => return vm.rt.alloc_string("")?,
-            _ => return dom_hidden_or(mut vm, internals, "__raikou_internals_message", vm.rt.alloc_string("")?)?,
+            _ => return dom_hidden_or(mut vm, internals, "__raiton_internals_message", vm.rt.alloc_string("")?)?,
         }
     }
     Value.Undefined
 }
 
 priv fn dom_internals_states_get(mut vm: Vm, internals: Value) -> Value fails { JsError } {
-    if vm.rt.has_own_property(internals, "__raikou_states")? {
-        return vm.rt.get_property(internals, "__raikou_states")?
+    if vm.rt.has_own_property(internals, "__raiton_states")? {
+        return vm.rt.get_property(internals, "__raiton_states")?
     }
-    let node = dom_hidden_or(mut vm, internals, "__raikou_internals_node", Value.Number(0.0))?
+    let node = dom_hidden_or(mut vm, internals, "__raiton_internals_node", Value.Number(0.0))?
     let o = dom_blank_object(mut vm)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_states_node", node)?
+    vm_define_hidden_prop(mut vm, o, "__raiton_states_node", node)?
     let names = Vec.new<str>()
     names.push("add")
     names.push("delete")
@@ -161,7 +161,7 @@ priv fn dom_internals_states_get(mut vm: Vm, internals: Value) -> Value fails { 
         vm_define_hidden_prop(mut vm, o, mname, f)?
         i = i + 1
     }
-    vm_define_hidden_prop(mut vm, internals, "__raikou_states", o)?
+    vm_define_hidden_prop(mut vm, internals, "__raiton_states", o)?
     o
 }
 
@@ -196,7 +196,7 @@ priv fn dom_states_join(tokens: Vec<str>) -> str {
 }
 
 priv fn dom_states_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
-    let node_val = dom_hidden_or(mut vm, this_val, "__raikou_states_node", Value.Number(0.0))?
+    let node_val = dom_hidden_or(mut vm, this_val, "__raiton_states_node", Value.Number(0.0))?
     let id = match node_val {
         Value.Number(n) => n.to_u64(),
         _ => 0,
@@ -204,13 +204,13 @@ priv fn dom_states_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec
     if id == 0 {
         return Value.Undefined
     }
-    let current = match dom_get_attribute_null_ns_of(mut vm, id, "data-raikou-state") {
+    let current = match dom_get_attribute_null_ns_of(mut vm, id, "data-raiton-state") {
         Option.Some(v) => v,
         Option.None => "",
     }
     let tokens = dom_states_tokens(current)
     if name == "clear" {
-        dom_op_remove_attribute(mut vm, id, "data-raikou-state")?
+        dom_op_remove_attribute(mut vm, id, "data-raiton-state")?
         return Value.Undefined
     }
     let item = dom_arg_str(mut vm, args, 0)?
@@ -220,7 +220,7 @@ priv fn dom_states_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec
     if name == "add" {
         if !tokens.contains(item) {
             tokens.push(item)
-            dom_op_set_attribute(mut vm, id, "data-raikou-state", dom_states_join(tokens))?
+            dom_op_set_attribute(mut vm, id, "data-raiton-state", dom_states_join(tokens))?
         }
         return Value.Undefined
     }
@@ -234,9 +234,9 @@ priv fn dom_states_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec
             i = i + 1
         }
         if kept.is_empty() {
-            dom_op_remove_attribute(mut vm, id, "data-raikou-state")?
+            dom_op_remove_attribute(mut vm, id, "data-raiton-state")?
         } else {
-            dom_op_set_attribute(mut vm, id, "data-raikou-state", dom_states_join(kept))?
+            dom_op_set_attribute(mut vm, id, "data-raiton-state", dom_states_join(kept))?
         }
         return Value.Undefined
     }
@@ -249,9 +249,9 @@ priv fn dom_internals_method_call(
     let (id, internals) = dom_internals_this(mut vm, this_val)?
     if name == "setFormValue" {
         dom_require_argc(mut vm, args, 1)?
-        vm_define_hidden_prop(mut vm, internals, "__raikou_internals_value", dom_arg(args, 0))?
+        vm_define_hidden_prop(mut vm, internals, "__raiton_internals_value", dom_arg(args, 0))?
         if args.len() > 1 {
-            vm_define_hidden_prop(mut vm, internals, "__raikou_internals_state", dom_arg(args, 1))?
+            vm_define_hidden_prop(mut vm, internals, "__raiton_internals_state", dom_arg(args, 1))?
         }
         return Value.Undefined
     }
@@ -281,14 +281,14 @@ priv fn dom_internals_method_call(
         }
         let valid = !mut_any
         vm_define_hidden_prop(mut vm, normalized, "valid", Value.Boolean(valid))?
-        vm_define_hidden_prop(mut vm, internals, "__raikou_internals_validity", normalized)?
-        vm_define_hidden_prop(mut vm, internals, "__raikou_internals_valid", Value.Boolean(valid))?
+        vm_define_hidden_prop(mut vm, internals, "__raiton_internals_validity", normalized)?
+        vm_define_hidden_prop(mut vm, internals, "__raiton_internals_valid", Value.Boolean(valid))?
         let text = if mut_any { msg.clone() } else { "" }
-        vm_define_hidden_prop(mut vm, internals, "__raikou_internals_message", vm.rt.alloc_string(text)?)?
+        vm_define_hidden_prop(mut vm, internals, "__raiton_internals_message", vm.rt.alloc_string(text)?)?
         return Value.Undefined
     }
     if name == "checkValidity" || name == "reportValidity" {
-        let valid = dom_hidden_or(mut vm, internals, "__raikou_internals_valid", Value.Boolean(true))?
+        let valid = dom_hidden_or(mut vm, internals, "__raiton_internals_valid", Value.Boolean(true))?
         match valid {
             Value.Boolean(b) => {
                 if !b {
@@ -335,9 +335,9 @@ priv fn dom_ce_update_form_owner(mut vm: Vm, id: u64) -> () fails { JsError } {
         Option.Some(f) => f.to_f64(),
         Option.None => -1.0,
     }
-    let changed = !vm.rt.has_own_property(wrapper, "__raikou_ce_form_owner")?
+    let changed = !vm.rt.has_own_property(wrapper, "__raiton_ce_form_owner")?
     if !changed {
-        let old = dom_hidden_or(mut vm, wrapper, "__raikou_ce_form_owner", Value.Number(-2.0))?
+        let old = dom_hidden_or(mut vm, wrapper, "__raiton_ce_form_owner", Value.Number(-2.0))?
         match old {
             Value.Number(n) => if n != new_num { changed = true },
             _ => changed = true,
@@ -346,7 +346,7 @@ priv fn dom_ce_update_form_owner(mut vm: Vm, id: u64) -> () fails { JsError } {
     if !changed {
         return ()
     }
-    vm_define_hidden_prop(mut vm, wrapper, "__raikou_ce_form_owner", Value.Number(new_num))?
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_ce_form_owner", Value.Number(new_num))?
     let arg: Value = match owner {
         Option.Some(f) => dom_wrap_node(mut vm, f)?,
         Option.None => Value.Null,
@@ -480,8 +480,8 @@ priv fn dom_ce_update_disabled(mut vm: Vm, id: u64) -> () fails { JsError } {
     }
     let now_disabled = dom_ce_disabled_state(mut vm, id)
     let mut_changed = true
-    if vm.rt.has_own_property(wrapper, "__raikou_ce_disabled")? {
-        let old = vm.rt.get_property(wrapper, "__raikou_ce_disabled")?
+    if vm.rt.has_own_property(wrapper, "__raiton_ce_disabled")? {
+        let old = vm.rt.get_property(wrapper, "__raiton_ce_disabled")?
         match old {
             Value.Boolean(b) => if b == now_disabled { mut_changed = false },
             _ => {}
@@ -490,7 +490,7 @@ priv fn dom_ce_update_disabled(mut vm: Vm, id: u64) -> () fails { JsError } {
     if !mut_changed {
         return ()
     }
-    vm_define_hidden_prop(mut vm, wrapper, "__raikou_ce_disabled", Value.Boolean(now_disabled))?
+    vm_define_hidden_prop(mut vm, wrapper, "__raiton_ce_disabled", Value.Boolean(now_disabled))?
     let args = Vec.new<Value>()
     args.push(Value.Boolean(now_disabled))
     let _ = dom_ce_call_method_args(mut vm, id, "formDisabledCallback", args)?

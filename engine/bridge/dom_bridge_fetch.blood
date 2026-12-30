@@ -5,17 +5,17 @@ namespace raikou.javascript
 // socket. Local WPT resources and the echo-referrer endpoint keep their
 // resource-map shim, but build the same Response object.
 
-const FETCH_MARK: str = "__raikou_fetch_response"
-const FETCH_BODY: str = "__raikou_fetch_body"
-const FETCH_TEXT_FN: str = "__raikou_fetch_text_fn"
-const FETCH_POLICY: str = "__raikou_referrer_policy"
-const FETCH_HDR: str = "__raikou_headers"
-const FETCH_REQ: str = "__raikou_request"
-const FETCH_RESP: str = "__raikou_response"
-const FETCH_HEADERS_PROTO: str = "__raikou_headers_proto"
-const FETCH_REQUEST_PROTO: str = "__raikou_request_proto"
-const FETCH_RESPONSE_PROTO: str = "__raikou_response_proto"
-const FETCH_PENDING: str = "__raikou_fetch_pending"
+const FETCH_MARK: str = "__raiton_fetch_response"
+const FETCH_BODY: str = "__raiton_fetch_body"
+const FETCH_TEXT_FN: str = "__raiton_fetch_text_fn"
+const FETCH_POLICY: str = "__raiton_referrer_policy"
+const FETCH_HDR: str = "__raiton_headers"
+const FETCH_REQ: str = "__raiton_request"
+const FETCH_RESP: str = "__raiton_response"
+const FETCH_HEADERS_PROTO: str = "__raiton_headers_proto"
+const FETCH_REQUEST_PROTO: str = "__raiton_request_proto"
+const FETCH_RESPONSE_PROTO: str = "__raiton_response_proto"
+const FETCH_PENDING: str = "__raiton_fetch_pending"
 const FETCH_P_PROMISE: str = "__p_promise"
 const FETCH_P_URL: str = "__p_url"
 const FETCH_P_METHOD: str = "__p_method"
@@ -583,10 +583,10 @@ priv fn dom_fetch_body_array_buffer(mut vm: Vm, this_val: Value) -> Value fails 
 }
 
 priv fn dom_fetch_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
-    if iface == "__raikou_fetch" && name == "fetch" {
+    if iface == "__raiton_fetch" && name == "fetch" {
         return Option.Some(dom_fetch_method(mut vm, args)?)
     }
-    if iface == "__raikou_fetch" && name == "response_text" {
+    if iface == "__raiton_fetch" && name == "response_text" {
         return Option.Some(dom_fetch_body_text(mut vm, this_val)?)
     }
     if iface == "Headers" {
@@ -717,11 +717,11 @@ priv fn dom_fetch_define_method(mut vm: Vm, iface: str, proto: Value, mname: str
 }
 
 priv fn dom_init_fetch_globals(mut vm: Vm) -> () fails { JsError } {
-    let fidx = dom_add_member(mut vm, "__raikou_fetch", "fetch")
+    let fidx = dom_add_member(mut vm, "__raiton_fetch", "fetch")
     let ff = vm_make_native(mut vm, dom_member_nid(fidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, ff, "length", Value.Number(1.0))?
     vm_define_hidden_prop(mut vm, vm.global, "fetch", ff)?
-    let tidx = dom_add_member(mut vm, "__raikou_fetch", "response_text")
+    let tidx = dom_add_member(mut vm, "__raiton_fetch", "response_text")
     let tf = vm_make_native(mut vm, dom_member_nid(tidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, tf, "length", Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, vm.global, FETCH_TEXT_FN, tf)?

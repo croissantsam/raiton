@@ -8,11 +8,11 @@ namespace raikou.javascript
 // the blob URL, and a load event dispatched. No network fetching and no
 // File/BufferSource parts (KNOWN_LIMITATIONS.md).
 
-priv const BLOB_DATA: str = "__raikou_blob_data"
-priv const BLOB_TYPE: str = "__raikou_blob_type"
-priv const OBJ_URL_MAP: str = "__raikou_object_url_map"
-priv const OBJ_URL_COUNTER: str = "__raikou_object_url_counter"
-priv const BLOB_PROTO: str = "__raikou_blob_proto"
+priv const BLOB_DATA: str = "__raiton_blob_data"
+priv const BLOB_TYPE: str = "__raiton_blob_type"
+priv const OBJ_URL_MAP: str = "__raiton_object_url_map"
+priv const OBJ_URL_COUNTER: str = "__raiton_object_url_counter"
+priv const BLOB_PROTO: str = "__raiton_blob_proto"
 
 // ---------- Blob object helpers ----------
 
@@ -266,10 +266,10 @@ priv fn dom_blob_load_iframe(mut vm: Vm, id: u64) -> () fails { JsError } {
         return ()
     }
     let ew = dom_wrap_node(mut vm, id)?
-    if vm.rt.has_own_property(ew, "__raikou_iframe_loaded")? {
-        match vm.rt.get_property(ew, "__raikou_iframe_loaded")? {
+    if vm.rt.has_own_property(ew, "__raiton_iframe_loaded")? {
+        match vm.rt.get_property(ew, "__raiton_iframe_loaded")? {
             Value.String(_) => {
-                let prev = vm_to_key(vm, vm.rt.get_property(ew, "__raikou_iframe_loaded")?)?
+                let prev = vm_to_key(vm, vm.rt.get_property(ew, "__raiton_iframe_loaded")?)?
                 if prev == raw {
                     return ()
                 }
@@ -309,7 +309,7 @@ priv fn dom_blob_load_iframe(mut vm: Vm, id: u64) -> () fails { JsError } {
         }
         Option.None => {}
     }
-    vm_define_hidden_prop(mut vm, ew, "__raikou_iframe_loaded", vm.rt.alloc_string(raw)?)?
+    vm_define_hidden_prop(mut vm, ew, "__raiton_iframe_loaded", vm.rt.alloc_string(raw)?)?
     let ev = dom_event_alloc(mut vm, "Event", "load")?
     let _ = dom_dispatch_event(mut vm, ew, ev)?
     ()

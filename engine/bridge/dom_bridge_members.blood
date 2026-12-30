@@ -267,8 +267,8 @@ priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Valu
         if id == dom_root_id(mut vm) {
             return vm.global
         }
-        if vm.rt.has_own_property(this_val, "__raikou_window")? {
-            return vm.rt.get_property(this_val, "__raikou_window")?
+        if vm.rt.has_own_property(this_val, "__raiton_window")? {
+            return vm.rt.get_property(this_val, "__raiton_window")?
         }
         return Value.Null
     }

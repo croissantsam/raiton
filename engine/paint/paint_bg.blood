@@ -402,7 +402,7 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     let clip = bg_box("clip", st.clip, border, pad, content)
     let tiles = Vec.new<raiton.layout.Rect>()
     let ori0 = raiton.images.data_uri_orientation(st.image)
-    let orient_none = bg_lower(bg_trim(st.orientation)) == "none" && !st.image.contains("#raikou-cross-origin")
+    let orient_none = bg_lower(bg_trim(st.orientation)) == "none" && !st.image.contains("#raiton-cross-origin")
     let swap0 = ori0 >= 5 && ori0 <= 8 && !orient_none
     let mut_sw0: i64 = match raiton.images.decode_data_uri(st.image) {
         Option.Some(im) => im.width().to_i64(),

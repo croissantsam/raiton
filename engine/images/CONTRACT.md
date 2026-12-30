@@ -21,7 +21,7 @@ zlib; RFC 1951 DEFLATE; base64 data URIs.
   top-down) only; no JPEG/WebP/AVIF/GIF.
 - Ownership/lifetimes: decoded image owns its pixel vector; input
   bytes are borrowed/copied; no global state.
-- Effects: none (pure). Dependencies: raikou core/std bytes/text only.
+- Effects: none (pure). Dependencies: raiton core/std bytes/text only.
 - Required tests: `image_tests.blood` (base64 padding, RGBA/RGB PNG
   data URI pixels, invalid input and bounds).
 

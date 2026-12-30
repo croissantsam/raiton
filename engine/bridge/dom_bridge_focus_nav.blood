@@ -10,7 +10,7 @@ priv fn dom_focus_shadow_delegate(mut vm: Vm, host: u64) -> u64 fails { JsError 
     match dom_shadow_root_of_host_id(mut vm, host) {
         Option.Some(root) => {
             let wv = dom_wrap_node(mut vm, root)?
-            let delegates = match dom_hidden_or(mut vm, wv, "__raikou_delegates_focus", Value.Boolean(false))? {
+            let delegates = match dom_hidden_or(mut vm, wv, "__raiton_delegates_focus", Value.Boolean(false))? {
                 Value.Boolean(b) => b,
                 _ => false,
             }
@@ -291,7 +291,7 @@ priv fn dom_focus_accesskey(mut vm: Vm, key: str) -> () fails { JsError } {
 }
 
 
-priv const FOCUS_NEXT_AFTER_REMOVED: str = "__raikou_focus_next_after_removed"
+priv const FOCUS_NEXT_AFTER_REMOVED: str = "__raiton_focus_next_after_removed"
 
 priv fn dom_focus_next_marker_get(mut vm: Vm) -> u64 fails { JsError } {
     match dom_hidden_or(mut vm, vm.global, FOCUS_NEXT_AFTER_REMOVED, Value.Number(0.0))? {

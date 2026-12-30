@@ -4,9 +4,9 @@ namespace raikou.javascript
 // Slots are signalled on tree, slot attribute and slot name changes.
 // Each slot coalesces pending notifications into one timer task.
 
-priv const SLOT_TIMER: str = "__raikou_slot_timer"
-priv const SLOT_FN: str = "__raikou_slotchange_fn"
-priv const SLOT_SNAP: str = "__raikou_slot_snap"
+priv const SLOT_TIMER: str = "__raiton_slot_timer"
+priv const SLOT_FN: str = "__raiton_slotchange_fn"
+priv const SLOT_SNAP: str = "__raiton_slot_snap"
 
 priv fn dom_slot_is_slot(mut vm: Vm, id: u64) -> bool {
     if dom_node_kind_of(mut vm, id) != "element" {

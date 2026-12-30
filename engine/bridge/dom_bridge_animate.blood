@@ -4,9 +4,9 @@ namespace raikou.javascript
 // Only object state is modeled: currentTime, playState and cancel().
 // No timeline, keyframe interpolation, style effect or events run.
 
-const ANIM_TIME: str = "__raikou_anim_time"
-const ANIM_STATE: str = "__raikou_anim_state"
-const ANIM_PSEUDO: str = "__raikou_anim_pseudo"
+const ANIM_TIME: str = "__raiton_anim_time"
+const ANIM_STATE: str = "__raiton_anim_state"
+const ANIM_PSEUDO: str = "__raiton_anim_pseudo"
 
 priv fn dom_anim_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
     if !vm_is_object_like(v) {

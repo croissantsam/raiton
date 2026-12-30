@@ -11,10 +11,10 @@ namespace raikou.javascript
 // and named Attr node wrappers. Attribute changes through the bridge
 // refresh all live maps; Attr wrappers are real node wrappers (slice 17).
 
-priv const DS_ELEM: str = "__raikou_ds_elem"
-priv const NM_ELEM: str = "__raikou_nnm_elem"
-priv const DS_CACHE: str = "__raikou_dataset_obj"
-priv const NM_CACHE: str = "__raikou_attributes_obj"
+priv const DS_ELEM: str = "__raiton_ds_elem"
+priv const NM_ELEM: str = "__raiton_nnm_elem"
+priv const DS_CACHE: str = "__raiton_dataset_obj"
+priv const NM_CACHE: str = "__raiton_attributes_obj"
 
 priv fn dom_impl_dom_dataset_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
     if !vm_is_object_like(v) || vm.rt.is_array(v) {
@@ -195,10 +195,10 @@ priv fn dom_nnm_sync_props(mut vm: Vm, map: Value) -> () fails { JsError } {
 }
 
 priv fn dom_refresh_attributes(mut vm: Vm) -> () fails { JsError } {
-    if !vm.rt.has_own_property(vm.global, "__raikou_attr_live")? {
+    if !vm.rt.has_own_property(vm.global, "__raiton_attr_live")? {
         return ()
     }
-    let live = vm.rt.get_property(vm.global, "__raikou_attr_live")?
+    let live = vm.rt.get_property(vm.global, "__raiton_attr_live")?
     let n = vm.rt.array_length(live)?
     let i: u64 = 0
     while i < n {
@@ -216,7 +216,7 @@ priv fn dom_refresh_attributes(mut vm: Vm) -> () fails { JsError } {
 }
 
 priv fn dom_attr_register_live(mut vm: Vm, obj: Value) -> () fails { JsError } {
-    let key = "__raikou_attr_live"
+    let key = "__raiton_attr_live"
     let live = if vm.rt.has_own_property(vm.global, key)? {
         vm.rt.get_property(vm.global, key)?
     } else {

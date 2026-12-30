@@ -458,7 +458,7 @@ priv fn dom_fragment_ctor(mut vm: Vm, owner_doc: Option<u64>) -> Value fails { J
 // ---------- DOMImplementation ----------
 
 priv fn dom_implementation_object(mut vm: Vm, doc_val: Value, doc_id: u64) -> Value fails { JsError } {
-    let key = "__raikou_implementation"
+    let key = "__raiton_implementation"
     if vm.rt.has_own_property(doc_val, key)? {
         return vm.rt.get_property(doc_val, key)?
     }
@@ -468,13 +468,13 @@ priv fn dom_implementation_object(mut vm: Vm, doc_val: Value, doc_id: u64) -> Va
     }
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, proto)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_doc", Value.Number(doc_id.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, "__raiton_doc", Value.Number(doc_id.to_f64()))?
     vm_define_hidden_prop(mut vm, doc_val, key, o)?
     o
 }
 
 priv fn dom_impl_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
-    let doc_id: u64 = match vm.rt.get_property(this_val, "__raikou_doc")? {
+    let doc_id: u64 = match vm.rt.get_property(this_val, "__raiton_doc")? {
         Value.Number(n) => n.to_u64(),
         _ => dom_root_id(mut vm),
     }

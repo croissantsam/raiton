@@ -6,11 +6,11 @@ namespace raikou.javascript
 // previousNode/nextNode with the spec filter and active-flag rules.
 // NodeFilter is not exposed as a global interface (KNOWN_LIMITATIONS.md).
 
-priv const TW_ROOT: str = "__raikou_tw_root"
-priv const TW_CURRENT: str = "__raikou_tw_current"
-priv const TW_WHAT: str = "__raikou_tw_what"
-priv const TW_FILTER: str = "__raikou_tw_filter"
-priv const TW_ACTIVE: str = "__raikou_tw_active"
+priv const TW_ROOT: str = "__raiton_tw_root"
+priv const TW_CURRENT: str = "__raiton_tw_current"
+priv const TW_WHAT: str = "__raiton_tw_what"
+priv const TW_FILTER: str = "__raiton_tw_filter"
+priv const TW_ACTIVE: str = "__raiton_tw_active"
 
 priv fn dom_tw_node_bit(kind: str) -> u64 {
     if kind == "element" {

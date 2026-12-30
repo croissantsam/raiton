@@ -4,10 +4,10 @@ namespace raikou.javascript
 // Layout is recomputed from document styles on each call; elements with no
 // layout boxes (display:none or disconnected) return a zero rect.
 
-const RECT_X: str = "__raikou_rect_x"
-const RECT_Y: str = "__raikou_rect_y"
-const RECT_W: str = "__raikou_rect_w"
-const RECT_H: str = "__raikou_rect_h"
+const RECT_X: str = "__raiton_rect_x"
+const RECT_Y: str = "__raiton_rect_y"
+const RECT_W: str = "__raiton_rect_w"
+const RECT_H: str = "__raiton_rect_h"
 
 priv fn dom_rect_arg(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
     let v = dom_arg(args, idx)
@@ -170,7 +170,7 @@ priv fn dom_geometry_hidden_by_slot(d: raiton.dom.Document, styles: raiton.style
 }
 
 priv fn dom_geometry_preferred_style(mut vm: Vm) -> str fails { JsError } {
-    let pref_val = dom_hidden_or(mut vm, vm.global, "__raikou_default_style_title", Value.Undefined)?
+    let pref_val = dom_hidden_or(mut vm, vm.global, "__raiton_default_style_title", Value.Undefined)?
     match pref_val {
         Value.Undefined => "",
         Value.Null => "",

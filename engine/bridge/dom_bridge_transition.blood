@@ -6,9 +6,9 @@ namespace raikou.javascript
 // virtual-clock transition, schedules `transitionstart` at the delay, and
 // supplies interpolated values to getComputedStyle, layout and getAnimations.
 
-const TRANS_PRE: str = "__raikou_trans_pre"
-const TRANS_LIST: str = "__raikou_trans_list"
-const TRANS_FN: str = "__raikou_trans_start_fn"
+const TRANS_PRE: str = "__raiton_trans_pre"
+const TRANS_LIST: str = "__raiton_trans_list"
+const TRANS_FN: str = "__raiton_trans_start_fn"
 
 priv struct TransRec {
     el: u64,

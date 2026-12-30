@@ -12,19 +12,19 @@ namespace raikou.javascript
 // reject direct assignment/define/delete, and expandos may shadow named
 // properties that appear later.
 //
-// Hidden metadata (`__raikou_*`) stores the brand, tree root, filter,
+// Hidden metadata (`__raiton_*`) stores the brand, tree root, filter,
 // mode, item list and the ordered virtual key list. Internal keys are
 // filtered from JavaScript enumeration and descriptors.
 
-priv const COLL_BRAND: str = "__raikou_collection"
-priv const COLL_ROOT: str = "__raikou_coll_root"
-priv const COLL_MODE: str = "__raikou_coll_mode"
-priv const COLL_FILTER: str = "__raikou_coll_filter"
-priv const COLL_ITEMS: str = "__raikou_coll_items"
+priv const COLL_BRAND: str = "__raiton_collection"
+priv const COLL_ROOT: str = "__raiton_coll_root"
+priv const COLL_MODE: str = "__raiton_coll_mode"
+priv const COLL_FILTER: str = "__raiton_coll_filter"
+priv const COLL_ITEMS: str = "__raiton_coll_items"
 priv const COLL_VKEYS: str = "__raikou_coll_vkeys"
-priv const COLL_CACHE: str = "__raikou_collections"
-priv const COLL_LIVE_LIST: str = "__raikou_live_collections"
-priv const COLL_HTML: str = "__raikou_coll_html"
+priv const COLL_CACHE: str = "__raiton_collections"
+priv const COLL_LIVE_LIST: str = "__raiton_live_collections"
+priv const COLL_HTML: str = "__raiton_coll_html"
 
 priv fn dom_ascii_lower(s: str) -> str {
     let bytes = std.bytes.of_str(s)

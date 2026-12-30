@@ -12,8 +12,8 @@ namespace raikou.javascript
 // globals fall back to document.getElementById, then embed/form/img/object
 // elements with a matching name attribute (slice 43). Collections and frames
 // are not modeled.
-priv const WN_CACHE: str = "__raikou_window_named_cache"
-priv const WN_EPOCH: str = "__raikou_id_epoch"
+priv const WN_CACHE: str = "__raiton_window_named_cache"
+priv const WN_EPOCH: str = "__raiton_id_epoch"
 
 priv fn dom_id_epoch_of(mut vm: Vm) -> u64 fails { JsError } {
     match vm.rt.get_property(vm.global, WN_EPOCH)? {
@@ -97,10 +97,10 @@ priv fn dom_impl_dom_env_missing_global(mut vm: Vm, key: str) -> Value fails { J
     fail .ReferenceError
 }
 
-priv const ST_CACHE: str = "__raikou_style_obj"
-priv const ST_INLINE_ELEM: str = "__raikou_css_inline_elem"
-priv const ST_VALUES: str = "__raikou_css_style_values"
-priv const ST_PROTO: str = "__raikou_css_style_proto"
+priv const ST_CACHE: str = "__raiton_style_obj"
+priv const ST_INLINE_ELEM: str = "__raiton_css_inline_elem"
+priv const ST_VALUES: str = "__raiton_css_style_values"
+priv const ST_PROTO: str = "__raiton_css_style_proto"
 
 priv fn dom_style_decl_name(entry: str) -> str {
     let colon = match dom_style_index_byte(entry, 58) {

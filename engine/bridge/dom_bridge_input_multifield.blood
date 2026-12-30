@@ -4,13 +4,13 @@ namespace raikou.javascript
 // testdriver send_keys path (split from dom_bridge_input_actions for the
 // file-size target, slice 135).
 
-const IA_SEG_0: str = "__raikou_seg_0"
-const IA_SEG_1: str = "__raikou_seg_1"
-const IA_SEG_2: str = "__raikou_seg_2"
-const IA_SEG_3: str = "__raikou_seg_3"
-const IA_SEG_4: str = "__raikou_seg_4"
-const IA_SEG_5: str = "__raikou_seg_5"
-const IA_SEG_IDX: str = "__raikou_seg_idx"
+const IA_SEG_0: str = "__raiton_seg_0"
+const IA_SEG_1: str = "__raiton_seg_1"
+const IA_SEG_2: str = "__raiton_seg_2"
+const IA_SEG_3: str = "__raiton_seg_3"
+const IA_SEG_4: str = "__raiton_seg_4"
+const IA_SEG_5: str = "__raiton_seg_5"
+const IA_SEG_IDX: str = "__raiton_seg_idx"
 
 priv fn dom_ia_pad_num(n: u64, width: u64) -> str {
     let raw = dom_u64_str(n)

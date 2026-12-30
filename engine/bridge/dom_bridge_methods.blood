@@ -153,7 +153,7 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
     }
     if iface == "__location" {
         if name == "toString" {
-            if vm_is_object_like(this_val) && (vm.rt.has_own_property(this_val, "__raikou_location_doc")?) {
+            if vm_is_object_like(this_val) && (vm.rt.has_own_property(this_val, "__raiton_location_doc")?) {
                 return dom_location_attr_get(mut vm, "href", this_val)?
             }
         }
@@ -295,13 +295,13 @@ priv fn dom_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args
         if name == "postMessage" {
             return dom_post_message_method(mut vm, this_val, args)?
         }
-        if name == "requestAnimationFrame" || name == "cancelAnimationFrame" || name == "__raikou_raf_tick" {
+        if name == "requestAnimationFrame" || name == "cancelAnimationFrame" || name == "__raiton_raf_tick" {
             return dom_raf_method(mut vm, name, args)?
         }
         if name == "getSelection" {
             return dom_selection_object(mut vm)?
         }
-        if name == "__raikou_action_sequence" {
+        if name == "__raiton_action_sequence" {
             return dom_action_sequence_method(mut vm, args)?
         }
     }

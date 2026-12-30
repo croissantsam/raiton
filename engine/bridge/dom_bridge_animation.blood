@@ -6,8 +6,8 @@ namespace raikou.javascript
 // at `animation-delay`. The timer fires a trusted bubbling event on the
 // element wrapper and then on the window target.
 
-const ANIM_FN: str = "__raikou_anim_start_fn"
-const ANIM_ELEM: str = "__raikou_anim_css_elem"
+const ANIM_FN: str = "__raiton_anim_start_fn"
+const ANIM_ELEM: str = "__raiton_anim_css_elem"
 
 priv fn dom_anim_start_callback(mut vm: Vm) -> Value fails { JsError } {
     if vm.rt.has_own_property(vm.global, ANIM_FN)? {
@@ -93,8 +93,8 @@ priv fn dom_anim_current_spec(mut vm: Vm, el: u64) -> Option<raiton.style.Animat
 // Element.getAnimations(): one Animation object per running CSS animation or
 // transition (slice 81). Cached on the element wrapper so callers observe a
 // stable object identity across repeated calls and state-preserving moves.
-const ANIM_CSS_OBJ: str = "__raikou_css_anim_obj"
-const TRANS_CSS_OBJ: str = "__raikou_css_trans_obj"
+const ANIM_CSS_OBJ: str = "__raiton_css_anim_obj"
+const TRANS_CSS_OBJ: str = "__raiton_css_trans_obj"
 
 priv fn dom_cached_animation(mut vm: Vm, w: Value, id: u64, key: str) -> Value fails { JsError } {
     if vm.rt.has_own_property(w, key)? {

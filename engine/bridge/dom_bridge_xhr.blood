@@ -9,10 +9,10 @@ namespace raikou.javascript
 // No network, headers, timeouts, events beyond `onload`, or
 // `onreadystatechange` are modeled.
 
-const XHR_MARK: str = "__raikou_xhr"
-const XHR_PROTO: str = "__raikou_xhr_proto"
-const XHR_URL: str = "__raikou_xhr_url"
-const XHR_FN: str = "__raikou_xhr_finish_fn"
+const XHR_MARK: str = "__raiton_xhr"
+const XHR_PROTO: str = "__raiton_xhr_proto"
+const XHR_URL: str = "__raiton_xhr_url"
+const XHR_FN: str = "__raiton_xhr_finish_fn"
 
 priv fn dom_xhr_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
     if !vm_is_object_like(v) {

@@ -13,12 +13,12 @@ namespace raikou.javascript
 // queue the spec "notify mutation observers" microtask, which is
 // interleaved with Promise/queueMicrotask jobs at the checkpoint.
 
-priv const MO_KEY_FLAG: str = "__raikou_mo"
+priv const MO_KEY_FLAG: str = "__raiton_mo"
 priv const MO_KEY_CALLBACK: str = "__mo_callback"
 priv const MO_KEY_ID: str = "__mo_id"
-priv const MO_REGISTRY_KEY: str = "__raikou_mutation_observers"
+priv const MO_REGISTRY_KEY: str = "__raiton_mutation_observers"
 
-priv const MR_KEY_FLAG: str = "__raikou_mr"
+priv const MR_KEY_FLAG: str = "__raiton_mr"
 priv const MR_KEY_TYPE: str = "__mr_type"
 priv const MR_KEY_TARGET: str = "__mr_target"
 priv const MR_KEY_ADDED: str = "__mr_added"

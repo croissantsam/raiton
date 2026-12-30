@@ -685,7 +685,7 @@ pub fn main() fails { std.sys.IoError } {
                                 rendered.push("\n")
                                 std.sys.Stdio.write_out(rendered)?
                             } else if cmd == "raster" {
-                                let rw = vw.to_u64()
+                                let rw = if root_rect.width > 0 { root_rect.width.to_u64() } else { 0 }
                                 let mut_rh = root_rect.height
                                 let mb = tree.max_bottom()
                                 if mb > mut_rh { mut_rh = mb }
@@ -799,7 +799,7 @@ pub fn main() fails { std.sys.IoError } {
                                                     }
                                                 }
                                             }
-                                            let reported_opt: Option<raikou.javascript.Value> = try vm.global_get("__raikou_result")
+                                            let reported_opt: Option<raikou.javascript.Value> = try vm.global_get("__raiton_result")
                                             let value = match reported_opt {
                                                 Option.Some(reported) => match reported {
                                                     raikou.javascript.Value.Undefined => result,

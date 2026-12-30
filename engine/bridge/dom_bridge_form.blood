@@ -119,9 +119,9 @@ priv fn dom_form_check_validity(mut vm: Vm, this_val: Value) -> Value fails { Js
                 if dom_node_is_defined_custom(mut vm, el) {
                     let wrapper = dom_ce_wrapper_for_ctor(mut vm, el)?
                     if dom_ce_is_form_associated(mut vm, wrapper)? {
-                        if vm.rt.has_own_property(wrapper, "__raikou_internals")? {
-                            let internals = vm.rt.get_property(wrapper, "__raikou_internals")?
-                            let iv = dom_hidden_or(mut vm, internals, "__raikou_internals_valid", Value.Boolean(true))?
+                        if vm.rt.has_own_property(wrapper, "__raiton_internals")? {
+                            let internals = vm.rt.get_property(wrapper, "__raiton_internals")?
+                            let iv = dom_hidden_or(mut vm, internals, "__raiton_internals_valid", Value.Boolean(true))?
                             match iv {
                                 Value.Boolean(b) => if !b {
                                     valid = false

@@ -6,10 +6,10 @@ namespace raikou.javascript
 // resource), the sheet is stored on the wrapper and a `load` event fires,
 // otherwise an `error` event fires. Network loading is outside this subset.
 
-const LINK_FN: str = "__raikou_link_load_fn"
-const LINK_TIMER: str = "__raikou_link_load_timer"
-const LINK_SHEET: str = "__raikou_link_sheet"
-const LINK_LOADED: str = "__raikou_link_loaded"
+const LINK_FN: str = "__raiton_link_load_fn"
+const LINK_TIMER: str = "__raiton_link_load_timer"
+const LINK_SHEET: str = "__raiton_link_sheet"
+const LINK_LOADED: str = "__raiton_link_loaded"
 
 priv fn dom_link_load_callback(mut vm: Vm) -> Value fails { JsError } {
     if vm.rt.has_own_property(vm.global, LINK_FN)? {
@@ -183,8 +183,8 @@ priv fn dom_link_sheet_get(mut vm: Vm, this_val: Value, id: u64) -> Value fails 
 }
 
 // Minimal performance entry log: one entry per fetched stylesheet URL.
-const PERF_ENTRIES: str = "__raikou_perf_entries"
-const PERF_FN: str = "__raikou_perf_get_entries_fn"
+const PERF_ENTRIES: str = "__raiton_perf_entries"
+const PERF_FN: str = "__raiton_perf_get_entries_fn"
 
 priv fn dom_perf_record_entry(mut vm: Vm, name: str) -> () fails { JsError } {
     let entries = if vm.rt.has_own_property(vm.global, PERF_ENTRIES)? {
@@ -240,14 +240,14 @@ priv fn dom_perf_get_entries_by_name_method(mut vm: Vm, args: Vec<Value>) -> Val
 
 priv fn dom_perf_now_value(mut vm: Vm) -> Value fails { JsError } {
     let cur = 0.0
-    if vm.rt.has_own_property(vm.global, "__raikou_perf_now")? {
-        match vm.rt.get_property(vm.global, "__raikou_perf_now")? {
+    if vm.rt.has_own_property(vm.global, "__raiton_perf_now")? {
+        match vm.rt.get_property(vm.global, "__raiton_perf_now")? {
             Value.Number(n) => cur = n,
             _ => {}
         }
     }
     let next = cur + 1.0
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_perf_now", Value.Number(next))?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_perf_now", Value.Number(next))?
     Value.Number(next)
 }
 

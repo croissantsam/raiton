@@ -65,7 +65,7 @@ priv fn layout_image_intrinsic(styles: raiton.style.ComputedStyles, doc: raiton.
             let o_raw = lower_text(trim_ws_text(style_text(styles, el, "image-orientation")))
             let mut_sw = w
             let mut_sh = h
-            if o_raw != "none" || src.contains("#raikou-cross-origin") {
+            if o_raw != "none" || src.contains("#raiton-cross-origin") {
                 let ori = raiton.images.data_uri_orientation(src)
                 if ori >= 5 && ori <= 8 {
                     mut_sw = h

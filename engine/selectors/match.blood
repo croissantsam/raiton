@@ -491,7 +491,7 @@ priv fn match_pseudo(d: raiton.dom.Document, el: u64, name: str, arg: Option<Pse
     if name == "state" {
         match arg {
             Option.Some(PseudoArg.StateValue(wanted)) => {
-                match d.get_attribute_null_ns(el, "data-raikou-state") {
+                match d.get_attribute_null_ns(el, "data-raiton-state") {
                     Option.Some(v) => {
                         let parts = v.split(" ")
                         let i = 0

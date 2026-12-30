@@ -56,7 +56,7 @@ priv fn serve_ephemeral() -> () needs { std.sys.Net, std.sys.Fs } fails { std.sy
     let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
     defer std.sys.Net.close_quiet(move listener)
     let port = std.sys.Net.local_port(listener)?
-    std.sys.write_text("/tmp/raikou_js_fetch_port", "${port}")?
+    std.sys.write_text("/tmp/raiton_js_fetch_port", "${port}")?
     let _ = try serve_once(listener)
 }
 
@@ -75,7 +75,7 @@ priv fn run_js_fetch_socket(port_out: str) -> str needs { std.sys.Net, std.sys.D
 
 test "fetch opens a real socket and resolves a chunked json response" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
-        let path = "/tmp/raikou_js_fetch_port"
+        let path = "/tmp/raiton_js_fetch_port"
         std.sys.write_text(path, "")?
         let out = ""
         scope {

@@ -116,8 +116,8 @@ priv fn dom_callback_realm_window(mut vm: Vm, callee: Value) -> Option<Value> fa
         if !vm_is_object_like(cur) {
             return Option.None
         }
-        if vm.rt.has_own_property(cur, "__raikou_window_target")? {
-            match vm.rt.get_property(cur, "__raikou_window_target")? {
+        if vm.rt.has_own_property(cur, "__raiton_window_target")? {
+            match vm.rt.get_property(cur, "__raiton_window_target")? {
                 Value.Boolean(true) => return Option.Some(cur),
                 _ => return Option.None,
             }
@@ -138,11 +138,11 @@ priv fn dom_window_fully_active(mut vm: Vm, w: Value) -> bool fails { JsError } 
     if vm_strict_eq(vm, w, vm.global)? {
         return true
     }
-    if !vm.rt.has_own_property(w, "__raikou_frame_elem")? {
+    if !vm.rt.has_own_property(w, "__raiton_frame_elem")? {
         return true
     }
-    let ew = vm.rt.get_property(w, "__raikou_frame_elem")?
-    let id: u64 = match vm.rt.get_property(ew, "__raikou_node")? {
+    let ew = vm.rt.get_property(w, "__raiton_frame_elem")?
+    let id: u64 = match vm.rt.get_property(ew, "__raiton_node")? {
         Value.Number(n) => n.to_u64(),
         _ => return false,
     }
@@ -210,7 +210,7 @@ priv fn dom_make_exception(mut vm: Vm, name: str, message: str) -> Value fails {
     let mv = vm.rt.alloc_string(message)?
     vm_define_hidden_prop(mut vm, o, "__dom_exc_name", nv)?
     vm_define_hidden_prop(mut vm, o, "__dom_exc_message", mv)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_dom_exception", Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, o, "__raiton_dom_exception", Value.Boolean(true))?
     o
 }
 

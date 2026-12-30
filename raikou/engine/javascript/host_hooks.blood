@@ -25,6 +25,9 @@ pub struct HostHooks {
 pub const NID_HOST_BASE: u64 = 5000
 pub const COLL_DIRTY: str = "__raikou_coll_dirty"
 
+/// Hidden-property prefix used by the host (Raiton DOM bridge) on JS wrappers.
+pub const HOST_INTERNAL_PREFIX: str = "__raiton_"
+
 pub fn host_default_unit3(mut vm: Vm, a: Value, op: u64) -> Result<(), JsError> { Result.Ok(()) }
 pub fn host_default_false3(mut vm: Vm, a: Value, op: u64) -> Result<bool, JsError> { Result.Ok(false) }
 pub fn host_default_false4(mut vm: Vm, a: Value, b: str, op: u64) -> Result<bool, JsError> { Result.Ok(false) }

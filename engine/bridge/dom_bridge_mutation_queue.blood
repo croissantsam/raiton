@@ -16,8 +16,8 @@ namespace raikou.javascript
 // mutation inside a callback can queue a new mutation observer microtask
 // at the current tail of the real queue.
 
-priv const MQ_KEY_QUEUED: str = "__raikou_mo_queued"
-priv const MQ_KEY_AHEAD: str = "__raikou_mo_ahead"
+priv const MQ_KEY_QUEUED: str = "__raiton_mo_queued"
+priv const MQ_KEY_AHEAD: str = "__raiton_mo_ahead"
 
 priv fn dom_mq_current_registry(mut vm: Vm) -> Option<Value> fails { JsError } {
     if !vm.rt.has_own_property(vm.global, MO_REGISTRY_KEY)? {
@@ -170,7 +170,7 @@ priv fn vm_notify_mutation_observers(mut vm: Vm) -> u64 fails { JsError } {
                             match cb_res {
                                 Result.Ok(_) => {}
                                 Result.Err(_) => {
-                                    let report_win = match vm.rt.get_property(cb, "__raikou_realm_window")? {
+                                    let report_win = match vm.rt.get_property(cb, "__raiton_realm_window")? {
                                         Value.Undefined => vm.global,
                                         Value.Null => vm.global,
                                         other => other,

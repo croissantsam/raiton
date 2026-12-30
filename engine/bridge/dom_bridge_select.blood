@@ -5,7 +5,7 @@ namespace raikou.javascript
 // option wrapper as a hidden property; selected attrs and first-option
 // default complete the getter rules.
 
-priv const OPT_SEL_KEY: str = "__raikou_option_selected"
+priv const OPT_SEL_KEY: str = "__raiton_option_selected"
 
 priv fn dom_select_is_tag(mut vm: Vm, id: u64, tag: str) -> bool {
     if dom_node_kind_of(mut vm, id) != "element" {

@@ -9,8 +9,8 @@ namespace raikou.javascript
 // are materialized through the shared virtual-key list and refreshed by
 // dom_refresh_attributes. Split from dom_bridge_attributes.blood.
 
-priv const CL_ELEM: str = "__raikou_classlist_elem"
-priv const CL_CACHE: str = "__raikou_classlist_obj"
+priv const CL_ELEM: str = "__raiton_classlist_elem"
+priv const CL_CACHE: str = "__raiton_classlist_obj"
 
 priv fn dom_classlist_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
     if !vm_is_object_like(v) || vm.rt.is_array(v) {

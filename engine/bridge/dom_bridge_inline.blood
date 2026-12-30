@@ -31,7 +31,7 @@ namespace raikou.javascript
 // listener registration order is approximated, and HTML event handler
 // attributes outside the supported list are ignored.
 
-priv const INLINE_KEY: str = "__raikou_inline_handlers"
+priv const INLINE_KEY: str = "__raiton_inline_handlers"
 
 priv fn dom_inline_event_types() -> Vec<str> {
     let v = Vec.new<str>()
@@ -120,7 +120,7 @@ priv fn dom_inline_compile(mut vm: Vm, source: str) -> Value fails { JsError } {
 priv fn dom_inline_make_wrapper(mut vm: Vm, etype: str) -> Value fails { JsError } {
     // The wrapper reads the current handler from the element's hidden map
     // so replacing a handler keeps the existing listener position.
-    let body = "var m = this.__raikou_inline_handlers; var rec = m ? m['${etype}'] : null; var h = rec ? rec.handler : null; if (typeof h === 'function') { var r = h.call(this, event); if (r === false) { event.preventDefault(); } }"
+    let body = "var m = this.__raiton_inline_handlers; var rec = m ? m['${etype}'] : null; var h = rec ? rec.handler : null; if (typeof h === 'function') { var r = h.call(this, event); if (r === false) { event.preventDefault(); } }"
     let p = vm.rt.alloc_string("event")?
     let b = vm.rt.alloc_string(body)?
     let args = Vec.new<Value>()

@@ -2,18 +2,18 @@ namespace raikou.javascript
 
 // Pointer input, hover/active state, pointer capture and testdriver action
 // sequence support (M4d slice 122). Actions are executed synchronously by
-// window.__raikou_action_sequence(actions, context), which the local WPT
+// window.__raiton_action_sequence(actions, context), which the local WPT
 // testdriver-vendor shim exposes as test_driver.action_sequence.
 
-const P_ACTIVE: str = "__raikou_ptr_active"
-const P_X: str = "__raikou_ptr_x"
-const P_Y: str = "__raikou_ptr_y"
-const P_DOWN: str = "__raikou_ptr_down"
-const P_PRESSED: str = "__raikou_ptr_pressed"
-const P_PID: str = "__raikou_ptr_pid"
-const P_LAST_ORIGIN: str = "__raikou_ptr_origin"
-const P_HOVER: str = "__raikou_ptr_hover"
-const PC_MAP: str = "__raikou_capture_map"
+const P_ACTIVE: str = "__raiton_ptr_active"
+const P_X: str = "__raiton_ptr_x"
+const P_Y: str = "__raiton_ptr_y"
+const P_DOWN: str = "__raiton_ptr_down"
+const P_PRESSED: str = "__raiton_ptr_pressed"
+const P_PID: str = "__raiton_ptr_pid"
+const P_LAST_ORIGIN: str = "__raiton_ptr_origin"
+const P_HOVER: str = "__raiton_ptr_hover"
+const PC_MAP: str = "__raiton_capture_map"
 
 priv fn dom_interaction_first_text(mut vm: Vm, node: u64) -> Option<u64> {
     if dom_node_kind_of(mut vm, node) == "text" {
@@ -528,10 +528,10 @@ priv fn dom_init_interaction_globals(mut vm: Vm) -> () fails { JsError } {
     let gf = vm_make_native(mut vm, dom_member_nid(gidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, gf, "length", Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, vm.global, "getSelection", gf)?
-    let aidx = dom_add_member(mut vm, "Window", "__raikou_action_sequence")
+    let aidx = dom_add_member(mut vm, "Window", "__raiton_action_sequence")
     let af = vm_make_native(mut vm, dom_member_nid(aidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, af, "length", Value.Number(2.0))?
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_action_sequence", af)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_action_sequence", af)?
     vm_define_hidden_prop(mut vm, vm.global, P_ACTIVE, Value.Boolean(false))?
     vm_define_hidden_prop(mut vm, vm.global, P_X, Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, vm.global, P_Y, Value.Number(0.0))?

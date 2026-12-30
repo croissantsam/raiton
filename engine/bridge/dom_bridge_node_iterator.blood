@@ -6,15 +6,15 @@ namespace raikou.javascript
 // Live iterators are registered on the global object so removals apply
 // the pre-remove steps to reference and candidate pointers.
 
-priv const NI_ROOT: str = "__raikou_ni_root"
-priv const NI_REF: str = "__raikou_ni_ref"
-priv const NI_WHAT: str = "__raikou_ni_what"
-priv const NI_FILTER: str = "__raikou_ni_filter"
-priv const NI_POINTER: str = "__raikou_ni_pointer"
-priv const NI_CAND: str = "__raikou_ni_cand"
-priv const NI_CAND_PTR: str = "__raikou_ni_cand_ptr"
-priv const NI_ACTIVE: str = "__raikou_ni_active"
-priv const NI_REGISTRY: str = "__raikou_node_iterators"
+priv const NI_ROOT: str = "__raiton_ni_root"
+priv const NI_REF: str = "__raiton_ni_ref"
+priv const NI_WHAT: str = "__raiton_ni_what"
+priv const NI_FILTER: str = "__raiton_ni_filter"
+priv const NI_POINTER: str = "__raiton_ni_pointer"
+priv const NI_CAND: str = "__raiton_ni_cand"
+priv const NI_CAND_PTR: str = "__raiton_ni_cand_ptr"
+priv const NI_ACTIVE: str = "__raiton_ni_active"
+priv const NI_REGISTRY: str = "__raiton_node_iterators"
 
 priv fn dom_ni_root_of(mut vm: Vm, it: Value) -> u64 fails { JsError } {
     match vm.rt.get_property(it, NI_ROOT)? {

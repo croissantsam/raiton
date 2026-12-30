@@ -10,7 +10,7 @@ test "slice 128 fullscreen request exit layout and events" {
 }
 
 test "slice 128 fullscreen trusted click" {
-    let js = "var out = ''; var box = document.getElementById('btn'); var clicks = 0; box.addEventListener('click', function(e) { if (e.isTrusted) { clicks = clicks + 1; } }); window.__raikou_click(box).then(function() { out = String(clicks); return box.requestFullscreen(); }).then(function() { out = out + ':' + document.fullscreenElement.id + ':' + box.matches(':fullscreen'); }); return 0;"
+    let js = "var out = ''; var box = document.getElementById('btn'); var clicks = 0; box.addEventListener('click', function(e) { if (e.isTrusted) { clicks = clicks + 1; } }); window.__raiton_click(box).then(function() { out = String(clicks); return box.requestFullscreen(); }).then(function() { out = out + ':' + document.fullscreenElement.id + ':' + box.matches(':fullscreen'); }); return 0;"
     let vm = dom_eval_vm("<!DOCTYPE html><html><body><button id=btn>x</button></body></html>", js)?
     let _n = vm.drain_timers(20)?
     assert vm.string_value(vm.global_get("out")?)? == "1:btn:true"

@@ -6,7 +6,7 @@ namespace raikou.javascript
 // encoding label table. Actual byte decoding is still a documented
 // limitation.
 
-priv const DOC_CHARSET_PROP: str = "__raikou_charset"
+priv const DOC_CHARSET_PROP: str = "__raiton_charset"
 
 priv fn dom_charset_label_from_src(src: str) -> Option<str> {
     let at = dom_frame_find_sub(src, "encoding.py?label=")

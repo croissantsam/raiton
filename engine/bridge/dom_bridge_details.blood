@@ -4,9 +4,9 @@ namespace raikou.javascript
 // (M4d slice 68). Only null-namespace `open` attribute changes queue a
 // task; namespaced attributes do not affect details state or events.
 
-const DETAILS_TOGGLE_FN: str = "__raikou_details_toggle_fn"
-const DETAILS_TOGGLE_TIMER: str = "__raikou_details_toggle_timer"
-const DETAILS_TOGGLE_OLD: str = "__raikou_details_toggle_old"
+const DETAILS_TOGGLE_FN: str = "__raiton_details_toggle_fn"
+const DETAILS_TOGGLE_TIMER: str = "__raiton_details_toggle_timer"
+const DETAILS_TOGGLE_OLD: str = "__raiton_details_toggle_old"
 
 priv fn dom_details_open_present(mut vm: Vm, el: u64) -> bool {
     match dom_get_attribute_null_ns_of(mut vm, el, "open") {

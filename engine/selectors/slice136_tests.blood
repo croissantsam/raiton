@@ -41,7 +41,7 @@ test "slice 136 heading pseudo and has parser validation" {
 }
 
 test "slice 136 state pseudo matches custom state attribute" {
-    let d = raiton.dom.parse_document("<!DOCTYPE html><div id='a' data-raikou-state='--green --blue'></div>")?
+    let d = raiton.dom.parse_document("<!DOCTYPE html><div id='a' data-raiton-state='--green --blue'></div>")?
     assert s136_matches(d, "a", ":state(--green)")
     assert s136_matches(d, "a", ":state(--blue)")
     assert !s136_matches(d, "a", ":state(--red)")

@@ -399,7 +399,7 @@ priv fn apply_background_shorthand(decl: raiton.css.Declaration, key: CandidateK
     if trimmed.len() == 1 {
         let is_image = match trimmed[0].clone() {
             raiton.css.ComponentValue.Function { name, contents } => {
-                name.ends_with("gradient")
+                name.ends_with("gradient") && (gs_has_inf_calc(contents) || ((name.starts_with("conic-gradient") || name.starts_with("repeating-conic-gradient")) && gs_conic_shorthand_ok(raw_low.clone())))
             }
             _ => false,
         }

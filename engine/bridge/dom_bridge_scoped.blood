@@ -4,17 +4,17 @@ namespace raikou.javascript
 // Each registry object owns a name -> constructor map. Elements record the
 // registry used at creation time; moving or reparenting never changes it.
 
-priv const CE_NODE_REGISTRIES: str = "__raikou_node_registries"
-priv const CE_DOC_REGISTRIES: str = "__raikou_doc_registries"
+priv const CE_NODE_REGISTRIES: str = "__raiton_node_registries"
+priv const CE_DOC_REGISTRIES: str = "__raiton_doc_registries"
 
 priv fn dom_ce_registry_map(mut vm: Vm, reg: Value) -> Option<Value> fails { JsError } {
     if !vm_is_object_like(reg) {
         return Option.None
     }
-    if !vm.rt.has_own_property(reg, "__raikou_ce_by_name")? {
+    if !vm.rt.has_own_property(reg, "__raiton_ce_by_name")? {
         return Option.None
     }
-    Option.Some(vm.rt.get_property(reg, "__raikou_ce_by_name")?)
+    Option.Some(vm.rt.get_property(reg, "__raiton_ce_by_name")?)
 }
 
 priv fn dom_ce_registry_is_valid(mut vm: Vm, reg: Value) -> bool fails { JsError } {
@@ -52,7 +52,7 @@ priv fn dom_ce_registry_new(mut vm: Vm) -> Value fails { JsError } {
         }
     }
     let map = dom_blank_object(mut vm)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_ce_by_name", map)?
+    vm_define_hidden_prop(mut vm, o, "__raiton_ce_by_name", map)?
     o
 }
 
@@ -73,7 +73,7 @@ priv fn dom_ce_registry_for_doc(mut vm: Vm, doc_id: u64) -> Value fails { JsErro
         return dom_ce_global_registry(mut vm)?
     }
     let dw = dom_wrap_node(mut vm, doc_id)?
-    if !vm.rt.has_own_property(dw, "__raikou_browsing_doc")? {
+    if !vm.rt.has_own_property(dw, "__raiton_browsing_doc")? {
         return dom_ce_global_registry(mut vm)?
     }
     let m = dom_ce_doc_registries(mut vm)?
@@ -82,7 +82,7 @@ priv fn dom_ce_registry_for_doc(mut vm: Vm, doc_id: u64) -> Value fails { JsErro
         return vm.rt.get_property(m, key)?
     }
     let r = dom_ce_registry_new(mut vm)?
-    vm_define_hidden_prop(mut vm, r, "__raikou_ce_realm_doc", Value.Number(doc_id.to_f64()))?
+    vm_define_hidden_prop(mut vm, r, "__raiton_ce_realm_doc", Value.Number(doc_id.to_f64()))?
     vm.rt.set_property(m, key, r)?
     r
 }
@@ -207,18 +207,18 @@ priv fn dom_ce_ctor_registry(mut vm: Vm, ctor: Value) -> Option<Value> fails { J
     if !vm_is_object_like(ctor) {
         return Option.None
     }
-    if !vm.rt.has_own_property(ctor, "__raikou_ce_registry")? {
+    if !vm.rt.has_own_property(ctor, "__raiton_ce_registry")? {
         return Option.None
     }
-    Option.Some(vm.rt.get_property(ctor, "__raikou_ce_registry")?)
+    Option.Some(vm.rt.get_property(ctor, "__raiton_ce_registry")?)
 }
 
 priv fn dom_ce_when_map(mut vm: Vm, reg: Value) -> Value fails { JsError } {
-    if vm.rt.has_own_property(reg, "__raikou_ce_when")? {
-        return vm.rt.get_property(reg, "__raikou_ce_when")?
+    if vm.rt.has_own_property(reg, "__raiton_ce_when")? {
+        return vm.rt.get_property(reg, "__raiton_ce_when")?
     }
     let m = dom_blank_object(mut vm)?
-    vm_define_hidden_prop(mut vm, reg, "__raikou_ce_when", m)?
+    vm_define_hidden_prop(mut vm, reg, "__raiton_ce_when", m)?
     m
 }
 
@@ -242,10 +242,10 @@ priv fn dom_ce_when_add(mut vm: Vm, reg: Value, cname: str, p: Value) -> () fail
 }
 
 priv fn dom_ce_when_resolve(mut vm: Vm, reg: Value, cname: str, ctor: Value) -> () fails { JsError } {
-    if !vm.rt.has_own_property(reg, "__raikou_ce_when")? {
+    if !vm.rt.has_own_property(reg, "__raiton_ce_when")? {
         return ()
     }
-    let wm = vm.rt.get_property(reg, "__raikou_ce_when")?
+    let wm = vm.rt.get_property(reg, "__raiton_ce_when")?
     if !vm.rt.has_own_property(wm, cname)? {
         return ()
     }

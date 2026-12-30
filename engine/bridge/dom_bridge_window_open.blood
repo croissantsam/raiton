@@ -13,9 +13,9 @@ priv fn dom_popup_create_document(mut vm: Vm) -> Value fails { JsError } {
     dom_op_append_raw(mut vm, html, head)?
     dom_op_append_raw(mut vm, html, body)?
     let doc = dom_wrap_node(mut vm, doc_id)?
-    vm_define_hidden_prop(mut vm, doc, "__raikou_browsing_doc", Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, doc, "__raiton_browsing_doc", Value.Boolean(true))?
     let win = dom_make_window_obj(mut vm, doc)?
-    vm_define_hidden_prop(mut vm, doc, "__raikou_window", win)?
+    vm_define_hidden_prop(mut vm, doc, "__raiton_window", win)?
     win
 }
 

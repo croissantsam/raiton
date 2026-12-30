@@ -106,9 +106,9 @@ priv fn cssom_rule_common(mut vm: Vm, kind: str, text: str) -> Value fails { JsE
     vm_define_hidden_prop(mut vm, obj, CSSOM_CHILDREN, children)?
     vm_define_hidden_prop(mut vm, obj, CSSOM_SHEET_RULES, children)?
     vm_define_hidden_prop(mut vm, obj, "cssRules", children)?
-    let ins_fn = vm.rt.get_property(vm.global, "__raikou_cssom_insert_fn")?
+    let ins_fn = vm.rt.get_property(vm.global, "__raiton_cssom_insert_fn")?
     vm_define_hidden_prop(mut vm, obj, "insertRule", ins_fn)?
-    let del_fn = vm.rt.get_property(vm.global, "__raikou_cssom_delete_fn")?
+    let del_fn = vm.rt.get_property(vm.global, "__raiton_cssom_delete_fn")?
     vm_define_hidden_prop(mut vm, obj, "deleteRule", del_fn)?
     obj
 }
@@ -121,14 +121,14 @@ priv fn cssom_rule_from(mut vm: Vm, rule: raiton.css.Rule, depth: u64) -> Value 
             let style_text = cssom_decl_text_from(all_decls)
             let obj = cssom_rule_common(mut vm, "stylerule", "")?
             vm_define_hidden_prop(mut vm, obj, CSSOM_SELECTOR, vm.rt.alloc_string(sel)?)?
-            match vm.rt.get_property(vm.global, "__raikou_cssom_build_owner")? {
+            match vm.rt.get_property(vm.global, "__raiton_cssom_build_owner")? {
                 Value.Number(n) => {
                     if n.to_u64() != 0 {
-                        vm_define_hidden_prop(mut vm, obj, "__raikou_cssom_owner_style", Value.Number(n))?
-                        match vm.rt.get_property(vm.global, "__raikou_cssom_build_index")? {
+                        vm_define_hidden_prop(mut vm, obj, "__raiton_cssom_owner_style", Value.Number(n))?
+                        match vm.rt.get_property(vm.global, "__raiton_cssom_build_index")? {
                             Value.Number(ix) => {
                                 if ix >= 0.0 {
-                                    vm_define_hidden_prop(mut vm, obj, "__raikou_cssom_index", Value.Number(ix))?
+                                    vm_define_hidden_prop(mut vm, obj, "__raiton_cssom_index", Value.Number(ix))?
                                 }
                             }
                             _ => {}
@@ -157,8 +157,8 @@ priv fn cssom_rule_from(mut vm: Vm, rule: raiton.css.Rule, depth: u64) -> Value 
                         }
                         let ntext = raiton.css.serialize_block_item(raiton.css.BlockItem.Declarations(decls.clone()))
                         let nobj = cssom_rule_common(mut vm, "nested", ntext)?
-                        let nproto = match vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")? {
-                            Value.Object(_) => vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")?,
+                        let nproto = match vm.rt.get_property(vm.global, "__raiton_cssom_nested_proto")? {
+                            Value.Object(_) => vm.rt.get_property(vm.global, "__raiton_cssom_nested_proto")?,
                             _ => vm.object_proto,
                         }
                         vm.rt.set_prototype(nobj, nproto)?
@@ -199,7 +199,7 @@ priv fn cssom_rule_from(mut vm: Vm, rule: raiton.css.Rule, depth: u64) -> Value 
             let style = cssom_new_decl_style(mut vm, cssom_decl_text_from(decls))?
             vm_define_hidden_prop(mut vm, obj, CSSOM_STYLE_OBJ, style)?
             vm_define_hidden_prop(mut vm, obj, "style", style)?
-            vm_define_hidden_prop(mut vm, obj, "__raikou_cssom_at_name", vm.rt.alloc_string(name)?)?
+            vm_define_hidden_prop(mut vm, obj, "__raiton_cssom_at_name", vm.rt.alloc_string(name)?)?
             let arr = vm.rt.get_property(obj, "cssRules")?
             let n: u64 = 0
             let mut_n = n
@@ -239,10 +239,10 @@ priv fn cssom_rule_from(mut vm: Vm, rule: raiton.css.Rule, depth: u64) -> Value 
         raiton.css.Rule.NestedDeclarations(decls) => {
             let text = raiton.css.serialize_block_item(raiton.css.BlockItem.Declarations(decls.clone()))
             let obj = cssom_rule_common(mut vm, "nested", text)?
-            if vm.rt.has_own_property(vm.global, "__raikou_cssom_nested_proto")? {
-                match vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")? {
+            if vm.rt.has_own_property(vm.global, "__raiton_cssom_nested_proto")? {
+                match vm.rt.get_property(vm.global, "__raiton_cssom_nested_proto")? {
                     Value.Object(_) => {
-                        let p = vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")?
+                        let p = vm.rt.get_property(vm.global, "__raiton_cssom_nested_proto")?
                         vm.rt.set_prototype(obj, p)?
                     }
                     _ => {}

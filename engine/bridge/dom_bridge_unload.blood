@@ -8,10 +8,10 @@ priv fn dom_is_window_object(mut vm: Vm, v: Value) -> bool fails { JsError } {
     if !vm_is_object_like(v) {
         return false
     }
-    if !vm.rt.has_own_property(v, "__raikou_window_target")? {
+    if !vm.rt.has_own_property(v, "__raiton_window_target")? {
         return false
     }
-    match vm.rt.get_property(v, "__raikou_window_target")? {
+    match vm.rt.get_property(v, "__raiton_window_target")? {
         Value.Boolean(b) => b,
         _ => false,
     }
@@ -27,8 +27,8 @@ priv fn dom_is_event_target_value(mut vm: Vm, v: Value) -> bool fails { JsError 
             if !vm_is_object_like(v) {
                 return false
             }
-            if vm.rt.has_own_property(v, "__raikou_event_target")? {
-                match vm.rt.get_property(v, "__raikou_event_target")? {
+            if vm.rt.has_own_property(v, "__raiton_event_target")? {
+                match vm.rt.get_property(v, "__raiton_event_target")? {
                     Value.Boolean(b) => b,
                     _ => false,
                 }
@@ -174,15 +174,15 @@ priv fn dom_subtree_connected_frames(mut vm: Vm, root: u64) -> Vec<u64> fails { 
 
 priv fn dom_frame_fire_unload_event(mut vm: Vm, elem_id: u64) -> () fails { JsError } {
     let ew = dom_wrap_node(mut vm, elem_id)?
-    if !vm.rt.has_own_property(ew, "__raikou_frame_win")? {
+    if !vm.rt.has_own_property(ew, "__raiton_frame_win")? {
         return ()
     }
-    match vm.rt.get_property(ew, "__raikou_frame_win")? {
+    match vm.rt.get_property(ew, "__raiton_frame_win")? {
         Value.Undefined => return (),
         Value.Null => return (),
         _ => {}
     }
-    let w = vm.rt.get_property(ew, "__raikou_frame_win")?
+    let w = vm.rt.get_property(ew, "__raiton_frame_win")?
     let ev = dom_event_alloc(mut vm, "Event", "unload")?
     let _ = dom_dispatch_window_event_value(mut vm, w, ev)?
     ()

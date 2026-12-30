@@ -27,7 +27,7 @@ Split: `paint.blood` (items/debug/damage/bench), `paint_display.blood`
 parser), `paint_svg.blood` (SVG),
 `raster.blood` (RGBA backend), `raster_color.blood` (CSS colors),
 `paint_tests.blood` (inline tests). Contract: [CONTRACT.md](CONTRACT.md).
-CLI: `raikou paint` (SVG), `raikou paint-list` (debug), `raikou raster`
+CLI: `raiton paint` (SVG), `raiton paint-list` (debug), `raiton raster`
 (ASCII P6-style P3 PPM).
 
 Slice 144 adds multi-stop and radial gradients plus `object-position` alignment across the display list, rasterizer and SVG output.

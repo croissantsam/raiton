@@ -8,9 +8,9 @@ namespace raikou.javascript
 // reparse it so percent-encoding and canonicalization stay consistent.
 // URLSearchParams lives in dom_bridge_search_params.blood.
 
-priv const URL_PROTO: str = "__raikou_url_proto"
-priv const URL_HREF: str = "__raikou_url"
-priv const URL_SP: str = "__raikou_url_sp"
+priv const URL_PROTO: str = "__raiton_url_proto"
+priv const URL_HREF: str = "__raiton_url"
+priv const URL_SP: str = "__raiton_url_sp"
 
 // ---------- href storage/brand helpers ----------
 

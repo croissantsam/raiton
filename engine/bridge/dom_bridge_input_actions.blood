@@ -9,14 +9,14 @@ namespace raikou.javascript
 // Limits: no keyboard shortcuts, IME composition, text selection editing,
 // caret movement or actual scrolling geometry.
 
-const IA_TA_VALUE: str = "__raikou_textarea_value"
-const IA_SCROLL_X: str = "__raikou_scroll_x"
-const IA_SCROLL_Y: str = "__raikou_scroll_y"
-const IA_FOCUS_TARGET: str = "__raikou_key_target"
-const IA_MOD_SHIFT: str = "__raikou_mod_shift"
-const IA_MOD_CTRL: str = "__raikou_mod_ctrl"
-const IA_MOD_ALT: str = "__raikou_mod_alt"
-const IA_MOD_META: str = "__raikou_mod_meta"
+const IA_TA_VALUE: str = "__raiton_textarea_value"
+const IA_SCROLL_X: str = "__raiton_scroll_x"
+const IA_SCROLL_Y: str = "__raiton_scroll_y"
+const IA_FOCUS_TARGET: str = "__raiton_key_target"
+const IA_MOD_SHIFT: str = "__raiton_mod_shift"
+const IA_MOD_CTRL: str = "__raiton_mod_ctrl"
+const IA_MOD_ALT: str = "__raiton_mod_alt"
+const IA_MOD_META: str = "__raiton_mod_meta"
 
 priv fn dom_ia_tag(mut vm: Vm, id: u64) -> str {
     match dom_tag_name_of(mut vm, id) {
@@ -405,17 +405,17 @@ priv fn dom_send_keys_method(mut vm: Vm, args: Vec<Value>) -> Value fails { JsEr
 
 priv fn dom_input_action_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
     let _ = this_val
-    if iface == "__raikou_input" && name == "send_keys" {
+    if iface == "__raiton_input" && name == "send_keys" {
         return Option.Some(dom_send_keys_method(mut vm, args)?)
     }
     Option.None
 }
 
 priv fn dom_init_input_action_globals(mut vm: Vm) -> () fails { JsError } {
-    let idx = dom_add_member(mut vm, "__raikou_input", "send_keys")
+    let idx = dom_add_member(mut vm, "__raiton_input", "send_keys")
     let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, f, "length", Value.Number(2.0))?
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_send_keys", f)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_send_keys", f)?
     vm_define_hidden_prop(mut vm, vm.global, IA_SCROLL_X, Value.Number(0.0))?
     vm_define_hidden_prop(mut vm, vm.global, IA_SCROLL_Y, Value.Number(0.0))?
     let _ = IA_FOCUS_TARGET

@@ -382,7 +382,7 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
             return Option.Some(dom_input_checked_get(mut vm, id))
         }
         if name == "indeterminate" {
-            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "__raikou_indeterminate")))
+            return Option.Some(Value.Boolean(dom_html_attr_bool(mut vm, id, "__raiton_indeterminate")))
         }
         if name == "validity" {
             return Option.Some(dom_input_validity(mut vm, id)?)
@@ -466,7 +466,7 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
     }
     if iface == "HTMLTextAreaElement" {
         if name == "value" {
-            let hv = dom_hidden_or(mut vm, this_val, "__raikou_textarea_value", Value.Null)?
+            let hv = dom_hidden_or(mut vm, this_val, "__raiton_textarea_value", Value.Null)?
             let s = match hv {
                 Value.String(_) => dom_to_string(mut vm, hv)?,
                 _ => dom_text_content_of(mut vm, id),
@@ -477,7 +477,7 @@ priv fn dom_html_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) ->
     }
     if iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" {
         if name == "networkState" {
-            return Option.Some(dom_hidden_or(mut vm, this_val, "__raikou_media_network_state", Value.Number(0.0))?)
+            return Option.Some(dom_hidden_or(mut vm, this_val, "__raiton_media_network_state", Value.Number(0.0))?)
         }
         match dom_media_attr_get(mut vm, name, this_val, id)? {
             Option.Some(v) => return Option.Some(v),
@@ -882,7 +882,7 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         }
         if name == "indeterminate" {
             let v = vm_truthy(vm, dom_arg(args, 0))?
-            dom_html_set_bool(mut vm, id, "__raikou_indeterminate", v)?
+            dom_html_set_bool(mut vm, id, "__raiton_indeterminate", v)?
             return true
         }
         return false
@@ -908,7 +908,7 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
     if iface == "HTMLTextAreaElement" {
         if name == "value" {
             let s = dom_arg_str(mut vm, args, 0)?
-            vm_hidden_set(mut vm, this_val, "__raikou_textarea_value", vm.rt.alloc_string(s)?)?
+            vm_hidden_set(mut vm, this_val, "__raiton_textarea_value", vm.rt.alloc_string(s)?)?
             dom_textarea_sync_text(mut vm, id, s)?
             return true
         }

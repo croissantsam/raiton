@@ -6,26 +6,26 @@ namespace raikou.javascript
 // each ancestor document's fullscreenElement to its child iframe, and
 // dispatch fullscreenchange on changed documents. Layout gives a visible
 // fullscreen element the 800x600 viewport rect. Trusted test driver clicks
-// are supported by a __raikou_click helper used by the local WPT shim.
+// are supported by a __raiton_click helper used by the local WPT shim.
 
 priv fn dom_fs_cached_cb(mut vm: Vm) -> Value fails { JsError } {
-    let existing = vm.rt.get_property(vm.global, "__raikou_fullscreen_apply")?
+    let existing = vm.rt.get_property(vm.global, "__raiton_fullscreen_apply")?
     if vm_is_callable(existing) {
         return existing
     }
-    let idx = dom_add_member(mut vm, "__raikou_fullscreen", "apply")
+    let idx = dom_add_member(mut vm, "__raiton_fullscreen", "apply")
     let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_fullscreen_apply", f)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_fullscreen_apply", f)?
     f
 }
 
 priv fn dom_init_fullscreen_globals(mut vm: Vm) -> () fails { JsError } {
     let cb = dom_fs_cached_cb(mut vm)?
     let _ = cb
-    let cidx = dom_add_member(mut vm, "Window", "__raikou_click")
+    let cidx = dom_add_member(mut vm, "Window", "__raiton_click")
     let cf = vm_make_native(mut vm, dom_member_nid(cidx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, cf, "length", Value.Number(1.0))?
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_click", cf)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_click", cf)?
     ()
 }
 
@@ -55,10 +55,10 @@ priv fn dom_fs_frame_elem_id(mut vm: Vm, doc: u64) -> Option<u64> fails { JsErro
         return Option.None
     }
     let w = dom_doc_window_of(mut vm, doc)?
-    if !vm.rt.has_own_property(w, "__raikou_frame_elem")? {
+    if !vm.rt.has_own_property(w, "__raiton_frame_elem")? {
         return Option.None
     }
-    let fe = vm.rt.get_property(w, "__raikou_frame_elem")?
+    let fe = vm.rt.get_property(w, "__raiton_frame_elem")?
     dom_node_id(mut vm, fe)?
 }
 
@@ -278,13 +278,13 @@ priv fn dom_fullscreen_click_method(mut vm: Vm, args: Vec<Value>) -> Value fails
 
 priv fn dom_fullscreen_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
     let _ = args
-    if iface == "__raikou_fullscreen" && name == "apply" {
+    if iface == "__raiton_fullscreen" && name == "apply" {
         return Option.Some(dom_fullscreen_apply(mut vm, args)?)
     }
-    if iface == "__raikou_media" && name == "dispatch" {
+    if iface == "__raiton_media" && name == "dispatch" {
         return Option.Some(dom_media_dispatch_apply(mut vm, args)?)
     }
-    if iface == "Window" && name == "__raikou_click" {
+    if iface == "Window" && name == "__raiton_click" {
         return Option.Some(dom_fullscreen_click_method(mut vm, args)?)
     }
     if iface == "Element" && name == "requestFullscreen" {

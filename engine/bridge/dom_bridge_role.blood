@@ -201,16 +201,16 @@ priv fn dom_computed_role_method(mut vm: Vm, args: Vec<Value>) -> Value fails { 
 
 priv fn dom_role_method_call(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
     let _ = this_val
-    if iface == "__raikou_role" && name == "get" {
+    if iface == "__raiton_role" && name == "get" {
         return Option.Some(dom_computed_role_method(mut vm, args)?)
     }
     Option.None
 }
 
 priv fn dom_init_role_globals(mut vm: Vm) -> () fails { JsError } {
-    let idx = dom_add_member(mut vm, "__raikou_role", "get")
+    let idx = dom_add_member(mut vm, "__raiton_role", "get")
     let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
     vm_define_hidden_prop(mut vm, f, "length", Value.Number(1.0))?
-    vm_define_hidden_prop(mut vm, vm.global, "__raikou_computed_role", f)?
+    vm_define_hidden_prop(mut vm, vm.global, "__raiton_computed_role", f)?
     ()
 }

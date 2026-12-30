@@ -6,8 +6,8 @@ namespace raikou.javascript
 // associated controls (name/content value); no file inputs, Blob or
 // multipart serialization (KNOWN_LIMITATIONS.md).
 
-priv const FD_NAMES: str = "__raikou_fd_names"
-priv const FD_VALUES: str = "__raikou_fd_values"
+priv const FD_NAMES: str = "__raiton_fd_names"
+priv const FD_VALUES: str = "__raiton_fd_values"
 
 priv fn dom_formdata_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let proto = match dom_proto_lookup(vm, "FormData") {
@@ -41,9 +41,9 @@ priv fn dom_formdata_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError
                                                 Option.Some(n) => {
                                                     if n.len() > 0 {
                                                         let wrapper = dom_ce_wrapper_for_ctor(mut vm, el)?
-                                                        if vm.rt.has_own_property(wrapper, "__raikou_internals")? {
-                                                            let internals = vm.rt.get_property(wrapper, "__raikou_internals")?
-                                                            let iv = dom_hidden_or(mut vm, internals, "__raikou_internals_value", Value.Null)?
+                                                        if vm.rt.has_own_property(wrapper, "__raiton_internals")? {
+                                                            let internals = vm.rt.get_property(wrapper, "__raiton_internals")?
+                                                            let iv = dom_hidden_or(mut vm, internals, "__raiton_internals_value", Value.Null)?
                                                             match iv {
                                                                 Value.Null | Value.Undefined => {}
                                                                 _ => {

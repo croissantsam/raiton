@@ -11,7 +11,7 @@ namespace raikou.javascript
 // gets a dynamic native id (NID_HOST_BASE + index*4 + kind) mapped back
 // to an (interface, member) pair stored in `Vm.dom_members`.
 //
-// JS wrapper objects carry an opaque `__raikou_node` number (arena id)
+// JS wrapper objects carry an opaque `__raiton_node` number (arena id)
 // and are cached one-to-one in `Vm.dom_wrappers` (rooted). Strings
 // cross by copy. DOM nodes never alias JS heap memory and the JS heap
 // never sees Document internals.
@@ -39,9 +39,9 @@ const EV_PHASE: str = "__ev_phase"
 const EV_DEFAULT: str = "__ev_default"
 const EV_STOP: str = "__ev_stop"
 const EV_STOP_IMM: str = "__ev_stop_imm"
-const EV_FLAG: str = "__raikou_event"
+const EV_FLAG: str = "__raiton_event"
 
-const LKEY: str = "__raikou_listeners"
+const LKEY: str = "__raiton_listeners"
 
 // Tiny helpers and exception mapping live in dom_bridge_util.blood
 // (split out to keep files under the size limit, M4d slice 16).
@@ -566,10 +566,10 @@ priv fn dom_node_id(mut vm: Vm, v: Value) -> Option<u64> fails { JsError } {
     if !vm_is_object_like(v) {
         return Option.None
     }
-    if !vm.rt.has_own_property(v, "__raikou_node")? {
+    if !vm.rt.has_own_property(v, "__raiton_node")? {
         return Option.None
     }
-    match vm.rt.get_property(v, "__raikou_node")? {
+    match vm.rt.get_property(v, "__raiton_node")? {
         Value.Number(n) => Option.Some(n.to_u64()),
         _ => Option.None,
     }
@@ -633,7 +633,7 @@ priv fn dom_wrap_node(mut vm: Vm, id: u64) -> Value fails { JsError } {
     }
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, base)?
-    vm_define_hidden_prop(mut vm, o, "__raikou_node", Value.Number(id.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, "__raiton_node", Value.Number(id.to_f64()))?
     vm.rt.set_property(cache, key, o)?
     if kind == "element" {
         dom_inline_init(mut vm, o, id)?
@@ -843,13 +843,13 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     vm_define_hidden_prop(mut vm, global, "innerHeight", Value.Number(600.0))?
     let frames_obj = dom_blank_object(mut vm)?
     vm_define_hidden_prop(mut vm, frames_obj, "length", Value.Number(0.0))?
-    vm_define_hidden_prop(mut vm, frames_obj, "__raikou_frame_count", Value.Number(0.0))?
-    vm_define_hidden_prop(mut vm, global, "__raikou_frames", frames_obj)?
+    vm_define_hidden_prop(mut vm, frames_obj, "__raiton_frame_count", Value.Number(0.0))?
+    vm_define_hidden_prop(mut vm, global, "__raiton_frames", frames_obj)?
     vm_define_hidden_prop(mut vm, global, "frames", frames_obj)?
     let location_obj = dom_location_for(mut vm, root)?
     vm_define_hidden_prop(mut vm, global, "location", location_obj)?
     let nav_obj = dom_blank_object(mut vm)?
-    vm_define_hidden_prop(mut vm, nav_obj, "userAgent", vm.rt.alloc_string("Mozilla/5.0 (X11; Linux x86_64) Raikou/0.0")?)?
+    vm_define_hidden_prop(mut vm, nav_obj, "userAgent", vm.rt.alloc_string("Mozilla/5.0 (X11; Linux x86_64) Raiton/0.0")?)?
     vm_define_hidden_prop(mut vm, nav_obj, "platform", vm.rt.alloc_string("Linux x86_64")?)?
     vm_define_hidden_prop(mut vm, nav_obj, "language", vm.rt.alloc_string("en-US")?)?
     vm_define_hidden_prop(mut vm, nav_obj, "onLine", Value.Boolean(true))?
@@ -862,7 +862,7 @@ priv fn vm_init_dom_bridge(mut vm: Vm) -> () fails { JsError } {
     }
     vm_define_hidden_prop(mut vm, global, "origin", vm.rt.alloc_string(root_origin)?)?
     vm_define_hidden_prop(mut vm, global, "length", Value.Number(0.0))?
-    vm_define_hidden_prop(mut vm, global, "__raikou_window_target", Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, global, "__raiton_window_target", Value.Boolean(true))?
     dom_define_window_event_methods(mut vm, global)?
     dom_connect_initial_frames(mut vm)?
     dom_anim_schedule_start_events(mut vm)?
