@@ -2283,3 +2283,5 @@ Slice 148 limits: pixel reftest comparison is implemented, but the WPT runner ha
 Slice 149: WPT reftests now run end to end from an ignored sparse checkout restored by `sh tools/wpt/fetch_reftest_wpt.sh`; measured pixel pass ratios are background 155/585 and images 183/509 at zero tolerance. JPEG/WebP decoders and advanced gradient controls remain unimplemented, which accounts for many failures.
 
 Slice 150: WPT runner inlines relative raster `src` attributes (`png/gif/bmp/jpeg/webp`) into temporary sibling copies; CSS `url(...)` backgrounds remain unresolved for local files, SVG images are not decoded, dashed border paint is solid, and animations/clip-text/image-set are not painted. Background layout supports one layer.
+
+Slice 151: SVG image decoding supports only filled `<rect>` elements with named/#rgb/#rrggbb fills and root width/height/viewBox/preserveAspectRatio none/meet; circles, paths, lines, gradients, transforms, text, external references and CSS inside SVG are ignored. Local CSS url() images are inlined only when referenced directly in the HTML style attribute/style element, not through external stylesheets.

@@ -336,3 +336,5 @@ Slice 148 (2026-12-29) landed: pixel reftest comparison in engine paint and WPT 
 Slice 149 (2026-12-29) landed: WPT reftest checkout restore script, server URL join fix, measured pixel reftests background 155/585 and images 183/509 (combined 338/1094 = 30.9%). Paint area 42 -> 39, overall 46.95 (46%). Next: JPEG decoder, WebP, gradient controls.
 
 Slice 150 (2026-12-29): triage of 756 failures; added background origin/clip/size/position/repeat layout (`paint_bg.blood`), embed/object replaced painting, and relative raster src inlining in run_refs. Measured still 155/585 background and 183/509 images; next JPEG decoder.
+
+Slice 151 (2026-12-29): local CSS url() inlining, SVG decoder + data URI support, background computed properties; measured background 175/585 and images 183/509 (combined 358/1094 = 32.7%). Paint 40, overall 47.05 (47%); 620 tests. Next: JPEG decoder.

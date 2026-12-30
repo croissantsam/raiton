@@ -18,3 +18,5 @@ compositor integration.
 Contract: [CONTRACT.md](CONTRACT.md).
 
 Slice 145 adds Adam7 interlaced PNG (`png_interlace.blood`) and GIF first-frame decoding (`gif.blood`), including GIF data URIs.
+
+Slice 151 adds `svg.blood`: minimal SVG image decoder (root size/viewBox and filled `<rect>`, named/#rgb/#rrggbb colors); `decode_data_uri` accepts `data:image/svg+xml;base64,`.

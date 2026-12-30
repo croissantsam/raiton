@@ -24,3 +24,5 @@ zlib; RFC 1951 DEFLATE; base64 data URIs.
 - Effects: none (pure). Dependencies: raiton core/std bytes/text only.
 - Required tests: `image_tests.blood` (base64 padding, RGBA/RGB PNG
   data URI pixels, invalid input and bounds).
+
+Slice 151: `decode_svg(str) -> Option<Image>` decodes minimal SVG images; `decode_data_uri` also handles `data:image/svg+xml;base64,`. Limits: only filled `<rect>` shapes, no gradients/transforms/paths.

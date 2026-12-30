@@ -138,12 +138,15 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
     let png_prefix = "data:image/png;base64,"
     let bmp_prefix = "data:image/bmp;base64,"
     let gif_prefix = "data:image/gif;base64,"
+    let svg_prefix = "data:image/svg+xml;base64,"
     let prefix = if low.starts_with(png_prefix) {
         png_prefix
     } else if low.starts_with(bmp_prefix) {
         bmp_prefix
     } else if low.starts_with(gif_prefix) {
         gif_prefix
+    } else if low.starts_with(svg_prefix) {
+        svg_prefix
     } else {
         return Option.None
     }
@@ -157,6 +160,11 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
         decode_bmp(bytes)
     } else if prefix == gif_prefix {
         decode_gif(bytes)
+    } else if prefix == svg_prefix {
+        match try std.text.from_utf8_slice(bytes.view_of()) {
+            Result.Ok(text) => decode_svg(text),
+            Result.Err(_) => Option.None,
+        }
     } else {
         decode_png(bytes)
     }
