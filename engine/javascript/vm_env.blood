@@ -1,20 +1,40 @@
 namespace raiton.javascript
 
 // M4d slice 104: environment variable access moved from vm.blood.
+// Function/block environments store bindings in a small ordered vector
+// (Runtime.env_*), while the global object keeps its property map.
 
 priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
-    let env = vm_current_env(vm)
-    match vm.rt.env_get_own_data(env, name) {
-        Option.Some(v) => return v,
-        Option.None => (),
+    let cur = vm_current_env(vm)
+    let running = true
+    while running {
+        if vm.rt.is_env(cur) {
+            match vm.rt.env_get_own_data(cur, name) {
+                Option.Some(v) => return v,
+                Option.None => (),
+            }
+            let parent = vm.rt.prototype_of(cur)?
+            match parent {
+                Value.Object(_) => cur = parent,
+                _ => running = false,
+            }
+        } else {
+            match vm.rt.env_get_own_data(cur, name) {
+                Option.Some(v) => return v,
+                Option.None => (),
+            }
+            match vm.rt.find_descriptor(cur, name)? {
+                Option.Some(desc) => return vm_read_descriptor(mut vm, cur, desc)?,
+                Option.None => {
+                    match vm_ta_lazy_global(mut vm, cur, name)? {
+                        Option.Some(tv) => return tv,
+                        Option.None => return dom_env_missing_global(mut vm, name)?,
+                    }
+                }
+            }
+        }
     }
-    match vm.rt.find_descriptor(env, name)? {
-        Option.Some(desc) => vm_read_descriptor(mut vm, env, desc)?,
-        Option.None => match vm_ta_lazy_global(mut vm, env, name)? {
-            Option.Some(tv) => tv,
-            Option.None => dom_env_missing_global(mut vm, name)?,
-        },
-    }
+    dom_env_missing_global(mut vm, name)?
 }
 
 priv fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } {
@@ -22,28 +42,40 @@ priv fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } 
         fail .InvalidHandle
     }
     let cur = vm_current_env(vm)
-    if vm.rt.env_set_own_data(cur, name, value) {
-        return ()
-    }
     let running = true
     while running {
-        let is_obj = match cur {
-            Value.Object(_) => true,
-            _ => false,
-        }
-        if !is_obj {
-            running = false
-        } else if vm.rt.has_own_property(cur, name)? {
-            vm.rt.set_property(cur, name, value)?
+        if vm.rt.env_set_own_data(cur, name, value) {
             return ()
-        } else {
+        }
+        if vm.rt.is_env(cur) {
             let parent = vm.rt.prototype_of(cur)?
             match parent {
                 Value.Object(_) => cur = parent,
                 _ => running = false,
             }
+        } else {
+            let is_obj = match cur {
+                Value.Object(_) => true,
+                _ => false,
+            }
+            if !is_obj {
+                running = false
+            } else if vm.rt.has_own_property(cur, name)? {
+                vm.rt.set_property(cur, name, value)?
+                return ()
+            } else {
+                let parent = vm.rt.prototype_of(cur)?
+                match parent {
+                    Value.Object(_) => cur = parent,
+                    _ => running = false,
+                }
+            }
         }
     }
     // Sloppy-mode assignment to an undeclared name creates a global property.
     vm.rt.set_property(vm.global, name, value)?
+}
+
+priv fn vm_env_declare_in(mut vm: Vm, env: Value, name: str, value: Value, overwrite: bool) -> () fails { JsError } {
+    vm.rt.env_declare_fast(env, name, value, overwrite)?
 }

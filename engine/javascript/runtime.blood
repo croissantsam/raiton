@@ -127,6 +127,9 @@ priv struct HeapObjectSlot {
     collection: bool,
     proxy: bool,
     typed_array: bool,
+    env: bool,
+    env_names: Vec<str>,
+    env_vals: Vec<Value>,
     coll_items: Value,
     coll_len_getter: Value,
     coll_proto: Value,
@@ -540,6 +543,9 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -572,6 +578,9 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -613,6 +622,9 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -645,6 +657,9 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -686,6 +701,9 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -718,6 +736,9 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -759,6 +780,9 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -791,6 +815,9 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -832,6 +859,9 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -864,6 +894,9 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             collection: false,
             proxy: false,
             typed_array: false,
+            env: false,
+            env_names: Vec.new<str>(),
+            env_vals: Vec.new<Value>(),
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -2616,6 +2649,13 @@ priv fn gc_mark_drain(mut rt: Runtime, mut work: Vec<Value>) {
                         work.push(ev)
                         i = i + 1
                     }
+                    let env_n = rt.objects[h.index()].env_vals.len()
+                    let env_i: u64 = 0
+                    while env_i < env_n {
+                        let env_v = rt.objects[h.index()].env_vals[env_i]
+                        work.push(env_v)
+                        env_i = env_i + 1
+                    }
                     if !rt.objects[h.index()].weak {
                         let mkn = rt.objects[h.index()].map_keys.len()
                         let mi: u64 = 0
@@ -2847,6 +2887,11 @@ pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
                 rt.objects[oi].weak = false
                 rt.objects[oi].extensible = true
                 rt.objects[oi].frozen = false
+                rt.objects[oi].proxy = false
+                rt.objects[oi].typed_array = false
+                rt.objects[oi].env = false
+                rt.objects[oi].env_names = Vec.new<str>()
+                rt.objects[oi].env_vals = Vec.new<Value>()
                 rt.free_objects.push(oi)
                 freed_objects = freed_objects + 1
             }

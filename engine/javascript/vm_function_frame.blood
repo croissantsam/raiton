@@ -23,8 +23,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         fail .ResourceLimit { kind: "stack", limit: max_depth }
     }
     let closure_env = vm.rt.function_env(callee)?
-    let env = vm.rt.alloc_object()?
-    vm.rt.set_prototype_fresh(env, closure_env)
+    let env = vm.rt.alloc_env(closure_env)?
     let params_len = vm.bc.chunks[chunk_idx].params.len()
     let pi: u64 = 0
     while pi < params_len {
@@ -52,7 +51,11 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         Option.None => (),
     }
     let is_arrow = vm.bc.chunks[chunk_idx].kind == "arrow" || vm.bc.chunks[chunk_idx].kind == "async-arrow"
-    if vm.bc.chunks[chunk_idx].uses_arguments && !is_arrow && !vm.rt.has_own_property(env, "arguments")? {
+    let has_arguments_binding = match vm.rt.env_get_own_data(env, "arguments") {
+        Option.Some(_) => true,
+        Option.None => false,
+    }
+    if vm.bc.chunks[chunk_idx].uses_arguments && !is_arrow && !has_arguments_binding {
         let arguments_obj = vm_arguments_object(mut vm, args)?
         vm.rt.env_define_fast(env, "arguments", arguments_obj)?
     }

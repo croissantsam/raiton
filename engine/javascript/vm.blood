@@ -691,13 +691,6 @@ priv fn vm_instanceof(vm: Vm, left: Value, right: Value) -> bool fails { JsError
     false
 }
 
-priv fn vm_env_declare_in(mut vm: Vm, env: Value, name: str, value: Value, overwrite: bool) -> () fails { JsError } {
-    let exists = vm.rt.has_own_property(env, name)?
-    if overwrite || !exists {
-        vm.rt.set_property(env, name, value)?
-    }
-}
-
 priv fn vm_env_declare(mut vm: Vm, name: str, value: Value, overwrite: bool) -> () fails { JsError } {
     let env = vm_current_env(vm)
     vm_env_declare_in(mut vm, env, name, value, overwrite)?
@@ -7809,8 +7802,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         }
         Instr.EnterScope => {
             let cur = vm.frames[fi].env
-            let fresh = vm.rt.alloc_object()?
-            vm.rt.set_prototype(fresh, cur)?
+            let fresh = vm.rt.alloc_env(cur)?
             vm.frames[fi].env = fresh
         }
         Instr.ExitScope => {
