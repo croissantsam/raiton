@@ -16,7 +16,9 @@ const JIT_VAL_ARR: u64 = 0xFFF9200000000000
 const JIT_VAL_STR: u64 = 0xFFF9300000000000
 const JIT_VAL_PUSH: u64 = 0xFFF9400000000000
 const JIT_PAYLOAD_MASK: u64 = 0xFFFFFFFFFFF
-const JIT_OBJ_MAX_PROPS: u64 = 16
+const JIT_OBJ_MAX_PROPS: u64 = 64
+const JIT_OBJ_REC_BYTES: u64 = 1040
+const JIT_OFF_ALLOC_HEAD: u64 = 456
 
 pub struct JitHelpers {
     obj_get: u64,
@@ -28,6 +30,8 @@ pub struct JitHelpers {
     truthy: u64,
     to_i32: u64,
     to_u32: u64,
+    new_obj: u64,
+    new_arr: u64,
 }
 
 fn jl(mut a: JitAsm) -> u64 {
@@ -63,6 +67,8 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
     let truthy = jl(mut a)
     let to_i32 = jl(mut a)
     let to_u32 = jl(mut a)
+    let new_obj = jl(mut a)
+    let new_arr = jl(mut a)
 
     // ---------- h_obj_get(x0 boxed obj, x1 key_id) -> value ----------
     jit_place(mut a, obj_get)
@@ -269,6 +275,7 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
     je_mov(mut a, 0, 4)
     je_ret(mut a)
     jit_place(mut a, ac_bail)
+    je_str(mut a, 10, 19, 0)
     je_mov_imm(mut a, 0, 0)
     je_ret(mut a)
 
@@ -364,6 +371,68 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
     je_mov(mut a, 0, 21)
     je_ret(mut a)
 
+    // ---------- h_new_obj() -> boxed new object or BAILOUT ----------
+    jit_place(mut a, new_obj)
+    let no_fail = jl(mut a)
+    je_ldr(mut a, 9, 19, 0)
+    je_add_imm(mut a, 10, 9, JIT_OBJ_REC_BYTES)
+    je_add_imm(mut a, 11, 10, 16)
+    je_ldr(mut a, 12, 19, 8)
+    je_cmp_r(mut a, 11, 12)
+    je_bcond(mut a, 9, no_fail)
+    je_str(mut a, 11, 19, 0)
+    je_mov(mut a, 0, 21)
+    je_ret(mut a)
+    jit_place(mut a, no_fail)
+    je_str(mut a, 11, 19, 0)
+    je_add_r(mut a, 14, 19, 9)
+    je_mov_imm(mut a, 13, 0)
+    je_str(mut a, 13, 14, 8)
+    je_add_r(mut a, 15, 19, 10)
+    je_ldr(mut a, 13, 19, JIT_OFF_ALLOC_HEAD)
+    je_str(mut a, 13, 15, 0)
+    je_lsl_imm(mut a, 13, 9, 4)
+    je_mov_imm(mut a, 16, 1)
+    je_orr_r(mut a, 13, 13, 16)
+    je_str(mut a, 13, 15, 8)
+    je_str(mut a, 10, 19, JIT_OFF_ALLOC_HEAD)
+    je_mov_imm(mut a, 0, JIT_VAL_OBJ)
+    je_orr_r(mut a, 0, 0, 9)
+    je_ret(mut a)
+
+    // ---------- h_new_arr() -> boxed new array or BAILOUT ----------
+    jit_place(mut a, new_arr)
+    let na_fail = jl(mut a)
+    je_ldr(mut a, 9, 19, 0)
+    je_add_imm(mut a, 10, 9, 32)
+    je_add_imm(mut a, 11, 9, 96)
+    je_add_imm(mut a, 12, 9, 112)
+    je_ldr(mut a, 13, 19, 8)
+    je_cmp_r(mut a, 12, 13)
+    je_bcond(mut a, 8, na_fail)
+    je_str(mut a, 12, 19, 0)
+    je_add_r(mut a, 14, 19, 9)
+    je_mov_imm(mut a, 13, 0)
+    je_str(mut a, 13, 14, 0)
+    je_mov_imm(mut a, 13, 8)
+    je_str(mut a, 13, 14, 8)
+    je_str(mut a, 10, 14, 16)
+    je_add_r(mut a, 17, 19, 11)
+    je_ldr(mut a, 13, 19, JIT_OFF_ALLOC_HEAD)
+    je_str(mut a, 13, 17, 0)
+    je_lsl_imm(mut a, 13, 9, 4)
+    je_mov_imm(mut a, 14, 2)
+    je_orr_r(mut a, 13, 13, 14)
+    je_str(mut a, 13, 17, 8)
+    je_str(mut a, 11, 19, JIT_OFF_ALLOC_HEAD)
+    je_mov_imm(mut a, 0, JIT_VAL_ARR)
+    je_orr_r(mut a, 0, 0, 9)
+    je_ret(mut a)
+    jit_place(mut a, na_fail)
+    je_str(mut a, 12, 19, 0)
+    je_mov(mut a, 0, 21)
+    je_ret(mut a)
+
     JitHelpers {
         obj_get: obj_get,
         obj_set: obj_set,
@@ -374,5 +443,7 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
         truthy: truthy,
         to_i32: to_i32,
         to_u32: to_u32,
+        new_obj: new_obj,
+        new_arr: new_arr,
     }
 }
