@@ -75,6 +75,10 @@ priv struct HeapStringSlot {
     generation: u64,
     bytes: u64,
     text: str,
+    rope: bool,
+    rope_len: u64,
+    left: Value,
+    right: Value,
 }
 
 pub struct PropertyRecord {
@@ -121,6 +125,8 @@ priv struct HeapObjectSlot {
     extensible: bool,
     frozen: bool,
     collection: bool,
+    proxy: bool,
+    typed_array: bool,
     coll_items: Value,
     coll_len_getter: Value,
     coll_proto: Value,
@@ -144,6 +150,7 @@ priv struct HeapFunctionSlot {
     bound_args: Vec<Value>,
     extensible: bool,
     frozen: bool,
+    proxy: bool,
 }
 
 pub struct Runtime {
@@ -380,6 +387,10 @@ pub fn Runtime.alloc_string(mut rt: Runtime, text: str) -> Value fails { JsError
             generation: 0,
             bytes: cost,
             text: text.clone(),
+            rope: false,
+            rope_len: byte_len,
+            left: Value.Undefined,
+            right: Value.Undefined,
         })
         0
     } else {
@@ -390,6 +401,10 @@ pub fn Runtime.alloc_string(mut rt: Runtime, text: str) -> Value fails { JsError
             generation: g,
             bytes: cost,
             text: text.clone(),
+            rope: false,
+            rope_len: byte_len,
+            left: Value.Undefined,
+            right: Value.Undefined,
         }
         g
     }
@@ -398,13 +413,95 @@ pub fn Runtime.alloc_string(mut rt: Runtime, text: str) -> Value fails { JsError
     rt_temp_alloc(mut rt, Value.String(h))
 }
 
+// Concatenate two strings as a rope node. Flattening happens lazily in
+// string_value, so repeated `s = s + x` is O(1) per step instead of
+// copying the whole string every time (like V8 ConsString).
+pub fn Runtime.alloc_concat(mut rt: Runtime, left: Value, right: Value) -> Value fails { JsError } {
+    match (left, right) {
+        (Value.String(lh), Value.String(rh)) => {
+            if !rt_string_valid(rt, lh) || !rt_string_valid(rt, rh) {
+                fail .InvalidHandle
+            }
+            let total_len = rt.strings[lh.index()].rope_len + rt.strings[rh.index()].rope_len
+            if total_len > rt.config.max_string_length {
+                fail .ResourceLimit { kind: "string_length", limit: rt.config.max_string_length }
+            }
+            let cost = STRING_BASE_BYTES
+            reserve_heap(mut rt, cost)?
+            let idx: u64 = match try rt.free_strings.pop() {
+                Result.Ok(i) => i,
+                Result.Err(_) => rt.strings.len(),
+            }
+            let gen: u64 = if idx == rt.strings.len() {
+                rt.strings.push(HeapStringSlot {
+                    occupied: true,
+                    marked: false,
+                    generation: 0,
+                    bytes: cost,
+                    text: "",
+                    rope: true,
+                    rope_len: total_len,
+                    left: left,
+                    right: right,
+                })
+                0
+            } else {
+                let g = rt.strings[idx].generation
+                rt.strings[idx] = HeapStringSlot {
+                    occupied: true,
+                    marked: false,
+                    generation: g,
+                    bytes: cost,
+                    text: "",
+                    rope: true,
+                    rope_len: total_len,
+                    left: left,
+                    right: right,
+                }
+                g
+            }
+            rt_temp_alloc(mut rt, Value.String(Handle { index: idx, generation: gen }))
+        }
+        _ => fail .TypeError,
+    }
+}
+
 pub fn Runtime.string_value(rt: Runtime, v: Value) -> str fails { JsError } {
     match v {
         Value.String(h) => {
             if !rt_string_valid(rt, h) {
                 fail .InvalidHandle
             }
-            rt.strings[h.index()].text.clone()
+            let slot = rt.strings[h.index()]
+            if !slot.rope {
+                slot.text.clone()
+            } else {
+                let out = ""
+                let work = Vec.new<Value>()
+                work.push(v)
+                while !work.is_empty() {
+                    let cur: Value = match try work.pop() {
+                        Result.Ok(x) => x,
+                        Result.Err(_) => Value.Undefined,
+                    }
+                    match cur {
+                        Value.String(ch) => {
+                            if !rt_string_valid(rt, ch) {
+                                fail .InvalidHandle
+                            }
+                            let s = rt.strings[ch.index()]
+                            if s.rope {
+                                work.push(s.right)
+                                work.push(s.left)
+                            } else {
+                                out.push(s.text.clone())
+                            }
+                        }
+                        _ => (),
+                    }
+                }
+                out
+            }
         }
         _ => fail .TypeError,
     }
@@ -441,6 +538,8 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -471,6 +570,8 @@ pub fn Runtime.alloc_object(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -510,6 +611,8 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -540,6 +643,8 @@ pub fn Runtime.alloc_array(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -579,6 +684,8 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -609,6 +716,8 @@ pub fn Runtime.alloc_regexp(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -648,6 +757,8 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -678,6 +789,8 @@ pub fn Runtime.alloc_map(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -717,6 +830,8 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -747,6 +862,8 @@ pub fn Runtime.alloc_set(mut rt: Runtime) -> Value fails { JsError } {
             extensible: true,
             frozen: false,
             collection: false,
+            proxy: false,
+            typed_array: false,
             coll_items: Value.Undefined,
             coll_len_getter: Value.Undefined,
             coll_proto: Value.Undefined,
@@ -1342,6 +1459,7 @@ pub fn Runtime.alloc_function(mut rt: Runtime) -> Value fails { JsError } {
             bound_args: Vec.new<Value>(),
             extensible: true,
             frozen: false,
+            proxy: false,
         })
         0
     } else {
@@ -1363,6 +1481,7 @@ pub fn Runtime.alloc_function(mut rt: Runtime) -> Value fails { JsError } {
             bound_args: Vec.new<Value>(),
             extensible: true,
             frozen: false,
+            proxy: false,
         }
         g
     }
@@ -2475,6 +2594,12 @@ priv fn gc_mark_drain(mut rt: Runtime, mut work: Vec<Value>) {
             Value.String(h) => {
                 if rt_string_valid(rt, h) && !rt.strings[h.index()].marked {
                     rt.strings[h.index()].marked = true
+                    if rt.strings[h.index()].rope {
+                        let l = rt.strings[h.index()].left
+                        let r = rt.strings[h.index()].right
+                        work.push(l)
+                        work.push(r)
+                    }
                 }
             }
             Value.Object(h) => {
@@ -2671,8 +2796,10 @@ pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
             if rt.strings[si].marked {
                 rt.strings[si].marked = false
             } else {
-                let old_text = rt.strings[si].text.clone()
-                let _ = rt.intern.remove(old_text)
+                if !rt.strings[si].rope {
+                    let old_text = rt.strings[si].text.clone()
+                    let _ = rt.intern.remove(old_text)
+                }
                 let bytes = rt.strings[si].bytes
                 rt.heap_bytes = rt.heap_bytes - bytes
                 let g = rt.strings[si].generation.wrapping_add(1)
@@ -2681,6 +2808,10 @@ pub fn Runtime.collect(mut rt: Runtime) -> GcStats {
                 rt.strings[si].generation = g
                 rt.strings[si].bytes = 0
                 rt.strings[si].text = ""
+                rt.strings[si].rope = false
+                rt.strings[si].rope_len = 0
+                rt.strings[si].left = Value.Undefined
+                rt.strings[si].right = Value.Undefined
                 rt.free_strings.push(si)
                 freed_strings = freed_strings + 1
             }

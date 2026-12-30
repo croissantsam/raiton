@@ -85,7 +85,7 @@ priv fn vm_ab_is(vm: Vm, v: Value) -> bool fails { JsError } {
 }
 
 priv fn vm_ta_is(vm: Vm, v: Value) -> bool fails { JsError } {
-    vm_is_object_like(v) && vm.rt.has_own_property(v, TA_IS)?
+    vm.rt.is_typed_array(v)
 }
 
 priv fn vm_ta_kind_of(vm: Vm, v: Value) -> Option<str> fails { JsError } {
@@ -276,6 +276,7 @@ priv fn vm_ta_make(mut vm: Vm, kind: str, buf: Value, off: u64, len: u64) -> Val
     let proto = vm.rt.get_property(protos, kind)?
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, proto)?
+    vm.rt.mark_typed_array(o)
     vm_define_hidden_prop(mut vm, o, TA_IS, Value.Boolean(true))?
     vm_define_hidden_prop(mut vm, o, TA_KIND, vm.rt.alloc_string(kind)?)?
     vm_define_hidden_prop(mut vm, o, TA_NAME, vm.rt.alloc_string(vm_ta_kind_name(kind))?)?

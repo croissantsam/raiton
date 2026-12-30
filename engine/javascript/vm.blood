@@ -1639,11 +1639,7 @@ priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails
         if string_add {
             let lv = vm_to_string_value(mut vm, left)?
             let rv = vm_to_string_value(mut vm, right)?
-            let a = vm_to_key(vm, lv)?
-            let b = vm_to_key(vm, rv)?
-            let out = a.clone()
-            out.push(b)
-            return vm.rt.alloc_string(out)?
+            return vm.rt.alloc_concat(lv, rv)?
         }
         let a = vm_to_number(vm, left)?
         let b = vm_to_number(vm, right)?

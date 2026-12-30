@@ -158,6 +158,78 @@ pub fn Runtime.env_set_own_data(mut rt: Runtime, target: Value, key: str, value:
     }
 }
 
+pub fn Runtime.mark_proxy(mut rt: Runtime, v: Value) -> () {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].proxy = true
+            }
+        }
+        Value.Function(h) => {
+            if rt_function_valid(rt, h) {
+                rt.functions[h.index()].proxy = true
+            }
+        }
+        _ => (),
+    }
+}
+
+pub fn Runtime.is_proxy_ref(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].proxy,
+        Value.Function(h) => rt_function_valid(rt, h) && rt.functions[h.index()].proxy,
+        _ => false,
+    }
+}
+
+pub fn Runtime.mark_typed_array(mut rt: Runtime, v: Value) -> () {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].typed_array = true
+            }
+        }
+        _ => (),
+    }
+}
+
+pub fn Runtime.is_typed_array(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].typed_array,
+        _ => false,
+    }
+}
+
+// Framing fast path: a fresh environment object gets its prototype
+// directly (a new object cannot form a prototype cycle).
+pub fn Runtime.set_prototype_fresh(mut rt: Runtime, target: Value, proto: Value) -> () {
+    match target {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].prototype = proto
+            }
+        }
+        _ => (),
+    }
+}
+
+// Bind one own data property on a fresh environment object with direct
+// heap accounting, skipping extensibility/descriptor checks.
+pub fn Runtime.env_define_fast(mut rt: Runtime, target: Value, key: str, value: Value) -> () fails { JsError } {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let cost: u64 = PROPERTY_BYTES + std.bytes.of_str(key).len()
+            reserve_heap(mut rt, cost)?
+            rt.objects[h.index()].bytes = rt.objects[h.index()].bytes + cost
+            rt.objects[h.index()].properties.insert(key.clone(), property_data(value))
+        }
+        _ => fail .TypeError,
+    }
+}
+
 // Fast indexed array read: Some(value) when `index` is a present element
 // of an array object, None when out of range, a hole, or not an array.
 pub fn Runtime.array_index_get(rt: Runtime, v: Value, index: u64) -> Option<Value> {

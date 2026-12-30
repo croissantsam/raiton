@@ -24,7 +24,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
     }
     let closure_env = vm.rt.function_env(callee)?
     let env = vm.rt.alloc_object()?
-    vm.rt.set_prototype(env, closure_env)?
+    vm.rt.set_prototype_fresh(env, closure_env)
     let params_len = vm.bc.chunks[chunk_idx].params.len()
     let pi: u64 = 0
     while pi < params_len {
@@ -34,7 +34,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         } else {
             Value.Undefined
         }
-        vm.rt.set_property(env, pname, av)?
+        vm.rt.env_define_fast(env, pname, av)?
         pi = pi + 1
     }
     match vm.bc.chunks[chunk_idx].rest_param.clone() {
@@ -47,17 +47,17 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
                 vm.rt.array_set(rest, idx, args[ri])?
                 ri = ri + 1
             }
-            vm.rt.set_property(env, rname, rest)?
+            vm.rt.env_define_fast(env, rname, rest)?
         }
         Option.None => (),
     }
-    let kind = vm.bc.chunks[chunk_idx].kind.clone()
-    if vm.bc.chunks[chunk_idx].uses_arguments && kind != "arrow" && kind != "async-arrow" && !vm.rt.has_own_property(env, "arguments")? {
+    let is_arrow = vm.bc.chunks[chunk_idx].kind == "arrow" || vm.bc.chunks[chunk_idx].kind == "async-arrow"
+    if vm.bc.chunks[chunk_idx].uses_arguments && !is_arrow && !vm.rt.has_own_property(env, "arguments")? {
         let arguments_obj = vm_arguments_object(mut vm, args)?
-        vm.rt.set_property(env, "arguments", arguments_obj)?
+        vm.rt.env_define_fast(env, "arguments", arguments_obj)?
     }
     let chunk_strict = vm.bc.chunks[chunk_idx].strict
-    let frame_this = if kind == "arrow" || kind == "async-arrow" {
+    let frame_this = if is_arrow {
         vm.rt.function_captured_this(callee)?
     } else if !chunk_strict {
         // Non-strict functions coerce an undefined/null this to the global
