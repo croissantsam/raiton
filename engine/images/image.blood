@@ -582,8 +582,7 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
     let mut_off = interlace
     if mut_off == 1 {
         let ipx = decode_png_interlaced(raw, width, height, channels, color_type, palette, trns, depth)?
-        let oi = png_orient_pixels(ipx, width, height, mut_ori)
-        return Image { width: oi.0, height: oi.1, pixels: oi.2 }
+        return Image { width: width, height: height, pixels: ipx }
     }
     let row_bytes = (width * channels * depth + 7) / 8
     let needed = height * (row_bytes + 1)
@@ -683,6 +682,5 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
         }
         y = y + 1
     }
-    let oi2 = png_orient_pixels(pixels, width, height, mut_ori)
-    Image { width: oi2.0, height: oi2.1, pixels: oi2.2 }
+    Image { width: width, height: height, pixels: pixels }
 }

@@ -110,6 +110,7 @@ priv fn min_i64(a: i64, b: i64) -> i64 {
 priv struct CachedImage {
     src: str,
     image: raiton.images.Image,
+    oriented: Option<raiton.images.Image>,
 }
 
 priv fn cached_image_for(mut cache: Vec<CachedImage>, src: str) -> Option<u64> {
@@ -123,14 +124,21 @@ priv fn cached_image_for(mut cache: Vec<CachedImage>, src: str) -> Option<u64> {
     match raiton.images.decode_data_uri(src) {
         Option.Some(img) => {
             let idx = cache.len()
-            cache.push(CachedImage { src: src.clone(), image: img })
+            let ori = raiton.images.data_uri_orientation(src)
+            if ori > 1 && ori <= 8 {
+                let r = raiton.images.png_orient_pixels(img.pixels.clone(), img.width, img.height, ori)
+                let oi = raiton.images.Image { width: r.0, height: r.1, pixels: r.2 }
+                cache.push(CachedImage { src: src.clone(), image: img, oriented: Option.Some(oi) })
+            } else {
+                cache.push(CachedImage { src: src.clone(), image: img, oriented: Option.None })
+            }
             Option.Some(idx)
         }
         Option.None => Option.None,
     }
 }
 
-priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit: str, pos: str, mut cache: Vec<CachedImage>, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit: str, pos: str, orient: str, view: str, mut cache: Vec<CachedImage>, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
     if rect.width <= 0 || rect.height <= 0 {
         return
     }
@@ -138,36 +146,51 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
         Option.Some(i) => i,
         Option.None => return,
     }
-    let layer = cache[idx].image.clone()
+    let layer = if orient != "none" {
+        match cache[idx].oriented.clone() {
+            Option.Some(v) => v,
+            Option.None => cache[idx].image.clone(),
+        }
+    } else {
+        cache[idx].image.clone()
+    }
     let sw = layer.width().to_i64()
     let sh = layer.height().to_i64()
     if sw <= 0 || sh <= 0 {
         return
     }
+    let vb = raiton.images.view_box_size(view, sw, sh)
+    let vx = vb.0
+    let vy = vb.1
+    let vw = vb.2
+    let vh = vb.3
+    if vw <= 0 || vh <= 0 {
+        return
+    }
     let iw = rect.width
     let ih = rect.height
     if fit == "contain" || fit == "scale-down" {
-        if fit == "scale-down" && sw <= rect.width && sh <= rect.height {
-            iw = sw
-            ih = sh
-        } else if rect.width * sh <= rect.height * sw {
+        if fit == "scale-down" && vw <= rect.width && vh <= rect.height {
+            iw = vw
+            ih = vh
+        } else if rect.width * vh <= rect.height * vw {
             iw = rect.width
-            ih = sh * rect.width / sw
+            ih = vh * rect.width / vw
         } else {
             ih = rect.height
-            iw = sw * rect.height / sh
+            iw = vw * rect.height / vh
         }
     } else if fit == "cover" {
-        if rect.width * sh >= rect.height * sw {
+        if rect.width * vh >= rect.height * vw {
             iw = rect.width
-            ih = sh * rect.width / sw
+            ih = vh * rect.width / vw
         } else {
             ih = rect.height
-            iw = sw * rect.height / sh
+            iw = vw * rect.height / vh
         }
     } else if fit == "none" {
-        iw = sw
-        ih = sh
+        iw = vw
+        ih = vh
     }
     if iw <= 0 || ih <= 0 {
         return
@@ -181,12 +204,14 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     let bottom = min_i64(min_i64(iy + ih, rect.y + rect.height), clip_y + clip_h)
     let y = top
     while y < bottom {
-        let sy = (y - iy) * sh / ih
+        let sy = vy + (y - iy) * vh / ih
         let x = left
         while x < right {
-            let sx = (x - ix) * sw / iw
-            let px = layer.pixel(sx, sy)
-            blend_pixel(mut img, x, y, px, alpha_scale)
+            let sx = vx + (x - ix) * vw / iw
+            if sx >= 0 && sy >= 0 && sx < sw && sy < sh {
+                let px = layer.pixel(sx, sy)
+                blend_pixel(mut img, x, y, px, alpha_scale)
+            }
             x = x + 1
         }
         y = y + 1
@@ -628,8 +653,8 @@ pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
             PaintItem.Text { rect, text, color, font_size, letter_spacing, bold } => {
                 draw_text(mut img, rect, text, color, font_size, letter_spacing, bold, clip_x, clip_y, clip_w, clip_h, alpha_cur)
             }
-            PaintItem.Image { rect, src, fit, pos } => {
-                draw_image(mut img, rect, src, fit, pos, mut cache, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+            PaintItem.Image { rect, src, fit, pos, orient, view } => {
+                draw_image(mut img, rect, src, fit, pos, orient, view, mut cache, clip_x, clip_y, clip_w, clip_h, alpha_cur)
             }
             PaintItem.PushClip { rect } => {
                 if clip_depth < 64 {

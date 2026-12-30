@@ -17,7 +17,7 @@ pub enum PaintItem {
     Fill { rect: raiton.layout.Rect, color: str },
     Gradient { rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool },
     Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64, letter_spacing: i64, bold: bool },
-    Image { rect: raiton.layout.Rect, src: str, fit: str, pos: str },
+    Image { rect: raiton.layout.Rect, src: str, fit: str, pos: str, orient: str, view: str },
     PushClip { rect: raiton.layout.Rect },
     PopClip,
     PushOpacity { alpha: i64 },
@@ -106,7 +106,7 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_byte(34)
                 out.push_byte(10)
             }
-            PaintItem.Image { rect, src, fit, pos } => {
+            PaintItem.Image { rect, src, fit, pos, .. } => {
                 out.push_str("image (")
                 out.push_i64(rect.x)
                 out.push_byte(44)

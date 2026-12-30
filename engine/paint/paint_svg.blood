@@ -231,7 +231,7 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
                 xml_escape_into(mut out, text)
                 out.push_str("</text>")
             }
-            PaintItem.Image { rect, src, fit, pos } => {
+            PaintItem.Image { rect, src, fit, pos, .. } => {
                 out.push_str("<image ")
                 push_rect_attrs(mut out, rect)
                 let xalign = if pos.contains("left") { "xMin" } else if pos.contains("right") { "xMax" } else { "xMid" }

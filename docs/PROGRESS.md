@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-30, slice 175 (progressive JPEG decoder). Every area
+Last updated: 2026-12-30, slice 176 (bilinear chroma, CSS image-orientation, object-view-box). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -293,3 +293,5 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
 - Slice 174: added baseline sequential JPEG decoder (SOF0, DQT, DHT, SOS, Huffman, dequantisation, IDCT, nearest upsampling, YCbCr/grayscale, restart markers) and JPEG data-URI support plus unit tests for RGB, grayscale and restart intervals. Verified exact pixels on wpt/images/arrow-oriented-upright.jpg. Progressive SOF2 is not implemented yet. Ratios unchanged: backgrounds 301/585, images 251/509, pooled 552/1094 = 50.5% (floor 50). The three WPT jpg images used by object-view-box and EXIF tests are progressive SOF2.
 
 - Slice 175: added progressive SOF2 JPEG decoding: multiple scans, spectral selection, DC/AC first and refinement scans, EOB runs, correction bits, interleaved/non-interleaved scans, restart markers, and 16-bit DQT tables. Verified generated progressive JPEG and exif-orientation-6-ru.jpg at max difference 0; wpt/images/computer.jpg differs by max 12 / mean 0.12 because the decoder uses nearest chroma upsampling while PIL uses fancy upsampling. Added a 10-scan progressive unit test. Ratios dipped: backgrounds 301/585, images 233/509, pooled 534/1094 = 48.8% (floor 48). The 18 image losses are image-orientation and object-view-box tests that previously passed while progressive JPEGs were undecoded; they need CSS image-orientation / view-box handling.
+
+- Slice 176: bilinear chroma upsampling (computer.jpg max difference 10, mean 0.05); moved PNG/JPEG EXIF orientation out of decoders into CSS image-orientation handling (from-image default, none suppresses); added object-view-box parsing for rect()/xywh()/inset() with clip and fit fill/contain/cover/none for img/svg/object; runner injects populateElements sources, simple script style changes and painted canvas content; runner honors WPT fuzzy metadata. Images 242/509, backgrounds 301/585, pooled 543/1094 = 49.6% (floor 49). Still failing among object-view-box: fit-fill-img superset positioning, property-changed invalid render, embedded-svg-dynamic-change, canvas/video variants, cross-origin orientation tests. Neither % target reached.

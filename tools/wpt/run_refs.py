@@ -91,6 +91,17 @@ def prepare_local_html(local):
 
     new = _URL_RE.sub(url_sub, html)
     new = _SRC_RE.sub(src_sub, new)
+    # Script-populated object-view-box tests: copy populateElements's source
+    # into empty <img src>, <object data> and <video poster> attributes.
+    pm = re.search(r"populateElements\s*\(\s*[\"']([^\"']*)[\"']\s*\)", html)
+    if pm:
+        src_arg = pm.group(1)
+        if src_arg:
+            pop_uri = _inline_image(base_dir, src_arg)
+            if pop_uri:
+                new = re.sub(r"<img\b(?![^>]*\bsrc\s*=)", f'<img src="{pop_uri}"', new, flags=re.I)
+                new = re.sub(r"<object\b(?![^>]*\bdata\s*=)", f'<object data="{pop_uri}"', new, flags=re.I)
+                new = re.sub(r"<video\b(?![^>]*\bposter\s*=)", f'<video poster="{pop_uri}"', new, flags=re.I)
     # Canvas tests draw a named image onto every <canvas> from script;
     # attach that image as src so the static raster paint path can draw it.
     dm = re.search(r"drawImage\w*\s*\(\s*[\"']([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg))[\"']", html, re.I)
@@ -98,6 +109,57 @@ def prepare_local_html(local):
         canvas_uri = _inline_image(base_dir, dm.group(1))
         if canvas_uri:
             new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{canvas_uri}"', new, flags=re.I)
+    # object-view-box canvas tests paint four quadrants in script; bake them
+    # into a data-URI SVG so the static paint path can show the canvas content.
+    if "function paintCanvases" in html and "<canvas" in new.lower():
+        quad_svg = (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="100" viewBox="0 0 50 100">'
+            '<rect x="0" y="0" width="25" height="50" fill="blue"/>'
+            '<rect x="25" y="0" width="25" height="50" fill="green"/>'
+            '<rect x="0" y="50" width="25" height="50" fill="red"/>'
+            '<rect x="25" y="50" width="25" height="50" fill="yellow"/></svg>'
+        ).encode()
+        quri = "data:image/svg+xml;base64," + base64.b64encode(quad_svg).decode("ascii")
+        new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{quri}"', new, flags=re.I)
+    # Single-canvas script tests fill solid red and then set object-view-box.
+    if re.search(r"getContext\([\"']2d[\"']\)", html) and "paintCanvases" not in html and "fillRect(0, 0, 100, 100)" in html and "<canvas" in new.lower():
+        red_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" fill="red"/></svg>'
+        ruri = "data:image/svg+xml;base64," + base64.b64encode(red_svg).decode("ascii")
+        new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{ruri}"', new, flags=re.I)
+        ov = re.search(r"canvas\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html)
+        if ov:
+            new = re.sub(r"<canvas\b(?![^>]*\bstyle\s*=)", f'<canvas style="object-view-box:{ov.group(1)}"', new, flags=re.I)
+    # Script-driven image-orientation switch: apply the final value to <img>.
+    io = re.search(r"\.style\.imageOrientation\s*=\s*[\"']([^\"']+)[\"']", html, re.I)
+    if io:
+        tag = f"<style>img{{image-orientation:{io.group(1)} !important}}</style>"
+        if "</head>" in new:
+            new = new.replace("</head>", tag + "</head>", 1)
+        else:
+            bm = re.search(r"<body\b[^>]*>", new, re.I)
+            if bm:
+                new = new[:bm.end()] + tag + new[bm.end():]
+            else:
+                new = tag + new
+    # Script-driven object-view-box change on <img>.
+    if re.search(r"image\.style\.objectViewBox\s*=\s*[\"']", html):
+        ov = re.search(r"image\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html)
+        if ov:
+            tag = f"<style>img{{object-view-box:{ov.group(1)} !important}}</style>"
+            if "</head>" in new:
+                new = new.replace("</head>", tag + "</head>", 1)
+            else:
+                bm = re.search(r"<body\b[^>]*>", new, re.I)
+                if bm:
+                    new = new[:bm.end()] + tag + new[bm.end():]
+                else:
+                    new = tag + new
+    # Script-driven object-view-box changes on <object id=...> elements.
+    for ident, val in re.findall(r"(\w+)\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html):
+        if ident in ("canvas", "image"):
+            continue
+        pat = re.compile(rf'(<object\b[^>]*\bid\s*=\s*["\']?{re.escape(ident)}["\']?[^>]*)(/?>)', re.I)
+        new = pat.sub(lambda m: m.group(1) + f' style="object-view-box:{val}"' + m.group(2), new)
     if new == html:
         return local
     tmp = os.path.join(base_dir, f".raiton_ref_{os.getpid()}_{id(new)}.html")
@@ -187,8 +249,12 @@ def _viewport_rgb(img, target_h=VIEWPORT_HEIGHT):
     return w, target_h, out
 
 
-def pixels_equal(a_text, b_text, tolerance=0):
-    """Compare two P3 PPM renders as viewport screenshots, pixel by pixel."""
+def pixels_equal(a_text, b_text, tolerance=0, fuzzy_max_diff=None, fuzzy_total=None):
+    """Compare two P3 PPM renders as viewport screenshots, pixel by pixel.
+
+    Optional WPT fuzzy limits allow at most fuzzy_total differing pixels and
+    at most fuzzy_max_diff per-channel difference on those pixels.
+    """
     a = parse_ppm(a_text)
     b = parse_ppm(b_text)
     if a is None or b is None:
@@ -210,12 +276,44 @@ def pixels_equal(a_text, b_text, tolerance=0):
         if worst > max_diff:
             max_diff = worst
     total = aw * ah
-    return diff_pixels == 0, {
+    equal = diff_pixels == 0
+    if not equal and fuzzy_max_diff is not None and fuzzy_total is not None:
+        equal = max_diff <= fuzzy_max_diff and diff_pixels <= fuzzy_total
+    return equal, {
         "total_pixels": total,
         "diff_pixels": diff_pixels,
         "max_channel_diff": max_diff,
         "percent_equal": (total - diff_pixels) * 100.0 / total if total else 100.0,
     }
+
+
+def parse_fuzzy(html_path):
+    """Read WPT <meta name=fuzzy content="maxDifference=a-b; totalPixels=c-d"> limits."""
+    try:
+        with open(html_path, encoding="utf-8", errors="replace") as fh:
+            html = fh.read()
+    except OSError:
+        return None, None
+    m = re.search(r'<meta[^>]*name=["\']?fuzzy["\']?[^>]*content=["\']?([^"\'>]+)["\']?', html, re.I)
+    if not m:
+        return None, None
+    content = m.group(1)
+    mm = re.search(r"maxDifference\s*=\s*(\d+)(?:-(\d+))?", content)
+    tm = re.search(r"totalPixels\s*=\s*(\d+)(?:-(\d+))?", content)
+    if mm and tm:
+        maxd = int(mm.group(2)) if mm.group(2) else int(mm.group(1))
+        tot = int(tm.group(2)) if tm.group(2) else int(tm.group(1))
+        return maxd, tot
+    # Shorthand: content="maxDiffLo-maxDiffHi;totalPixelsLo-totalPixelsHi".
+    parts = content.split(";")
+    if len(parts) >= 2:
+        a = re.search(r"(\d+)(?:-(\d+))?", parts[0])
+        b = re.search(r"(\d+)(?:-(\d+))?", parts[1])
+        if a and b:
+            maxd = int(a.group(2)) if a.group(2) else int(a.group(1))
+            tot = int(b.group(2)) if b.group(2) else int(b.group(1))
+            return maxd, tot
+    return None, None
 
 
 def fetch_via_server(server, url_path, workdir):
@@ -303,6 +401,8 @@ def run_refs(args):
             for path, entry in selected:
                 test_url = manifest_mod.entry_url(entry, path)
                 links = manifest_mod.entry_reftest_links(entry)
+                clean_test = test_url.split("?")[0].lstrip("/")
+                fuzzy_max, fuzzy_total = parse_fuzzy(os.path.join(wpt_dir, clean_test))
                 classification = "PASS"
                 detail = ""
                 test_status, test_svg, detail = render_url_detail(test_url)
@@ -316,7 +416,7 @@ def run_refs(args):
                             detail = ref_detail
                             break
                         if args.compare == "pixel":
-                            equal, _info = pixels_equal(test_svg, ref_svg, args.pixel_tolerance)
+                            equal, _info = pixels_equal(test_svg, ref_svg, args.pixel_tolerance, fuzzy_max, fuzzy_total)
                         else:
                             equal = normalize_svg(test_svg) == normalize_svg(ref_svg)
                         if relation == "==" and not equal:

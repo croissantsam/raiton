@@ -802,23 +802,15 @@ priv fn j_assemble(comps: Vec<Jcomp>, mut_width: u64, mut_height: u64, mut_maxh:
                 pixels[dst + 2] = g
                 pixels[dst + 3] = 255
             } else {
-                let yp = Vec.new<u8>()
-                let cb = Vec.new<u8>()
-                let cr = Vec.new<u8>()
-                let si: u64 = 0
-                while si < 3 && si < comps.len() {
-                    let sx = x * comps[si].h / mut_maxh
-                    let sy = y * comps[si].v / mut_maxv
-                    let val = planes[si][sy * (comps[si].bw * 8) + sx]
-                    if si == 0 { yp.push(val) } else if si == 1 { cb.push(val) } else { cr.push(val) }
-                    si = si + 1
-                }
-                let yv = yp[0].to_f64()
-                let cbv = cb[0].to_f64() - 128.0
-                let crv = cr[0].to_f64() - 128.0
-                pixels[dst] = j_clamp8(yv + 1.402 * crv)
-                pixels[dst + 1] = j_clamp8(yv - 0.344136 * cbv - 0.714136 * crv)
-                pixels[dst + 2] = j_clamp8(yv + 1.772 * cbv)
+                let yv = j_sample_comp(planes, comps, 0, x, y, mut_maxh, mut_maxv).to_i64()
+                let cbv = j_sample_comp(planes, comps, 1, x, y, mut_maxh, mut_maxv).to_i64() - 128
+                let crv = j_sample_comp(planes, comps, 2, x, y, mut_maxh, mut_maxv).to_i64() - 128
+                let rv = yv + ((91881 * crv + 32768) >> 16)
+                let gv = yv - ((22554 * cbv + 46802 * crv + 32768) >> 16)
+                let bv = yv + ((116130 * cbv + 32768) >> 16)
+                pixels[dst] = (if rv < 0 { 0 } else if rv > 255 { 255 } else { rv }).to_u8()
+                pixels[dst + 1] = (if gv < 0 { 0 } else if gv > 255 { 255 } else { gv }).to_u8()
+                pixels[dst + 2] = (if bv < 0 { 0 } else if bv > 255 { 255 } else { bv }).to_u8()
                 pixels[dst + 3] = 255
             }
             x = x + 1
@@ -828,3 +820,45 @@ priv fn j_assemble(comps: Vec<Jcomp>, mut_width: u64, mut_height: u64, mut_maxh:
     return Option.Some(Image { width: mut_width, height: mut_height, pixels: pixels })
 }
 
+priv fn j_chroma_at(plane: Vec<u8>, pw: u64, ph: u64, cx: u64, cy: u64) -> i64 {
+    let x = if cx >= pw { pw - 1 } else { cx }
+    let y = if cy >= ph { ph - 1 } else { cy }
+    plane[y * pw + x].to_i64()
+}
+
+priv fn j_sample_comp(planes: Vec<Vec<u8>>, comps: Vec<Jcomp>, si: u64, x: u64, y: u64, maxh: u64, maxv: u64) -> u8 {
+    let pw = comps[si].bw * 8
+    let ph = comps[si].bh * 8
+    let ch = comps[si].h
+    let cv = comps[si].v
+    let hx = ch * 2 == maxh
+    let vx = cv * 2 == maxv
+    if ch == maxh && cv == maxv {
+        return j_chroma_at(planes[si], pw, ph, x, y).to_u8()
+    }
+    if hx && vx {
+        let cx = x / 2
+        let cy = y / 2
+        let ny = if y % 2 == 0 { if cy == 0 { 0 } else { cy - 1 } } else { cy + 1 }
+        let a = j_chroma_at(planes[si], pw, ph, cx, cy) * 3 + j_chroma_at(planes[si], pw, ph, cx, ny)
+        let b = j_chroma_at(planes[si], pw, ph, cx + 1, cy) * 3 + j_chroma_at(planes[si], pw, ph, cx + 1, ny)
+        let v = if x % 2 == 0 { (a * 4 + 8) >> 4 } else { (a * 3 + b + 7) >> 4 }
+        return v.to_u8()
+    }
+    if hx && cv == maxv {
+        let cx = x / 2
+        let a = j_chroma_at(planes[si], pw, ph, cx, y)
+        let v = if x % 2 == 0 { a } else { (a * 3 + j_chroma_at(planes[si], pw, ph, cx + 1, y) + 1) >> 2 }
+        return v.to_u8()
+    }
+    if ch == maxh && vx {
+        let cy = y / 2
+        let a = j_chroma_at(planes[si], pw, ph, x, cy)
+        let ny = if y % 2 == 0 { if cy == 0 { 0 } else { cy - 1 } } else { cy + 1 }
+        let v = if y % 2 == 0 { a } else { (a * 3 + j_chroma_at(planes[si], pw, ph, x, ny) + 1) >> 2 }
+        return v.to_u8()
+    }
+    let sx = x * ch / maxh
+    let sy = y * cv / maxv
+    j_chroma_at(planes[si], pw, ph, sx, sy).to_u8()
+}

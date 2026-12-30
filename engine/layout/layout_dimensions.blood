@@ -34,18 +34,38 @@ priv fn layout_attr_dimension(doc: raiton.dom.Document, el: u64, prop: str) -> O
     }
 }
 
-priv fn layout_image_intrinsic(doc: raiton.dom.Document, el: u64, prop: str) -> Option<i64> {
+priv fn layout_image_intrinsic(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, prop: str) -> Option<i64> {
     let tag = lower_text(doc.tag_name(el) ?? "")
     if tag != "img" && tag != "canvas" && tag != "video" && tag != "object" && tag != "embed" {
         return Option.None
     }
-    let src = match doc.get_attribute_null_ns(el, "src") {
+    let attr = if tag == "object" { "data" } else { "src" }
+    let src = match doc.get_attribute_null_ns(el, attr) {
         Option.Some(v) => v,
         Option.None => return Option.None,
     }
-    match raiton.images.decode_data_uri(src) {
+    match raiton.images.decode_data_uri(src.clone()) {
         Option.Some(img) => {
-            if prop == "width" { Option.Some(img.width.to_i64()) } else { Option.Some(img.height.to_i64()) }
+            let w = img.width.to_i64()
+            let h = img.height.to_i64()
+            let o_raw = lower_text(trim_ws_text(style_text(styles, el, "image-orientation")))
+            let mut_sw = w
+            let mut_sh = h
+            if o_raw != "none" {
+                let ori = raiton.images.data_uri_orientation(src.clone())
+                if ori >= 5 && ori <= 8 {
+                    mut_sw = h
+                    mut_sh = w
+                }
+            }
+            let vb_raw = trim_ws_text(style_text(styles, el, "object-view-box"))
+            let vb_low = lower_text(vb_raw)
+            if !vb_low.is_empty() && vb_low != "none" {
+                let vb = raiton.images.view_box_size(vb_raw, mut_sw, mut_sh)
+                if vb.2 > 0 { mut_sw = vb.2 }
+                if vb.3 > 0 { mut_sh = vb.3 }
+            }
+            if prop == "width" { Option.Some(mut_sw) } else { Option.Some(mut_sh) }
         },
         Option.None => Option.None,
     }
@@ -58,7 +78,7 @@ priv fn prop_len(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, 
             if prop == "width" || prop == "height" {
                 match layout_attr_dimension(doc, el, prop) {
                     Option.Some(v) => Len.Length(v),
-                    Option.None => match layout_image_intrinsic(doc, el, prop) {
+                    Option.None => match layout_image_intrinsic(styles, doc, el, prop) {
                         Option.Some(v) => Len.Length(v),
                         Option.None => Len.Auto,
                     },
