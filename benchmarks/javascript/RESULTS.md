@@ -1,5 +1,31 @@
 # Raiton JavaScript benchmark history
 
+## Final pass — all 25 benchmarks (2026-12-30, median of 5, Node v24.15.0)
+
+Measured with `node benchmarks/javascript/run.js --reps 5` on Darwin arm64.
+All 25 checksum outputs match Node exactly before this run (verified with
+`vm.runInNewContext`), and `blood test engine/javascript/jit_tests.blood`
+passes 10/10. Changes since the previous pass: extended fast catch handlers to
+compiled functions, fixed shadowed local/global function-valued calls, added
+five harder benchmarks (21-25), and optimized literal-object hot loops with a
+constant modulo fast path and constant pool, fused local property reads and
+loop comparisons, fast array dispatch, and a numeric-first add path. Literal
+modulo uses an upward-rounded reciprocal so exact multiples stay exact; all
+25 outputs were rechecked against Node after that fix.
+
+# Raiton vs Node.js (V8) JavaScript benchmark
+
+Raiton wins all 25 benchmarks on median wall-clock time and uses less peak RSS
+on all 25. There is no remaining time or memory loss in this table. The closest
+margin is `literal_objects` at 0.82x (still a clear ~18% median advantage;
+direct repeated runs gave ~20-21 ms vs Node ~25-27 ms). The next tightest are
+`string_concat` at 0.37x and `numeric_loop`/`nested_arrays` at 0.36x.
+Remaining gaps are workloads outside these scripts: x86-64 has no backend yet
+(ARM64 only), general non-ASCII strings and very long concatenations still
+fall back or hit limits, indirect calls through non-function values and
+unsupported bytecode still bail out to the interpreter, and each plan disables
+itself after 4 deopts. See `engine/javascript/PERFORMANCE.md`.
+
 Measured with `sh benchmarks/javascript/run.sh` (Node v24.15.0, same machine,
 median of repeated runs; times include engine startup). Machine load varied
 while other work ran in the repository, so compare ratios within one run and

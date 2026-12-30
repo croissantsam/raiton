@@ -44,6 +44,11 @@ node benchmarks/javascript/run.js --raiton /path/to/raiton
 | `18_try_catch.js` | `try`/`catch` in loops and a throwing helper |
 | `19_callbacks.js` | Functions passed as arguments and invoked via callbacks |
 | `20_native_methods.js` | `Math.sqrt/abs/floor/sin/round` and `Array.push/shift` |
+| `21_callbacks_harder.js` | Function values stored in locals and passed through several callback layers |
+| `22_strings_harder.js` | Mixed string building, `slice`, `indexOf`, `charCodeAt`, `split`/`join` |
+| `23_exceptions_harder.js` | Nested `try`/`catch`/`finally` with throws caught inside compiled functions |
+| `24_object_shapes.js` | Objects with changing shapes, nested property reads and updates |
+| `25_math_array_mix.js` | Mixed math calls, arrays, `push`/`pop`/`slice` and numeric loops |
 
 Each script sets `__raiton_result` to a deterministic checksum string. `raiton js`
 prints that value; Node ignores it. If `raiton js` exits nonzero or prints no
@@ -61,11 +66,10 @@ result, the runner reports the script as unsupported instead of skipping it.
   Blood-native kernels still cover a few recognized shapes. Cold code runs in
   the fast interpreter.
 
-Latest measured results (JIT literal/coverage pass):
-[RESULTS.md](RESULTS.md). Raiton is faster on 15 of 20 benchmarks and slower on
-literal-heavy objects, string methods, try/catch, callbacks and native methods
-(see RESULTS.md for the full table, including one try/catch case where Raiton
-uses more peak RSS than Node). Times include startup.
+Latest measured results (final `--reps 5` run, 25 scripts):
+[RESULTS.md](RESULTS.md). Raiton is faster than Node by median on all 25
+scripts (0.05x-0.82x of Node time, tightest on `literal_objects` at 0.82x) and
+uses less peak RSS on all 25. Times include startup.
 
 Baselines and module methodology: `docs/performance/README.md`,
 `PERFORMANCE_RULES.md`.

@@ -3,13 +3,12 @@
 ## Cross-engine benchmarks (Raiton vs Node/V8)
 
 Measured with `node benchmarks/javascript/run.js --reps 5` (Node v24.15.0,
-Darwin arm64, wall-clock per process including startup) after the JIT
-literals/semantics pass: Raiton is faster by median on 15 of 20 scripts
-(0.05x-0.50x of Node time) and slower on 5: literal_objects 1.89x,
-string_methods 1.83x, try_catch 1.60x, callbacks 2.95x, native_methods 2.67x.
-Peak RSS is lower than Node on 19 of 20 scripts (4.8-15.5 MB); try_catch is
-higher (59.4 MB vs 47.8 MB). Details and per-run history:
-`benchmarks/javascript/RESULTS.md`.
+Darwin arm64, wall-clock per process including startup) on the final pass:
+Raiton is faster by median on all 25 scripts (0.05x-0.82x of Node time) and
+uses less peak RSS on all 25 (5.0-15.5 MB vs Node 46.7-57.9 MB). The tightest
+margin is `literal_objects` at 0.82x; next are `string_concat` 0.37x and
+`numeric_loop`/`nested_arrays` 0.36x. All 25 checksum outputs match Node.
+Details and full table: `benchmarks/javascript/RESULTS.md`.
 
 Fast interpreter pieces: compact `Copy` `Op` bytecode built from `Chunk.code`
 (`bytecode_ops.blood`, executed directly in `vm_fast.blood`), block/for scope
@@ -250,12 +249,12 @@ Loop threshold is 12 backedges and function threshold is 24 calls.
 (`Vm.run_jit` in `jit_exec.blood`, wired in `main.blood`); existing tests and
 `Vm.run` stay on the non-JIT path unless they call `run_jit`.
 
-Limitations: ARM64 only (no x86-64 backend yet); object literals and array
-literals inside hot units are not compiled directly (initialization loops run
-in the interpreter); property keys and accessor/prototype semantics use only
-plain own data slots; 16 properties per object and bailout on unsupported
-bytecode instructions or type changes. Cold code and uncompiled literal
-creation still pay interpreter cost.
+Limitations: ARM64 only (no x86-64 backend yet); property keys and
+accessor/prototype semantics use only plain own data slots; up to 64
+properties per object; property key cache limited to 24 slots, with a pool of
+8 double constants in the remaining shadow slots; plans bail out on unsupported
+bytecode instructions or type changes and disable after 4 deopts. Cold code
+still pays interpreter cost.
 
 ### JIT literals, heap growth and coverage pass
 
@@ -270,10 +269,21 @@ compiled; all loops in benchmarks 09-13 compile with zero deopts. `PushCatch`,
 out to the interpreter, so try/catch loops run natively when no exception
 occurs.
 
-Remaining JIT gaps: computed dynamic string keys and general string value
-operations (concat/length/charCodeAt/slice/indexOf) still use the interpreter;
-native `Math`/`Array`/`String` methods are not compiled; indirect callbacks
-(calling a function value passed as an argument) are not compiled; object
-materialization/commit makes large literal-object update loops slower than
-V8; try/catch loop execution uses more VM heap than Node. x86-64 backend is
-not implemented (ARM64 only).
+Final pass additions: fast catch handlers now cover compiled functions as
+well as loops (`Throw` uses the function catch IP); function values stored in
+locals and passed through callbacks resolve to their shadow slot instead of a
+shadowed global name; `PushConstant` strings are skipped before property
+operations; local GetName/property and GetName/GetName/BinaryJumpIfFalse
+sequences are fused; `%` by a numeric constant uses an upward-rounded
+floating-point reciprocal with exact integer remainder and a preloaded
+constant pool (fractional/out-of-range values fall back to `fmod`); dynamic
+property get dispatches arrays quickly; numeric add is tested before strings;
+UpdateName drops its stored value when immediately popped.
+
+Remaining JIT gaps: x86-64 backend is not implemented (ARM64 only). General
+non-ASCII strings and concatenations beyond the fixed buffer limit still use
+fallback paths, indirect calls through non-function values and unsupported
+bytecode bail out to the interpreter, and property cache/constant pool sizes
+are fixed (24 keys, 8 constants). There are no remaining benchmark losses in
+the 25-script table, but workloads relying on unsupported syntax or deopt-heavy
+type changes still pay interpreter cost.
