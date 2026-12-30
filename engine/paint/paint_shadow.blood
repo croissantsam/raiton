@@ -271,20 +271,18 @@ pub fn push_inset_shadows(mut items: Vec<PaintItem>, styles: raiton.style.Comput
                         let hh = ph - s.spread * 2
                         let right = px + pw
                         let bottom = py + ph
-                        let mut_hx1 = hx
-                        let mut_hy1 = hy
-                        let mut_hx2 = hx + hw
-                        let mut_hy2 = hy + hh
-                        if mut_hx1 < px { mut_hx1 = px }
-                        if mut_hy1 < py { mut_hy1 = py }
-                        if mut_hx2 > right { mut_hx2 = right }
-                        if mut_hy2 > bottom { mut_hy2 = bottom }
-                        if mut_hx2 < mut_hx1 { mut_hx2 = mut_hx1 }
-                        if mut_hy2 < mut_hy1 { mut_hy2 = mut_hy1 }
-                        shadow_fill(mut items, px, py, pw, mut_hy1 - py, s.color)
-                        shadow_fill(mut items, px, mut_hy2, pw, bottom - mut_hy2, s.color)
-                        shadow_fill(mut items, px, mut_hy1, mut_hx1 - px, mut_hy2 - mut_hy1, s.color)
-                        shadow_fill(mut items, mut_hx2, mut_hy1, right - mut_hx2, mut_hy2 - mut_hy1, s.color)
+                        let ix1 = if hx > px { hx } else { px }
+                        let iy1 = if hy > py { hy } else { py }
+                        let ix2 = if hx + hw < right { hx + hw } else { right }
+                        let iy2 = if hy + hh < bottom { hy + hh } else { bottom }
+                        if ix2 <= ix1 || iy2 <= iy1 {
+                            shadow_fill(mut items, px, py, pw, ph, s.color)
+                        } else {
+                            shadow_fill(mut items, px, py, pw, iy1 - py, s.color)
+                            shadow_fill(mut items, px, iy2, pw, bottom - iy2, s.color)
+                            shadow_fill(mut items, px, iy1, ix1 - px, iy2 - iy1, s.color)
+                            shadow_fill(mut items, ix2, iy1, right - ix2, iy2 - iy1, s.color)
+                        }
                     }
                 }
             }

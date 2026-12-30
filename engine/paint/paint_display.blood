@@ -324,6 +324,49 @@ priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Docu
         let ls: i64 = if ls_raw == "normal" || ls_raw.is_empty() { 0 } else { parse_px_int(ls_raw) }
         let weight = lower_text(trim_text(style_text(styles, owner, "font-weight")))
         let bold = weight == "bold" || weight == "bolder" || weight == "600" || weight == "700" || weight == "800" || weight == "900"
+        let clip_txt = lower_text(trim_text(style_text(styles, owner, "background-clip")))
+        if clip_txt == "text" {
+            let mut_bgc = style_text(styles, owner, "background-color")
+            let bgl = lower_text(trim_text(mut_bgc))
+            if mut_bgc.is_empty() || bgl == "transparent" {
+                let raw_img = style_text(styles, owner, "background-image")
+                let gs0 = match raiton.paint.parse_linear_gradient(raw_img) {
+                    Option.Some(g) => Option.Some(g),
+                    Option.None => match raiton.paint.parse_radial_gradient(raw_img) {
+                        Option.Some(g) => Option.Some(g),
+                        Option.None => raiton.paint.parse_conic_gradient(raw_img),
+                    },
+                }
+                match gs0 {
+                    Option.Some(g) => {
+                        if g.stops.len() > 0 {
+                            let first = g.stops[0].clone()
+                            let bb = std.bytes.of_str(first)
+                            let mut_cut: u64 = bb.len()
+                            let mut_k: u64 = 0
+                            while mut_k < bb.len() {
+                                if bb[mut_k] == 124 {
+                                    mut_cut = mut_k
+                                    break
+                                }
+                                mut_k = mut_k + 1
+                            }
+                            if mut_cut > 0 && mut_cut < bb.len() {
+                                match try std.text.from_utf8_slice(bb.slice(0, mut_cut).view_of()) {
+                                    Result.Ok(v) => mut_bgc = v,
+                                    Result.Err(_) => {}
+                                }
+                            }
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+            let bg_l = lower_text(trim_text(mut_bgc))
+            if !mut_bgc.is_empty() && bg_l != "transparent" {
+                items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: mut_bgc, font_size: fsize, letter_spacing: ls, bold: bold })
+            }
+        }
         items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: color, font_size: fsize, letter_spacing: ls, bold: bold })
     }
 }
@@ -390,6 +433,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     if solid_canvas_color && !mut_contained && box.rect.height > 0 && (tag_low == "html" || (tag_low == "body" && mut_canvas_clip)) {
         items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: 0, y: 0, width: 800, height: 600 }, color: bg.clone() })
     }
+    let skip_bg_text_early = lower_text(trim_text(bg_clip)) == "text"
     let border_area = lower_text(trim_text(bg_clip)) == "border-area" && !mut_canvas_clip
     let mut_clips = Vec.new<raiton.layout.Rect>()
     if border_area {
@@ -409,7 +453,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         mut_clips.push(bg_layout.clip)
     }
     raiton.paint.push_outset_shadows(mut items, styles, el, r)
-    if bg != "" && lower_text(trim_text(bg)) != "transparent" {
+    if bg != "" && lower_text(trim_text(bg)) != "transparent" && !skip_bg_text_early {
         let ci: u64 = 0
         while ci < mut_clips.len() {
             items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
@@ -417,13 +461,14 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         }
     }
     let gradient_used = false
-    let gspec = match raiton.paint.parse_linear_gradient(bg_raw) {
+    let skip_bg_text = lower_text(trim_text(bg_clip)) == "text"
+    let gspec: Option<raiton.paint.GradientSpec> = if skip_bg_text { Option.None } else { match raiton.paint.parse_linear_gradient(bg_raw) {
         Option.Some(g) => Option.Some(g),
         Option.None => match raiton.paint.parse_radial_gradient(bg_raw) {
             Option.Some(g) => Option.Some(g),
             Option.None => raiton.paint.parse_conic_gradient(bg_raw),
         },
-    }
+    } }
     match gspec {
         Option.Some(g) => {
             let ci: u64 = 0
@@ -445,7 +490,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         }
         Option.None => {}
     }
-    if !gradient_used {
+    if !gradient_used && !skip_bg_text_early {
         let bg_image = css_url(bg_raw)
         if bg_image != "" && !bg_layout.tiles.is_empty() {
             let ci: u64 = 0
@@ -497,7 +542,17 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
                     let vb_raw = trim_text(style_text(styles, el, "object-view-box"))
                     let vb_low = lower_text(vb_raw)
                     let view = if vb_low == "none" || vb_low == "" { "" } else { vb_raw }
-                    items.push(PaintItem.Image { rect: r, src: clean, fit: fit, pos: pos, orient: orient, view: view })
+                    let img_rect = if tag == "img" && fit == "fill" {
+                        r
+                    } else {
+                        raiton.layout.Rect {
+                            x: r.x + bl + pl,
+                            y: r.y + bt + pt,
+                            width: r.width - bl - br - pl - pr,
+                            height: r.height - bt - bb - pt - pb,
+                        }
+                    }
+                    items.push(PaintItem.Image { rect: img_rect, src: clean, fit: fit, pos: pos, orient: orient, view: view })
                 }
             }
             Option.None => {}
