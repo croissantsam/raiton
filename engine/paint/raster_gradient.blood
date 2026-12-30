@@ -589,6 +589,13 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
         }
         qi = qi + 1
     }
+    if repeat {
+        let span0 = pos[n - 1] - pos[0]
+        if span0 <= 0 {
+            draw_fill(mut img, rect, stop_color_text(stops[n - 1].clone()), clip_x, clip_y, clip_w, clip_h, alpha_scale, rc)
+            return
+        }
+    }
     let cxf: f64 = if cx >= 500000000 {
         (rect.x + (cx - 1000000000)).to_f64()
     } else {

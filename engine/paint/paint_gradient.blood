@@ -261,7 +261,9 @@ priv fn direction_angle(text: str) -> Option<i64> {
 
 priv fn g_is_prelude(tok: str) -> bool {
     let low = g_lower(g_trim(tok))
-    low.contains("circle") || low.contains("ellipse") || low.contains("closest-") || low.contains("farthest-") || low.starts_with("at ") || low.contains(" at ") || low.starts_with("in ") || low.contains(" in ") || low.ends_with("%") || low.ends_with("px") || low.ends_with("em") || low.ends_with("rem")
+    let has_space = low.contains(" ") || low.contains("\t")
+    let bare_len = !has_space && (low.ends_with("%") || low.ends_with("px") || low.ends_with("em") || low.ends_with("rem"))
+    low.contains("circle") || low.contains("ellipse") || low.contains("closest-") || low.contains("farthest-") || low.starts_with("at ") || low.contains(" at ") || low.starts_with("in ") || low.contains(" in ") || bare_len
 }
 
 // Encodes a position component: percent*1000, keyword 0/500/1000, or

@@ -10,6 +10,20 @@ priv fn inset_side_decl(name: str, value: Vec<raiton.css.ComponentValue>, import
 // `background: <color>` shorthand subset: a single component value is
 // applied to background-color so computed styles and selectors see it.
 // Multi-token values (images, positions, repeat) are not supported yet.
+priv fn gs_conic_shorthand_ok(low: str) -> bool {
+    if low.contains("color-mix") || low.contains("sibling-index") || low.contains("calc(") || low.contains("var(") || low.contains(" in ") || low.contains("color(") || low.contains("currentcolor") || low.contains("hsl(") || low.contains("rgb(") {
+        return false
+    }
+    let b = std.bytes.of_str(low)
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 37 { n = n + 1 }
+        i = i + 1
+    }
+    n >= 2
+}
+
 priv fn gs_has_inf_calc(vals: Vec<raiton.css.ComponentValue>) -> bool {
     let i: u64 = 0
     while i < vals.len() {
@@ -385,7 +399,7 @@ priv fn apply_background_shorthand(decl: raiton.css.Declaration, key: CandidateK
     if trimmed.len() == 1 {
         let is_image = match trimmed[0].clone() {
             raiton.css.ComponentValue.Function { name, contents } => {
-                name.ends_with("gradient") && gs_has_inf_calc(contents)
+                name.ends_with("gradient") && (gs_has_inf_calc(contents) || ((name.starts_with("conic-gradient") || name.starts_with("repeating-conic-gradient")) && gs_conic_shorthand_ok(raw_low.clone())))
             }
             _ => false,
         }

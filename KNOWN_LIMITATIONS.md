@@ -192,8 +192,9 @@ Missing, documented simplifications:
   inline script/`on*` attribute text and replays simple numeric expressions
   and canvas calls; it is not a JS engine and does not run loops, functions,
   DOM queries or timing. `drawImage` uses the first image data URI found in
-  the script context. WPT `html/canvas/` was not rerun after slice 188 and
-  still scores 0/110 in the rubric.
+  the script context. WPT `html/canvas/` (limit 100) was rerun in slice 189: 100 files /
+  110 tests, 0 PASS / 110 FAIL (73 JavaScript execution ERROR, 27 TypeError);
+  see `docs/JS_ENGINE_NEEDS.md` for the exact JS/DOM requirements.
 
 ## WebIDL (`engine/webidl`)
 
