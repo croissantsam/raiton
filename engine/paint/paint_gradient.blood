@@ -211,7 +211,7 @@ priv fn parse_gradient(raw: str, radial: bool, repeat: bool, conic: bool) -> Opt
     let trimmed = g_trim(raw)
     let low = g_lower(trimmed)
     let prefix = if conic {
-        "conic-gradient("
+        if repeat { "repeating-conic-gradient(" } else { "conic-gradient(" }
     } else if radial {
         if repeat { "repeating-radial-gradient(" } else { "radial-gradient(" }
     } else {
@@ -291,5 +291,8 @@ pub fn parse_radial_gradient(raw: str) -> Option<GradientSpec> {
 }
 
 pub fn parse_conic_gradient(raw: str) -> Option<GradientSpec> {
-    parse_gradient(raw, false, false, true)
+    match parse_gradient(raw, false, false, true) {
+        Option.Some(g) => Option.Some(g),
+        Option.None => parse_gradient(raw, false, true, true),
+    }
 }

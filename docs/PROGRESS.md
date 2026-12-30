@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 165 (reftest viewport screenshot comparison and box shorthand expansion). Every area
+Last updated: 2026-12-29, slice 166 (near-zero background sizes, gradient fallback intrinsic size, repeating-conic parsing). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -23,7 +23,7 @@ suite is named, the score is 0.
 | CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
 | Style and cascade | 6 | 20 | 1.20 | WPT `css/css-cascade` testharness suite: 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20.7%, floored to 20%. |
 | Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
-| Paint and raster | 12 | 47 | 5.64 | Pixel reftests `css/css-backgrounds` 263/585 and `css/css-images` 260/509; pooled 523/1094 = 47.8%, floored to 47%. |
+| Paint and raster | 12 | 47 | 5.64 | Pixel reftests `css/css-backgrounds` 265/585 and `css/css-images` 260/509; pooled 525/1094 = 48.0%, floored to 47%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | WPT `css/css-images/idlharness.html` 0 PASS / 1 FAIL = 0%; `css/css-cascade/idlharness.html` registered 0 tests. WebIDLParser.js shim lets idlharness run. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
@@ -187,3 +187,13 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   Pixel reftests: background 234/585 -> 263/585 (+29), images 253/509 -> 260/509 (+7);
   pooled 523/1094 = 47.8% (47%). Paint 44 -> 47 (weighted 5.28 -> 5.64); overall
   30% -> 31% (weighted 30.80 -> 31.16).
+
+- Slice 166: colour/channel diagnosis. Sampled RGB values on radial-gradient-container-relative-units-001
+  (test 0,0,0 vs ref 0,0,255), background-size-near-zero-png (0,0,0 vs 0,128,0),
+  repeating-conic-gradient (255,0,0 vs 127,127,127) and tiled-gradients (255,0,0 vs 0,0,0):
+  no sRGB gamma, premultiplied-alpha or dithering bug; pixels are missing or wrong geometry from
+  unsupported gradient tiling/parsing and near-zero background sizes. Fixed fractional positive
+  background lengths to round up to 1px, background layout fallback size for gradients (none image
+  uses origin box), and repeating-conic-gradient prefix parsing. Gradient tiling attempt was
+  reverted after it lost round/space repeat tests. Pixel reftests: background 263/585 -> 265/585,
+  images 260/509 unchanged; pooled 525/1094 = 48.0% (47%). Paint 47, overall 31%.

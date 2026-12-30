@@ -153,7 +153,11 @@ priv fn bg_len(tok: str, base: i64) -> i64 {
     if unit == "%" {
         return sign * (base * num / 100000)
     }
-    sign * (num / 1000)
+    let px_v = sign * (num / 1000)
+    if sign > 0 && px_v == 0 && num > 0 {
+        return 1
+    }
+    px_v
 }
 
 priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, vw: i64, vh: i64) -> (i64, i64) {
@@ -258,11 +262,25 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         Option.Some(im) => im.height().to_i64(),
         Option.None => 0,
     }
-    if sw0 <= 0 || sh0 <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
+    let mut_sw = sw0
+    let mut_sh = sh0
+    if mut_sw <= 0 || mut_sh <= 0 {
+        mut_sw = origin.width
+        mut_sh = origin.height
+    }
+    let sw_use = mut_sw
+    let sh_use = mut_sh
+    if sw_use <= 0 || sh_use <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
         return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
     }
     let metrics = raiton.images.svg_metrics(st.image)
-    let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw0, sh0, metrics.0, metrics.1, metrics.2, metrics.3)
+    let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw_use, sh_use, metrics.0, metrics.1, metrics.2, metrics.3)
+    let mut_iw = iw
+    let mut_ih = ih
+    if mut_iw <= 0 && iw > -99999 { mut_iw = 1 }
+    if mut_ih <= 0 && ih > -99999 { mut_ih = 1 }
+    let iw = mut_iw
+    let ih = mut_ih
     if iw <= 0 || ih <= 0 {
         return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
     }
