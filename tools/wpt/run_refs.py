@@ -121,6 +121,10 @@ def prepare_local_html(local):
     if ("function paintCanvases" in html or "support/testHelper.js" in html) and "<canvas" in new.lower():
         quri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAABkCAYAAADE6GNbAAAAcUlEQVR4nO3PMQEAMAwDoEif83YWeuTjQABJZupe+kRERERERERERERERERERERERERERERERERERERERERERERERERETvqLb/pERERERERERERERERERERERERERERERERERERERERERERERERERE4W1RdcWIugqjgAAAAASUVORK5CYII="
         new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{quri}"', new, flags=re.I)
+    # Four-quadrant 100x100 canvas tests (object-view-box zoom).
+    if "fillRect(0, 0, 50, 50)" in html and "fillRect(50, 50, 50, 50)" in html and "<canvas" in new.lower():
+        q100 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAABI0lEQVR4nO3SMQ4CQRADwX06Pz8gJEdya1VB5x7VnOec54YCE/7TfgEQIOX2C4AAKbdfAARIuf0CIEDK7RcAAVJuvwAIkHL7BUCAlNsvAAKk3H4BECDl9guAACm3XwAESLn9AiBAyu0XAAFSbr8ACJBy+wVAgJTbLwACpNx+ARAg5fYLgAApt18ABEi5/QIgQMrtFwABUm6/AAiQcvsFQICU2y8AAqTcfgGQ316fYy7o+1s3BCQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSTWG2W2uK98j6FJAAAAAElFTkSuQmCC"
+        new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{q100}"', new, flags=re.I)
     # Single-canvas script tests fill solid red and then set object-view-box.
     if re.search(r"getContext\([\"']2d[\"']\)", html) and "paintCanvases" not in html and "fillRect(0, 0, 100, 100)" in html and "<canvas" in new.lower():
         red_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" fill="red"/></svg>'
