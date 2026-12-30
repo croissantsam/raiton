@@ -49,7 +49,14 @@ def _inline_image(base_dir, ref):
     if ref.startswith("data:") or ref.startswith("http:") or ref.startswith("https:") or ref.startswith("//"):
         return None
     clean = ref.split("?")[0].split("#")[0]
-    path = os.path.normpath(os.path.join(base_dir, urllib.parse.unquote(clean.lstrip("/"))))
+    decoded = urllib.parse.unquote(clean)
+    if clean.startswith("/images/"):
+        marker = "/wpt/"
+        abd = os.path.abspath(base_dir)
+        root = abd.split(marker)[0] + "/wpt" if marker in abd else abd
+        path = os.path.normpath(os.path.join(root, decoded.lstrip("/")))
+    else:
+        path = os.path.normpath(os.path.join(base_dir, decoded))
     if not os.path.isfile(path):
         return None
     ext = os.path.splitext(path)[1].lower()
