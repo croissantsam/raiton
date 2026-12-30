@@ -108,7 +108,10 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
         uri = _inline_image(base_dir, m.group(2), wpt_root, primary_port)
         return m.group(1) + (uri if uri else m.group(2)) + m.group(3)
 
-    new = _URL_RE.sub(url_sub, html)
+    # XHTML tests wrap <style> bodies in CDATA. The HTML parser path keeps
+    # those markers as CSS text, so remove the CDATA wrapper.
+    new = re.sub(r"(?is)(<style\b[^>]*>)\s*<!\[CDATA\[(.*?)\]\]>\s*(</style>)", lambda m: m.group(1) + m.group(2) + m.group(3), html)
+    new = _URL_RE.sub(url_sub, new)
     new = _SRC_RE.sub(src_sub, new)
     # Script-populated object-view-box tests: copy populateElements's source
     # into empty <img src>, <object data> and <video poster> attributes.
