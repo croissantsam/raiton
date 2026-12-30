@@ -172,12 +172,18 @@ priv fn is_id_start_cp(cp: u32) -> bool {
     if cp == 36 || cp == 95 {
         return true
     }
+    if cp < 128 || is_whitespace_cp(cp) || is_line_terminator_cp(cp) {
+        return false
+    }
     cp >= 128
 }
 
 priv fn is_id_part_cp(cp: u32) -> bool {
     if is_id_start_cp(cp) {
         return true
+    }
+    if is_whitespace_cp(cp) || is_line_terminator_cp(cp) {
+        return false
     }
     if cp >= 48 && cp <= 57 {
         return true
