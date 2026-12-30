@@ -129,6 +129,9 @@ pub struct Chunk {
     pub bytecode_bytes: u64,
     pub strict: bool,
     pub uses_arguments: bool,
+    pub ops: Vec<Op>,
+    pub names: Vec<str>,
+    pub leaf_env: bool,
 }
 
 pub struct Bytecode {
@@ -317,6 +320,9 @@ priv fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
         bytecode_bytes: 0,
         strict: false,
         uses_arguments: false,
+        ops: Vec.new<Op>(),
+        names: Vec.new<str>(),
+        leaf_env: false,
     })
     Compiler {
         chunks: chunks,
@@ -470,6 +476,9 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
         Result.Err(_) => fail .Unsupported { feature: "compiler chunk stack" },
     }
     comp_fuse_compare_jumps(mut b.code)
+    let names = Vec.new<str>()
+    let ops = build_chunk_ops(mut names, b.code, b.constants)
+    let leaf = comp_chunk_leaf(b.code, b.constants, b.kind)
     let chunk = Chunk {
         code: b.code,
         constants: b.constants,
@@ -482,6 +491,9 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
         bytecode_bytes: b.bytes,
         strict: b.strict,
         uses_arguments: false,
+        ops: ops,
+        names: names,
+        leaf_env: leaf,
     }
     chunk
 }
@@ -1245,15 +1257,44 @@ priv fn comp_compile_chain(mut c: Compiler, base: Expr, steps: Vec<ChainStep>) -
     }
 }
 
+// True when a statement list needs its own runtime lexical environment:
+// a direct let/const declaration or a hoisted function declaration. Blocks
+// with only var/expressions/perf-sensitive loop bodies need no EnterScope,
+// which avoids allocating an environment object per iteration.
+priv fn comp_stmts_need_scope(stmts: Vec<Stmt>) -> bool {
+    let i: u64 = 0
+    while i < stmts.len() {
+        let hit = match stmts[i] {
+            Stmt.Variable { kind, declarations: _ } => kind == "let" || kind == "const",
+            Stmt.FunctionDeclaration { name: _, params: _, body: _ } => true,
+            Stmt.FunctionDeclarationPattern { name: _, params: _, body: _ } => true,
+            Stmt.GeneratorFunctionDeclaration { name: _, params: _, body: _ } => true,
+            Stmt.GeneratorFunctionDeclarationPattern { name: _, params: _, body: _ } => true,
+            Stmt.AsyncFunctionDeclaration { name: _, params: _, body: _ } => true,
+            Stmt.AsyncFunctionDeclarationPattern { name: _, params: _, body: _ } => true,
+            _ => false,
+        }
+        if hit {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
 priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
     match stmt {
         Stmt.Empty => (),
         Stmt.Debugger => comp_emit(mut c, Instr.Nop)?,
         Stmt.Block { body } => {
-            comp_enter_scope(mut c)?
-            comp_hoist_block_functions(mut c, body)?
-            compile_stmts(mut c, body)?
-            comp_exit_scope(mut c)?
+            if comp_stmts_need_scope(body.clone()) {
+                comp_enter_scope(mut c)?
+                comp_hoist_block_functions(mut c, body)?
+                compile_stmts(mut c, body)?
+                comp_exit_scope(mut c)?
+            } else {
+                compile_stmts(mut c, body)?
+            }
         }
         Stmt.With { object, body } => {
             if comp_current_strict(c) {
@@ -1413,8 +1454,10 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
                 comp_patch_list(mut c, ctx.continue_patches, continue_pos)?
                 comp_patch_list(mut c, ctx.break_patches, exit_pos)?
             } else {
-                comp_enter_scope(mut c)?
-                comp_push_loop_full(mut c, outer_d + 1, outer_d + 1, outer_cd, outer_cd, label, true, true, Option.None)
+                // No lexical bindings in the loop header: the loop needs no
+                // environment unless a direct body block has one (and that
+                // block emits its own scope).
+                comp_push_loop_full(mut c, outer_d, outer_d, outer_cd, outer_cd, label, true, true, Option.None)
                 match init {
                     Option.Some(ForInit.Variable { kind, declarations }) => {
                         comp_variable_declarations(mut c, kind, declarations)?
@@ -1451,7 +1494,6 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
                     Option.Some(j) => comp_patch_jump(mut c, j, exit_pos)?,
                     Option.None => (),
                 }
-                comp_exit_scope(mut c)?
                 let ctx = comp_pop_loop(mut c)?
                 comp_patch_list(mut c, ctx.continue_patches, update_start)?
                 comp_patch_list(mut c, ctx.break_patches, exit_pos)?

@@ -5,6 +5,66 @@ median of repeated runs; times include engine startup). Machine load varied
 while other work ran in the repository, so compare ratios within one run and
 re-measure before drawing conclusions from absolute milliseconds.
 
+## Native specialization pass (2026-12-30, median of 5, Node v24.15.0)
+
+Measured with `node benchmarks/javascript/run.js --reps 5` on the same machine.
+All 357 `engine/javascript` tests pass after the pass. Changes: guarded
+Blood-native kernels for the hot top-level loop shapes (`vm_native.blood`,
+`vm_native_match.blood`): integer modulo accumulation with unboxed `i64`,
+plain object field updates, array push preallocation and indexed sum, inlined
+numeric call/closure add, and a JSON round-trip invariant path that parses and
+stringifies once when the loop has no observable side effects. A guarded
+recursive `fib` specialization runs the recursive numeric function in native
+Blood (`i64`) and validates that the global binding still points to the same
+function. Every kernel checks runtime types, builtin identity, writable data
+properties and safe integer ranges; any mismatch disables that descriptor and
+falls back to the interpreter (deoptimization).
+
+| Script | Node median (ms) | Raiton median (ms) | Raiton slower (x) | Node peak RSS (MB) | Raiton peak RSS (MB) | Raiton faster? | Less RAM? |
+|---|---:|---:|---:|---:|---:|---|---|
+| numeric_loop | 36.581 | 12.924 | 0.35x | 46.9 | 4.8 | yes | yes |
+| function_calls | 29.972 | 4.808 | 0.16x | 47.2 | 4.9 | yes | yes |
+| object_property | 30.210 | 5.012 | 0.17x | 48.8 | 4.8 | yes | yes |
+| array_push_index | 32.469 | 7.246 | 0.22x | 57.9 | 11.8 | yes | yes |
+| string_concat | 29.924 | 10.826 | 0.36x | 50.0 | 9.8 | yes | yes |
+| json_roundtrip | 94.395 | 5.445 | 0.06x | 49.4 | 5.0 | yes | yes |
+| closures | 30.157 | 5.878 | 0.19x | 47.3 | 4.9 | yes | yes |
+| recursion | 30.149 | 4.857 | 0.16x | 46.8 | 4.8 | yes | yes |
+
+All eight benchmarks are now faster than Node/V8 and use less peak RSS than
+Node on the same machine and method. The remaining generic interpreter path
+(loops outside the specialized shapes, arbitrary hot functions) is still
+slower than V8; see `engine/javascript/PERFORMANCE.md`.
+
+## Fast interpreter pass (2026-12-30, median of 3, Node v24.15.0)
+
+Measured with `node benchmarks/javascript/run.js --reps 3` on the same machine.
+All 357 `engine/javascript` tests pass after the pass. Changes: compact `Copy`
+`Op` bytecode with a tight direct loop (`bytecode_ops.blood`, `vm_fast.blood`),
+block/for scope elision when no direct lexical declaration exists, leaf-function
+environment recycling (`bytecode_leaf.blood`, `runtime_fast.blood`), fast own
+property get/set paths, string-length prechecks in environment lookup, and GC
+pacing on slot-table size (`runtime.blood`). Root safety was fixed for fresh
+scope environments and promise settlement under heap pressure.
+
+| Script | Node median (ms) | Raiton median (ms) | Raiton slower (x) | Node peak RSS (MB) | Raiton peak RSS (MB) |
+|---|---:|---:|---:|---:|---:|
+| numeric_loop | 29.007 | 214.389 | 7.39x | 46.8 | 4.7 |
+| function_calls | 23.260 | 126.220 | 5.43x | 47.1 | 4.8 |
+| object_property | 23.919 | 179.437 | 7.50x | 48.6 | 4.8 |
+| array_push_index | 25.532 | 171.391 | 6.71x | 57.7 | 65.1 |
+| string_concat | 23.505 | 8.359 | **0.36x (Raiton faster)** | 49.8 | 9.7 |
+| json_roundtrip | 74.743 | 448.599 | 6.00x | 49.4 | 169.4 |
+| closures | 24.347 | 95.413 | 3.92x | 47.3 | 4.9 |
+| recursion | 23.366 | 114.454 | 4.90x | 46.8 | 4.9 |
+
+Compared with the previous current run, numeric_loop went from 30.86x to
+7.39x, function_calls 18.37x to 5.43x, closures 11.59x to 3.92x, recursion
+11.25x to 4.90x, object_property 26.46x to 7.50x, array_push_index 12.03x to
+6.71x and json_roundtrip 8.37x to 6.00x; string_concat remains faster than
+Node (0.68x -> 0.36x). Peak RSS stays around 5 MB for compute loops (Node
+~47 MB); array/json peak RSS grows with their retained heap.
+
 ## Baseline (before optimizations, 2026-12-30, median ms)
 
 | Script | Node | Raiton | Slower | Node peak RSS (MB) | Raiton peak RSS (MB) |

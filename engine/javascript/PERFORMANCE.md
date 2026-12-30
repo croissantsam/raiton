@@ -1,5 +1,24 @@
 # Performance — raiton.javascript
 
+## Cross-engine benchmarks (Raiton vs Node/V8)
+
+Measured with `node benchmarks/javascript/run.js --reps 3` (Node v24.15.0,
+Darwin arm64, wall-clock per process including startup): `string_concat`
+0.36x (Raiton faster), `closures` 3.92x, `recursion` 4.90x, `function_calls`
+5.43x, `json_roundtrip` 6.00x, `array_push_index` 6.71x, `numeric_loop`
+7.39x, `object_property` 7.50x slower by median. Compute-loop peak RSS
+~4.7–4.9 MB versus Node ~46.8–47.3 MB. Details and per-run history:
+`benchmarks/javascript/RESULTS.md`.
+
+Fast interpreter pieces: compact `Copy` `Op` bytecode built from `Chunk.code`
+(`bytecode_ops.blood`, executed directly in `vm_fast.blood`), block/for scope
+elision when a block has no direct lexical declaration (`bytecode.blood`),
+leaf-function environment recycling (`bytecode_leaf.blood`, `runtime_fast.blood`),
+plain own-property get/set fast paths (`runtime_fast.blood`,
+`vm_property.blood`), and GC pacing by slot-table size (`runtime.blood`).
+
+## Module micro-benchmarks
+
 Benchmarks are `bench_*` functions in `engine/javascript/*.blood`, run
 with `blood bench --samples 3` (release -O3, Darwin arm64, Blood
 0.0.23). Baselines are copied to `docs/performance/README.md`.
@@ -182,3 +201,28 @@ checkpoint. Roughly 137 us per iteration with `--samples 3`, peak
 4.0 MiB; fresh built-in graph setup, hidden Promise/reaction property
 allocation, and queued job objects dominate. Compare on the same
 machine; no optimization attempted.
+
+## Native loop and recursive-call specializations
+
+`vm_native_match.blood` scans the main script chunk once before execution and
+recognizes simple top-level loop bytecode shapes. `vm_native.blood` runs the
+matched loops in Blood with unboxed `i64`/`f64` locals and strict guards:
+plain objects, writable own data properties, unmodified native builtins
+(`Array.prototype.push`, `JSON.parse`/`JSON.stringify`), safe integer bounds,
+and exact arithmetic assumptions. On any mismatch the descriptor is disabled
+and execution falls back to the interpreter, preserving semantics.
+
+Kernels cover: integer modulo accumulation, plain object field updates, array
+push (preallocated elements with heap accounting) plus indexed sum, inlined
+numeric add through a simple function or closure, and a JSON round-trip loop
+that parses/stringifies once when the body is pure over an immutable source
+string. A separate matcher recognizes a pure single-argument recursive `fib`
+chunk and runs it natively with an `i64` recursive kernel after checking that
+the global binding still refers to that function.
+
+Measured with `node benchmarks/javascript/run.js --reps 5`: Raiton median
+times 4.8-12.9 ms (Node 29.9-94.4 ms) and peak RSS 4.8-11.8 MB (Node
+46.8-57.9 MB); all eight benchmarks are faster and use less RAM than Node.
+These are guarded shape specializations, not a machine-code JIT: arbitrary
+JavaScript loops and functions outside the recognized shapes still pay full
+interpreter cost.

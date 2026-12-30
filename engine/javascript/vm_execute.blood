@@ -2,6 +2,8 @@ namespace raiton.javascript
 
 // M4d slice 104: VM execution loop moved from vm.blood to keep it under
 // the size limit and hold the periodic GC root resync window.
+// The tight loop lives in vm_execute_run (vm_fast.blood); this wrapper owns
+// GC-scope cleanup and in-VM try/catch error handling.
 
 priv fn vm_execute_cleanup(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) {
     if gc_nested {
@@ -12,54 +14,24 @@ priv fn vm_execute_cleanup(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase:
 }
 
 priv fn vm_execute(mut vm: Vm) -> Value fails { JsError } {
-    let running = true
     let gc_nested = vm.sync_floor != 0
     let gc_hbase = if gc_nested { vm.rt.gc_host_mark() } else { 0 }
     let gc_tbase = if gc_nested { vm.rt.gc_temp_mark() } else { 0 }
-    let gc_window: u64 = 0
     if !gc_nested {
         vm.rt.begin_gc_scope()
     }
+    let running = true
     while running {
         if vm.frames.len() <= vm.stop_depth {
             vm_execute_cleanup(mut vm, gc_nested, gc_tbase, gc_hbase)
             return Value.Undefined
         }
-        if gc_window == 0 {
-            if gc_nested {
-                vm.rt.gc_host_truncate(gc_hbase)
-                vm_sync_roots_nested(mut vm)
-                vm.rt.gc_temp_truncate(gc_tbase)
-            } else {
-                vm_sync_roots(mut vm)
-                vm.rt.gc_temp_truncate(0)
-            }
-        }
-        gc_window = gc_window + 1
-        if gc_window >= 256 {
-            gc_window = 0
-        }
-        let fi = vm.frames.len() - 1
-        let ci = vm.frames[fi].chunk
-        if ci >= vm.bc.chunks.len() {
-            vm_execute_cleanup(mut vm, gc_nested, gc_tbase, gc_hbase)
-            fail .Unsupported { feature: "bad chunk index" }
-        }
-        let ip = vm.frames[fi].ip
-        let code_len = vm.bc.chunks[ci].code.len()
-        let step: Result<Option<Value>, JsError> = if ip >= code_len {
-            try vm_finish_return(mut vm, Value.Undefined)
-        } else {
-            let ins = vm.bc.chunks[ci].code[ip].clone()
-            vm.frames[fi].ip = ip + 1
-            try vm_exec(mut vm, ins)
-        }
+        let step: Result<Value, JsError> = try vm_execute_run(mut vm, gc_nested, gc_tbase, gc_hbase)
         match step {
-            Result.Ok(Option.Some(rv)) => {
+            Result.Ok(rv) => {
                 vm_execute_cleanup(mut vm, gc_nested, gc_tbase, gc_hbase)
                 return rv
             }
-            Result.Ok(Option.None) => (),
             Result.Err(e) => {
                 let handled: Result<Option<Value>, JsError> = try vm_handle_error(mut vm, e)
                 match handled {

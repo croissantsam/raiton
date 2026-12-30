@@ -111,26 +111,28 @@ pub fn Runtime.note_length_write(mut rt: Runtime) {
 }
 
 pub fn Runtime.env_get_own_data(rt: Runtime, target: Value, key: str) -> Option<Value> {
+    let klen = key.len()
     match target {
         Value.Object(h) => {
             if !rt_object_valid(rt, h) {
                 return Option.None
             }
-            if rt.objects[h.index()].env {
-                let n = rt.objects[h.index()].env_names.len()
+            let slot = rt.objects[h.index()]
+            if slot.env {
+                let n = slot.env_names.len()
                 let i: u64 = 0
                 while i < n {
-                    if rt.objects[h.index()].env_names[i] == key {
-                        return Option.Some(rt.objects[h.index()].env_vals[i])
+                    if slot.env_names[i].len() == klen && slot.env_names[i] == key {
+                        return Option.Some(slot.env_vals[i])
                     }
                     i = i + 1
                 }
-                match rt.objects[h.index()].properties.lookup(key) {
+                match slot.properties.lookup(key) {
                     Option.Some(p) => if !p.accessor { return Option.Some(p.value) } else { return Option.None },
                     Option.None => return Option.None,
                 }
             }
-            match rt.objects[h.index()].properties.lookup(key) {
+            match slot.properties.lookup(key) {
                 Option.Some(p) => if !p.accessor { Option.Some(p.value) } else { Option.None },
                 Option.None => Option.None,
             }
@@ -139,7 +141,66 @@ pub fn Runtime.env_get_own_data(rt: Runtime, target: Value, key: str) -> Option<
     }
 }
 
+// Fast read of one own writable data property on a plain object (no array,
+// collection, typed array, boxed value, RegExp, Map/Set, proxy or env
+// behavior). Returns None to fall back to the full property path.
+pub fn Runtime.plain_own_get(rt: Runtime, target: Value, key: str) -> Option<Value> {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            let slot = rt.objects[h.index()]
+            if slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy {
+                return Option.None
+            }
+            match slot.properties.lookup(key) {
+                Option.Some(p) => if !p.accessor { Option.Some(p.value) } else { Option.None },
+                Option.None => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+// Fast in-place write of an existing own writable data property on a plain
+// object. Returns false to fall back to the full property path.
+pub fn Runtime.plain_own_set(mut rt: Runtime, target: Value, key: str, value: Value) -> bool {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let slot = rt.objects[h.index()]
+            if slot.frozen || slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy {
+                return false
+            }
+            match slot.properties.lookup(key) {
+                Option.Some(p) => {
+                    if p.accessor || !p.writable {
+                        return false
+                    }
+                    let updated = PropertyRecord {
+                        value: value,
+                        getter: p.getter,
+                        setter: p.setter,
+                        accessor: false,
+                        writable: p.writable,
+                        enumerable: p.enumerable,
+                        configurable: p.configurable,
+                    }
+                    rt.objects[h.index()].properties.insert(key.clone(), updated)
+                    true
+                }
+                Option.None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
 pub fn Runtime.env_set_own_data(mut rt: Runtime, target: Value, key: str, value: Value) -> bool {
+    let klen = key.len()
     match target {
         Value.Object(h) => {
             if !rt_object_valid(rt, h) {
@@ -149,7 +210,7 @@ pub fn Runtime.env_set_own_data(mut rt: Runtime, target: Value, key: str, value:
                 let n = rt.objects[h.index()].env_names.len()
                 let i: u64 = 0
                 while i < n {
-                    if rt.objects[h.index()].env_names[i] == key {
+                    if rt.objects[h.index()].env_names[i].len() == klen && rt.objects[h.index()].env_names[i] == key {
                         rt.objects[h.index()].env_vals[i] = value
                         return true
                     }
@@ -261,6 +322,43 @@ pub fn Runtime.mark_env_object(mut rt: Runtime, v: Value) -> () {
 // Allocate a fresh lexical environment object with a small ordered
 // binding vector instead of a hash map.
 pub fn Runtime.alloc_env(mut rt: Runtime, proto: Value) -> Value fails { JsError } {
+    let ne = rt.free_envs.len()
+    if ne > 0 {
+        reserve_heap(mut rt, OBJECT_BASE_BYTES)?
+        let idx = rt.free_envs[ne - 1]
+        rt.free_envs.truncate(ne - 1)
+        let g = rt.objects[idx].generation
+        rt.objects[idx].occupied = true
+        rt.objects[idx].marked = false
+        rt.objects[idx].generation = g
+        rt.objects[idx].bytes = OBJECT_BASE_BYTES
+        rt.objects[idx].array = false
+        rt.objects[idx].regexp = false
+        rt.objects[idx].boxed = false
+        rt.objects[idx].boxed_value = Value.Undefined
+        rt.objects[idx].prototype = proto
+        rt.objects[idx].properties.clear()
+        rt.objects[idx].elements.clear()
+        rt.objects[idx].holes.clear()
+        rt.objects[idx].map = false
+        rt.objects[idx].set = false
+        rt.objects[idx].weak = false
+        rt.objects[idx].extensible = true
+        rt.objects[idx].frozen = false
+        rt.objects[idx].collection = false
+        rt.objects[idx].proxy = false
+        rt.objects[idx].typed_array = false
+        rt.objects[idx].env = true
+        rt.objects[idx].env_names.clear()
+        rt.objects[idx].env_vals.clear()
+        rt.objects[idx].coll_items = Value.Undefined
+        rt.objects[idx].coll_len_getter = Value.Undefined
+        rt.objects[idx].coll_proto = Value.Undefined
+        rt.objects[idx].set_vals.clear()
+        rt.objects[idx].map_keys.clear()
+        rt.objects[idx].map_vals.clear()
+        return Value.Object(Handle { index: idx, generation: g })
+    }
     let o = rt.alloc_object()?
     match o {
         Value.Object(h) => {
@@ -272,6 +370,47 @@ pub fn Runtime.alloc_env(mut rt: Runtime, proto: Value) -> Value fails { JsError
         _ => (),
     }
     o
+}
+
+// Recycle a non-escaping function environment immediately after its frame
+// returns (leaf functions with no nested functions, block scopes or eval).
+// Keeps env_names/env_vals capacity, so steady-state calls allocate nothing.
+pub fn Runtime.recycle_env(mut rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let idx = h.index()
+            if !rt.objects[idx].env || rt.objects[idx].frozen {
+                return false
+            }
+            let bytes = rt.objects[idx].bytes
+            if rt.heap_bytes >= bytes {
+                rt.heap_bytes = rt.heap_bytes - bytes
+            }
+            rt.objects[idx].occupied = false
+            rt.objects[idx].marked = false
+            rt.objects[idx].bytes = 0
+            rt.objects[idx].generation = rt.objects[idx].generation + 1
+            // Drop references to old values immediately; keep vector buffers
+            // for reuse.
+            rt.objects[idx].properties.clear()
+            rt.objects[idx].elements.clear()
+            rt.objects[idx].holes.clear()
+            rt.objects[idx].set_vals.clear()
+            rt.objects[idx].map_keys.clear()
+            rt.objects[idx].map_vals.clear()
+            rt.objects[idx].boxed_value = Value.Undefined
+            rt.objects[idx].prototype = Value.Null
+            rt.objects[idx].coll_items = Value.Undefined
+            rt.objects[idx].coll_len_getter = Value.Undefined
+            rt.objects[idx].coll_proto = Value.Undefined
+            rt.free_envs.push(idx)
+            true
+        }
+        _ => false,
+    }
 }
 
 // Write an existing own writable data property in place. Returns false for

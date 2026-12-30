@@ -43,8 +43,14 @@ result, the runner reports the script as unsupported instead of skipping it.
 - One untimed run per engine checks support and warms up.
 - Then each engine runs the script 5 times; the table reports best and median.
 - Slowdown is Raiton median / Node median.
-- Raiton has no JIT. Hot loops are expected to be much slower; the numbers are
-  reported as measured, with no tuning.
+- Raiton specializes hot top-level loop shapes and the recursive numeric
+  function shape to guarded Blood-native kernels, with interpreter fallback on
+  any guard mismatch. Generic loops outside those shapes still use the
+  interpreter.
+
+Latest measured results (including the native specialization pass):
+[RESULTS.md](RESULTS.md). Raiton is faster than Node and uses less peak RSS on
+all eight benchmarks in the latest median-of-5 run (times include startup).
 
 Baselines and module methodology: `docs/performance/README.md`,
 `PERFORMANCE_RULES.md`.

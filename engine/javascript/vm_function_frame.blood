@@ -47,6 +47,9 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
         fail .ResourceLimit { kind: "stack", limit: max_depth }
     }
     let env = vm.rt.alloc_env(closure_env)?
+    // Root the fresh environment while parameters and bindings are allocated;
+    // reserve_heap below can trigger a collection before the frame exists.
+    vm.rt.push_root(env)
     if vm.bc.chunks[chunk_idx].complex_params {
         vm_define_hidden(mut vm, env, "__raiton_param_env", Value.Boolean(true), true)?
     }
@@ -65,6 +68,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
     match vm.bc.chunks[chunk_idx].rest_param.clone() {
         Option.Some(rname) => {
             let rest = vm.rt.alloc_array()?
+            vm.rt.push_root(rest)
             vm.rt.set_prototype(rest, vm.array_proto)?
             let ri = params_len
             while ri < args.len() {
@@ -73,6 +77,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
                 ri = ri + 1
             }
             vm.rt.env_define_fast(env, rname, rest)?
+            let _ = vm.rt.pop_root()
         }
         Option.None => (),
     }
@@ -85,7 +90,9 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
         }
         if !has_arguments_binding {
             let arguments_obj = vm_arguments_object(mut vm, args, callee, chunk_strict)?
+            vm.rt.push_root(arguments_obj)
             vm.rt.env_define_fast(env, "arguments", arguments_obj)?
+            let _ = vm.rt.pop_root()
         }
     }
     let frame_this = if is_arrow {
@@ -122,4 +129,5 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
         gen_id: Option.None,
         callee: callee,
     })
+    let _ = vm.rt.pop_root()
 }

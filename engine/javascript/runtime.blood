@@ -163,6 +163,7 @@ pub struct Runtime {
     intern: Map<str, Handle>,
     objects: Vec<HeapObjectSlot>,
     free_objects: Vec<u64>,
+    free_envs: Vec<u64>,
     functions: Vec<HeapFunctionSlot>,
     free_functions: Vec<u64>,
     roots: Vec<Value>,
@@ -182,6 +183,7 @@ pub fn Runtime.new(config: RuntimeConfig) -> Runtime {
         intern: Map.new<str, Handle>(),
         objects: Vec.new<HeapObjectSlot>(),
         free_objects: Vec.new<u64>(),
+        free_envs: Vec.new<u64>(),
         functions: Vec.new<HeapFunctionSlot>(),
         free_functions: Vec.new<u64>(),
         roots: Vec.new<Value>(),
@@ -344,11 +346,16 @@ pub fn Runtime.live_functions(rt: Runtime) -> u64 {
 
 priv fn reserve_heap(mut rt: Runtime, additional: u64) -> () fails { JsError } {
     let over = additional > rt.config.heap_limit_bytes || rt.heap_bytes > rt.config.heap_limit_bytes - additional
-    if over {
+    // Keep slot tables and intern maps from growing to the full byte limit
+    // before the first collection: collect once a table has accumulated many
+    // reclaimed-free slots. Garbage-heavy scripts stay small and cache-hot.
+    let many_objects = rt.objects.len() > 65536 && rt.free_objects.len() < 2048
+    let many_strings = rt.strings.len() > 131072 && rt.free_strings.len() < 4096
+    if over || many_objects || many_strings {
         if rt.auto_gc {
             let _stats = rt.collect()
         }
-        if additional > rt.config.heap_limit_bytes || rt.heap_bytes > rt.config.heap_limit_bytes - additional {
+        if over && (additional > rt.config.heap_limit_bytes || rt.heap_bytes > rt.config.heap_limit_bytes - additional) {
             fail .ResourceLimit { kind: "heap", limit: rt.config.heap_limit_bytes }
         }
     }

@@ -37,6 +37,7 @@ priv fn vm_eval_append_chunks(mut vm: Vm, compiled: Bytecode) -> u64 {
             }
             ii = ii + 1
         }
+        chunk_rebuild_ops(mut chunk)
         vm.bc.chunks.push(chunk)
         ci = ci + 1
     }

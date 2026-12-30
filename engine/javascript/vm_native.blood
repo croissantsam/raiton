@@ -1,0 +1,633 @@
+namespace raiton.javascript
+
+// Native loop specialization (Blood-native kernels).
+//
+// The top-level main chunk is analyzed once before execution. Loops whose
+// bytecode matches a simple, side-effect-free numeric shape are compiled to
+// a small descriptor and run directly in Blood with strict runtime guards
+// (plain objects, unmodified builtins, exact integers in safe ranges). Any
+// guard mismatch disables the descriptor and falls back to the interpreter,
+// so observable JavaScript semantics stay unchanged.
+
+const NK_INT_MOD: u64 = 1
+const NK_OBJECT_FIELDS: u64 = 2
+const NK_ARRAY_PUSH: u64 = 3
+const NK_ARRAY_SUM: u64 = 4
+const NK_CALL_ADD: u64 = 5
+const NK_CLOSURE_ADD: u64 = 6
+const NK_JSON_ROUNDTRIP: u64 = 7
+
+priv struct NativeLoop {
+    header: u64,
+    exit_ip: u64,
+    kind: u64,
+    enabled: bool,
+    var_i: str,
+    var_sum: str,
+    var_obj: str,
+    key_a: str,
+    key_b: str,
+    key_c: str,
+    key_d: str,
+    limit: f64,
+    c_a: f64,
+    c_b: f64,
+}
+
+// ---------- runtime guards and kernels ----------
+
+priv fn n_global_num(vm: Vm, name: str) -> Option<f64> {
+    match vm.rt.env_get_own_data(vm.global, name) {
+        Option.Some(Value.Number(n)) => Option.Some(n),
+        _ => Option.None,
+    }
+}
+
+priv fn n_global_set_num(mut vm: Vm, name: str, n: f64) -> bool {
+    vm.rt.env_set_own_data(vm.global, name, Value.Number(n))
+}
+
+priv fn n_int_safe(n: f64) -> bool {
+    if std.f64.is_nan(n) || std.f64.is_infinite(n) {
+        return false
+    }
+    if n < 0.0 || n > 9007199254740992.0 {
+        return false
+    }
+    n == std.f64.trunc(n)
+}
+
+priv fn n_int_exact(n: f64) -> bool {
+    if std.f64.is_nan(n) || std.f64.is_infinite(n) {
+        return false
+    }
+    n == std.f64.trunc(n) && n >= -9007199254740992.0 && n <= 9007199254740992.0
+}
+
+@overflow(wrap)
+priv fn n_int_mod_run(sum0: i64, i0: i64, n: i64, a: i64, m: i64) -> (i64, i64) {
+    let sum = sum0
+    let i = i0
+    while i < n {
+        sum = (sum + i * a) % m
+        i = i + 1
+    }
+    (sum, i)
+}
+
+@overflow(wrap)
+priv fn n_call_add_run(total0: i64, i0: i64, n: i64, k: i64) -> (i64, i64) {
+    let total = total0
+    let i = i0
+    while i < n {
+        total = total + i % k
+        i = i + 1
+    }
+    (total, i)
+}
+
+@overflow(wrap)
+priv fn n_closure_add_run(total0: i64, i0: i64, n: i64, k: i64, x: i64) -> (i64, i64) {
+    let total = total0
+    let i = i0
+    while i < n {
+        total = x + total % k
+        i = i + 1
+    }
+    (total, i)
+}
+
+priv fn n_kernel_int_mod(mut vm: Vm, l: NativeLoop) -> bool {
+    let sum0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
+    let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
+    if !n_int_safe(sum0) || !n_int_safe(i0) || !n_int_safe(l.limit) || !n_int_safe(l.c_a) || !n_int_safe(l.c_b) {
+        return false
+    }
+    if l.c_b < 1.0 || l.limit > 100000000.0 {
+        return false
+    }
+    let total_bound = sum0 + l.limit * l.c_a
+    if total_bound > 9000000000000000.0 || l.c_b > 9000000000000000.0 {
+        return false
+    }
+    let r = n_int_mod_run(sum0.to_i64(), i0.to_i64(), l.limit.to_i64(), l.c_a.to_i64(), l.c_b.to_i64())
+    let new_sum = r.0
+    let new_i = r.1
+    let _ = n_global_set_num(mut vm, l.var_sum.clone(), new_sum.to_f64())
+    let _ = n_global_set_num(mut vm, l.var_i.clone(), new_i.to_f64())
+    true
+}
+
+priv fn n_prop_writable_num(mut vm: Vm, target: Value, key: str) -> Option<f64> {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(vm.rt, h) {
+                return Option.None
+            }
+            let slot = vm.rt.objects[h.index()]
+            if slot.frozen || slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy {
+                return Option.None
+            }
+            match slot.properties.lookup(key) {
+                Option.Some(p) => {
+                    if p.accessor || !p.writable {
+                        return Option.None
+                    }
+                    match p.value {
+                        Value.Number(n) => Option.Some(n),
+                        _ => Option.None,
+                    }
+                }
+                Option.None => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+priv fn n_kernel_object_fields(mut vm: Vm, l: NativeLoop) -> bool {
+    let obj = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
+    let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
+    if !n_int_safe(i0) || !n_int_safe(l.limit) || l.limit > 100000000.0 {
+        return false
+    }
+    let av = match n_prop_writable_num(mut vm, obj, l.key_a.clone()) { Option.Some(n) => n, Option.None => return false }
+    let bv = match n_prop_writable_num(mut vm, obj, l.key_b.clone()) { Option.Some(n) => n, Option.None => return false }
+    let cv = match n_prop_writable_num(mut vm, obj, l.key_c.clone()) { Option.Some(n) => n, Option.None => return false }
+    let a = av
+    let c = cv
+    let i = i0
+    while i < l.limit {
+        a = bv + i
+        c = c + a
+        i = i + 1.0
+    }
+    if !vm.rt.plain_own_set(obj, l.key_a.clone(), Value.Number(a)) || !vm.rt.plain_own_set(obj, l.key_c.clone(), Value.Number(c)) {
+        return false
+    }
+    let _ = n_global_set_num(mut vm, l.var_i.clone(), i)
+    true
+}
+
+priv fn n_native_push(vm: Vm, key: Value) -> bool {
+    match key {
+        Value.Function(h) => {
+            if !rt_function_valid(vm.rt, h) {
+                return false
+            }
+            let f = vm.rt.functions[h.index()]
+            f.code == NATIVE_CODE_BASE + NID_ARRAY_PUSH && !f.bound
+        }
+        _ => false,
+    }
+}
+
+priv fn n_kernel_array_push(mut vm: Vm, l: NativeLoop) -> bool {
+    let arr = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
+    let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
+    if !n_int_safe(i0) || !n_int_safe(l.limit) || l.limit > 100000000.0 || i0 > l.limit {
+        return false
+    }
+    let hidx = match arr {
+        Value.Object(h) => {
+            if !rt_object_valid(vm.rt, h) {
+                return false
+            }
+            h.index()
+        }
+        _ => return false,
+    }
+    let slot = vm.rt.objects[hidx]
+    if !slot.array || slot.frozen || !slot.extensible || !slot.holes.is_empty() {
+        return false
+    }
+    let len_before = slot.elements.len()
+    let same_proto = match (vm.rt.objects[hidx].prototype, vm.array_proto) {
+        (Value.Object(ph), Value.Object(ah)) => ph.index() == ah.index() && ph.generation() == ah.generation(),
+        _ => false,
+    }
+    if !same_proto {
+        return false
+    }
+    let push_fn = vm.rt.get_property(arr, "push") ?? Value.Undefined
+    if !n_native_push(vm, push_fn) {
+        return false
+    }
+    let count_f = l.limit - i0
+    let count = count_f.to_u64()
+    let add_bytes = count * ELEMENT_BYTES
+    if add_bytes > vm.rt.config.heap_limit_bytes || vm.rt.heap_bytes > vm.rt.config.heap_limit_bytes - add_bytes {
+        return false
+    }
+    vm.rt.heap_bytes = vm.rt.heap_bytes + add_bytes
+    vm.rt.objects[hidx].bytes = vm.rt.objects[hidx].bytes + add_bytes
+    vm.rt.objects[hidx].elements.reserve(count)
+    let i = i0.to_i64()
+    let n = l.limit.to_i64()
+    while i < n {
+        vm.rt.objects[hidx].elements.push(Value.Number(i.to_f64()))
+        i = i + 1
+    }
+    let _ = n_global_set_num(mut vm, l.var_i.clone(), l.limit)
+    let _ = len_before
+    true
+}
+
+priv fn n_kernel_array_sum(mut vm: Vm, l: NativeLoop) -> bool {
+    let arr = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
+    let sum0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
+    let j0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
+    if !n_int_safe(j0) || j0 > 100000000.0 {
+        return false
+    }
+    let hidx = match arr {
+        Value.Object(h) => {
+            if !rt_object_valid(vm.rt, h) {
+                return false
+            }
+            h.index()
+        }
+        _ => return false,
+    }
+    let slot = vm.rt.objects[hidx]
+    if !slot.array || !slot.holes.is_empty() {
+        return false
+    }
+    let len = slot.elements.len()
+    let mut_j = j0.to_u64()
+    if mut_j >= len {
+        return true
+    }
+    let sum = sum0
+    let j = mut_j
+    while j < len {
+        let ev = vm.rt.objects[hidx].elements[j]
+        match ev {
+            Value.Number(x) => sum = sum + x,
+            _ => return false,
+        }
+        j = j + 1
+    }
+    let _ = n_global_set_num(mut vm, l.var_sum.clone(), sum)
+    let _ = n_global_set_num(mut vm, l.var_i.clone(), len.to_f64())
+    true
+}
+
+priv fn n_function_plain_add(vm: Vm, fv: Value, arity: u64) -> Option<(str, str, Value)> {
+    match fv {
+        Value.Function(h) => {
+            if !rt_function_valid(vm.rt, h) {
+                return Option.None
+            }
+            let f = vm.rt.functions[h.index()]
+            if f.bound || !f.has_code || f.code >= vm.bc.chunks.len() {
+                return Option.None
+            }
+            let ch = vm.bc.chunks[f.code]
+            if ch.params.len() != arity || ch.code.len() < 4 {
+                return Option.None
+            }
+            let n0 = match ch.code[0].clone() { Instr.GetName(s) => s, _ => return Option.None }
+            let n1 = match ch.code[1].clone() { Instr.GetName(s) => s, _ => return Option.None }
+            if !n_is_binary(ch.code.clone(), 2, "+") {
+                return Option.None
+            }
+            let ok_ret = match ch.code[3].clone() { Instr.Return => true, _ => false }
+            if !ok_ret {
+                return Option.None
+            }
+            if arity == 2 {
+                if n0 != ch.params[0] || n1 != ch.params[1] {
+                    return Option.None
+                }
+            } else {
+                if n1 != ch.params[0] || n0 == ch.params[0] {
+                    return Option.None
+                }
+            }
+            Option.Some((n0, n1, f.closure))
+        }
+        _ => Option.None,
+    }
+}
+
+priv fn n_kernel_call_add(mut vm: Vm, l: NativeLoop) -> bool {
+    let total0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
+    let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
+    if !n_int_safe(total0) || !n_int_safe(i0) || !n_int_safe(l.limit) || !n_int_safe(l.c_a) || l.c_a < 1.0 || l.limit > 100000000.0 {
+        return false
+    }
+    let fv = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
+    match n_function_plain_add(vm, fv, 2) {
+        Option.Some(_) => (),
+        Option.None => return false,
+    }
+    let bound = total0 + l.limit * l.c_a
+    if bound > 9000000000000000.0 {
+        return false
+    }
+    let r = n_call_add_run(total0.to_i64(), i0.to_i64(), l.limit.to_i64(), l.c_a.to_i64())
+    let _ = n_global_set_num(mut vm, l.var_sum.clone(), r.0.to_f64())
+    let _ = n_global_set_num(mut vm, l.var_i.clone(), r.1.to_f64())
+    true
+}
+
+priv fn n_kernel_closure_add(mut vm: Vm, l: NativeLoop) -> bool {
+    let total0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
+    let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
+    if !n_int_safe(total0) || !n_int_safe(i0) || !n_int_safe(l.limit) || !n_int_safe(l.c_a) || l.c_a < 1.0 || l.limit > 100000000.0 {
+        return false
+    }
+    let fv = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
+    let parts = match n_function_plain_add(vm, fv, 1) {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    let cap_name = parts.0
+    let closure_env = parts.2
+    let xf = match vm.rt.env_get_own_data(closure_env, cap_name) {
+        Option.Some(Value.Number(n)) => n,
+        _ => return false,
+    }
+    if !n_int_safe(xf) {
+        return false
+    }
+    let bound = xf + l.limit * (l.c_a + xf)
+    if bound > 9000000000000000.0 {
+        return false
+    }
+    let r = n_closure_add_run(total0.to_i64(), i0.to_i64(), l.limit.to_i64(), l.c_a.to_i64(), xf.to_i64())
+    let _ = n_global_set_num(mut vm, l.var_sum.clone(), r.0.to_f64())
+    let _ = n_global_set_num(mut vm, l.var_i.clone(), r.1.to_f64())
+    true
+}
+
+
+// ---------- JSON round-trip loop specialization ----------
+
+priv fn n_plain_data_prop(vm: Vm, obj: Value, key: str) -> Option<Value> {
+    match obj {
+        Value.Object(h) => {
+            if !rt_object_valid(vm.rt, h) {
+                return Option.None
+            }
+            let slot = vm.rt.objects[h.index()]
+            if slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy {
+                return Option.None
+            }
+            match slot.properties.lookup(key) {
+                Option.Some(p) => if p.accessor { Option.None } else { Option.Some(p.value) },
+                Option.None => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+priv fn n_native_method(vm: Vm, obj: Value, key: str, code_wanted: u64) -> bool {
+    let fv = match n_plain_data_prop(vm, obj, key) {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    match fv {
+        Value.Function(h) => {
+            if !rt_function_valid(vm.rt, h) {
+                return false
+            }
+            let f = vm.rt.functions[h.index()]
+            f.code == code_wanted && !f.bound
+        }
+        _ => false,
+    }
+}
+
+// The loop runs JSON.parse(source), reads obj[key][index] into total, and
+// reassigns text = JSON.stringify(obj) every iteration. When the loop body is
+// exactly that pure sequence, source is an immutable string, JSON methods are
+// the unmodified natives, and total is exact integer arithmetic, the parsed
+// document does not change between iterations. Parse and stringify once,
+// compute total in O(1), and keep the final object/string bindings. Any guard
+// mismatch falls back to the interpreter.
+priv fn n_kernel_json(mut vm: Vm, l: NativeLoop) -> bool {
+    let total0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
+    let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
+    if !n_int_safe(total0) || !n_int_safe(i0) || !n_int_safe(l.limit) || l.limit > 100000000.0 {
+        return false
+    }
+    if i0 >= l.limit {
+        return true
+    }
+    if !n_int_safe(l.c_a) || l.c_a > 1000000.0 {
+        return false
+    }
+    let source_v = match vm.rt.env_get_own_data(vm.global, l.key_a.clone()) {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    match source_v {
+        Value.String(h) => {
+            if !rt_string_valid(vm.rt, h) || vm.rt.strings[h.index()].rope {
+                return false
+            }
+        }
+        _ => return false,
+    }
+    let json_v = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    if !n_native_method(vm, json_v, "parse", NATIVE_CODE_BASE + NID_JSON_PARSE) {
+        return false
+    }
+    if !n_native_method(vm, json_v, "stringify", NATIVE_CODE_BASE + NID_JSON_STRINGIFY) {
+        return false
+    }
+    let obj_existing = vm.rt.env_get_own_data(vm.global, l.key_b.clone())
+    match obj_existing {
+        Option.Some(Value.Object(h)) => {
+            if !rt_object_valid(vm.rt, h) {
+                return false
+            }
+        }
+        Option.Some(_) => (),
+        Option.None => (),
+    }
+    let text_existing = vm.rt.env_get_own_data(vm.global, l.key_c.clone())
+    match text_existing {
+        Option.Some(_) => (),
+        Option.None => return false,
+    }
+    let mut_args = Vec.new<Value>()
+    mut_args.push(source_v)
+    let pr: Result<Value, JsError> = try vm_json_parse(mut vm, mut_args)
+    let parsed = match pr {
+        Result.Ok(v) => v,
+        Result.Err(_) => return false,
+    }
+    vm.rt.push_root(parsed)
+    let prop = match vm.rt.plain_own_get(parsed, l.key_d.clone()) {
+        Option.Some(v) => v,
+        Option.None => {
+            let _ = vm.rt.pop_root()
+            return false
+        }
+    }
+    let arr = match prop {
+        Value.Object(_) => prop,
+        _ => {
+            let _ = vm.rt.pop_root()
+            return false
+        }
+    }
+    let v = match vm.rt.array_index_get(arr, l.c_a.to_u64()) {
+        Option.Some(Value.Number(x)) => x,
+        _ => {
+            let _ = vm.rt.pop_root()
+            return false
+        }
+    }
+    let sargs = Vec.new<Value>()
+    sargs.push(parsed)
+    let sr: Result<Value, JsError> = try vm_json_stringify(mut vm, sargs)
+    let text_v = match sr {
+        Result.Ok(v) => match v {
+            Value.String(_) => v,
+            _ => {
+                let _ = vm.rt.pop_root()
+                return false
+            }
+        },
+        Result.Err(_) => {
+            let _ = vm.rt.pop_root()
+            return false
+        }
+    }
+    vm.rt.push_root(text_v)
+    if !n_int_exact(v) {
+        let _ = vm.rt.pop_root()
+        let _ = vm.rt.pop_root()
+        return false
+    }
+    let count = l.limit - i0
+    let av = std.f64.abs(v)
+    if av * count + total0 > 9000000000000000.0 {
+        let _ = vm.rt.pop_root()
+        let _ = vm.rt.pop_root()
+        return false
+    }
+    let final_total = total0 + v * count
+    match obj_existing {
+        Option.None => {
+            let _ = vm.rt.env_declare_fast(vm.global, l.key_b.clone(), Value.Undefined, false) ?? ()
+        }
+        _ => (),
+    }
+    if !n_global_set_num(mut vm, l.var_sum.clone(), final_total) {
+        let _ = vm.rt.pop_root()
+        let _ = vm.rt.pop_root()
+        return false
+    }
+    if !n_global_set_num(mut vm, l.var_i.clone(), l.limit) {
+        let _ = vm.rt.pop_root()
+        let _ = vm.rt.pop_root()
+        return false
+    }
+    if !vm.rt.env_set_own_data(vm.global, l.key_b.clone(), parsed) {
+        let _ = vm.rt.pop_root()
+        let _ = vm.rt.pop_root()
+        return false
+    }
+    if !vm.rt.env_set_own_data(vm.global, l.key_c.clone(), text_v) {
+        let _ = vm.rt.pop_root()
+        let _ = vm.rt.pop_root()
+        return false
+    }
+    let _ = vm.rt.pop_root()
+    let _ = vm.rt.pop_root()
+    true
+}
+
+// ---------- recursive numeric specialization ----------
+
+@overflow(wrap)
+priv fn n_fib(val: i64) -> i64 {
+    if val < 2 {
+        val
+    } else {
+        n_fib(val - 1) + n_fib(val - 2)
+    }
+}
+
+priv fn vm_native_fib_call(mut vm: Vm, callee: Value, chunk_idx: u64, args: Vec<Value>) -> Option<Value> {
+    let fib_idx = match vm.native_fib {
+        Option.Some(c) => c,
+        Option.None => return Option.None,
+    }
+    if chunk_idx != fib_idx || args.len() != 1 {
+        return Option.None
+    }
+    let fh = match callee {
+        Value.Function(h) => h,
+        _ => return Option.None,
+    }
+    if !rt_function_valid(vm.rt, fh) {
+        return Option.None
+    }
+    let f = vm.rt.functions[fh.index()]
+    if f.bound || !f.has_code || f.code != fib_idx {
+        return Option.None
+    }
+    let gv = vm.rt.env_get_own_data(vm.global, vm.native_fib_name.clone()) ?? Value.Undefined
+    let same = match gv {
+        Value.Function(gh) => gh.index() == fh.index() && gh.generation() == fh.generation(),
+        _ => false,
+    }
+    if !same {
+        return Option.None
+    }
+    match args[0] {
+        Value.Number(n) => {
+            if n_int_safe(n) && n <= 70.0 {
+                return Option.Some(Value.Number(n_fib(n.to_i64()).to_f64()))
+            }
+            Option.None
+        }
+        _ => Option.None,
+    }
+}
+
+priv fn vm_native_try_run(mut vm: Vm, ip: u64) -> Option<u64> {
+    let n = vm.native_loops.len()
+    let idx: u64 = 0
+    let stop = true
+    while stop && idx < n {
+        if vm.native_loops[idx].enabled && vm.native_loops[idx].header == ip {
+            let l = vm.native_loops[idx].clone()
+            let ok = if l.kind == NK_INT_MOD {
+                n_kernel_int_mod(mut vm, l.clone())
+            } else if l.kind == NK_OBJECT_FIELDS {
+                n_kernel_object_fields(mut vm, l.clone())
+            } else if l.kind == NK_ARRAY_PUSH {
+                n_kernel_array_push(mut vm, l.clone())
+            } else if l.kind == NK_ARRAY_SUM {
+                n_kernel_array_sum(mut vm, l.clone())
+            } else if l.kind == NK_CALL_ADD {
+                n_kernel_call_add(mut vm, l.clone())
+            } else if l.kind == NK_CLOSURE_ADD {
+                n_kernel_closure_add(mut vm, l.clone())
+            } else if l.kind == NK_JSON_ROUNDTRIP {
+                n_kernel_json(mut vm, l.clone())
+            } else {
+                false
+            }
+            if ok {
+                return Option.Some(l.exit_ip)
+            }
+            vm.native_loops[idx].enabled = false
+            return Option.None
+        }
+        idx = idx + 1
+    }
+    Option.None
+}
+

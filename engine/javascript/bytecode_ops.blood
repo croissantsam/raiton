@@ -1,0 +1,340 @@
+namespace raiton.javascript
+
+// Compact, Copy bytecode used on the VM hot path. Built once from `Chunk.code`
+// after peephole optimization. Instructions outside the hot subset map to
+// `Op.Slow(index)`, which the VM executes through the original `Instr` path.
+// Names live in `Chunk.names`; numeric operators are small tags, so dispatch
+// never clones an `Instr` or compares operator strings.
+
+@derive(Copy)
+pub enum Op {
+    Slow(u64),
+    Nop,
+    PushUndefined,
+    PushNull,
+    PushTrue,
+    PushFalse,
+    PushThis,
+    PushConst(u64),
+    Pop,
+    Dup,
+    Dup2,
+    GetName(u64),
+    SetName(u64),
+    UpdateName { inc: bool, prefix: bool, name: u64 },
+    Unary(u64),
+    Binary(u64),
+    BinaryJumpIfFalse { cmp: u64, target: u64 },
+    Jump(u64),
+    JumpIfFalse(u64),
+    JumpIfTrue(u64),
+    JumpIfFalsy(u64),
+    JumpIfTruthy(u64),
+    GetProperty,
+    SetProperty,
+    SetPropertyStrict,
+    NewArray,
+    ArrayAppend,
+    NewObject,
+    Call(u64),
+    CallMethod(u64),
+    ToNumber,
+    ToString,
+    Return,
+}
+
+pub fn op_unary_id(opname: str) -> u64 {
+    if opname == "-" {
+        return 0
+    }
+    if opname == "!" {
+        return 1
+    }
+    if opname == "~" {
+        return 2
+    }
+    999
+}
+
+pub fn op_unary_name(id: u64) -> str {
+    if id == 0 {
+        return "-"
+    }
+    if id == 1 {
+        return "!"
+    }
+    if id == 2 {
+        return "~"
+    }
+    ""
+}
+
+pub fn op_binary_id(opname: str) -> u64 {
+    if opname == "+" {
+        return 0
+    }
+    if opname == "-" {
+        return 1
+    }
+    if opname == "*" {
+        return 2
+    }
+    if opname == "/" {
+        return 3
+    }
+    if opname == "%" {
+        return 4
+    }
+    if opname == "**" {
+        return 5
+    }
+    if opname == "<" {
+        return 6
+    }
+    if opname == "<=" {
+        return 7
+    }
+    if opname == ">" {
+        return 8
+    }
+    if opname == ">=" {
+        return 9
+    }
+    if opname == "===" {
+        return 10
+    }
+    if opname == "!==" {
+        return 11
+    }
+    if opname == "==" {
+        return 12
+    }
+    if opname == "!=" {
+        return 13
+    }
+    if opname == "&" {
+        return 14
+    }
+    if opname == "|" {
+        return 15
+    }
+    if opname == "^" {
+        return 16
+    }
+    if opname == "<<" {
+        return 17
+    }
+    if opname == ">>" {
+        return 18
+    }
+    if opname == ">>>" {
+        return 19
+    }
+    if opname == "in" {
+        return 20
+    }
+    if opname == "instanceof" {
+        return 21
+    }
+    999
+}
+
+pub fn op_binary_name(id: u64) -> str {
+    if id == 0 {
+        return "+"
+    }
+    if id == 1 {
+        return "-"
+    }
+    if id == 2 {
+        return "*"
+    }
+    if id == 3 {
+        return "/"
+    }
+    if id == 4 {
+        return "%"
+    }
+    if id == 5 {
+        return "**"
+    }
+    if id == 6 {
+        return "<"
+    }
+    if id == 7 {
+        return "<="
+    }
+    if id == 8 {
+        return ">"
+    }
+    if id == 9 {
+        return ">="
+    }
+    if id == 10 {
+        return "==="
+    }
+    if id == 11 {
+        return "!=="
+    }
+    if id == 12 {
+        return "=="
+    }
+    if id == 13 {
+        return "!="
+    }
+    if id == 14 {
+        return "&"
+    }
+    if id == 15 {
+        return "|"
+    }
+    if id == 16 {
+        return "^"
+    }
+    if id == 17 {
+        return "<<"
+    }
+    if id == 18 {
+        return ">>"
+    }
+    if id == 19 {
+        return ">>>"
+    }
+    if id == 20 {
+        return "in"
+    }
+    if id == 21 {
+        return "instanceof"
+    }
+    ""
+}
+
+priv fn op_name_id(mut names: Vec<str>, name: str) -> u64 {
+    let i: u64 = 0
+    while i < names.len() {
+        if names[i] == name {
+            return i
+        }
+        i = i + 1
+    }
+    let idx = names.len()
+    names.push(name.clone())
+    idx
+}
+
+priv fn op_cmp_id(opname: str) -> u64 {
+    if opname == "<" {
+        return 0
+    }
+    if opname == "<=" {
+        return 1
+    }
+    if opname == ">" {
+        return 2
+    }
+    3
+}
+
+// Build the fast op list and name table for a chunk. Unsupported
+// instructions stay as `Op.Slow(index)`.
+pub fn build_chunk_ops(mut names: Vec<str>, code: Vec<Instr>, constants: Vec<Constant>) -> Vec<Op> {
+    let ops = Vec.new<Op>()
+    let i: u64 = 0
+    while i < code.len() {
+        let op = match code[i] {
+            Instr.Nop => Op.Nop,
+            Instr.PushUndefined => Op.PushUndefined,
+            Instr.PushNull => Op.PushNull,
+            Instr.PushTrue => Op.PushTrue,
+            Instr.PushFalse => Op.PushFalse,
+            Instr.PushThis => Op.PushThis,
+            Instr.PushConstant(idx) => {
+                let supported = if idx < constants.len() {
+                    match constants[idx] {
+                        Constant.Number(_) => true,
+                        Constant.String(_) => true,
+                        _ => false,
+                    }
+                } else {
+                    false
+                }
+                if supported {
+                    Op.PushConst(idx)
+                } else {
+                    Op.Slow(i)
+                }
+            }
+            Instr.Pop => Op.Pop,
+            Instr.Dup => Op.Dup,
+            Instr.Dup2 => Op.Dup2,
+            Instr.GetName(name) => {
+                let id = op_name_id(mut names, name)
+                Op.GetName(id)
+            }
+            Instr.SetName(name) => {
+                let id = op_name_id(mut names, name)
+                Op.SetName(id)
+            }
+            Instr.UpdateName { op, prefix, name } => {
+                if op == "++" || op == "--" {
+                    let id = op_name_id(mut names, name)
+                    Op.UpdateName { inc: op == "++", prefix: prefix, name: id }
+                } else {
+                    Op.Slow(i)
+                }
+            }
+            Instr.Unary(op) => {
+                let id = op_unary_id(op)
+                if id < 999 {
+                    Op.Unary(id)
+                } else {
+                    Op.Slow(i)
+                }
+            }
+            Instr.Binary(op) => {
+                let id = op_binary_id(op)
+                if id < 999 {
+                    Op.Binary(id)
+                } else {
+                    Op.Slow(i)
+                }
+            }
+            Instr.BinaryJumpIfFalse { op, target } => {
+                if op == "<" || op == "<=" || op == ">" || op == ">=" {
+                    Op.BinaryJumpIfFalse { cmp: op_cmp_id(op), target: target }
+                } else {
+                    Op.Slow(i)
+                }
+            }
+            Instr.Jump(t) => Op.Jump(t),
+            Instr.JumpIfFalse(t) => Op.JumpIfFalse(t),
+            Instr.JumpIfTrue(t) => Op.JumpIfTrue(t),
+            Instr.JumpIfFalsy(t) => Op.JumpIfFalsy(t),
+            Instr.JumpIfTruthy(t) => Op.JumpIfTruthy(t),
+            Instr.GetProperty => Op.GetProperty,
+            Instr.SetProperty => Op.SetProperty,
+            Instr.SetPropertyStrict => Op.SetPropertyStrict,
+            Instr.NewArray => Op.NewArray,
+            Instr.ArrayAppend => Op.ArrayAppend,
+            Instr.NewObject => Op.NewObject,
+            Instr.Call { argc } => Op.Call(argc),
+            Instr.CallMethod { argc } => Op.CallMethod(argc),
+            Instr.ToNumber => Op.ToNumber,
+            Instr.ToString => Op.ToString,
+            Instr.Return => Op.Return,
+            _ => Op.Slow(i),
+        }
+        ops.push(op)
+        i = i + 1
+    }
+    ops
+}
+
+pub fn chunk_rebuild_ops(mut chunk: Chunk) {
+    let empty_names = Vec.new<str>()
+    let empty_ops = Vec.new<Op>()
+    chunk.names = empty_names
+    chunk.ops = empty_ops
+    let built = build_chunk_ops(mut chunk.names, chunk.code, chunk.constants)
+    chunk.ops = built
+}
