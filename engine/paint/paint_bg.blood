@@ -155,10 +155,13 @@ priv fn bg_len(tok: str, base: i64) -> i64 {
     sign * (num / 1000)
 }
 
-priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64) -> (i64, i64) {
+priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, vw: i64, vh: i64) -> (i64, i64) {
+    let has_ratio = (vw > 0 && vh > 0) || (aw > 0 && ah > 0)
     let toks = bg_tokens(bg_lower(bg_trim(raw)))
-    if toks.len() == 0 {
-        return (sw, sh)
+    if toks.len() == 0 || (toks.len() == 1 && toks[0] == "auto") {
+        let base_w = if aw > 0 { aw } else if has_ratio { sw } else { ow }
+        let base_h = if ah > 0 { ah } else if has_ratio { sh } else { oh }
+        return (base_w, base_h)
     }
     let t0 = toks[0].clone()
     if t0 == "cover" || t0 == "contain" {
@@ -181,13 +184,21 @@ priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64) -> (i64, i64) {
     let t1 = if toks.len() > 1 { toks[1].clone() } else { "auto" }
     let h = bg_len(t1, oh)
     if w == -999999999 && h == -999999999 {
-        return (sw, sh)
+        let base_w = if aw > 0 { aw } else if has_ratio { sw } else { ow }
+        let base_h = if ah > 0 { ah } else if has_ratio { sh } else { oh }
+        return (base_w, base_h)
     }
     if w == -999999999 {
-        return (if sh > 0 { h * sw / sh } else { ow }, h)
+        let rw = if vw > 0 { vw } else { aw }
+        let rh = if vh > 0 { vh } else { ah }
+        let base_w = if aw > 0 { aw } else if has_ratio && rw > 0 { h * rw / rh } else { ow }
+        return (base_w, h)
     }
     if h == -999999999 {
-        return (w, if sw > 0 { w * sh / sw } else { oh })
+        let rw = if vw > 0 { vw } else { aw }
+        let rh = if vh > 0 { vh } else { ah }
+        let base_h = if ah > 0 { ah } else if has_ratio && rw > 0 { w * rh / rw } else { oh }
+        return (w, base_h)
     }
     (w, h)
 }
@@ -248,7 +259,8 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     if sw0 <= 0 || sh0 <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
         return BackgroundLayout { tiles: tiles, clip: clip }
     }
-    let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw0, sh0)
+    let metrics = raiton.images.svg_metrics(st.image)
+    let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw0, sh0, metrics.0, metrics.1, metrics.2, metrics.3)
     if iw <= 0 || ih <= 0 {
         return BackgroundLayout { tiles: tiles, clip: clip }
     }

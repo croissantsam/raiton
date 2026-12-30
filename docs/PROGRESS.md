@@ -1,13 +1,13 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 156 (measurement: workers, storage, WebSocket, cookies, canvas, WebIDL idlharness). Every area
+Last updated: 2026-12-29, slice 157 (paint: SVG intrinsic sizing for background-size). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
 
 ## Overall
 
-**Overall score: 29%** (weighted sum 29.36, rounded down to the nearest
+**Overall score: 29%** (weighted sum 29.84, rounded down to the nearest
 percent). This is lower than the old 47% on purpose: the old score mixed
 measured pass ratios with hand estimates, and the new rubric gives 0 to
 areas that still have no measured conformance suite.
@@ -23,7 +23,7 @@ suite is named, the score is 0.
 | CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
 | Style and cascade | 6 | 20 | 1.20 | WPT `css/css-cascade` testharness suite: 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20.7%, floored to 20%. |
 | Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
-| Paint and raster | 12 | 32 | 3.84 | Pixel reftests `css/css-backgrounds` 175/585 and `css/css-images` 183/509; pooled 358/1094 = 32.7%, floored to 32%. |
+| Paint and raster | 12 | 36 | 4.32 | Pixel reftests `css/css-backgrounds` 221/585 and `css/css-images` 183/509; pooled 404/1094 = 36.9%, floored to 36%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | WPT `css/css-images/idlharness.html` 0 PASS / 1 FAIL = 0%; `css/css-cascade/idlharness.html` registered 0 tests. WebIDLParser.js shim lets idlharness run. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
@@ -37,8 +37,8 @@ suite is named, the score is 0.
 | WebSocket | 3 | 0 | 0.00 | WPT `websockets/` (limit 100): 0 PASS / 193 FAIL = 0%. |
 | Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
-Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 3.84 + 0.00 + 0.00 + 6.00 + 0.48
-+ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 29.36`.
+Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 4.32 + 0.00 + 0.00 + 6.00 + 0.48
++ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 29.84`.
 
 All parts of a complete web engine now sit inside the rubric: HTML/DOM, CSS
 parsing/selectors/style/layout/paint, JavaScript (Test262), WebIDL, URL,
@@ -122,3 +122,5 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   Area scores remain 0 by the floor rule; baselines saved. TLS/HTTPS and
   Test262 still unmeasured. Overall stays 29% (weighted 29.36). Next:
   Test262 subset runner, TLS measurement, SVG intrinsic sizing.
+
+- Slice 157: paint SVG intrinsic sizing. Added `svg_metrics` (root width/height, viewBox) and background-size auto handling for intrinsic dimensions, missing dimensions, and no-ratio fallback to the positioning area. Pixel reftests: background 175/585 -> 221/585 (+46), images unchanged 183/509; pooled 404/1094 = 36.9% (36%). Paint 32 -> 36 (weighted 3.84 -> 4.32); overall weighted sum 29.36 -> 29.84 (29%). Test262 runner and TLS measurement not done. Next: SVG path/transform/gradient fills, then CSS gradients; also Test262/TLS.

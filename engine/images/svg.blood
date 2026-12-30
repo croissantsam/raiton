@@ -393,6 +393,67 @@ pub fn s_poly_fill(mut img: Image, xs: Vec<i64>, ys: Vec<i64>, c: (u8, u8, u8, u
     }
 }
 
+
+pub fn svg_metrics(uri: str) -> (i64, i64, i64, i64) {
+    let low0 = s_lower(s_trim(uri))
+    let prefix = "data:image/svg+xml;base64,"
+    if !low0.starts_with(prefix) {
+        return (0, 0, 0, 0)
+    }
+    let data = std.bytes.of_str(s_trim(uri))
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), data.len()).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return (0, 0, 0, 0),
+    }
+    let bytes = decode_base64(payload)
+    let text = match try std.text.from_utf8_slice(bytes.view_of()) {
+        Result.Ok(v) => s_lower(v),
+        Result.Err(_) => return (0, 0, 0, 0),
+    }
+    let start = match s_find(text, "<svg") {
+        Option.Some(v) => v,
+        Option.None => return (0, 0, 0, 0),
+    }
+    let b = std.bytes.of_str(text)
+    let mut_e = start
+    while mut_e < b.len() && b[mut_e] != 62 {
+        mut_e = mut_e + 1
+    }
+    let root = s_slice(b, start, mut_e)
+    let wr = s_attr(root, "width")
+    let hr = s_attr(root, "height")
+    let mut_iw: i64 = 0
+    let mut_ih: i64 = 0
+    if !wr.is_empty() && !s_is_pct(wr) {
+        mut_iw = s_num(wr) / 1000
+    }
+    if !hr.is_empty() && !s_is_pct(hr) {
+        mut_ih = s_num(hr) / 1000
+    }
+    let vb = s_lower(s_trim(s_attr(root, "viewbox")))
+    let toks = Vec.new<str>()
+    let vbb = std.bytes.of_str(vb)
+    let st: u64 = 0
+    let vi: u64 = 0
+    while vi <= vbb.len() {
+        let sep = vi == vbb.len() || vbb[vi] == 32 || vbb[vi] == 9 || vbb[vi] == 44
+        if sep {
+            if vi > st {
+                toks.push(s_slice(vbb, st, vi))
+            }
+            st = vi + 1
+        }
+        vi = vi + 1
+    }
+    let mut_vw: i64 = 0
+    let mut_vh: i64 = 0
+    if toks.len() >= 4 {
+        mut_vw = s_num(toks[2]) / 1000
+        mut_vh = s_num(toks[3]) / 1000
+    }
+    (mut_iw, mut_ih, mut_vw, mut_vh)
+}
+
 pub fn decode_svg(text: str) -> Option<Image> {
     let low = s_lower(text)
     let start: u64 = match s_find(low, "<svg") {
