@@ -105,3 +105,12 @@ test "jit math and array builtins match interpreter" {
         assert a == b
     }
 }
+
+test "jit string operations match interpreter" {
+    provide { JitSys } {
+        let src = "var text = 'abc123XYZ'; var total = 0; for (var i = 0; i < 400; i++) { var s = text + i; var n = s.length; var c = s.charCodeAt(i % n); var part = s.slice(0, 5); total = (total + n * 7 + c + part.length) % 1000003; if (s.indexOf('123') === 3) { total = total + 1; } } return total;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+    }
+}

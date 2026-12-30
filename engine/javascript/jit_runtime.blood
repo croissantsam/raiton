@@ -62,13 +62,47 @@ fn jit_shadow_alloc(mut plan: JitPlan, size: u64) -> Option<u64> {
     Option.Some(hp)
 }
 
-fn jit_decode_value(plan: JitPlan, raw: u64) -> Option<Value> {
+fn jit_decode_value(mut vm: Vm, plan: JitPlan, raw: u64) -> Option<Value> {
     let hi = raw >> 48
     if hi != 0xFFF9 {
         return Option.Some(Value.Number(std.f64.from_bits(raw)))
     }
     let kind = (raw >> 44) & 15
     let payload = raw & 0xFFFFFFFFFFF
+    if kind == 3 || kind == 8 {
+        let text_opt: Option<str> = if kind == 3 {
+            if payload < plan.keys.len() {
+                Option.Some(plan.keys[payload].clone())
+            } else {
+                Option.None
+            }
+        } else {
+            let rec = payload
+            if rec + 16 > plan.shadow.len() {
+                Option.None
+            } else {
+                let flags = jit_get_u64(plan.shadow, rec + 8)
+                let n = jit_get_u64(plan.shadow, rec)
+                if flags != 0 || rec + 16 + n > plan.shadow.len() {
+                    Option.None
+                } else {
+                    let start = rec + 16
+                    let end = start + n
+                    let bytes = plan.shadow[start..end]
+                    match try std.text.from_utf8_slice(bytes) {
+                        Result.Ok(t) => Option.Some(t),
+                        Result.Err(_) => Option.None,
+                    }
+                }
+            }
+        }
+        let text = match text_opt {
+            Option.Some(t) => t,
+            Option.None => return Option.None,
+        }
+        let sv: Option<Value> = try vm.rt.alloc_string(text)
+        return sv
+    }
     if kind == 0 {
         if payload == 1 {
             return Option.Some(Value.Undefined)
@@ -129,6 +163,48 @@ fn jit_decode_value(plan: JitPlan, raw: u64) -> Option<Value> {
     Option.Some(plan.values[payload])
 }
 
+fn jit_shadow_string_raw(mut plan: JitPlan, text: str) -> Option<u64> {
+    let bytes = std.bytes.of_str(text)
+    let n = bytes.len()
+    let rec_opt = jit_shadow_alloc(mut plan, 16 + n + 1)
+    let rec = match rec_opt {
+        Option.Some(x) => x,
+        Option.None => return Option.None,
+    }
+    let flag: u64 = 0
+    let bi: u64 = 0
+    while bi < n {
+        let b = bytes[bi]
+        if b >= 128 {
+            flag = 1
+        }
+        jit_put_u64(mut plan.shadow, rec + 16 + bi, b.to_u64())
+        bi = bi + 1
+    }
+    jit_put_u64(mut plan.shadow, rec, n)
+    jit_put_u64(mut plan.shadow, rec + 8, flag)
+    Option.Some(rec)
+}
+
+fn jit_prepare_keys(mut plan: JitPlan) {
+    let count = plan.keys.len()
+    let tbl_opt = jit_shadow_alloc(mut plan, count * 8 + 8)
+    let tbl = match tbl_opt {
+        Option.Some(x) => x,
+        Option.None => return (),
+    }
+    jit_put_u64(mut plan.shadow, JIT_OFF_STR_TABLE, tbl)
+    let ki: u64 = 0
+    while ki < count {
+        let key = plan.keys[ki].clone()
+        match jit_shadow_string_raw(mut plan, key) {
+            Option.Some(rec) => jit_put_u64(mut plan.shadow, tbl + ki * 8, rec),
+            Option.None => (),
+        }
+        ki = ki + 1
+    }
+}
+
 fn jit_mat_value(mut vm: Vm, mut plan: JitPlan, v: Value) -> Option<u64> {
     match v {
         Value.Undefined => Option.Some(JIT_VAL_UNDEF),
@@ -136,19 +212,32 @@ fn jit_mat_value(mut vm: Vm, mut plan: JitPlan, v: Value) -> Option<u64> {
         Value.Boolean(b) => if b { Option.Some(JIT_VAL_TRUE) } else { Option.Some(JIT_VAL_FALSE) },
         Value.Number(n) => Option.Some(std.f64.to_bits(n)),
         Value.String(_) => {
-            match jit_find_token(plan, v) {
-                Option.Some(idx) => Option.Some(JIT_VAL_STR | idx),
-                Option.None => {
-                    let idx = plan.values.len()
-                    if idx >= 0xFFFFFFFFFFF {
-                        return Option.None
-                    }
-                    plan.values.push(v)
-                    plan.val_kinds.push(3)
-                    plan.val_offs.push(0)
-                    Option.Some(JIT_VAL_STR | idx)
-                }
+            let text_opt: Option<str> = try vm.rt.string_value(v)
+            let text = match text_opt {
+                Option.Some(t) => t,
+                Option.None => return Option.None,
             }
+            let bytes = std.bytes.of_str(text)
+            let n = bytes.len()
+            let rec_opt = jit_shadow_alloc(mut plan, 16 + n + 1)
+            let rec = match rec_opt {
+                Option.Some(x) => x,
+                Option.None => return Option.None,
+            }
+            let nonascii: u64 = 0
+            let bi: u64 = 0
+            while bi < n {
+                let b = bytes[bi]
+                if b >= 128 {
+                    return Option.None
+                }
+                jit_put_u64(mut plan.shadow, rec + 16 + bi, b.to_u64())
+                bi = bi + 1
+            }
+            let _ = nonascii
+            jit_put_u64(mut plan.shadow, rec, n)
+            jit_put_u64(mut plan.shadow, rec + 8, 0)
+            Option.Some(JIT_VAL_STRDYN | rec)
         }
         Value.Object(_) => {
             let math_opt: Option<Value> = vm.rt.env_get_own_data(vm.global, "Math")
@@ -401,7 +490,7 @@ fn jit_commit_traces(mut vm: Vm, mut plan: JitPlan) {
                 let kid = jit_get_u64(plan.shadow, entry)
                 if kid < plan.keys.len() {
                     let key = plan.keys[kid].clone()
-                    match jit_decode_value(plan, jit_get_u64(plan.shadow, entry + 8)) {
+                    match jit_decode_value(mut vm, plan, jit_get_u64(plan.shadow, entry + 8)) {
                         Option.Some(val) => {
                             if !vm.rt.plain_own_set(tr.val, key.clone(), val) {
                                 let _ = try vm.rt.set_property(tr.val, key.clone(), val)
@@ -418,7 +507,7 @@ fn jit_commit_traces(mut vm: Vm, mut plan: JitPlan) {
             let data = jit_get_u64(plan.shadow, rec + 16)
             let i: u64 = 0
             while i < flen {
-                match jit_decode_value(plan, jit_get_u64(plan.shadow, data + i * 8)) {
+                match jit_decode_value(mut vm, plan, jit_get_u64(plan.shadow, data + i * 8)) {
                     Option.Some(val) => {
                         if i < tr.orig_len {
                             let old_opt: Option<Value> = try vm.rt.array_get(tr.val, i)
@@ -446,7 +535,7 @@ fn jit_commit_traces(mut vm: Vm, mut plan: JitPlan) {
                 let kid = jit_get_u64(plan.shadow, entry)
                 if kid < plan.keys.len() {
                     let key = plan.keys[kid].clone()
-                    match jit_decode_value(plan, jit_get_u64(plan.shadow, entry + 8)) {
+                    match jit_decode_value(mut vm, plan, jit_get_u64(plan.shadow, entry + 8)) {
                         Option.Some(val) => {
                             let _ = try vm.rt.set_property(tr.val, key, val)
                         }
@@ -461,7 +550,7 @@ fn jit_commit_traces(mut vm: Vm, mut plan: JitPlan) {
             let data = jit_get_u64(plan.shadow, rec + 16)
             let i: u64 = 0
             while i < flen {
-                match jit_decode_value(plan, jit_get_u64(plan.shadow, data + i * 8)) {
+                match jit_decode_value(mut vm, plan, jit_get_u64(plan.shadow, data + i * 8)) {
                     Option.Some(val) => {
                         let _ = try vm.rt.array_set(tr.val, i, val)
                     }
@@ -490,6 +579,7 @@ fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64) ->
         return Option.None
     }
     jit_plan_begin(mut plan)
+    jit_prepare_keys(mut plan)
     if !jit_guard_binds(vm, plan) {
         plan.deopts = plan.deopts + 1
         if plan.deopts >= JIT_RT_MAX_DEOPTS {
@@ -516,7 +606,7 @@ fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64) ->
         }
         return Option.None
     }
-    match jit_decode_value(plan, rv) {
+    match jit_decode_value(mut vm, plan, rv) {
         Option.Some(res) => {
             if !jit_register_new_allocs(mut vm, mut plan) {
                 return Option.None
@@ -530,6 +620,7 @@ fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64) ->
 
 fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitSys } {
     jit_plan_begin(mut plan)
+    jit_prepare_keys(mut plan)
     if !jit_guard_binds(vm, plan) {
         plan.deopts = plan.deopts + 1
         if plan.deopts >= JIT_RT_MAX_DEOPTS {
@@ -575,6 +666,7 @@ fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitS
                 let capped = if new_len > 67108864 { 67108864 } else { new_len }
                 plan.shadow.resize_u8(capped, 0)
                 jit_plan_begin(mut plan)
+                jit_prepare_keys(mut plan)
                 attempts = attempts + 1
                 continue
             }
@@ -591,7 +683,7 @@ fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitS
         let ci2: u64 = 0
         while ci2 < plan.slot_names.len() {
             let name = plan.slot_names[ci2].clone()
-            match jit_decode_value(plan, jit_get_u64(plan.shadow, JIT_OFF_SLOTS + ci2 * 8)) {
+            match jit_decode_value(mut vm, plan, jit_get_u64(plan.shadow, JIT_OFF_SLOTS + ci2 * 8)) {
                 Option.Some(v) => {
                     let _ = try vm_env_set(mut vm, name, v)
                 }

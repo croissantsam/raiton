@@ -144,6 +144,18 @@ pub fn je_add_lsl3(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
     jit_emit(mut a, 0x8B000000 | (rm << 16) | (3 << 10) | (rn << 5) | rd)
 }
 
+pub fn je_ldrb(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jit_emit(mut a, 0x39400000 | (((imm & 4095).to_u32()) << 10) | (rn << 5) | rt)
+}
+pub fn je_strb(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jit_emit(mut a, 0x39000000 | (((imm & 4095).to_u32()) << 10) | (rn << 5) | rt)
+}
+pub fn je_ldrb_reg(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    jit_emit(mut a, 0x38606800 | (rm << 16) | (rn << 5) | rt)
+}
+pub fn je_strb_reg(mut a: JitAsm, rt: u32, rn: u32, rm: u32) {
+    jit_emit(mut a, 0x38206800 | (rm << 16) | (rn << 5) | rt)
+}
 pub fn je_ldr(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
     jit_emit(mut a, 0xF9400000 | ((imm / 8).to_u32() << 10) | (rn << 5) | rt)
 }

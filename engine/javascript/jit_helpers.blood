@@ -36,6 +36,7 @@ pub struct JitHelpers {
     new_obj: u64,
     new_arr: u64,
     shift: u64,
+    str: JitStrHelpers,
 }
 
 fn jl(mut a: JitAsm) -> u64 {
@@ -471,6 +472,7 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
     je_mov_imm(mut a, 0, JIT_VAL_UNDEF)
     je_ret(mut a)
 
+    let str = jit_emit_str_helpers(mut a)
     JitHelpers {
         obj_get: obj_get,
         obj_set: obj_set,
@@ -484,5 +486,6 @@ pub fn jit_emit_helpers(mut a: JitAsm) -> JitHelpers {
         new_obj: new_obj,
         new_arr: new_arr,
         shift: shift,
+        str: str,
     }
 }
