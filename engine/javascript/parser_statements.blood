@@ -448,17 +448,26 @@ priv fn parse_switch_statement(mut p: Parser) -> Stmt fails { JsError } {
 
 priv fn parse_function_declaration(mut p: Parser, is_async: bool) -> Stmt fails { JsError } {
     advance(mut p, false)?
+    let is_gen = false
+    if punct(p.cur, "*") {
+        is_gen = true
+        advance(mut p, false)?
+    }
     let name = required_binding_name(p.cur)?
     advance(mut p, false)?
     let plist = parse_param_list(mut p)?
-    let body = parse_block_body(mut p, true)?
+    let body = parse_function_body_ctx(mut p, is_gen, is_async, true)?
     match params_to_simple(plist) {
-        Option.Some(simple) => if is_async {
+        Option.Some(simple) => if is_gen {
+            Stmt.GeneratorFunctionDeclaration { name: name, params: simple, body: body }
+        } else if is_async {
             Stmt.AsyncFunctionDeclaration { name: name, params: simple, body: body }
         } else {
             Stmt.FunctionDeclaration { name: name, params: simple, body: body }
         },
-        Option.None => if is_async {
+        Option.None => if is_gen {
+            Stmt.GeneratorFunctionDeclarationPattern { name: name, params: plist, body: body }
+        } else if is_async {
             Stmt.AsyncFunctionDeclarationPattern { name: name, params: plist, body: body }
         } else {
             Stmt.FunctionDeclarationPattern { name: name, params: plist, body: body }
@@ -468,6 +477,11 @@ priv fn parse_function_declaration(mut p: Parser, is_async: bool) -> Stmt fails 
 
 priv fn parse_function_expression(mut p: Parser, is_async: bool) -> Expr fails { JsError } {
     advance(mut p, false)?
+    let is_gen = false
+    if punct(p.cur, "*") {
+        is_gen = true
+        advance(mut p, false)?
+    }
     let name: Option<str> = match p.cur.kind() {
         TokenKind.Identifier(n) => {
             if is_keyword(n) {
@@ -480,14 +494,18 @@ priv fn parse_function_expression(mut p: Parser, is_async: bool) -> Expr fails {
         _ => Option.None,
     }
     let plist = parse_param_list(mut p)?
-    let body = parse_block_body(mut p, false)?
+    let body = parse_function_body_ctx(mut p, is_gen, is_async, false)?
     match params_to_simple(plist) {
-        Option.Some(simple) => if is_async {
+        Option.Some(simple) => if is_gen {
+            Expr.GeneratorFunction { name: name, params: simple, body: body }
+        } else if is_async {
             Expr.AsyncFunction { name: name, params: simple, body: body }
         } else {
             Expr.Function { name: name, params: simple, body: body }
         },
-        Option.None => if is_async {
+        Option.None => if is_gen {
+            Expr.GeneratorFunctionPattern { name: name, params: plist, body: body }
+        } else if is_async {
             Expr.AsyncFunctionPattern { name: name, params: plist, body: body }
         } else {
             Expr.FunctionPattern { name: name, params: plist, body: body }

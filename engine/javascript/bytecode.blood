@@ -100,6 +100,10 @@ pub enum Instr {
     ForInKeys,                           // [value] -> [array of keys]
     CheckObjectCoercible,                // [value] -> [value]; TypeError on nullish
     Await,                               // [value] -> [awaited value]
+    GeneratorStart,                      // generator prologue barrier
+    Yield,                               // [value] -> [sent value]
+    YieldDelegate,                       // [iterable] -> [delegate result]
+    SetFunctionName(str),                // [value] -> [value]; inferred function name
     PromiseResolve,                      // [value] -> [resolved Promise]
     PromiseReject,                       // [value] -> [rejected Promise]
 }
@@ -332,6 +336,7 @@ priv fn comp_instr_size(ins: Instr) -> u64 {
         Instr.UpdateMember { op, prefix: _ } => 24 + comp_str_bytes(op),
         Instr.PushCatch { catch_ip: _ } => 24,
         Instr.IteratorNext(_) => 24,
+        Instr.SetFunctionName(name) => 16 + comp_str_bytes(name),
         _ => 16,
     }
 }
@@ -981,7 +986,14 @@ priv fn comp_bind_pattern_value(mut c: Compiler, pattern: Pattern, kind: Option<
             comp_emit(mut c, Instr.Binary("==="))?
             let not_undef = comp_emit_placeholder(mut c, Instr.JumpIfFalse(0))?
             comp_emit(mut c, Instr.Pop)?
+            let inferred_name = match target.clone() {
+                Pattern.Identifier(n) => if comp_is_anon_fn(value.clone()) { n } else { "" },
+                _ => "",
+            }
             compile_expr(mut c, value)?
+            if inferred_name != "" {
+                comp_emit(mut c, Instr.SetFunctionName(inferred_name))?
+            }
             let n = c.builders.len()
             let here = c.builders[n - 1].code.len()
             comp_patch_jump(mut c, not_undef, here)?
@@ -1401,6 +1413,8 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
         }
         Stmt.FunctionDeclaration { name: _, params: _, body: _ } => (),
         Stmt.FunctionDeclarationPattern { name: _, params: _, body: _ } => (),
+        Stmt.GeneratorFunctionDeclaration { name: _, params: _, body: _ } => (),
+        Stmt.GeneratorFunctionDeclarationPattern { name: _, params: _, body: _ } => (),
         Stmt.AsyncFunctionDeclaration { name: _, params: _, body: _ } => (),
         Stmt.AsyncFunctionDeclarationPattern { name: _, params: _, body: _ } => (),
         Stmt.Return { argument } => {
@@ -1646,7 +1660,11 @@ priv fn comp_variable_declarations(mut c: Compiler, kind: str, declarations: Vec
                 comp_emit(mut c, Instr.DeclareName { kind: kind.clone(), name: name.clone() })?
                 match init {
                     Option.Some(e) => {
+                        let inferred = comp_is_anon_fn(e.clone())
                         compile_expr(mut c, e)?
+                        if inferred {
+                            comp_emit(mut c, Instr.SetFunctionName(name.clone()))?
+                        }
                         comp_emit(mut c, Instr.SetName(name))?
                         comp_emit(mut c, Instr.Pop)?
                     }
@@ -1747,6 +1765,7 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
         Option.None => (),
     }
     let is_async_fn = kind == "async-function"
+    let is_gen_fn = kind == "generator"
     let mut_push: u64 = 0
     if is_async_fn {
         mut_push = comp_emit_catch_push(mut c)?
@@ -1757,6 +1776,9 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
         comp_bind_pattern_value(mut c, b.1, Option.Some("let"))?
     }
     comp_hoist_stmts(mut c, stmts)?
+    if is_gen_fn {
+        comp_emit(mut c, Instr.GeneratorStart)?
+    }
     compile_stmts(mut c, stmts)?
     if is_async_fn {
         comp_emit_catch_pop(mut c)?
@@ -2072,8 +2094,15 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                     }
                     other => {
                         comp_emit(mut c, Instr.Dup)?
-                        comp_property_key(mut c, key)?
+                        comp_property_key(mut c, key.clone())?
+                        let inferred = comp_is_anon_fn(other.clone())
                         compile_expr(mut c, other)?
+                        if inferred {
+                            match comp_static_prop_name(key.clone()) {
+                                Option.Some(nm) => comp_emit(mut c, Instr.SetFunctionName(nm))?,
+                                Option.None => (),
+                            }
+                        }
                         comp_emit(mut c, Instr.SetProperty)?
                         comp_emit(mut c, Instr.Pop)?
                     }
@@ -2102,6 +2131,33 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
             }
             let chunk = comp_function_chunk_params(mut c, fname, params, "function", body)?
             comp_emit_named_function(mut c, fname, chunk)?
+        }
+        Expr.GeneratorFunction { name, params, body } => {
+            let fname = match name {
+                Option.Some(s) => s.clone(),
+                Option.None => "",
+            }
+            let chunk = comp_function_chunk(mut c, fname, params, "generator", body)?
+            comp_emit_named_function(mut c, fname, chunk)?
+        }
+        Expr.GeneratorFunctionPattern { name, params, body } => {
+            let fname = match name {
+                Option.Some(s) => s.clone(),
+                Option.None => "",
+            }
+            let chunk = comp_function_chunk_params(mut c, fname, params, "generator", body)?
+            comp_emit_named_function(mut c, fname, chunk)?
+        }
+        Expr.Yield { argument, delegate } => {
+            match argument {
+                Option.Some(a) => compile_expr(mut c, a)?,
+                Option.None => comp_emit(mut c, Instr.PushUndefined)?,
+            }
+            if delegate {
+                comp_emit(mut c, Instr.YieldDelegate)?
+            } else {
+                comp_emit(mut c, Instr.Yield)?
+            }
         }
         Expr.ArrowPattern { params, body } => {
             let chunk = comp_arrow_chunk_params(mut c, params, body)?
@@ -2351,7 +2407,11 @@ priv fn comp_assignment_simple(mut c: Compiler, op: str, left: Expr, right: Expr
         Expr.Identifier(name) => {
             let name = name.clone()
             if op == "=" {
+                let inferred = comp_is_anon_fn(right.clone())
                 compile_expr(mut c, right)?
+                if inferred {
+                    comp_emit(mut c, Instr.SetFunctionName(name.clone()))?
+                }
                 comp_emit(mut c, Instr.SetName(name))?
             } else if is_logical {
                 comp_emit(mut c, Instr.GetName(name.clone()))?

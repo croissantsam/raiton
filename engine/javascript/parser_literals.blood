@@ -134,12 +134,17 @@ priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
             continue
         }
         let method_async = false
-        if word(p.cur, "async") && peek_object_accessor_key(mut p)? {
+        if word(p.cur, "async") && (peek_object_accessor_key(mut p)? || peek_is_punct(mut p, "*")?) {
             method_async = true
             advance(mut p, false)?
         }
+        let method_gen = false
+        if punct(p.cur, "*") {
+            method_gen = true
+            advance(mut p, false)?
+        }
         let acc_kind = ""
-        if !method_async && (word(p.cur, "get") || word(p.cur, "set")) {
+        if !method_async && !method_gen && (word(p.cur, "get") || word(p.cur, "set")) {
             if peek_object_accessor_key(mut p)? {
                 acc_kind = word_text(p.cur)
                 advance(mut p, false)?
@@ -187,8 +192,10 @@ priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
             }
             if punct(p.cur, "(") {
                 let plist = parse_param_list(mut p)?
-                let body = parse_block_body(mut p, false)?
-                let method_val = if method_async {
+                let body = parse_function_body_ctx(mut p, method_gen, method_async, false)?
+                let method_val = if method_gen {
+                    make_gen_method_function(plist, body)
+                } else if method_async {
                     make_async_method_function(plist, body)
                 } else {
                     make_method_function(plist, body)

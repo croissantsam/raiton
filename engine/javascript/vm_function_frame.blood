@@ -91,5 +91,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
         new_obj: new_obj,
         handlers: Vec.new<VmHandler>(),
         async_promise: Option.None,
+        gen_id: Option.None,
+        callee: callee,
     })
 }

@@ -24,3 +24,7 @@ test "typed array fill map forEach from of iteration" {
     assert vm_eval_str("let a = new Uint8Array([1,2,3]); let b = a.map(function(x) { return x * 2; }); let s = 0; a.forEach(function(x) { s += x; }); return b.join(',') + '|' + s;")? == "2,4,6|6"
     assert vm_eval_str("let a = Uint8Array.from([1,2,3], function(x) { return x + 1; }); let b = Int16Array.of(4, -5, 6); let out = ''; for (let x of a) { out += x; } return out + '|' + b.join(',') + '|' + Array.from(a).join(',');")? == "234|4,-5,6|2,3,4"
 }
+
+test "typed array shared prototype has byteLength getter" {
+    assert vm_eval_str("let shared = Object.getPrototypeOf(Uint8Array.prototype); let d = Object.getOwnPropertyDescriptor(shared, 'byteLength'); let a = new Uint8Array([1,2,3]); return d.get.call(a) + ':' + d.enumerable + ':' + d.configurable + ':' + (Object.getPrototypeOf(Int16Array.prototype) === shared);")? == "3:false:true:true"
+}

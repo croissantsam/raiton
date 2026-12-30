@@ -1,0 +1,37 @@
+namespace raiton.javascript
+
+// Function `name` and `length` metadata helpers.
+
+priv fn vm_set_function_name(mut vm: Vm, f: Value, name: str) -> () fails { JsError } {
+    let nv = vm.rt.alloc_string(name)?
+    let rec = PropertyRecord {
+        value: nv,
+        getter: Value.Undefined,
+        setter: Value.Undefined,
+        accessor: false,
+        writable: false,
+        enumerable: false,
+        configurable: true,
+    }
+    vm.rt.define_builtin_meta(f, "name", move rec)?
+}
+
+priv fn vm_set_function_length(mut vm: Vm, f: Value, length: u64) -> () fails { JsError } {
+    let rec = PropertyRecord {
+        value: Value.Number(length.to_f64()),
+        getter: Value.Undefined,
+        setter: Value.Undefined,
+        accessor: false,
+        writable: false,
+        enumerable: false,
+        configurable: true,
+    }
+    vm.rt.define_builtin_meta(f, "length", move rec)?
+}
+
+priv fn vm_init_function_meta(mut vm: Vm, f: Value, chunk_idx: u64) -> () fails { JsError } {
+    let cname = vm.bc.chunks[chunk_idx].name.clone()
+    vm_set_function_name(mut vm, f, cname)?
+    let arity = vm.bc.chunks[chunk_idx].params.len()
+    vm_set_function_length(mut vm, f, arity)?
+}

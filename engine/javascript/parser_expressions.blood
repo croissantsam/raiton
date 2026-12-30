@@ -29,6 +29,9 @@ priv fn parse_assignment(mut p: Parser, allow_in: bool) -> Expr fails { JsError 
 }
 
 priv fn parse_assignment_inner(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+    if p.in_generator && word(p.cur, "yield") {
+        return parse_yield_expression(mut p, allow_in)?
+    }
     // Single-parameter arrow: `Identifier => Body`.
     let maybe_name: Option<str> = match p.cur.kind() {
         TokenKind.Identifier(n) => {

@@ -1,0 +1,28 @@
+namespace raiton.javascript
+
+// Function-name inference helpers for the bytecode compiler.
+
+priv fn comp_is_anon_fn(e: Expr) -> bool {
+    match e {
+        Expr.Function { name: Option.None, params: _, body: _ } => true,
+        Expr.FunctionPattern { name: Option.None, params: _, body: _ } => true,
+        Expr.GeneratorFunction { name: Option.None, params: _, body: _ } => true,
+        Expr.GeneratorFunctionPattern { name: Option.None, params: _, body: _ } => true,
+        Expr.AsyncFunction { name: Option.None, params: _, body: _ } => true,
+        Expr.AsyncFunctionPattern { name: Option.None, params: _, body: _ } => true,
+        Expr.Arrow { params: _, body: _ } => true,
+        Expr.ArrowPattern { params: _, body: _ } => true,
+        Expr.AsyncArrow { params: _, body: _ } => true,
+        Expr.AsyncArrowPattern { params: _, body: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn comp_static_prop_name(k: PropertyKey) -> Option<str> {
+    match k {
+        PropertyKey.Identifier(s) => Option.Some(s.clone()),
+        PropertyKey.String(s) => Option.Some(s.clone()),
+        PropertyKey.Number(s) => Option.Some(s.clone()),
+        PropertyKey.Computed(_) => Option.None,
+    }
+}

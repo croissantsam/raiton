@@ -189,6 +189,8 @@ pub fn Vm.eval_script_global(mut vm: Vm, env: Value, src: str) -> Value fails { 
         new_obj: Value.Undefined,
         handlers: Vec.new<VmHandler>(),
         async_promise: Option.None,
+        gen_id: Option.None,
+        callee: Value.Undefined,
     })
     let base = vm.frames.len() - 1
     let saved_stop = vm.stop_depth

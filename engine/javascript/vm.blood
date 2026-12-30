@@ -42,6 +42,7 @@ pub struct Vm {
     map_proto: Value,
     set_proto: Value,
     iterator_proto: Value,
+    generator_proto: Value,
     date_proto: Value,
     promise_proto: Value,
     aggregate_error_proto: Value,
@@ -49,6 +50,7 @@ pub struct Vm {
     weak_set_proto: Value,
     microtasks: Vec<VmJob>,
     async_waits: Vec<VmAsyncCont>,
+    generator_waits: Vec<VmGeneratorCont>,
     suspended: bool,
     suspended_result: Option<Value>,
     tasks: Vec<VmJob>,
@@ -83,6 +85,8 @@ priv struct VmFrame {
     new_obj: Value,
     handlers: Vec<VmHandler>,
     async_promise: Option<Value>,
+    gen_id: Option<u64>,
+    callee: Value,
 }
 
 priv struct VmJob {
@@ -158,6 +162,7 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.
         map_proto: Value.Undefined,
         set_proto: Value.Undefined,
         iterator_proto: Value.Undefined,
+        generator_proto: Value.Undefined,
         date_proto: Value.Undefined,
         promise_proto: Value.Undefined,
         aggregate_error_proto: Value.Undefined,
@@ -165,6 +170,7 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.
         weak_set_proto: Value.Undefined,
         microtasks: Vec.new<VmJob>(),
         async_waits: Vec.new<VmAsyncCont>(),
+        generator_waits: Vec.new<VmGeneratorCont>(),
         suspended: false,
         suspended_result: Option.None,
         tasks: Vec.new<VmJob>(),
@@ -716,9 +722,16 @@ priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } 
     let f = vm.rt.alloc_function()?
     vm.rt.install_function(f, chunk_idx, env, captured)?
     vm.rt.set_prototype(f, vm.function_proto)?
-    if !is_arrow_fn && !is_async_fn {
+    vm_init_function_meta(mut vm, f, chunk_idx)?
+    if kind == "generator" {
+        let proto = vm.rt.alloc_object()?
+        vm.rt.set_prototype(proto, vm.generator_proto)?
+        vm_define_hidden_prop(mut vm, proto, "constructor", f)?
+        vm.rt.set_property(f, "prototype", proto)?
+    } else if !is_arrow_fn && !is_async_fn {
         let proto = vm.rt.alloc_object()?
         vm.rt.set_prototype(proto, vm.object_proto)?
+        vm_define_hidden_prop(mut vm, proto, "constructor", f)?
         vm.rt.set_property(f, "prototype", proto)?
     }
     f
@@ -2101,6 +2114,8 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.rt.set_prototype(set_proto, object_proto)?
     let iterator_proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(iterator_proto, object_proto)?
+    let generator_proto = vm.rt.alloc_object()?
+    vm.rt.set_prototype(generator_proto, iterator_proto)?
     vm.object_proto = object_proto
     vm.function_proto = function_proto
     vm.array_proto = array_proto
@@ -2119,6 +2134,7 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.map_proto = map_proto
     vm.set_proto = set_proto
     vm.iterator_proto = iterator_proto
+    vm.generator_proto = generator_proto
 
     // Error prototype names.
     let err_name = vm.rt.alloc_string("Error")?
@@ -2279,6 +2295,10 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     let _regexp_ctor = vm_define_ctor(mut vm, "RegExp", NID_REGEXP_CTOR, regexp_proto)?
     vm_define_method(mut vm, iterator_proto, "next", NID_ITERATOR_NEXT)?
     vm_define_method(mut vm, iterator_proto, "@@iterator", NID_ITERATOR_SELF)?
+    vm_define_method(mut vm, generator_proto, "next", NID_GENERATOR_NEXT)?
+    vm_define_method(mut vm, generator_proto, "return", NID_GENERATOR_RETURN)?
+    vm_define_method(mut vm, generator_proto, "throw", NID_GENERATOR_THROW)?
+    vm_define_method(mut vm, generator_proto, "@@iterator", NID_ITERATOR_SELF)?
     let map_ctor = vm_define_ctor(mut vm, "Map", NID_MAP_CTOR, map_proto)?
     vm_define_method(mut vm, map_proto, "get", NID_MAP_GET)?
     vm_define_method(mut vm, map_proto, "set", NID_MAP_SET)?
@@ -4688,7 +4708,7 @@ priv fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () f
             fail .Unsupported { feature: "bad function chunk" }
         }
         let kind = vm.bc.chunks[code_idx].kind.clone()
-        if kind == "arrow" || kind == "async-arrow" || kind == "async-function" {
+        if kind == "arrow" || kind == "async-arrow" || kind == "async-function" || kind == "generator" {
             fail .TypeError
         }
     } else if !vm_native_is_constructor(mut vm, target_fn)? {
@@ -4705,6 +4725,9 @@ priv fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () f
 }
 
 priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    if id >= NID_GENERATOR_NEXT && id <= NID_GENERATOR_THROW {
+        return vm_generator_native_call(mut vm, id, this_val, args)?
+    }
     if id >= NID_DOM_BASE {
         return vm_dom_native_call(mut vm, id, this_val, args, construct_obj)?
     }
@@ -6996,6 +7019,13 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             let v = vm_env_get(mut vm, name)?
             vm.stack.push(v)
         }
+        Instr.SetFunctionName(name) => {
+            let v = vm_peek(vm, 0)
+            match v {
+                Value.Function(_) => vm_set_function_name(mut vm, v, name)?,
+                _ => (),
+            }
+        }
         Instr.SetName(name) => {
             let v = vm_pop(mut vm)
             vm_env_set(mut vm, name, v)?
@@ -7251,7 +7281,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                     fail .Unsupported { feature: "bad function chunk" }
                 }
                 let kind = vm.bc.chunks[code_idx].kind.clone()
-                if kind == "arrow" || kind == "async-arrow" || kind == "async-function" {
+                if kind == "arrow" || kind == "async-arrow" || kind == "async-function" || kind == "generator" {
                     fail .TypeError
                 }
             } else if !vm_native_is_constructor(mut vm, target_fn)? {
@@ -7493,6 +7523,21 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             let v = vm_pop(mut vm)
             vm_await_step(mut vm, v)?
         }
+        Instr.GeneratorStart => {
+            let done = vm_gen_start(mut vm)?
+            match done {
+                Option.Some(g) => return Option.Some(g),
+                Option.None => (),
+            }
+        }
+        Instr.Yield => {
+            let v = vm_pop(mut vm)
+            vm_gen_yield(mut vm, v)?
+        }
+        Instr.YieldDelegate => {
+            let v = vm_pop(mut vm)
+            vm_gen_yield(mut vm, v)?
+        }
         Instr.PromiseResolve => {
             let v = vm_pop(mut vm)
             let p = vm_promise_resolve_value(mut vm, v)?
@@ -7506,6 +7551,11 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         }
         Instr.Return => {
             let v = vm_pop(mut vm)
+            let ridx = vm.frames.len() - 1
+            match vm.frames[ridx].gen_id {
+                Option.Some(cid) => vm_gen_complete(cid, mut vm),
+                Option.None => (),
+            }
             let done = vm_finish_return(mut vm, v)?
             match done {
                 Option.Some(rv) => return Option.Some(rv),
@@ -7541,6 +7591,8 @@ pub fn Vm.run(mut vm: Vm) -> Value fails { JsError } {
         new_obj: Value.Undefined,
         handlers: Vec.new<VmHandler>(),
         async_promise: Option.None,
+        gen_id: Option.None,
+        callee: Value.Undefined,
     })
     let res: Result<Value, JsError> = try vm_execute(mut vm)
     vm.rt.reset_gc_roots()

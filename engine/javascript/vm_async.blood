@@ -152,6 +152,8 @@ priv fn vm_resume_async(mut vm: Vm, cid: u64, settled: Value, rejected: bool) ->
         new_obj: Value.Undefined,
         handlers: mut_handlers,
         async_promise: Option.Some(cont_promise),
+        gen_id: Option.None,
+        callee: Value.Undefined,
     })
     let saved_stop = vm.stop_depth
     let saved_floor = vm.sync_floor

@@ -241,6 +241,13 @@ priv fn make_async_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
     }
 }
 
+priv fn make_generator_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
+    match params_to_simple(plist) {
+        Option.Some(simple) => Expr.GeneratorFunction { name: Option.None, params: simple, body: body.clone() },
+        Option.None => Expr.GeneratorFunctionPattern { name: Option.None, params: plist.clone(), body: body.clone() },
+    }
+}
+
 priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, Expr) fails { JsError } {
     let class_start = Token.start(p.cur)
     advance(mut p, false)?
@@ -317,28 +324,35 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
             }
         }
         let mut_kind = ""
+        let mut_gen = false
         if !is_async && (word(p.cur, "get") || word(p.cur, "set")) {
             if peek_object_accessor_key(mut p)? {
                 mut_kind = word_text(p.cur)
                 advance(mut p, false)?
             }
         }
+        if punct(p.cur, "*") {
+            mut_gen = true
+            advance(mut p, false)?
+        }
         let key = parse_class_key(mut p)?
         if punct(p.cur, "(") {
             let key_name = class_key_name(key)
-            let is_ctor = !is_static && !is_async && mut_kind.len() == 0 && match key_name {
+            let is_ctor = !is_static && !is_async && !mut_gen && mut_kind.len() == 0 && match key_name {
                 Option.Some(n) => n == "constructor",
                 Option.None => false,
             }
             let plist = parse_param_list(mut p)?
             p.super_static = is_static
-            let body = parse_block_body(mut p, false)?
+            let body = parse_function_body_ctx(mut p, mut_gen, is_async, false)?
             p.super_static = saved_super_static
             if is_ctor {
                 ctor_params = Option.Some(plist)
                 ctor_body = Option.Some(body)
             } else {
-                let fnval = if is_async {
+                let fnval = if mut_gen && !is_async {
+                    make_generator_method_function(plist, body)
+                } else if is_async {
                     make_async_method_function(plist, body)
                 } else {
                     make_method_function(plist, body)

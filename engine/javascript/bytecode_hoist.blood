@@ -34,6 +34,16 @@ priv fn comp_hoist_block_functions(mut c: Compiler, stmts: Vec<Stmt>) -> () fail
                 let chunk = comp_function_chunk_params(mut c, fname, params, "function", body)?
                 comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
             }
+            Stmt.GeneratorFunctionDeclaration { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "generator", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+            Stmt.GeneratorFunctionDeclarationPattern { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "generator", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
             Stmt.AsyncFunctionDeclaration { name, params, body } => {
                 let fname = name.clone()
                 let chunk = comp_function_chunk(mut c, fname, params, "async-function", body)?
@@ -92,6 +102,20 @@ priv fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt, hoist_fns: bool) -> () fail
             if hoist_fns || !comp_current_strict(c) {
                 let fname = name.clone()
                 let chunk = comp_function_chunk_params(mut c, fname, params, "function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.GeneratorFunctionDeclaration { name, params, body } => {
+            if hoist_fns || !comp_current_strict(c) {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "generator", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.GeneratorFunctionDeclarationPattern { name, params, body } => {
+            if hoist_fns || !comp_current_strict(c) {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "generator", body)?
                 comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
             }
         }

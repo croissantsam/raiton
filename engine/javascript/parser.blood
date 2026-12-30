@@ -34,6 +34,8 @@ priv struct Parser {
     class_priv_used: Vec<Vec<str>>,
     super_name: Option<str>,
     super_static: bool,
+    in_generator: bool,
+    in_async: bool,
 }
 
 priv fn Parser.new(source: str, max_source_bytes: u64, max_depth: u64) -> Parser fails { JsError } {
@@ -53,6 +55,8 @@ priv fn Parser.new(source: str, max_source_bytes: u64, max_depth: u64) -> Parser
         class_priv_used: Vec.new<Vec<str>>(),
         super_name: Option.None,
         super_static: false,
+        in_generator: false,
+        in_async: false,
     }
 }
 
