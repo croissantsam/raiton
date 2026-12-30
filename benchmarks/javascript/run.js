@@ -177,7 +177,7 @@ console.log("- Both engines run the same file in `benchmarks/javascript/scripts/
 console.log("- Each script stores a deterministic checksum string in `__raiton_result`, which `raiton js` prints.");
 console.log("- `best` is the minimum time; `median` is the middle value (mean of two middle values for even counts).");
 console.log("- Slowdown uses median times: Raiton median / Node median.");
-console.log("- Raiton has no JIT, so hot loops are expected to be much slower.");
+console.log("- Raiton compiles hot loops and functions to ARM64 machine code with a transactional bailout; cold code runs in the interpreter.");
 for (var k = 0; k < rows.length; k++) {
   if (rows[k].status !== "ok") {
     console.log("- Unsupported: `" + rows[k].name + "` (" + rows[k].status + ": " + rows[k].detail + ")");

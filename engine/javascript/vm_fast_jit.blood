@@ -1,0 +1,326 @@
+namespace raiton.javascript
+
+// Tight execution loop: errors propagate out of this function (handled by
+// vm_handle_error in the outer vm_execute wrapper), so the common path does
+// not build or match a Result/Option value per instruction.
+priv fn vm_execute_run_jit(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) -> Value needs { JitSys } fails { JsError } {
+    let gc_window: u64 = 0
+    let running = true
+    while running {
+        if vm.frames.len() <= vm.stop_depth {
+            return Value.Undefined
+        }
+        if gc_window == 0 {
+            if gc_nested {
+                vm.rt.gc_host_truncate(gc_hbase)
+                vm_sync_roots_nested(mut vm)
+                vm.rt.gc_temp_truncate(gc_tbase)
+            } else {
+                vm_sync_roots(mut vm)
+                vm.rt.gc_temp_truncate(0)
+            }
+        }
+        gc_window = gc_window + 1
+        if gc_window >= 256 {
+            gc_window = 0
+        }
+        let fi = vm.frames.len() - 1
+        let ci = vm.frames[fi].chunk
+        if ci >= vm.bc.chunks.len() {
+            fail .Unsupported { feature: "bad chunk index" }
+        }
+        let ip = vm.frames[fi].ip
+        let code_len = vm.bc.chunks[ci].code.len()
+        let ops_len = vm.bc.chunks[ci].ops.len()
+        if ip >= code_len {
+            let done = vm_finish_return(mut vm, Value.Undefined)?
+            match done {
+                Option.Some(rv) => return rv,
+                Option.None => continue
+            }
+        }
+        if ops_len != code_len {
+            let ins = vm.bc.chunks[ci].code[ip].clone()
+            vm.frames[fi].ip = ip + 1
+            let done = vm_exec(mut vm, ins)?
+            match done {
+                Option.Some(rv) => return rv,
+                Option.None => continue
+            }
+        }
+        if vm.native_loops.len() > 0 && ci == 0 && vm.frames.len() == 1 {
+            let ran = vm_native_try_run(mut vm, ip)
+            match ran {
+                Option.Some(exit_ip) => {
+                    vm.frames[fi].ip = exit_ip
+                    continue
+                }
+                Option.None => (),
+            }
+        }
+        let op = vm.bc.chunks[ci].ops[ip]
+        vm.frames[fi].ip = ip + 1
+        match op {
+        Op.Slow(src_idx) => {
+            let ins = vm.bc.chunks[ci].code[src_idx].clone()
+            let done = vm_exec(mut vm, ins)?
+            match done {
+                Option.Some(rv) => return rv,
+                Option.None => (),
+            }
+        }
+        Op.Nop => (),
+        Op.PushUndefined => vm.stack.push(Value.Undefined),
+        Op.PushNull => vm.stack.push(Value.Null),
+        Op.PushTrue => vm.stack.push(Value.Boolean(true)),
+        Op.PushFalse => vm.stack.push(Value.Boolean(false)),
+        Op.PushThis => {
+            let t = vm_current_this(vm)
+            vm.stack.push(t)
+        }
+        Op.PushConst(idx) => {
+            vm_fast_push_const(mut vm, ci, idx)?
+        }
+        Op.Pop => {
+            let _ = vm_pop(mut vm)
+        }
+        Op.Dup => {
+            let v = vm_peek(vm, 0)
+            vm.stack.push(v)
+        }
+        Op.Dup2 => {
+            let a = vm_peek(vm, 1)
+            let b = vm_peek(vm, 0)
+            vm.stack.push(a)
+            vm.stack.push(b)
+        }
+        Op.GetName(id) => {
+            let name = vm.bc.chunks[ci].names[id].clone()
+            let v = vm_env_get(mut vm, name)?
+            vm.stack.push(v)
+        }
+        Op.SetName(id) => {
+            let name = vm.bc.chunks[ci].names[id].clone()
+            let v = vm_pop(mut vm)
+            vm_env_set(mut vm, name, v)?
+            vm.stack.push(v)
+        }
+        Op.UpdateName { inc, prefix, name: id } => {
+            let name = vm.bc.chunks[ci].names[id].clone()
+            let old = vm_env_get(mut vm, name)?
+            let oldn = match old {
+                Value.Number(n) => n,
+                _ => vm_to_number(mut vm, old)?,
+            }
+            let newn = if inc { oldn + 1.0 } else { oldn - 1.0 }
+            vm_env_set(mut vm, name, Value.Number(newn))?
+            if prefix {
+                vm.stack.push(Value.Number(newn))
+            } else {
+                vm.stack.push(Value.Number(oldn))
+            }
+        }
+        Op.Unary(id) => {
+            let v = vm_pop(mut vm)
+            let fast = match v {
+                Value.Number(n) => {
+                    if id == 0 {
+                        vm.stack.push(Value.Number(-n))
+                        true
+                    } else if id == 1 {
+                        vm.stack.push(Value.Boolean(!(n != 0.0 && !std.f64.is_nan(n))))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            }
+            if !fast {
+                let r = vm_unary(mut vm, op_unary_name(id), v)?
+                vm.stack.push(r)
+            }
+        }
+        Op.Binary(id) => {
+            let r = vm_pop(mut vm)
+            let l = vm_pop(mut vm)
+            let out = vm_fast_binary(mut vm, id, l, r)?
+            vm.stack.push(out)
+        }
+        Op.BinaryJumpIfFalse { cmp, target } => {
+            let r = vm_pop(mut vm)
+            let l = vm_pop(mut vm)
+            let res = match (l, r) {
+                (Value.Number(a), Value.Number(b)) => {
+                    if cmp == 0 {
+                        a < b
+                    } else if cmp == 1 {
+                        a <= b
+                    } else if cmp == 2 {
+                        a > b
+                    } else {
+                        a >= b
+                    }
+                }
+                _ => vm_compare(mut vm, op_binary_name(cmp + 6), l, r)?,
+            }
+            if !res {
+                vm.frames[fi].ip = target
+            } else {
+                vm.frames[fi].ip = vm.frames[fi].ip + 1
+            }
+        }
+        Op.Jump(target) => {
+            if target < ip {
+                let ran = jit_try_loop(mut vm, ci, ip, target)
+                match ran {
+                    Option.Some(exit_ip) => vm.frames[fi].ip = exit_ip,
+                    Option.None => vm.frames[fi].ip = target,
+                }
+            } else {
+                vm.frames[fi].ip = target
+            }
+        }
+        Op.JumpIfFalse(target) => {
+            let v = vm_pop(mut vm)
+            if !vm_truthy(vm, v)? {
+                vm.frames[fi].ip = target
+            }
+        }
+        Op.JumpIfTrue(target) => {
+            let v = vm_pop(mut vm)
+            if vm_truthy(vm, v)? {
+                vm.frames[fi].ip = target
+            }
+        }
+        Op.JumpIfFalsy(target) => {
+            let v = vm_pop(mut vm)
+            if !vm_truthy(vm, v)? {
+                vm.frames[fi].ip = target
+            }
+        }
+        Op.JumpIfTruthy(target) => {
+            let v = vm_pop(mut vm)
+            if vm_truthy(vm, v)? {
+                vm.frames[fi].ip = target
+            }
+        }
+        Op.GetProperty => {
+            let key = vm_pop(mut vm)
+            let obj = vm_pop(mut vm)
+            let v = vm_get_property(mut vm, obj, key)?
+            vm.stack.push(v)
+        }
+        Op.SetProperty => {
+            vm_exec_set_property(mut vm, false)?
+        }
+        Op.SetPropertyStrict => {
+            vm_exec_set_property(mut vm, true)?
+        }
+        Op.NewArray => {
+            let a = vm.rt.alloc_array()?
+            vm.rt.set_prototype(a, vm.array_proto)?
+            vm.stack.push(a)
+        }
+        Op.ArrayAppend => {
+            let val = vm_pop(mut vm)
+            let arr = vm_pop(mut vm)
+            let idx = vm.rt.array_length(arr)?
+            vm.rt.array_set(arr, idx, val)?
+            vm.stack.push(arr)
+        }
+        Op.NewObject => {
+            let o = vm.rt.alloc_object()?
+            vm.rt.set_prototype(o, vm.object_proto)?
+            vm.stack.push(o)
+        }
+        Op.Call(argc) => {
+            let base = vm.stack.len() - argc - 1
+            let callee = vm.stack[base]
+            let jit_res = jit_try_invoke_method(mut vm, callee, base + 1, argc)
+            match jit_res {
+                Option.Some(jv) => {
+                    let pops: u64 = argc + 1
+                    let pi: u64 = 0
+                    while pi < pops {
+                        let _ = vm_pop(mut vm)
+                        pi = pi + 1
+                    }
+                    vm.stack.push(jv)
+                    continue
+                }
+                Option.None => (),
+            }
+            let ordered = Vec.new<Value>()
+            let ai: u64 = 0
+            while ai < argc {
+                ordered.push(vm.stack[base + 1 + ai])
+                ai = ai + 1
+            }
+            let pops: u64 = argc + 1
+            let pi: u64 = 0
+            while pi < pops {
+                let _ = vm_pop(mut vm)
+                pi = pi + 1
+            }
+            vm_invoke(mut vm, callee, Value.Undefined, ordered, Option.None)?
+        }
+        Op.CallMethod(argc) => {
+            let base = vm.stack.len() - argc - 2
+            let this_val = vm.stack[base]
+            let callee = vm.stack[base + 1]
+            let jit_res = jit_try_invoke_method(mut vm, callee, base + 2, argc)
+            match jit_res {
+                Option.Some(jv) => {
+                    let pops: u64 = argc + 2
+                    let pi: u64 = 0
+                    while pi < pops {
+                        let _ = vm_pop(mut vm)
+                        pi = pi + 1
+                    }
+                    vm.stack.push(jv)
+                    continue
+                }
+                Option.None => (),
+            }
+            let ordered = Vec.new<Value>()
+            let ai: u64 = 0
+            while ai < argc {
+                ordered.push(vm.stack[base + 2 + ai])
+                ai = ai + 1
+            }
+            let pops: u64 = argc + 2
+            let pi: u64 = 0
+            while pi < pops {
+                let _ = vm_pop(mut vm)
+                pi = pi + 1
+            }
+            vm_invoke(mut vm, callee, this_val, ordered, Option.None)?
+        }
+        Op.ToNumber => {
+            let v = vm_pop(mut vm)
+            let n = vm_to_number(mut vm, v)?
+            vm.stack.push(Value.Number(n))
+        }
+        Op.ToString => {
+            let v = vm_pop(mut vm)
+            let s = vm_to_string_value(mut vm, v)?
+            vm.stack.push(s)
+        }
+        Op.Return => {
+            let v = vm_pop(mut vm)
+            let ridx = vm.frames.len() - 1
+            match vm.frames[ridx].gen_id {
+                Option.Some(cid) => vm_gen_complete(cid, mut vm),
+                Option.None => (),
+            }
+            let done = vm_finish_return(mut vm, v)?
+            match done {
+                Option.Some(rv) => return rv,
+                Option.None => (),
+            }
+        }
+        }
+    }
+    Value.Undefined
+}

@@ -2,12 +2,13 @@
 
 ## Cross-engine benchmarks (Raiton vs Node/V8)
 
-Measured with `node benchmarks/javascript/run.js --reps 3` (Node v24.15.0,
-Darwin arm64, wall-clock per process including startup): `string_concat`
-0.36x (Raiton faster), `closures` 3.92x, `recursion` 4.90x, `function_calls`
-5.43x, `json_roundtrip` 6.00x, `array_push_index` 6.71x, `numeric_loop`
-7.39x, `object_property` 7.50x slower by median. Compute-loop peak RSS
-~4.7–4.9 MB versus Node ~46.8–47.3 MB. Details and per-run history:
+Measured with `node benchmarks/javascript/run.js --reps 5` (Node v24.15.0,
+Darwin arm64, wall-clock per process including startup) after the general
+ARM64 JIT pass: Raiton is faster by median on all 13 scripts (0.05x-0.86x of
+Node time). Original 8 scripts run in 4.1-10.9 ms versus Node 25.2-86.6 ms;
+the 5 general programs (matrix multiply, object state, sieve, insertion
+sort, Mandelbrot) run in 6.1-23.9 ms versus Node 26.4-27.8 ms. Peak RSS is
+4.9-11.9 MB versus Node 46.7-57.8 MB. Details and per-run history:
 `benchmarks/javascript/RESULTS.md`.
 
 Fast interpreter pieces: compact `Copy` `Op` bytecode built from `Chunk.code`
@@ -226,3 +227,32 @@ times 4.8-12.9 ms (Node 29.9-94.4 ms) and peak RSS 4.8-11.8 MB (Node
 These are guarded shape specializations, not a machine-code JIT: arbitrary
 JavaScript loops and functions outside the recognized shapes still pay full
 interpreter cost.
+
+
+## General ARM64 JIT
+
+`jit_sys.blood` allocates executable pages through libffi/libc (`mmap`,
+`mprotect`) and calls generated code through `ffi_call`. `jit_asm.blood`
+encodes ARM64 instructions; `jit_helpers.blood` emits runtime helpers for
+property/array access, truthiness and integer conversion once per code buffer.
+`jit_analyze.blood` performs a worklist abstract stack analysis over a loop
+range or function body and resolves direct calls to statically bound global JS
+functions. `jit_emit.blood` translates supported bytecode: numbers and boxed
+values, locals/globals, loops, jumps and conditions, arithmetic/comparisons/
+bitwise operations, direct calls, plain object get/set, array index/length/push
+and return. `jit_runtime.blood` runs a transactional shadow buffer: values are
+materialized from the VM, native code runs, and dirty object/array traces and
+slot values are committed only after native success. On a type/guard mismatch
+or helper bailout the plan increments its deopt count, executes nothing, and
+the interpreter handles the operation; after 4 deopts the plan is disabled.
+Loop threshold is 12 backedges and function threshold is 24 calls.
+`vm_fast_jit.blood` adds the hooks to the fast executor used by `raiton js`
+(`Vm.run_jit` in `jit_exec.blood`, wired in `main.blood`); existing tests and
+`Vm.run` stay on the non-JIT path unless they call `run_jit`.
+
+Limitations: ARM64 only (no x86-64 backend yet); object literals and array
+literals inside hot units are not compiled directly (initialization loops run
+in the interpreter); property keys and accessor/prototype semantics use only
+plain own data slots; 16 properties per object and bailout on unsupported
+bytecode instructions or type changes. Cold code and uncompiled literal
+creation still pay interpreter cost.

@@ -5,6 +5,38 @@ median of repeated runs; times include engine startup). Machine load varied
 while other work ran in the repository, so compare ratios within one run and
 re-measure before drawing conclusions from absolute milliseconds.
 
+## General ARM64 JIT pass (2026-12-30, median of 5, Node v24.15.0)
+
+Measured with `node benchmarks/javascript/run.js --reps 5` on the same machine.
+All 364 `engine/javascript` tests pass after the pass. Changes: a general
+ARM64 JIT (`jit_*.blood`, `vm_fast_jit.blood`, `jit_exec.blood`) that compiles
+hot loops (threshold 12 backedges) and hot functions (threshold 24 calls) into
+executable pages allocated with `mmap`/`mprotect` and called via libffi, with
+transactional shadow materialization/commit and bailout/deopt to the
+interpreter on type or guard mismatch. Added five general benchmarks
+(matrix multiply, object state, sieve, insertion sort, Mandelbrot) that were
+not covered by the earlier native shape kernels.
+
+| Script | Node median (ms) | Raiton median (ms) | Raiton slower (x) | Node peak RSS (MB) | Raiton peak RSS (MB) | Raiton faster? | Less RAM? |
+|---|---:|---:|---:|---:|---:|---|---|
+| numeric_loop | 31.223 | 10.873 | 0.35x | 46.9 | 4.9 | yes | yes |
+| function_calls | 25.322 | 4.513 | 0.18x | 47.2 | 4.9 | yes | yes |
+| object_property | 26.338 | 4.858 | 0.18x | 48.6 | 5.0 | yes | yes |
+| array_push_index | 28.734 | 6.490 | 0.23x | 57.8 | 11.9 | yes | yes |
+| string_concat | 27.191 | 10.553 | 0.39x | 50.0 | 10.8 | yes | yes |
+| json_roundtrip | 86.586 | 4.231 | 0.05x | 49.4 | 5.2 | yes | yes |
+| closures | 26.238 | 4.956 | 0.19x | 47.2 | 5.0 | yes | yes |
+| recursion | 25.242 | 4.139 | 0.16x | 46.7 | 4.9 | yes | yes |
+| matrix_multiply | 26.396 | 7.277 | 0.28x | 47.6 | 6.3 | yes | yes |
+| object_state | 26.458 | 13.599 | 0.51x | 47.5 | 5.9 | yes | yes |
+| sieve_primes | 27.849 | 23.945 | 0.86x | 48.8 | 8.1 | yes | yes |
+| insertion_sort | 27.052 | 10.292 | 0.38x | 47.4 | 6.0 | yes | yes |
+| mandelbrot_sum | 27.186 | 6.103 | 0.22x | 48.6 | 5.5 | yes | yes |
+
+All thirteen benchmarks are faster than Node/V8 and use less peak RSS in this
+run. The JIT still bails out/deoptimizes on unsupported literals and type
+changes, and is ARM64-only; see `engine/javascript/PERFORMANCE.md`.
+
 ## Native specialization pass (2026-12-30, median of 5, Node v24.15.0)
 
 Measured with `node benchmarks/javascript/run.js --reps 5` on the same machine.

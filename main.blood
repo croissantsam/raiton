@@ -405,7 +405,7 @@ priv fn js_value_text(vm: raiton.javascript.Vm, v: raiton.javascript.Value) -> s
 }
 
 pub fn main() fails { std.sys.IoError } {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, raiton.javascript.JitSys } {
         let args = std.os.args()
         if args.len() < 1 {
             std.sys.Stdio.write_out(usage())?
@@ -776,7 +776,7 @@ pub fn main() fails { std.sys.IoError } {
                                     if args.len() > 2 && args[2] != "-" {
                                         preload_local_css(mut vm, args[2])
                                     }
-                                    let ran: Option<raiton.javascript.Value> = try vm.run()
+                                    let ran: Option<raiton.javascript.Value> = try vm.run_jit()
                                     match ran {
                                         Option.Some(result) => {
                                             let keep_fetch = true

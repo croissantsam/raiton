@@ -605,3 +605,39 @@ pub fn Runtime.collection_item_at(rt: Runtime, v: Value, n: f64) -> Option<Value
         _ => Option.None,
     }
 }
+
+// JIT materialization/commit guards: only plain writable objects and
+// non-frozen hole-free arrays may be copied into the JIT shadow heap.
+pub fn Runtime.jit_plain_ready(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let slot = rt.objects[h.index()]
+            !(slot.frozen || slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy)
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.jit_array_ready(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let slot = rt.objects[h.index()]
+            slot.array && !slot.frozen && !slot.proxy && !slot.typed_array && !slot.collection && slot.holes.is_empty()
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.jit_own_keys(rt: Runtime, v: Value) -> Option<Vec<str>> {
+    let res: Option<Vec<str>> = try rt.own_property_keys(v)
+    match res {
+        Option.Some(keys) => Option.Some(keys),
+        Option.None => Option.None,
+    }
+}

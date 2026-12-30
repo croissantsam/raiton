@@ -32,6 +32,11 @@ node benchmarks/javascript/run.js --raiton /path/to/raiton
 | `06_json_roundtrip.js` | 200,000 `JSON.parse` + `JSON.stringify` pairs |
 | `07_closures.js` | 400,000 calls to a closure |
 | `08_recursion.js` | Naive recursive `fib(27)` |
+| `09_matrix_multiply.js` | 60x60 floating-point matrix multiply (nested loops, arrays) |
+| `10_object_state.js` | 3,000 objects updated in nested loops (properties, modulo) |
+| `11_sieve_primes.js` | Sieve of Eratosthenes up to 50,000 (array writes, booleans) |
+| `12_insertion_sort.js` | Insertion sort of 4,000 pseudo-random numbers (nested loops, swaps) |
+| `13_mandelbrot_sum.js` | Mandelbrot escape iterations on a 60x60 grid (floating point, `while`, `&&`) |
 
 Each script sets `__raiton_result` to a deterministic checksum string. `raiton js`
 prints that value; Node ignores it. If `raiton js` exits nonzero or prints no
@@ -43,14 +48,16 @@ result, the runner reports the script as unsupported instead of skipping it.
 - One untimed run per engine checks support and warms up.
 - Then each engine runs the script 5 times; the table reports best and median.
 - Slowdown is Raiton median / Node median.
-- Raiton specializes hot top-level loop shapes and the recursive numeric
-  function shape to guarded Blood-native kernels, with interpreter fallback on
-  any guard mismatch. Generic loops outside those shapes still use the
-  interpreter.
+- Raiton compiles hot top-level loops and hot functions to ARM64 machine code
+  after a warm-up threshold, executing generated pages directly and
+  deoptimizing to the interpreter when type assumptions fail. Guarded
+  Blood-native kernels still cover a few recognized shapes. Cold code runs in
+  the fast interpreter.
 
-Latest measured results (including the native specialization pass):
+Latest measured results (general ARM64 JIT pass):
 [RESULTS.md](RESULTS.md). Raiton is faster than Node and uses less peak RSS on
-all eight benchmarks in the latest median-of-5 run (times include startup).
+all thirteen benchmarks (eight original plus five general programs) in the
+latest median-of-5 run (times include startup).
 
 Baselines and module methodology: `docs/performance/README.md`,
 `PERFORMANCE_RULES.md`.

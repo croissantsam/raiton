@@ -70,6 +70,7 @@ pub struct Vm {
     native_loops: Vec<NativeLoop>,
     native_fib: Option<u64>,
     native_fib_name: str,
+    jit: JitState,
 }
 
 @derive(Copy)
@@ -222,6 +223,7 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.
         native_loops: Vec.new<NativeLoop>(),
         native_fib: Option.None,
         native_fib_name: "",
+        jit: JitState.new(),
     }
     vm_init_builtins(mut vm)?
     if vm.dom_doc.is_some() {

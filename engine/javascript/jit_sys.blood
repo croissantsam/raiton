@@ -1,0 +1,25 @@
+namespace raiton.javascript
+
+// C bindings used by the JIT: executable page allocation (mmap/mprotect),
+// memcpy/memset for byte buffers, libffi for calling generated machine code,
+// and libm entry addresses embedded in generated code (fmod, pow).
+//
+// All pointers stay inside FFI declarations (`@ptr` slices, returned
+// `MutPtr`), so the engine never needs `std.Unsafe`.
+
+extern service JitSys {
+    fn mmap(addr: u64, len: u64, prot: i32, flags: i32, fd: i32, off: i64) -> std.ffi.MutPtr<u8> = "mmap"
+    fn mprotect(addr: u64, len: u64, prot: i32) -> i32 = "mprotect"
+    fn memset(@ptr mut dst: [u8], value: i32, n: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memset"
+    fn memcpy(dst: std.ffi.MutPtr<u8>, @ptr src: [u8], n: std.ffi.CSize) -> std.ffi.MutPtr<u8> = "memcpy"
+    fn ffi_prep_cif(cif: u64, abi: u32, nargs: u32, rtype: u64, atypes: u64) -> u32 = "ffi_prep_cif"
+    fn ffi_call(cif: u64, fnptr: u64, rvalue: u64, avalue: u64) -> () = "ffi_call"
+    @c_symbol("ffi_type_uint64")
+    fn type_u64() -> std.ffi.Ptr<u8>
+    @c_symbol("ffi_type_double")
+    fn type_f64() -> std.ffi.Ptr<u8>
+    @c_symbol("fmod")
+    fn fmod_addr() -> std.ffi.CFn<fn(f64, f64) -> f64>
+    @c_symbol("pow")
+    fn pow_addr() -> std.ffi.CFn<fn(f64, f64) -> f64>
+}
