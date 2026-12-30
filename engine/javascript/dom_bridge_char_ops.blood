@@ -117,7 +117,7 @@ priv fn dom_char_substring(mut vm: Vm, id: u64, offset: u64, count: u64) -> Opti
 
 // WebIDL unsigned long conversion (modulo 2^32).
 priv fn dom_to_unsigned_long(mut vm: Vm, v: Value) -> u64 fails { JsError } {
-    let n = vm_to_number(vm, v)?
+    let n = vm_to_number(mut vm, v)?
     if std.f64.is_nan(n) {
         return 0
     }

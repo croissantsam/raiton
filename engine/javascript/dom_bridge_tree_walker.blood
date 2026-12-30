@@ -94,7 +94,7 @@ priv fn dom_tw_accept(mut vm: Vm, tw: Value, node_id: u64) -> u64 fails { JsErro
         }
         dom_call_filter_active(mut vm, tw, TW_ACTIVE, accept_fn, filter, cargs)?
     }
-    let num = vm_to_number(vm, res)?
+    let num = vm_to_number(mut vm, res)?
     if num == 1.0 {
         1
     } else if num == 2.0 {

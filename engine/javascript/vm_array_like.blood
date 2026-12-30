@@ -60,7 +60,7 @@ priv fn vm_arraylike_length(mut vm: Vm, v: Value) -> u64 fails { JsError } {
         Option.Some(desc) => vm_read_descriptor(mut vm, v, desc)?,
         Option.None => Value.Undefined,
     }
-    let ln = vm_to_number(vm, lv)?
+    let ln = vm_to_number(mut vm, lv)?
     if std.f64.is_nan(ln) || ln <= 0.0 {
         return 0
     }

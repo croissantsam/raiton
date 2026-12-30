@@ -183,7 +183,7 @@ priv fn vm_intl_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Valu
             Value.Boolean(b) => b,
             _ => true,
         }
-        let n = if args.len() > 0 { vm_to_number(vm, args[0])? } else { std.f64.NAN }
+        let n = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { std.f64.NAN }
         let text = if std.f64.is_nan(n) { "NaN" } else { vm_intl_format_number(n, loc, grouping, minF, maxF) }
         return vm.rt.alloc_string(text)?
     }

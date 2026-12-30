@@ -2,6 +2,40 @@ namespace raiton.javascript
 
 // M4d slice 104: integer string conversion fast path moved from vm.blood.
 
+priv fn vm_sci_short(n: f64) -> str {
+    let raw = std.text.fmt_f64_sci(n, 6)
+    let data = std.bytes.of_str(raw)
+    let epos: u64 = 0
+    while epos < data.len() && data[epos] != 101 && data[epos] != 69 {
+        epos = epos + 1
+    }
+    if epos == 0 || epos >= data.len() {
+        return raw
+    }
+    let men = epos
+    while men > 0 && data[men - 1] == 48 {
+        men = men - 1
+    }
+    if men > 0 && data[men - 1] == 46 {
+        men = men - 1
+    }
+    let out = raw[0..men].clone()
+    let e = epos
+    out.push(raw[e..e + 1].clone())
+    e = e + 1
+    if e < data.len() && (data[e] == 43 || data[e] == 45) {
+        out.push(raw[e..e + 1].clone())
+        e = e + 1
+    }
+    while e + 1 < data.len() && data[e] == 48 {
+        e = e + 1
+    }
+    if e < data.len() {
+        out.push(raw[e..data.len()].clone())
+    }
+    out
+}
+
 priv fn vm_num_str(n: f64) -> str {
     if std.f64.is_nan(n) {
         return "NaN"
@@ -18,7 +52,7 @@ priv fn vm_num_str(n: f64) -> str {
     }
     let a = std.f64.abs(n)
     if a >= 1000000000000000000000.0 || a < 0.000001 {
-        return std.text.fmt_f64_sci(n, 6)
+        return vm_sci_short(n)
     }
     let fl = std.f64.floor(n)
     if n == fl {

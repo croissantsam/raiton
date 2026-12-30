@@ -214,7 +214,7 @@ priv fn vm_gen_delegate_step(mut vm: Vm, iter: Value, mode: u64, sent: Value) ->
 priv fn vm_gen_resume(mut vm: Vm, gen_obj: Value, mode: u64, sent: Value) -> Value fails { JsError } {
     let id_key = vm.rt.alloc_string("__raiton_gen_id")?
     let idv = vm_get_property(mut vm, gen_obj, id_key)?
-    let idn = vm_to_number(vm, idv)?
+    let idn = vm_to_number(mut vm, idv)?
     if std.f64.is_nan(idn) || idn < 0.0 {
         fail .TypeError
     }

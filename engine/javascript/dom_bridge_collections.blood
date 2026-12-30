@@ -380,7 +380,7 @@ priv fn dom_collection_length_value(mut vm: Vm, iface: str, this_val: Value) -> 
 priv fn dom_collection_index(mut vm: Vm, args: Vec<Value>) -> u64 fails { JsError } {
     // WebIDL unsigned long conversion: modulo 2^32 (ToUint32).
     let v = dom_arg(args, 0)
-    let n = vm_to_number(vm, v)?
+    let n = vm_to_number(mut vm, v)?
     if std.f64.is_nan(n) || n == 0.0 {
         return 0
     }

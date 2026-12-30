@@ -354,6 +354,8 @@ priv fn vm_to_key(vm: Vm, v: Value) -> str fails { JsError } {
                 out.push("/")
                 out.push(fl)
                 out
+            } else if vm.rt.has_own_property(v, "__raiton_arguments")? {
+                "[object Arguments]"
             } else if vm.rt.has_property(v, "name")? && vm.rt.has_property(v, "message")? {
                 let nv = vm.rt.get_property(v, "name")?
                 let mv = vm.rt.get_property(v, "message")?
@@ -416,7 +418,7 @@ priv fn vm_to_string_value(mut vm: Vm, v: Value) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_to_number(vm: Vm, v: Value) -> f64 fails { JsError } {
+priv fn vm_to_number(mut vm: Vm, v: Value) -> f64 fails { JsError } {
     match vm_bigint_string_text(vm, v)? {
         Option.Some(_) => fail .TypeError,
         Option.None => {}
@@ -430,17 +432,23 @@ priv fn vm_to_number(vm: Vm, v: Value) -> f64 fails { JsError } {
             let s = vm.rt.string_value(v)?
             vm_str_to_num(s)
         }
-        Value.Object(_) => {
+        Value.Object(_) | Value.Function(_) => {
             if vm_symbol_is(vm, v)? {
                 fail .TypeError
             }
             if vm.rt.is_boxed(v) {
                 let bv = vm.rt.boxed_value(v)?
-                return vm_to_number(vm, bv)?
+                return vm_to_number(mut vm, bv)?
             }
-            std.f64.NAN
+            let p = vm_to_primitive(mut vm, v, "number")?
+            if vm_symbol_is(vm, p)? {
+                fail .TypeError
+            }
+            match p {
+                Value.Object(_) | Value.Function(_) => fail .TypeError,
+                _ => return vm_to_number(mut vm, p)?,
+            }
         }
-        Value.Function(_) => std.f64.NAN,
     }
 }
 
@@ -499,7 +507,7 @@ priv fn vm_strict_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     }
 }
 
-priv fn vm_loose_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
+priv fn vm_loose_eq(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     let same = match (a, b) {
         (Value.Undefined, Value.Undefined) => true,
         (Value.Null, Value.Null) => true,
@@ -515,11 +523,11 @@ priv fn vm_loose_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     }
     if vm.rt.is_boxed(a) && !vm_is_object_like(b) {
         let bv = vm.rt.boxed_value(a)?
-        return vm_loose_eq(vm, bv, b)?
+        return vm_loose_eq(mut vm, bv, b)?
     }
     if vm.rt.is_boxed(b) && !vm_is_object_like(a) {
         let bv = vm.rt.boxed_value(b)?
-        return vm_loose_eq(vm, a, bv)?
+        return vm_loose_eq(mut vm, a, bv)?
     }
     let nullish_a = match a {
         Value.Null => true,
@@ -540,24 +548,24 @@ priv fn vm_loose_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     // Number/string, boolean conversion, and object-to-primitive fallback
     // reach the numeric comparison here (no user valueOf/toString yet).
     let na = match a {
-        Value.Boolean(_) => vm_to_number(vm, a)?,
-        Value.Number(_) => vm_to_number(vm, a)?,
-        Value.String(_) => vm_to_number(vm, a)?,
+        Value.Boolean(_) => vm_to_number(mut vm, a)?,
+        Value.Number(_) => vm_to_number(mut vm, a)?,
+        Value.String(_) => vm_to_number(mut vm, a)?,
         _ => match b {
-            Value.Number(_) => vm_to_number(vm, a)?,
-            Value.String(_) => vm_to_number(vm, a)?,
-            Value.Boolean(_) => vm_to_number(vm, a)?,
+            Value.Number(_) => vm_to_number(mut vm, a)?,
+            Value.String(_) => vm_to_number(mut vm, a)?,
+            Value.Boolean(_) => vm_to_number(mut vm, a)?,
             _ => std.f64.NAN,
         },
     }
     let nb = match b {
-        Value.Boolean(_) => vm_to_number(vm, b)?,
-        Value.Number(_) => vm_to_number(vm, b)?,
-        Value.String(_) => vm_to_number(vm, b)?,
+        Value.Boolean(_) => vm_to_number(mut vm, b)?,
+        Value.Number(_) => vm_to_number(mut vm, b)?,
+        Value.String(_) => vm_to_number(mut vm, b)?,
         _ => match a {
-            Value.Number(_) => vm_to_number(vm, b)?,
-            Value.String(_) => vm_to_number(vm, b)?,
-            Value.Boolean(_) => vm_to_number(vm, b)?,
+            Value.Number(_) => vm_to_number(mut vm, b)?,
+            Value.String(_) => vm_to_number(mut vm, b)?,
+            Value.Boolean(_) => vm_to_number(mut vm, b)?,
             _ => std.f64.NAN,
         },
     }
@@ -587,8 +595,8 @@ priv fn vm_compare(mut vm: Vm, op: str, a: Value, b: Value) -> bool fails { JsEr
     if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
         return vm_bigint_compare_prim(mut vm, op, lp, rp)?
     }
-    let na = vm_to_number(vm, lp)?
-    let nb = vm_to_number(vm, rp)?
+    let na = vm_to_number(mut vm, lp)?
+    let nb = vm_to_number(mut vm, rp)?
     if std.f64.is_nan(na) || std.f64.is_nan(nb) {
         return false
     }
@@ -1361,7 +1369,7 @@ priv fn vm_schedule_timer(mut vm: Vm, args: Vec<Value>, repeat: bool) -> Value f
     if args.len() == 0 || !vm_is_callable(args[0]) {
         fail .TypeError
     }
-    let delay_n = if args.len() > 1 { vm_to_number(vm, args[1])? } else { 0.0 }
+    let delay_n = if args.len() > 1 { vm_to_number(mut vm, args[1])? } else { 0.0 }
     let mut_delay: u64 = 0
     if !std.f64.is_nan(delay_n) && delay_n > 0.0 {
         let clipped = std.f64.trunc(delay_n)
@@ -1399,7 +1407,7 @@ priv fn vm_clear_timer(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } 
     if args.len() == 0 {
         return Value.Undefined
     }
-    let id_n = vm_to_number(vm, args[0])?
+    let id_n = vm_to_number(mut vm, args[0])?
     if std.f64.is_nan(id_n) || id_n < 0.0 || id_n != std.f64.trunc(id_n) {
         return Value.Undefined
     }
@@ -1699,8 +1707,8 @@ priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails
         if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
             return vm_bigint_binary_op(mut vm, "+", lp, rp)?
         }
-        let a = vm_to_number(vm, lp)?
-        let b = vm_to_number(vm, rp)?
+        let a = vm_to_number(mut vm, lp)?
+        let b = vm_to_number(mut vm, rp)?
         return Value.Number(a + b)
     }
     if op == "-" || op == "*" || op == "/" || op == "%" || op == "**" {
@@ -1709,8 +1717,8 @@ priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails
         if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
             return vm_bigint_binary_op(mut vm, op, lp, rp)?
         }
-        let a = vm_to_number(vm, lp)?
-        let b = vm_to_number(vm, rp)?
+        let a = vm_to_number(mut vm, lp)?
+        let b = vm_to_number(mut vm, rp)?
         if op == "-" {
             return Value.Number(a - b)
         }
@@ -1726,10 +1734,10 @@ priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails
         return Value.Number(vm_pow(a, b))
     }
     if op == "==" {
-        return Value.Boolean(vm_loose_eq(vm, left, right)?)
+        return Value.Boolean(vm_loose_eq(mut vm, left, right)?)
     }
     if op == "!=" {
-        return Value.Boolean(!vm_loose_eq(vm, left, right)?)
+        return Value.Boolean(!vm_loose_eq(mut vm, left, right)?)
     }
     if op == "===" {
         return Value.Boolean(vm_strict_eq(vm, left, right)?)
@@ -1749,8 +1757,8 @@ priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails
         if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
             return vm_bigint_binary_op(mut vm, op, lp, rp)?
         }
-        let ua = vm_to_uint32(vm_to_number(vm, lp)?)
-        let ub = vm_to_uint32(vm_to_number(vm, rp)?)
+        let ua = vm_to_uint32(vm_to_number(mut vm, lp)?)
+        let ub = vm_to_uint32(vm_to_number(mut vm, rp)?)
         if op == "&" {
             return Value.Number(vm_sign32(ua & ub).to_f64())
         }
@@ -1784,7 +1792,7 @@ priv fn vm_unary(mut vm: Vm, op: str, arg: Value) -> Value fails { JsError } {
         return Value.Boolean(!vm_truthy(vm, arg)?)
     }
     if op == "+" {
-        return Value.Number(vm_to_number(vm, arg)?)
+        return Value.Number(vm_to_number(mut vm, arg)?)
     }
     if op == "-" {
         let p = vm_to_primitive(mut vm, arg, "number")?
@@ -1792,7 +1800,7 @@ priv fn vm_unary(mut vm: Vm, op: str, arg: Value) -> Value fails { JsError } {
             Option.Some(text) => return vm_bi_from_text(mut vm, bi_neg(text))?,
             Option.None => {}
         }
-        return Value.Number(-vm_to_number(vm, p)?)
+        return Value.Number(-vm_to_number(mut vm, p)?)
     }
     if op == "~" {
         let p = vm_to_primitive(mut vm, arg, "number")?
@@ -1800,7 +1808,7 @@ priv fn vm_unary(mut vm: Vm, op: str, arg: Value) -> Value fails { JsError } {
             Option.Some(text) => return vm_bi_from_text(mut vm, bi_not(text))?,
             Option.None => {}
         }
-        let u = vm_to_uint32(vm_to_number(vm, p)?)
+        let u = vm_to_uint32(vm_to_number(mut vm, p)?)
         return Value.Number(vm_sign32((u ^ 4294967295) & 4294967295).to_f64())
     }
     if op == "typeof" {
@@ -2692,7 +2700,7 @@ priv fn vm_date_from_components(mut vm: Vm, args: Vec<Value>, utc_mode: bool) ->
     if args.len() == 0 {
         return std.f64.NAN
     }
-    let y0 = vm_to_number(vm, args[0])?
+    let y0 = vm_to_number(mut vm, args[0])?
     if !vm_date_valid(y0) || std.f64.trunc(y0) != y0 {
         return std.f64.NAN
     }
@@ -2700,12 +2708,12 @@ priv fn vm_date_from_components(mut vm: Vm, args: Vec<Value>, utc_mode: bool) ->
     if mut_y >= 0 && mut_y <= 99 {
         mut_y = mut_y + 1900
     }
-    let mo_v = if args.len() > 1 { vm_to_number(vm, args[1])? } else { 0.0 }
-    let d_v = if args.len() > 2 { vm_to_number(vm, args[2])? } else { 1.0 }
-    let h_v = if args.len() > 3 { vm_to_number(vm, args[3])? } else { 0.0 }
-    let mi_v = if args.len() > 4 { vm_to_number(vm, args[4])? } else { 0.0 }
-    let se_v = if args.len() > 5 { vm_to_number(vm, args[5])? } else { 0.0 }
-    let ms_v = if args.len() > 6 { vm_to_number(vm, args[6])? } else { 0.0 }
+    let mo_v = if args.len() > 1 { vm_to_number(mut vm, args[1])? } else { 0.0 }
+    let d_v = if args.len() > 2 { vm_to_number(mut vm, args[2])? } else { 1.0 }
+    let h_v = if args.len() > 3 { vm_to_number(mut vm, args[3])? } else { 0.0 }
+    let mi_v = if args.len() > 4 { vm_to_number(mut vm, args[4])? } else { 0.0 }
+    let se_v = if args.len() > 5 { vm_to_number(mut vm, args[5])? } else { 0.0 }
+    let ms_v = if args.len() > 6 { vm_to_number(mut vm, args[6])? } else { 0.0 }
     let checks = Vec.new<f64>()
     checks.push(mo_v)
     checks.push(d_v)
@@ -2738,7 +2746,7 @@ priv fn vm_date_component(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64) 
     }
     match args[idx] {
         Value.Undefined => default,
-        _ => vm_to_number(vm, args[idx])?,
+        _ => vm_to_number(mut vm, args[idx])?,
     }
 }
 
@@ -2770,7 +2778,7 @@ priv fn vm_date_make_ms(y: i64, mo: i64, day: i64, h: i64, mi: i64, se: i64, ms:
 priv fn vm_date_set_apply(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let cur = vm_this_date_ms(mut vm, this_val)?
     if id == NID_DATE_SETTIME {
-        let n = if args.len() > 0 { vm_to_number(vm, args[0])? } else { std.f64.NAN }
+        let n = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { std.f64.NAN }
         let v = vm_date_clip(n)
         let key = vm.rt.alloc_string("__raiton_date_ms")?
         vm_set_property(mut vm, this_val, key, Value.Number(v))?
@@ -3020,7 +3028,7 @@ priv fn vm_slice_bound(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64, len
         Value.Number(default)
     }
     let prim = vm_to_primitive(mut vm, raw, "number")?
-    let n = vm_to_number(vm, prim)?
+    let n = vm_to_number(mut vm, prim)?
     if std.f64.is_nan(n) {
         return 0.0
     }
@@ -3243,12 +3251,15 @@ priv fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value
     }
 }
 
-priv fn vm_string_split_regexp(mut vm: Vm, s: str, rx: Value) -> Value fails { JsError } {
+priv fn vm_string_split_regexp(mut vm: Vm, s: str, rx: Value, limit: u64) -> Value fails { JsError } {
     let prog = vm_regexp_program(mut vm, rx)?
     let out = vm_new_array(mut vm)?
     let data = std.bytes.of_str(s)
     let len = data.len()
     let out_idx: u64 = 0
+    if limit == 0 {
+        return out
+    }
     if len == 0 {
         match regex_find(prog, s, 0)? {
             Option.Some(_) => return out,
@@ -3259,37 +3270,57 @@ priv fn vm_string_split_regexp(mut vm: Vm, s: str, rx: Value) -> Value fails { J
             }
         }
     }
-    let last: u64 = 0
-    let pos: u64 = 0
+    let p: u64 = 0
+    let q: u64 = 0
     let running = true
-    while running && pos <= len {
-        match regex_find(prog, s, pos)? {
+    while running && q < len && out_idx < limit {
+        match regex_find(prog, s, q)? {
             Option.Some(m) => {
-                let piece = s[last..m.start].clone()
-                let pv = vm.rt.alloc_string(piece)?
-                vm.rt.array_set(out, out_idx, pv)?
-                out_idx = out_idx + 1
-                if m.start == m.end && m.end == len {
-                    last = len
+                q = m.start
+                if q >= len {
                     running = false
-                } else if m.end == m.start {
-                    last = m.end
-                    let next = vm_utf8_next(s, m.end)
-                    if next <= m.end {
+                } else if m.end == p && m.start == p {
+                    let next = vm_utf8_next(s, q)
+                    if next <= q {
                         running = false
                     } else {
-                        pos = next
+                        q = next
                     }
                 } else {
-                    last = m.end
-                    pos = m.end
+                    let piece = s[p..q].clone()
+                    let pv = vm.rt.alloc_string(piece)?
+                    vm.rt.array_set(out, out_idx, pv)?
+                    out_idx = out_idx + 1
+                    if out_idx >= limit {
+                        return out
+                    }
+                    p = m.end
+                    let g: u64 = 1
+                    while g <= prog.groups && out_idx < limit {
+                        let slot = g * 2
+                        let cstart = m.captures[slot]
+                        let cend = m.captures[slot + 1]
+                        let cv = if cstart >= 0 && cend >= 0 && cend >= cstart {
+                            let piece2 = s[cstart.to_u64()..cend.to_u64()].clone()
+                            vm.rt.alloc_string(piece2)?
+                        } else {
+                            Value.Undefined
+                        }
+                        vm.rt.array_set(out, out_idx, cv)?
+                        out_idx = out_idx + 1
+                        g = g + 1
+                    }
+                    if out_idx >= limit {
+                        return out
+                    }
+                    q = p
                 }
             }
             Option.None => running = false,
         }
     }
-    if last <= len {
-        let piece = s[last..len].clone()
+    if out_idx < limit {
+        let piece = s[p..len].clone()
         let pv = vm.rt.alloc_string(piece)?
         vm.rt.array_set(out, out_idx, pv)?
         out_idx = out_idx + 1
@@ -3417,7 +3448,7 @@ priv fn vm_str_pad(mut vm: Vm, s: str, args: Vec<Value>, at_start: bool) -> Valu
     let target_n = if args.len() > 0 {
         match args[0] {
             Value.Undefined => 0.0,
-            _ => vm_to_number(vm, args[0])?,
+            _ => vm_to_number(mut vm, args[0])?,
         }
     } else {
         0.0
@@ -3583,6 +3614,8 @@ priv fn vm_object_tag(mut vm: Vm, v: Value) -> str fails { JsError } {
                     Value.String(_) => vm.rt.string_value(tv)?,
                     _ => "Object",
                 }
+            } else if vm.rt.has_own_property(v, "__raiton_arguments")? {
+                "Arguments"
             } else if vm.rt.has_property(v, "name")? && vm.rt.has_property(v, "message")? {
                 "Error"
             } else {
@@ -3848,15 +3881,15 @@ priv fn vm_rng_next(mut vm: Vm) -> f64 {
     x.to_f64() * (1.0 / 9007199254740992.0)
 }
 
-priv fn vm_math_arg(vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
+priv fn vm_math_arg(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
     if idx >= args.len() {
         return std.f64.NAN
     }
-    vm_to_number(vm, args[idx])?
+    vm_to_number(mut vm, args[idx])?
 }
 
 priv fn vm_math_unary(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { JsError } {
-    let x = vm_math_arg(vm, args, 0)?
+    let x = vm_math_arg(mut vm, args, 0)?
     let y = if id == NID_MATH_ABS {
         std.f64.abs(x)
     } else if id == NID_MATH_CEIL {
@@ -3908,7 +3941,7 @@ priv fn vm_math_minmax(mut vm: Vm, args: Vec<Value>, is_max: bool) -> Value fail
     let acc = if is_max { -inf } else { inf }
     let i: u64 = 0
     while i < args.len() {
-        let x = vm_to_number(vm, args[i])?
+        let x = vm_to_number(mut vm, args[i])?
         if std.f64.is_nan(x) {
             return Value.Number(std.f64.NAN)
         }
@@ -3995,7 +4028,7 @@ priv fn vm_math_extra(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { Js
         let acc = 0.0
         let i: u64 = 0
         while i < args.len() {
-            let x = vm_to_number(vm, args[i])?
+            let x = vm_to_number(mut vm, args[i])?
             if std.f64.is_nan(x) {
                 return Value.Number(std.f64.NAN)
             }
@@ -4005,13 +4038,13 @@ priv fn vm_math_extra(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { Js
         return Value.Number(acc)
     }
     if id == NID_MATH_IMUL {
-        let a = vm_to_uint32(vm_math_arg(vm, args, 0)?)
-        let b = vm_to_uint32(vm_math_arg(vm, args, 1)?)
+        let a = vm_to_uint32(vm_math_arg(mut vm, args, 0)?)
+        let b = vm_to_uint32(vm_math_arg(mut vm, args, 1)?)
         let prod = (a & 4294967295) * (b & 4294967295)
         return Value.Number(vm_sign32(prod & 4294967295).to_f64())
     }
     if id == NID_MATH_CLZ32 {
-        let x = vm_to_uint32(vm_math_arg(vm, args, 0)?)
+        let x = vm_to_uint32(vm_math_arg(mut vm, args, 0)?)
         if x == 0 {
             return Value.Number(32.0)
         }
@@ -4025,7 +4058,7 @@ priv fn vm_math_extra(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { Js
         }
         return Value.Number(32.0)
     }
-    let x = vm_math_arg(vm, args, 0)?
+    let x = vm_math_arg(mut vm, args, 0)?
     let y = if id == NID_MATH_FROUND {
         std.f32.to_f64(std.f64.to_f32(x))
     } else if id == NID_MATH_CBRT {
@@ -4313,7 +4346,7 @@ priv fn vm_array_sort(mut vm: Vm, arr: Value, cb: Value, has_cb: bool) -> Value 
                 cargs.push(prev)
                 cargs.push(key)
                 let r = vm_call_sync(mut vm, cb, Value.Undefined, cargs)?
-                let n = vm_to_number(vm, r)?
+                let n = vm_to_number(mut vm, r)?
                 if std.f64.is_nan(n) {
                     false
                 } else {
@@ -4523,11 +4556,11 @@ priv fn vm_this_set(vm: Vm, this_val: Value) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_rel_index(vm: Vm, args: Vec<Value>, idx: u64, default: i64, len: i64) -> i64 fails { JsError } {
+priv fn vm_rel_index(mut vm: Vm, args: Vec<Value>, idx: u64, default: i64, len: i64) -> i64 fails { JsError } {
     let raw = if idx < args.len() {
         match args[idx] {
             Value.Undefined => default.to_f64(),
-            _ => vm_to_number(vm, args[idx])?,
+            _ => vm_to_number(mut vm, args[idx])?,
         }
     } else {
         default.to_f64()
@@ -5029,8 +5062,11 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     if id == NID_STRING_CTOR {
         let text_val = if args.len() == 0 {
             vm.rt.alloc_string("")?
-        } else {
+        } else if vm_symbol_is(vm, args[0])? {
             vm_to_string_value(mut vm, args[0])?
+        } else {
+            let txt = vm_to_string_coerce(mut vm, args[0])?
+            vm.rt.alloc_string(txt)?
         }
         match construct_obj {
             Option.Some(_) => {
@@ -5055,9 +5091,32 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     }
     if id == NID_STRING_SPLIT {
         let s = vm_this_string(mut vm, this_val)?
+        if args.len() > 0 {
+            match args[0] {
+                Value.Undefined | Value.Null => (),
+                _ => {
+                    let skey = vm.rt.alloc_string("@@split")?
+                    let splitter = vm_get_property(mut vm, args[0], skey)?
+                    match splitter {
+                        Value.Function(_) => {
+                            let cargs = Vec.new<Value>()
+                            let sv = vm.rt.alloc_string(s)?
+                            cargs.push(sv)
+                            if args.len() > 1 {
+                                cargs.push(args[1])
+                            } else {
+                                cargs.push(Value.Undefined)
+                            }
+                            return vm_call_sync(mut vm, splitter, args[0], cargs)?
+                        }
+                        _ => (),
+                    }
+                }
+            }
+        }
         let lim: u64 = if args.len() > 1 {
             let p = vm_to_primitive(mut vm, args[1], "number")?
-            let n = vm_to_number(vm, p)?
+            let n = vm_to_number(mut vm, p)?
             if std.f64.is_nan(n) || n <= 0.0 {
                 0
             } else if n >= 4294967295.0 {
@@ -5072,7 +5131,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
             return vm_new_array(mut vm)?
         }
         if args.len() > 0 && vm.rt.is_regexp(args[0]) {
-            return vm_string_split_regexp(mut vm, s, args[0])?
+            return vm_string_split_regexp(mut vm, s, args[0], lim)?
         }
         if args.len() == 0 {
             return vm_str_split(mut vm, s, Option.None, lim)?
@@ -5080,14 +5139,15 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         match args[0] {
             Value.Undefined => return vm_str_split(mut vm, s, Option.None, lim)?,
             _ => {
-                let sep = vm_to_key(vm, args[0])?
+                let sepv = vm_to_string_value(mut vm, args[0])?
+                let sep = vm.rt.string_value(sepv)?
                 return vm_str_split(mut vm, s, Option.Some(sep), lim)?
             }
         }
     }
     if id == NID_STRING_TRIM {
         let s = vm_this_string(mut vm, this_val)?
-        let t = s.trim().clone()
+        let t = vm_js_trim(s, true, true)
         return vm.rt.alloc_string(t)?
     }
     if id == NID_STRING_UPPER {
@@ -5104,7 +5164,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let num = if args.len() == 0 {
             0.0
         } else {
-            vm_to_number(vm, args[0])?
+            vm_to_number(mut vm, args[0])?
         }
         match construct_obj {
             Option.Some(_) => {
@@ -5600,7 +5660,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
                 }
                 Value.Object(_) => {
                     let lenv = vm_get_property(mut vm, src, vm.rt.alloc_string("length")?)?
-                    let ln = vm_to_number(vm, lenv)?
+                    let ln = vm_to_number(mut vm, lenv)?
                     let n: u64 = if std.f64.is_nan(ln) || ln <= 0.0 {
                         0
                     } else if ln > 4294967295.0 {
@@ -5618,7 +5678,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
                 }
                 Value.Function(_) => {
                     let lenv = vm_get_property(mut vm, src, vm.rt.alloc_string("length")?)?
-                    let ln = vm_to_number(vm, lenv)?
+                    let ln = vm_to_number(mut vm, lenv)?
                     let n: u64 = if std.f64.is_nan(ln) || ln <= 0.0 {
                         0
                     } else if ln > 4294967295.0 {
@@ -5873,7 +5933,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
             match args[1] {
                 Value.Undefined => len - start,
                 _ => {
-                    let d = vm_to_number(vm, args[1])?
+                    let d = vm_to_number(mut vm, args[1])?
                     if std.f64.is_nan(d) || d <= 0.0 {
                         0
                     } else if d > (len - start).to_f64() {
@@ -5935,7 +5995,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let out = s.clone()
         let i: u64 = 0
         while i < args.len() {
-            let piece = vm_to_key(vm, args[i])?
+            let piece = vm_arg_string(mut vm, args, i)?
             out.push(piece)
             i = i + 1
         }
@@ -5946,7 +6006,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let raw = if args.len() > 0 {
             match args[0] {
                 Value.Undefined => 0.0,
-                _ => vm_to_number(vm, args[0])?,
+                _ => vm_to_number(mut vm, args[0])?,
             }
         } else {
             0.0
@@ -5988,12 +6048,12 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     }
     if id == NID_STRING_TRIMSTART {
         let s = vm_this_string(mut vm, this_val)?
-        let t = std.text.trim_start(s).clone()
+        let t = vm_js_trim(s, true, false)
         return vm.rt.alloc_string(t)?
     }
     if id == NID_STRING_TRIMEND {
         let s = vm_this_string(mut vm, this_val)?
-        let t = std.text.trim_end(s).clone()
+        let t = vm_js_trim(s, false, true)
         return vm.rt.alloc_string(t)?
     }
     if id == NID_STRING_LASTINDEXOF {
@@ -6005,7 +6065,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let raw = if args.len() > 0 {
             match args[0] {
                 Value.Undefined => 0.0,
-                _ => vm_to_number(vm, args[0])?,
+                _ => vm_to_number(mut vm, args[0])?,
             }
         } else {
             0.0
@@ -6031,7 +6091,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let out = std.bytes.Bytes.new()
         let i: u64 = 0
         while i < args.len() {
-            let n = vm_to_number(vm, args[i])?
+            let n = vm_to_number(mut vm, args[i])?
             let code = vm_to_uint32(n) % 65536
             vm_utf8_push(mut out, code)
             i = i + 1
@@ -6043,7 +6103,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let out = std.bytes.Bytes.new()
         let i: u64 = 0
         while i < args.len() {
-            let n = vm_to_number(vm, args[i])?
+            let n = vm_to_number(mut vm, args[i])?
             let inf = std.f64.from_bits(std.f64.INF)
             if std.f64.is_nan(n) || n == inf || n == -inf || n != std.f64.trunc(n) || n < 0.0 || n > 1114111.0 {
                 fail .RangeError
@@ -6096,7 +6156,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let radix: f64 = if has_radix {
             match args[1] {
                 Value.Undefined => 0.0,
-                _ => vm_to_number(vm, args[1])?,
+                _ => vm_to_number(mut vm, args[1])?,
             }
         } else {
             0.0
@@ -6112,7 +6172,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let raw = if args.len() > 0 {
             match args[0] {
                 Value.Undefined => 0.0,
-                _ => vm_to_number(vm, args[0])?,
+                _ => vm_to_number(mut vm, args[0])?,
             }
         } else {
             0.0
@@ -6140,7 +6200,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
             match args[1] {
                 Value.Undefined => (),
                 _ => {
-                    let n = vm_to_number(vm, args[1])?
+                    let n = vm_to_number(mut vm, args[1])?
                     if std.f64.is_nan(n) {
                         mut_idx = 0
                     } else if n < 0.0 {
@@ -6168,7 +6228,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let raw = if args.len() > 0 {
             match args[0] {
                 Value.Undefined => 0.0,
-                _ => vm_to_number(vm, args[0])?,
+                _ => vm_to_number(mut vm, args[0])?,
             }
         } else {
             0.0
@@ -6189,7 +6249,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let raw = if args.len() > 0 {
             match args[0] {
                 Value.Undefined => 0.0,
-                _ => vm_to_number(vm, args[0])?,
+                _ => vm_to_number(mut vm, args[0])?,
             }
         } else {
             0.0
@@ -6211,13 +6271,13 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
             return vm_math_minmax(mut vm, args, false)?
         }
         if id == NID_MATH_POW {
-            let x = vm_math_arg(vm, args, 0)?
-            let y = vm_math_arg(vm, args, 1)?
+            let x = vm_math_arg(mut vm, args, 0)?
+            let y = vm_math_arg(mut vm, args, 1)?
             return Value.Number(std.f64.pow(x, y))
         }
         if id == NID_MATH_ATAN2 {
-            let y = vm_math_arg(vm, args, 0)?
-            let x = vm_math_arg(vm, args, 1)?
+            let y = vm_math_arg(mut vm, args, 0)?
+            let x = vm_math_arg(mut vm, args, 1)?
             return Value.Number(std.f64.atan2(y, x))
         }
         if id == NID_MATH_RANDOM {
@@ -6331,8 +6391,8 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let value = if args.len() > 0 { args[0] } else { Value.Undefined }
         let len_n = vm.rt.array_length(arr)?
         let len = len_n.to_i64()
-        let start = vm_rel_index(vm, args, 1, 0, len)?
-        let end = vm_rel_index(vm, args, 2, len, len)?
+        let start = vm_rel_index(mut vm, args, 1, 0, len)?
+        let end = vm_rel_index(mut vm, args, 2, len, len)?
         let mut_i = start
         while mut_i < end {
             vm.rt.array_set(arr, mut_i.to_u64(), value)?
@@ -6344,9 +6404,9 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let arr = vm_this_array(vm, this_val)?
         let len_n = vm.rt.array_length(arr)?
         let len = len_n.to_i64()
-        let target = vm_rel_index(vm, args, 0, 0, len)?
-        let start = vm_rel_index(vm, args, 1, 0, len)?
-        let end = vm_rel_index(vm, args, 2, len, len)?
+        let target = vm_rel_index(mut vm, args, 0, 0, len)?
+        let start = vm_rel_index(mut vm, args, 1, 0, len)?
+        let end = vm_rel_index(mut vm, args, 2, len, len)?
         let count = end - start
         let room = len - target
         let n = if count < room { count } else { room }
@@ -6375,7 +6435,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
             match args[0] {
                 Value.Undefined => 1.0,
                 _ => {
-                    let n = vm_to_number(vm, args[0])?
+                    let n = vm_to_number(mut vm, args[0])?
                     if std.f64.is_nan(n) || n < 0.0 { 0.0 } else { std.f64.trunc(n) }
                 }
             }
@@ -6463,13 +6523,13 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         }
         let src_is_array = vm.rt.is_array(src)
         let idxv = vm_get_property(mut vm, this_val, idx_key)?
-        let idxn = vm_to_number(vm, idxv)?
+        let idxn = vm_to_number(mut vm, idxv)?
         let idx: u64 = if std.f64.is_nan(idxn) || idxn <= 0.0 { 0 } else { std.f64.trunc(idxn).to_u64() }
         let len: u64 = if src_is_array {
             vm.rt.array_length(src)?
         } else {
             let lv = vm_get_property(mut vm, src, vm.rt.alloc_string("length")?)?
-            let ln = vm_to_number(vm, lv)?
+            let ln = vm_to_number(mut vm, lv)?
             if std.f64.is_nan(ln) || ln <= 0.0 {
                 0
             } else if ln > 4294967295.0 {
@@ -6668,7 +6728,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         } else if args.len() == 1 {
             let raw = match args[0] {
                 Value.String(_) => vm_date_parse(vm.rt.string_value(args[0])?),
-                _ => vm_to_number(vm, args[0])?,
+                _ => vm_to_number(mut vm, args[0])?,
             }
             vm_date_clip(raw)
         } else {
@@ -7212,7 +7272,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         }
         Instr.ToNumber => {
             let v = vm_pop(mut vm)
-            let n = vm_to_number(vm, v)?
+            let n = vm_to_number(mut vm, v)?
             vm.stack.push(Value.Number(n))
         }
         Instr.ToString => {
@@ -7303,7 +7363,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             let old = vm_env_get(mut vm, name)?
             let oldn = match old {
                 Value.Number(n) => n,
-                _ => vm_to_number(vm, old)?,
+                _ => vm_to_number(mut vm, old)?,
             }
             let newn = if op == "++" { oldn + 1.0 } else { oldn - 1.0 }
             vm_env_set(mut vm, name, Value.Number(newn))?
@@ -7319,7 +7379,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             let old = vm_get_property(mut vm, obj, keyv)?
             let oldn = match old {
                 Value.Number(n) => n,
-                _ => vm_to_number(vm, old)?,
+                _ => vm_to_number(mut vm, old)?,
             }
             let newn = if op == "++" { oldn + 1.0 } else { oldn - 1.0 }
             vm_set_property(mut vm, obj, keyv, Value.Number(newn))?

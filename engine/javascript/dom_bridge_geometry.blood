@@ -13,7 +13,7 @@ priv fn dom_rect_arg(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsEr
     let v = dom_arg(args, idx)
     match v {
         Value.Undefined => 0.0,
-        _ => vm_to_number(vm, v)?,
+        _ => vm_to_number(mut vm, v)?,
     }
 }
 

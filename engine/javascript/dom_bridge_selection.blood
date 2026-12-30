@@ -135,7 +135,7 @@ priv fn dom_selection_method(mut vm: Vm, name: str, this_val: Value, args: Vec<V
     }
     if name == "getRangeAt" {
         dom_require_argc(mut vm, args, 1)?
-        let idx_n = vm_to_number(vm, args[0])?
+        let idx_n = vm_to_number(mut vm, args[0])?
         let active = dom_sel_get_bool(mut vm, this_val, S_ACTIVE)?
         let idx = if idx_n < 0.0 || std.f64.is_nan(idx_n) { 999999 } else { std.f64.trunc(idx_n).to_u64() }
         if !active || idx != 0 {
@@ -172,7 +172,7 @@ priv fn dom_selection_method(mut vm: Vm, name: str, this_val: Value, args: Vec<V
             }
             _ => {
                 let node = dom_require_arg_node(mut vm, args, 0)?
-                let off = if args.len() > 1 { vm_to_number(vm, args[1])? } else { 0.0 }
+                let off = if args.len() > 1 { vm_to_number(mut vm, args[1])? } else { 0.0 }
                 let offu = if off < 0.0 || std.f64.is_nan(off) { 0 } else { std.f64.trunc(off).to_u64() }
                 dom_selection_set_pair(mut vm, this_val, node, offu, node, offu)?
             }
@@ -189,9 +189,9 @@ priv fn dom_selection_method(mut vm: Vm, name: str, this_val: Value, args: Vec<V
     if name == "setBaseAndExtent" {
         dom_require_argc(mut vm, args, 4)?
         let an = dom_require_arg_node(mut vm, args, 0)?
-        let ao_n = vm_to_number(vm, args[1])?
+        let ao_n = vm_to_number(mut vm, args[1])?
         let fn_ = dom_require_arg_node(mut vm, args, 2)?
-        let fo_n = vm_to_number(vm, args[3])?
+        let fo_n = vm_to_number(mut vm, args[3])?
         let ao = if ao_n < 0.0 || std.f64.is_nan(ao_n) { 0 } else { std.f64.trunc(ao_n).to_u64() }
         let fo = if fo_n < 0.0 || std.f64.is_nan(fo_n) { 0 } else { std.f64.trunc(fo_n).to_u64() }
         dom_selection_set_pair(mut vm, this_val, an, ao, fn_, fo)?

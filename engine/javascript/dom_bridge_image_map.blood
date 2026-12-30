@@ -362,8 +362,8 @@ priv fn dom_image_map_method_call(mut vm: Vm, iface: str, name: str, this_val: V
     } else {
         dom_require_kind_id(mut vm, scope, "document", "Illegal invocation.")?
     }
-    let x = vm_to_number(vm, dom_arg(args, 0))?
-    let y = vm_to_number(vm, dom_arg(args, 1))?
+    let x = vm_to_number(mut vm, dom_arg(args, 0))?
+    let y = vm_to_number(mut vm, dom_arg(args, 1))?
     if x != x || y != y {
         return Option.Some(Value.Null)
     }

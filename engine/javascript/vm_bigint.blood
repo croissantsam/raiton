@@ -124,7 +124,7 @@ priv fn vm_bigint_to_numeric(mut vm: Vm, v: Value) -> Value fails { JsError } {
     if vm_symbol_is(vm, p)? {
         fail .TypeError
     }
-    Value.Number(vm_to_number(vm, p)?)
+    Value.Number(vm_to_number(mut vm, p)?)
 }
 
 priv fn vm_bigint_binary_op(mut vm: Vm, op: str, lp: Value, rp: Value) -> Value fails { JsError } {
@@ -259,7 +259,7 @@ priv fn vm_bigint_compare_prim(mut vm: Vm, op: str, lp: Value, rp: Value) -> boo
         if vm_symbol_is(vm, rp)? {
             fail .TypeError
         }
-        let n = vm_to_number(vm, rp)?
+        let n = vm_to_number(mut vm, rp)?
         match vm_bigint_cmp_f64(l_big, n) {
             Option.Some(c) => return vm_bigint_mixed_compare(op, c),
             Option.None => return false,
@@ -268,7 +268,7 @@ priv fn vm_bigint_compare_prim(mut vm: Vm, op: str, lp: Value, rp: Value) -> boo
     if vm_symbol_is(vm, lp)? {
         fail .TypeError
     }
-    let n = vm_to_number(vm, lp)?
+    let n = vm_to_number(mut vm, lp)?
     match vm_bigint_cmp_f64(r_big, n) {
         Option.Some(c) => return vm_bigint_mixed_compare(op, -c),
         Option.None => return false,

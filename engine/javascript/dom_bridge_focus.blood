@@ -564,8 +564,8 @@ priv fn dom_input_selection_get(mut vm: Vm, name: str, this_val: Value, id: u64)
 }
 
 priv fn dom_input_set_selection(mut vm: Vm, this_val: Value, id: u64, args: Vec<Value>) -> Value fails { JsError } {
-    let start_n = if args.len() > 0 { vm_to_number(vm, args[0])? } else { 0.0 }
-    let end_n = if args.len() > 1 { vm_to_number(vm, args[1])? } else { 0.0 }
+    let start_n = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { 0.0 }
+    let end_n = if args.len() > 1 { vm_to_number(mut vm, args[1])? } else { 0.0 }
     let len = dom_input_value_len(mut vm, id)
     let lenf = len.to_f64()
     let mut_start = if start_n.is_nan() || start_n < 0.0 { 0.0 } else if start_n > lenf { lenf } else { std.f64.trunc(start_n) }

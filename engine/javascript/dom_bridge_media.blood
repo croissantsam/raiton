@@ -84,7 +84,7 @@ pub fn dom_media_attr_set(mut vm: Vm, name: str, this_val: Value, args: Vec<Valu
         return true
     }
     if name == "currentTime" {
-        let n = vm_to_number(vm, dom_arg(args, 0))?
+        let n = vm_to_number(mut vm, dom_arg(args, 0))?
         let nv = Value.Number(n)
         vm_hidden_set(mut vm, this_val, "__raiton_media_time", nv)?
         dom_html_set_bool(mut vm, id, "__raiton_media_seeking", true)?

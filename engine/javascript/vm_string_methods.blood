@@ -95,7 +95,7 @@ priv fn vm_str_lastindexof(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails 
             Value.Undefined => slen.to_i64(),
             _ => {
                 let pp = vm_to_primitive(mut vm, args[1], "number")?
-                let n = vm_to_number(vm, pp)?
+                let n = vm_to_number(mut vm, pp)?
                 if std.f64.is_nan(n) || n <= 0.0 {
                     0
                 } else if n >= slen.to_f64() {
@@ -162,7 +162,7 @@ priv fn vm_str_charat(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsE
     let raw = if args.len() > 0 {
         match args[0] {
             Value.Undefined => 0.0,
-            _ => vm_to_number(vm, args[0])?,
+            _ => vm_to_number(mut vm, args[0])?,
         }
     } else {
         0.0
@@ -181,7 +181,7 @@ priv fn vm_str_at(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError
     let raw = if args.len() > 0 {
         match args[0] {
             Value.Undefined => 0.0,
-            _ => vm_to_number(vm, args[0])?,
+            _ => vm_to_number(mut vm, args[0])?,
         }
     } else {
         0.0
@@ -200,7 +200,7 @@ priv fn vm_str_substring(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { 
     let raw_s = if args.len() > 0 {
         match args[0] {
             Value.Undefined => 0.0,
-            _ => vm_to_number(vm, args[0])?,
+            _ => vm_to_number(mut vm, args[0])?,
         }
     } else {
         0.0
@@ -208,7 +208,7 @@ priv fn vm_str_substring(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { 
     let raw_e = if args.len() > 1 {
         match args[1] {
             Value.Undefined => slen.to_f64(),
-            _ => vm_to_number(vm, args[1])?,
+            _ => vm_to_number(mut vm, args[1])?,
         }
     } else {
         slen.to_f64()
@@ -241,7 +241,7 @@ priv fn vm_str_substr(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsE
     let raw_s = if args.len() > 0 {
         match args[0] {
             Value.Undefined => 0.0,
-            _ => vm_to_number(vm, args[0])?,
+            _ => vm_to_number(mut vm, args[0])?,
         }
     } else {
         0.0
@@ -259,7 +259,7 @@ priv fn vm_str_substr(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsE
         match args[1] {
             Value.Undefined => slen - start,
             _ => {
-                let n = vm_to_number(vm, args[1])?
+                let n = vm_to_number(mut vm, args[1])?
                 if std.f64.is_nan(n) { 0 } else { std.f64.trunc(n).to_i64() }
             }
         }

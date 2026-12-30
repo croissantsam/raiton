@@ -216,7 +216,7 @@ priv fn dom_pointer_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Val
     let el = dom_require_this_node(mut vm, this_val)?
     dom_require_kind_id(mut vm, el, "element", "Illegal invocation.")?
     dom_require_argc(mut vm, args, 1)?
-    let pid_n = vm_to_number(vm, args[0])?
+    let pid_n = vm_to_number(mut vm, args[0])?
     let pid = if std.f64.is_nan(pid_n) || pid_n < 0.0 { 0 } else { std.f64.trunc(pid_n).to_u64() }
     let key = dom_u64_str(pid)
     if name == "hasPointerCapture" {
@@ -272,7 +272,7 @@ priv fn dom_ia_num(mut vm: Vm, obj: Value, name: str) -> f64 fails { JsError } {
     let v = dom_ia_get(mut vm, obj, name)?
     match v {
         Value.Undefined | Value.Null => 0.0,
-        _ => vm_to_number(vm, v)?,
+        _ => vm_to_number(mut vm, v)?,
     }
 }
 
