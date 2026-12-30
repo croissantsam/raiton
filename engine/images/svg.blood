@@ -547,11 +547,20 @@ pub fn decode_svg(text: str) -> Option<Image> {
     let mut_off_x: i64 = -mut_vx * sx / 1000
     let mut_off_y: i64 = -mut_vy * sy / 1000
     if mut_vw > 0 && mut_vh > 0 && !par.contains("none") {
-        let meet = if sx <= sy { sx } else { sy }
-        mut_scale_x = meet
-        mut_scale_y = meet
-        mut_off_x = (W.to_i64() - mut_vw * meet / 1000) / 2 - mut_vx * meet / 1000
-        mut_off_y = (H.to_i64() - mut_vh * meet / 1000) / 2 - mut_vy * meet / 1000
+        let slice = par.contains("slice")
+        let scale = if slice {
+            if sx >= sy { sx } else { sy }
+        } else {
+            if sx <= sy { sx } else { sy }
+        }
+        mut_scale_x = scale
+        mut_scale_y = scale
+        let extra_x = W.to_i64() - mut_vw * scale / 1000
+        let extra_y = H.to_i64() - mut_vh * scale / 1000
+        let ax = if par.contains("xmin") { 0 } else if par.contains("xmax") { extra_x } else { extra_x / 2 }
+        let ay = if par.contains("ymin") { 0 } else if par.contains("ymax") { extra_y } else { extra_y / 2 }
+        mut_off_x = ax - mut_vx * scale / 1000
+        mut_off_y = ay - mut_vy * scale / 1000
     }
     let vbw = if mut_vw > 0 { mut_vw } else { W.to_i64() }
     let vbh = if mut_vh > 0 { mut_vh } else { H.to_i64() }

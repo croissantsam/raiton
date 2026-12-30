@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 158 (paint: SVG viewBox intrinsic ratio sizing). Every area
+Last updated: 2026-12-29, slice 159 (paint: SVG preserveAspectRatio slice/alignment). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -132,3 +132,5 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   414/1094 = 37.8% (37%). Paint 36 -> 37 (weighted 4.32 -> 4.44); overall
   weighted sum 29.84 -> 29.96 (29%). SVG path/transform/gradients, CSS
   gradients, Test262, TLS and raised suite limits remain.
+
+- Slice 159: added SVG preserveAspectRatio slice scaling and xMin/xMid/xMax/yMin/yMid/yMax alignment. Pixel reftests unchanged: background 231/585, images 183/509, pooled 414/1094 = 37.8% (37%); Paint 37 (weighted 4.44), overall 29% (weighted 29.96). Object-fit embed/canvas fails on missing float layout and canvas drawing; gradients/box-shadow/Test262/TLS remain.
