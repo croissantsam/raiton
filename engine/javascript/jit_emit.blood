@@ -15,8 +15,7 @@ fn jit_slot_off(fs: JitFnState, idx: u64) -> u64 {
 
 fn jit_guard_num(mut a: JitAsm, reg: u32, bail: u64) {
     je_lsr_imm(mut a, 11, reg, 48)
-    je_mov_imm(mut a, 12, 0xFFF9)
-    je_cmp_r(mut a, 11, 12)
+    je_cmp_r(mut a, 11, 23)
     je_bcond(mut a, 0, bail)
 }
 
@@ -48,15 +47,13 @@ fn jit_emit_throw_check(mut jc: JitCompiler, fs: JitFnState, bail: u64) {
 
 fn jit_guard_tagged(mut a: JitAsm, reg: u32, bail: u64) {
     je_lsr_imm(mut a, 11, reg, 48)
-    je_mov_imm(mut a, 12, 0xFFF9)
-    je_cmp_r(mut a, 11, 12)
+    je_cmp_r(mut a, 11, 23)
     je_bcond(mut a, 1, bail)
 }
 
 fn jit_guard_kind(mut a: JitAsm, reg: u32, kind: u64, bail: u64) {
     je_lsr_imm(mut a, 11, reg, 44)
-    je_mov_imm(mut a, 12, 15)
-    je_and_r(mut a, 11, 11, 12)
+    je_and_r(mut a, 11, 11, 24)
     je_cmp_imm(mut a, 11, kind)
     je_bcond(mut a, 1, bail)
 }
@@ -192,14 +189,72 @@ fn jit_emit_math_key(mut jc: JitCompiler, kid: u64, id: u64, done: u64) {
     jit_place(mut jc.asm, next)
 }
 
-fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
+fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: i64) {
     jc.str_ops = true
     let bail = fs.bailout
     let base = depth - 2
     let off_obj = jit_slot_off(fs, base)
     let off_key = jit_slot_off(fs, base + 1)
+    let all_done = jit_new_label(mut jc.asm)
+    if ckid >= 0 && ckid < 32 {
+        let cku = ckid.to_u64()
+        let generic = jit_new_label(mut jc.asm)
+        je_ldr(mut jc.asm, 9, 20, off_obj)
+        je_lsr_imm(mut jc.asm, 11, 9, 44)
+        je_cmp_r(mut jc.asm, 11, 25)
+        je_bcond(mut jc.asm, 1, generic)
+        je_and_r(mut jc.asm, 3, 9, 22)
+        je_add_r(mut jc.asm, 3, 19, 3)
+        je_ldr(mut jc.asm, 4, 3, 8)
+        je_ldr(mut jc.asm, 5, 19, JIT_OFF_PROP_CACHE + cku * 8)
+        let c_scan = jit_new_label(mut jc.asm)
+        let c_loop = jit_new_label(mut jc.asm)
+        let c_found = jit_new_label(mut jc.asm)
+        let c_none = jit_new_label(mut jc.asm)
+        let c_end = jit_new_label(mut jc.asm)
+        je_cbz(mut jc.asm, 5, c_scan)
+        je_sub_imm(mut jc.asm, 5, 5, 1)
+        je_cmp_r(mut jc.asm, 5, 4)
+        je_bcond(mut jc.asm, 2, c_scan)
+        je_lsl_imm(mut jc.asm, 6, 5, 4)
+        je_add_r(mut jc.asm, 6, 3, 6)
+        je_add_imm(mut jc.asm, 6, 6, 16)
+        je_ldr(mut jc.asm, 7, 6, 0)
+        je_cmp_imm(mut jc.asm, 7, cku)
+        je_bcond(mut jc.asm, 1, c_scan)
+        je_ldr(mut jc.asm, 0, 6, 8)
+        je_b(mut jc.asm, c_end)
+        jit_place(mut jc.asm, c_scan)
+        je_mov_imm(mut jc.asm, 5, 0)
+        jit_place(mut jc.asm, c_loop)
+        je_cmp_r(mut jc.asm, 5, 4)
+        je_bcond(mut jc.asm, 2, c_none)
+        je_lsl_imm(mut jc.asm, 6, 5, 4)
+        je_add_r(mut jc.asm, 6, 3, 6)
+        je_add_imm(mut jc.asm, 6, 6, 16)
+        je_ldr(mut jc.asm, 7, 6, 0)
+        je_cmp_imm(mut jc.asm, 7, cku)
+        je_bcond(mut jc.asm, 0, c_found)
+        je_add_imm(mut jc.asm, 5, 5, 1)
+        je_b(mut jc.asm, c_loop)
+        jit_place(mut jc.asm, c_found)
+        je_add_imm(mut jc.asm, 5, 5, 1)
+        je_str(mut jc.asm, 5, 19, JIT_OFF_PROP_CACHE + cku * 8)
+        je_ldr(mut jc.asm, 0, 6, 8)
+        je_b(mut jc.asm, c_end)
+        jit_place(mut jc.asm, c_none)
+        je_mov_imm(mut jc.asm, 0, JIT_VAL_UNDEF)
+        jit_place(mut jc.asm, c_end)
+        je_str(mut jc.asm, 0, 20, off_obj)
+        je_b(mut jc.asm, all_done)
+        jit_place(mut jc.asm, generic)
+    }
     je_ldr(mut jc.asm, 9, 20, off_obj)
-    je_ldr(mut jc.asm, 10, 20, off_key)
+    if ckid >= 0 {
+        je_mov_imm(mut jc.asm, 10, JIT_VAL_STR | ckid.to_u64())
+    } else {
+        je_ldr(mut jc.asm, 10, 20, off_key)
+    }
     jit_guard_tagged(mut jc.asm, 9, bail)
     let obj_lbl = jit_new_label(mut jc.asm)
     let arr_lbl = jit_new_label(mut jc.asm)
@@ -224,8 +279,58 @@ fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
     jit_guard_tagged(mut jc.asm, 10, bail)
     jit_guard_kind(mut jc.asm, 10, 3, bail)
     je_and_r(mut jc.asm, 1, 10, 22)
-    je_and_r(mut jc.asm, 0, 9, 22)
-    je_bl(mut jc.asm, jc.helpers.obj_get)
+    je_and_r(mut jc.asm, 3, 9, 22)
+    je_add_r(mut jc.asm, 3, 19, 3)
+    je_ldr(mut jc.asm, 4, 3, 8)
+    let og_loop = jit_new_label(mut jc.asm)
+    let og_found = jit_new_label(mut jc.asm)
+    let og_none = jit_new_label(mut jc.asm)
+    let og_end = jit_new_label(mut jc.asm)
+    let og_scan = jit_new_label(mut jc.asm)
+    je_cmp_imm(mut jc.asm, 1, 32)
+    je_bcond(mut jc.asm, 2, og_scan)
+    je_lsl_imm(mut jc.asm, 8, 1, 3)
+    je_add_r(mut jc.asm, 8, 19, 8)
+    je_ldr(mut jc.asm, 5, 8, JIT_OFF_PROP_CACHE)
+    je_cbz(mut jc.asm, 5, og_scan)
+    je_sub_imm(mut jc.asm, 5, 5, 1)
+    je_cmp_r(mut jc.asm, 5, 4)
+    je_bcond(mut jc.asm, 2, og_scan)
+    je_lsl_imm(mut jc.asm, 6, 5, 4)
+    je_add_r(mut jc.asm, 6, 3, 6)
+    je_add_imm(mut jc.asm, 6, 6, 16)
+    je_ldr(mut jc.asm, 7, 6, 0)
+    je_cmp_r(mut jc.asm, 7, 1)
+    je_bcond(mut jc.asm, 1, og_scan)
+    je_ldr(mut jc.asm, 0, 6, 8)
+    je_b(mut jc.asm, og_end)
+    jit_place(mut jc.asm, og_scan)
+    je_mov_imm(mut jc.asm, 5, 0)
+    jit_place(mut jc.asm, og_loop)
+    je_cmp_r(mut jc.asm, 5, 4)
+    je_bcond(mut jc.asm, 2, og_none)
+    je_lsl_imm(mut jc.asm, 6, 5, 4)
+    je_add_r(mut jc.asm, 6, 3, 6)
+    je_add_imm(mut jc.asm, 6, 6, 16)
+    je_ldr(mut jc.asm, 7, 6, 0)
+    je_cmp_r(mut jc.asm, 7, 1)
+    je_bcond(mut jc.asm, 0, og_found)
+    je_add_imm(mut jc.asm, 5, 5, 1)
+    je_b(mut jc.asm, og_loop)
+    jit_place(mut jc.asm, og_found)
+    let og_found2 = jit_new_label(mut jc.asm)
+    je_cmp_imm(mut jc.asm, 1, 32)
+    je_bcond(mut jc.asm, 2, og_found2)
+    je_lsl_imm(mut jc.asm, 8, 1, 3)
+    je_add_r(mut jc.asm, 8, 19, 8)
+    je_add_imm(mut jc.asm, 5, 5, 1)
+    je_str(mut jc.asm, 5, 8, JIT_OFF_PROP_CACHE)
+    jit_place(mut jc.asm, og_found2)
+    je_ldr(mut jc.asm, 0, 6, 8)
+    je_b(mut jc.asm, og_end)
+    jit_place(mut jc.asm, og_none)
+    je_mov_imm(mut jc.asm, 0, JIT_VAL_UNDEF)
+    jit_place(mut jc.asm, og_end)
     je_b(mut jc.asm, done_lbl)
     jit_place(mut jc.asm, arr_lbl)
     let arr_idx = jit_new_label(mut jc.asm)
@@ -254,10 +359,23 @@ fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
     je_mov_imm(mut jc.asm, 0, JIT_VAL_BUILTIN | 7)
     je_b(mut jc.asm, done_lbl)
     jit_place(mut jc.asm, arr_idx)
-    je_mov(mut jc.asm, 0, 9)
-    je_mov(mut jc.asm, 1, 10)
-    je_bl(mut jc.asm, jc.helpers.arr_get)
-    jit_bail_eq21(mut jc.asm, 0, bail)
+    je_fmov_dx(mut jc.asm, 0, 10)
+    je_fcvtzs(mut jc.asm, 11, 0)
+    je_scvtf(mut jc.asm, 2, 11)
+    je_fcmp(mut jc.asm, 0, 2)
+    je_bcond(mut jc.asm, 1, bail)
+    je_cmp_imm(mut jc.asm, 11, 0)
+    je_bcond(mut jc.asm, 11, bail)
+    je_and_r(mut jc.asm, 3, 9, 22)
+    je_add_r(mut jc.asm, 3, 19, 3)
+    je_ldr(mut jc.asm, 4, 3, 0)
+    je_cmp_r(mut jc.asm, 11, 4)
+    je_bcond(mut jc.asm, 2, bail)
+    je_ldr(mut jc.asm, 5, 3, 16)
+    je_lsl_imm(mut jc.asm, 6, 11, 3)
+    je_add_r(mut jc.asm, 5, 19, 5)
+    je_add_r(mut jc.asm, 5, 5, 6)
+    je_ldr(mut jc.asm, 0, 5, 0)
     je_b(mut jc.asm, done_lbl)
     jit_place(mut jc.asm, arr_len)
     je_and_r(mut jc.asm, 0, 9, 22)
@@ -322,14 +440,82 @@ fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
     je_b(mut jc.asm, done_lbl)
     jit_place(mut jc.asm, done_lbl)
     je_str(mut jc.asm, 0, 20, off_obj)
+    jit_place(mut jc.asm, all_done)
 }
 
-fn jit_emit_set_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
+fn jit_emit_set_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: i64) {
     let bail = fs.bailout
     let base = depth - 3
     let off_obj = jit_slot_off(fs, base)
     let off_key = jit_slot_off(fs, base + 1)
     let off_val = jit_slot_off(fs, base + 2)
+    let all_done = jit_new_label(mut jc.asm)
+    if ckid >= 0 && ckid < 32 {
+        let cku = ckid.to_u64()
+        let generic = jit_new_label(mut jc.asm)
+        je_ldr(mut jc.asm, 9, 20, off_obj)
+        je_ldr(mut jc.asm, 13, 20, off_val)
+        je_lsr_imm(mut jc.asm, 11, 9, 44)
+        je_cmp_r(mut jc.asm, 11, 25)
+        je_bcond(mut jc.asm, 1, generic)
+        je_and_r(mut jc.asm, 3, 9, 22)
+        je_add_r(mut jc.asm, 3, 19, 3)
+        je_ldr(mut jc.asm, 4, 3, 8)
+        je_ldr(mut jc.asm, 5, 19, JIT_OFF_PROP_CACHE + cku * 8)
+        let s_scan = jit_new_label(mut jc.asm)
+        let s_loop = jit_new_label(mut jc.asm)
+        let s_found = jit_new_label(mut jc.asm)
+        let s_add = jit_new_label(mut jc.asm)
+        let s_end = jit_new_label(mut jc.asm)
+        je_cbz(mut jc.asm, 5, s_scan)
+        je_sub_imm(mut jc.asm, 5, 5, 1)
+        je_cmp_r(mut jc.asm, 5, 4)
+        je_bcond(mut jc.asm, 2, s_scan)
+        je_lsl_imm(mut jc.asm, 6, 5, 4)
+        je_add_r(mut jc.asm, 6, 3, 6)
+        je_add_imm(mut jc.asm, 6, 6, 16)
+        je_ldr(mut jc.asm, 7, 6, 0)
+        je_cmp_imm(mut jc.asm, 7, cku)
+        je_bcond(mut jc.asm, 1, s_scan)
+        je_str(mut jc.asm, 13, 6, 8)
+        je_b(mut jc.asm, s_end)
+        jit_place(mut jc.asm, s_scan)
+        je_mov_imm(mut jc.asm, 5, 0)
+        jit_place(mut jc.asm, s_loop)
+        je_cmp_r(mut jc.asm, 5, 4)
+        je_bcond(mut jc.asm, 2, s_add)
+        je_lsl_imm(mut jc.asm, 6, 5, 4)
+        je_add_r(mut jc.asm, 6, 3, 6)
+        je_add_imm(mut jc.asm, 6, 6, 16)
+        je_ldr(mut jc.asm, 7, 6, 0)
+        je_cmp_imm(mut jc.asm, 7, cku)
+        je_bcond(mut jc.asm, 0, s_found)
+        je_add_imm(mut jc.asm, 5, 5, 1)
+        je_b(mut jc.asm, s_loop)
+        jit_place(mut jc.asm, s_found)
+        je_add_imm(mut jc.asm, 5, 5, 1)
+        je_str(mut jc.asm, 5, 19, JIT_OFF_PROP_CACHE + cku * 8)
+        je_str(mut jc.asm, 13, 6, 8)
+        je_b(mut jc.asm, s_end)
+        jit_place(mut jc.asm, s_add)
+        je_cmp_imm(mut jc.asm, 4, JIT_OBJ_MAX_PROPS)
+        je_bcond(mut jc.asm, 2, generic)
+        je_lsl_imm(mut jc.asm, 6, 4, 4)
+        je_add_r(mut jc.asm, 6, 3, 6)
+        je_add_imm(mut jc.asm, 6, 6, 16)
+        je_mov_imm(mut jc.asm, 8, cku)
+        je_str(mut jc.asm, 8, 6, 0)
+        je_str(mut jc.asm, 13, 6, 8)
+        je_add_imm(mut jc.asm, 4, 4, 1)
+        je_str(mut jc.asm, 4, 3, 8)
+        je_add_imm(mut jc.asm, 8, 4, 0)
+        je_str(mut jc.asm, 8, 19, JIT_OFF_PROP_CACHE + cku * 8)
+        jit_place(mut jc.asm, s_end)
+        je_ldr(mut jc.asm, 9, 20, off_val)
+        je_str(mut jc.asm, 9, 20, off_obj)
+        je_b(mut jc.asm, all_done)
+        jit_place(mut jc.asm, generic)
+    }
     je_ldr(mut jc.asm, 9, 20, off_obj)
     je_ldr(mut jc.asm, 10, 20, off_key)
     je_ldr(mut jc.asm, 13, 20, off_val)
@@ -349,11 +535,66 @@ fn jit_emit_set_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
     jit_guard_tagged(mut jc.asm, 10, bail)
     jit_guard_kind(mut jc.asm, 10, 3, bail)
     je_and_r(mut jc.asm, 1, 10, 22)
-    je_and_r(mut jc.asm, 0, 9, 22)
-    je_mov(mut jc.asm, 2, 13)
-    je_bl(mut jc.asm, jc.helpers.obj_set)
-    je_cmp_imm(mut jc.asm, 0, 0)
-    je_bcond(mut jc.asm, 1, bail)
+    je_and_r(mut jc.asm, 3, 9, 22)
+    je_add_r(mut jc.asm, 3, 19, 3)
+    je_ldr(mut jc.asm, 4, 3, 8)
+    let os_loop = jit_new_label(mut jc.asm)
+    let os_found = jit_new_label(mut jc.asm)
+    let os_add = jit_new_label(mut jc.asm)
+    let os_end = jit_new_label(mut jc.asm)
+    let os_scan = jit_new_label(mut jc.asm)
+    je_cmp_imm(mut jc.asm, 1, 32)
+    je_bcond(mut jc.asm, 2, os_scan)
+    je_lsl_imm(mut jc.asm, 8, 1, 3)
+    je_add_r(mut jc.asm, 8, 19, 8)
+    je_ldr(mut jc.asm, 5, 8, JIT_OFF_PROP_CACHE)
+    je_cbz(mut jc.asm, 5, os_scan)
+    je_sub_imm(mut jc.asm, 5, 5, 1)
+    je_cmp_r(mut jc.asm, 5, 4)
+    je_bcond(mut jc.asm, 2, os_scan)
+    je_lsl_imm(mut jc.asm, 6, 5, 4)
+    je_add_r(mut jc.asm, 6, 3, 6)
+    je_add_imm(mut jc.asm, 6, 6, 16)
+    je_ldr(mut jc.asm, 7, 6, 0)
+    je_cmp_r(mut jc.asm, 7, 1)
+    je_bcond(mut jc.asm, 1, os_scan)
+    je_str(mut jc.asm, 13, 6, 8)
+    je_b(mut jc.asm, os_end)
+    jit_place(mut jc.asm, os_scan)
+    je_mov_imm(mut jc.asm, 5, 0)
+    jit_place(mut jc.asm, os_loop)
+    je_cmp_r(mut jc.asm, 5, 4)
+    je_bcond(mut jc.asm, 2, os_add)
+    je_lsl_imm(mut jc.asm, 6, 5, 4)
+    je_add_r(mut jc.asm, 6, 3, 6)
+    je_add_imm(mut jc.asm, 6, 6, 16)
+    je_ldr(mut jc.asm, 7, 6, 0)
+    je_cmp_r(mut jc.asm, 7, 1)
+    je_bcond(mut jc.asm, 0, os_found)
+    je_add_imm(mut jc.asm, 5, 5, 1)
+    je_b(mut jc.asm, os_loop)
+    jit_place(mut jc.asm, os_found)
+    let os_found2 = jit_new_label(mut jc.asm)
+    je_cmp_imm(mut jc.asm, 1, 32)
+    je_bcond(mut jc.asm, 2, os_found2)
+    je_lsl_imm(mut jc.asm, 8, 1, 3)
+    je_add_r(mut jc.asm, 8, 19, 8)
+    je_add_imm(mut jc.asm, 5, 5, 1)
+    je_str(mut jc.asm, 5, 8, JIT_OFF_PROP_CACHE)
+    jit_place(mut jc.asm, os_found2)
+    je_str(mut jc.asm, 13, 6, 8)
+    je_b(mut jc.asm, os_end)
+    jit_place(mut jc.asm, os_add)
+    je_cmp_imm(mut jc.asm, 4, JIT_OBJ_MAX_PROPS)
+    je_bcond(mut jc.asm, 2, bail)
+    je_lsl_imm(mut jc.asm, 6, 4, 4)
+    je_add_r(mut jc.asm, 6, 3, 6)
+    je_add_imm(mut jc.asm, 6, 6, 16)
+    je_str(mut jc.asm, 1, 6, 0)
+    je_str(mut jc.asm, 13, 6, 8)
+    je_add_imm(mut jc.asm, 4, 4, 1)
+    je_str(mut jc.asm, 4, 3, 8)
+    jit_place(mut jc.asm, os_end)
     je_b(mut jc.asm, done_lbl)
     jit_place(mut jc.asm, arr_lbl)
     let arr_idx = jit_new_label(mut jc.asm)
@@ -372,6 +613,7 @@ fn jit_emit_set_property(mut jc: JitCompiler, fs: JitFnState, depth: u64) {
     jit_place(mut jc.asm, done_lbl)
     je_ldr(mut jc.asm, 9, 20, off_val)
     je_str(mut jc.asm, 9, 20, off_obj)
+    jit_place(mut jc.asm, all_done)
 }
 
 fn jit_emit_bitwise(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off_dst: u64, cls: u64) {
@@ -432,7 +674,69 @@ fn jit_emit_bitwise(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64,
     je_str(mut jc.asm, 0, 20, off_dst)
 }
 
-fn jit_emit_binary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str) {
+fn jit_emit_mod_const(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off_dst: u64, c: u64) {
+    let bail = fs.bailout
+    je_ldr(mut jc.asm, 9, 20, off_l)
+    jit_guard_num(mut jc.asm, 9, bail)
+    je_fmov_dx(mut jc.asm, 0, 9)
+    let slow = jit_new_label(mut jc.asm)
+    let done = jit_new_label(mut jc.asm)
+    je_fcvtzs(mut jc.asm, 11, 0)
+    je_scvtf(mut jc.asm, 2, 11)
+    je_fcmp(mut jc.asm, 0, 2)
+    je_bcond(mut jc.asm, 1, slow)
+    je_mov_imm(mut jc.asm, 12, std.f64.to_bits(c.to_f64()))
+    je_fmov_dx(mut jc.asm, 1, 12)
+    je_fdiv(mut jc.asm, 2, 0, 1)
+    je_frintz(mut jc.asm, 2, 2)
+    je_fmul(mut jc.asm, 2, 2, 1)
+    je_fsub(mut jc.asm, 0, 0, 2)
+    je_fmov_xd(mut jc.asm, 9, 0)
+    je_b(mut jc.asm, done)
+    jit_place(mut jc.asm, slow)
+    je_ldr(mut jc.asm, 10, 20, off_r)
+    je_fmov_dx(mut jc.asm, 0, 9)
+    je_fmov_dx(mut jc.asm, 1, 10)
+    je_call_abs(mut jc.asm, jc.fmod)
+    je_fmov_xd(mut jc.asm, 9, 0)
+    jit_place(mut jc.asm, done)
+    je_str(mut jc.asm, 9, 20, off_dst)
+}
+
+fn jit_emit_mod(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off_dst: u64) {
+    let bail = fs.bailout
+    je_ldr(mut jc.asm, 9, 20, off_l)
+    je_ldr(mut jc.asm, 10, 20, off_r)
+    jit_guard_num(mut jc.asm, 9, bail)
+    jit_guard_num(mut jc.asm, 10, bail)
+    je_fmov_dx(mut jc.asm, 0, 9)
+    je_fmov_dx(mut jc.asm, 1, 10)
+    let slow = jit_new_label(mut jc.asm)
+    let done = jit_new_label(mut jc.asm)
+    je_fcvtzs(mut jc.asm, 11, 0)
+    je_scvtf(mut jc.asm, 2, 11)
+    je_fcmp(mut jc.asm, 0, 2)
+    je_bcond(mut jc.asm, 1, slow)
+    je_fcvtzs(mut jc.asm, 12, 1)
+    je_scvtf(mut jc.asm, 2, 12)
+    je_fcmp(mut jc.asm, 1, 2)
+    je_bcond(mut jc.asm, 1, slow)
+    je_cbz(mut jc.asm, 12, slow)
+    je_sdiv(mut jc.asm, 13, 11, 12)
+    je_msub(mut jc.asm, 11, 13, 12, 11)
+    je_scvtf(mut jc.asm, 0, 11)
+    je_fmov_xd(mut jc.asm, 9, 0)
+    je_b(mut jc.asm, done)
+    jit_place(mut jc.asm, slow)
+    je_fmov_dx(mut jc.asm, 0, 9)
+    je_fmov_dx(mut jc.asm, 1, 10)
+    je_call_abs(mut jc.asm, jc.fmod)
+    je_fmov_xd(mut jc.asm, 9, 0)
+    jit_place(mut jc.asm, done)
+    je_str(mut jc.asm, 9, 20, off_dst)
+}
+
+fn jit_emit_binary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str, mod_const: u64) {
     let base = depth - 2
     let off_l = jit_slot_off(fs, base)
     let off_r = jit_slot_off(fs, base + 1)
@@ -443,7 +747,11 @@ fn jit_emit_binary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str) {
     } else if cls <= 3 {
         jit_emit_binary_num(mut jc.asm, off_l, off_r, off_l, cls, bail)
     } else if cls == 4 {
-        jit_emit_binary_libm(mut jc.asm, off_l, off_r, off_l, jc.fmod, bail)
+        if mod_const != 0 {
+            jit_emit_mod_const(mut jc, fs, off_l, off_r, off_l, mod_const)
+        } else {
+            jit_emit_mod(mut jc, fs, off_l, off_r, off_l)
+        }
     } else if cls == 5 {
         jit_emit_binary_libm(mut jc.asm, off_l, off_r, off_l, jc.pow, bail)
     } else if cls >= 6 && cls <= 13 {
@@ -499,7 +807,7 @@ fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u
     let base = depth - argc - 2
     let callee_meta = if base + 1 < fs.metas.len() { fs.metas[base + 1] } else { 0 }
     let off_dst = jit_slot_off(fs, base)
-    if callee_meta >= 1 {
+    if callee_meta >= 1 && callee_meta < 0x8000000000000000 {
         let chunk = callee_meta - 1
         let label = match jc_find_fn(jc, chunk) {
             Option.Some(v) => v,
@@ -691,6 +999,19 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
             true
         }
         Instr.PushConstant(idx) => {
+            let skip_key = false
+            if ip + 1 < vm.bc.chunks[ci].code.len() {
+                match vm.bc.chunks[ci].code[ip + 1].clone() {
+                    Instr.GetProperty => match vm.bc.chunks[ci].constants[idx].clone() {
+                        Constant.String(_) => skip_key = true,
+                        _ => (),
+                    },
+                    _ => (),
+                }
+            }
+            if skip_key {
+                true
+            } else {
             match vm.bc.chunks[ci].constants[idx] {
                 Constant.Number(n) => {
                     je_mov_imm(mut jc.asm, 9, std.f64.to_bits(n))
@@ -704,6 +1025,7 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
                     true
                 }
                 _ => false,
+            }
             }
         }
         Instr.Pop => true,
@@ -819,7 +1141,21 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
             !jc.failed
         }
         Instr.Binary(op) => {
-            jit_emit_binary(mut jc, fs, depth, op)
+            let mod_c: u64 = 0
+            if op == "%" && ip > 0 {
+                match vm.bc.chunks[ci].code[ip - 1].clone() {
+                    Instr.PushConstant(cid) => match vm.bc.chunks[ci].constants[cid] {
+                        Constant.Number(n) => {
+                            if n > 0.0 && n <= 1073741823.0 && std.f64.trunc(n) == n {
+                                mod_c = n.to_u64()
+                            }
+                        }
+                        _ => (),
+                    },
+                    _ => (),
+                }
+            }
+            jit_emit_binary(mut jc, fs, depth, op, mod_c)
             !jc.failed
         }
         Instr.BinaryJumpIfFalse { op, target } => {
@@ -879,7 +1215,18 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
             true
         }
         Instr.GetProperty => {
-            jit_emit_get_property(mut jc, fs, depth)
+            let ck: i64 = -1
+            if depth >= 1 && depth - 1 < fs.metas.len() {
+                let mv = fs.metas[depth - 1]
+                if mv >= 0x8000000000000000 {
+                    let cid = mv & 0x7FFFFFFFFFFFFFFF
+                    match vm.bc.chunks[ci].constants[cid].clone() {
+                        Constant.String(sv) => ck = jc_string_id(mut jc, sv).to_i64(),
+                        _ => (),
+                    }
+                }
+            }
+            jit_emit_get_property(mut jc, fs, depth, ck)
             true
         }
         Instr.PushCatch { catch_ip: cip } => {
@@ -942,15 +1289,26 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
             true
         }
         Instr.SetProperty => {
-            jit_emit_set_property(mut jc, fs, depth)
+            let ck: i64 = -1
+            if depth >= 2 && depth - 2 < fs.metas.len() {
+                let mv = fs.metas[depth - 2]
+                if mv >= 0x8000000000000000 {
+                    let cid = mv & 0x7FFFFFFFFFFFFFFF
+                    match vm.bc.chunks[ci].constants[cid].clone() {
+                        Constant.String(sv) => ck = jc_string_id(mut jc, sv).to_i64(),
+                        _ => (),
+                    }
+                }
+            }
+            jit_emit_set_property(mut jc, fs, depth, ck)
             true
         }
         Instr.SetPropertyStrict => {
-            jit_emit_set_property(mut jc, fs, depth)
+            jit_emit_set_property(mut jc, fs, depth, -1)
             true
         }
         Instr.DefineDataProperty => {
-            jit_emit_set_property(mut jc, fs, depth)
+            jit_emit_set_property(mut jc, fs, depth, -1)
             true
         }
         Instr.CallMethod { argc } => {

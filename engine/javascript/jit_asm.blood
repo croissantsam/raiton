@@ -22,7 +22,8 @@ const JIT_OFF_AVALUE: u64 = 320
 const JIT_OFF_RVALUE: u64 = 448
 const JIT_OFF_ARGS: u64 = 512
 const JIT_OFF_FNARGS: u64 = 576
-const JIT_OFF_SLOTS: u64 = 704
+const JIT_OFF_PROP_CACHE: u64 = 704
+const JIT_OFF_SLOTS: u64 = 960
 const JIT_OFF_CIF_CACHE: u64 = 536
 const JIT_OFF_EXC: u64 = 568
 
@@ -222,6 +223,10 @@ pub fn je_sdiv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
     jit_emit(mut a, 0x9AC00C00 | (rm << 16) | (rn << 5) | rd)
 }
 
+pub fn je_msub(mut a: JitAsm, rd: u32, rn: u32, rm: u32, ra: u32) {
+    jit_emit(mut a, 0x9B008000 | (rm << 16) | (ra << 10) | (rn << 5) | rd)
+}
+
 pub fn je_udiv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
     jit_emit(mut a, 0x9AC00800 | (rm << 16) | (rn << 5) | rd)
 }
@@ -260,6 +265,10 @@ pub fn je_fmul(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
 
 pub fn je_fdiv(mut a: JitAsm, dd: u32, dn: u32, dm: u32) {
     jit_emit(mut a, 0x1E601800 | (dm << 16) | (dn << 5) | dd)
+}
+
+pub fn je_frintz(mut a: JitAsm, dd: u32, dn: u32) {
+    jit_emit(mut a, 0x1E65C000 | (dn << 5) | dd)
 }
 
 pub fn je_fneg(mut a: JitAsm, dd: u32, dn: u32) {

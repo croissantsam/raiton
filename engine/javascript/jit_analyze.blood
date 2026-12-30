@@ -166,7 +166,7 @@ fn jit_abs_pop(m0: Vec<u64>, n: u64) -> Option<Vec<u64>> {
 
 // Simulate one instruction's stack effect on the metadata stack. A metadata
 // entry 0 is an ordinary value; k+1 marks a direct-call callee for chunk k.
-fn jit_abs_step(vm: Vm, ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
+fn jit_abs_step(vm: Vm, ci: u64, ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
     let m = m0.clone()
     match ins {
         Instr.Nop => Option.Some(m),
@@ -174,7 +174,15 @@ fn jit_abs_step(vm: Vm, ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
         Instr.PushNull => { let o = m.clone(); o.push(0); Option.Some(o) }
         Instr.PushTrue => { let o = m.clone(); o.push(0); Option.Some(o) }
         Instr.PushFalse => { let o = m.clone(); o.push(0); Option.Some(o) }
-        Instr.PushConstant(_) => { let o = m.clone(); o.push(0); Option.Some(o) }
+        Instr.PushConstant(cid) => {
+            let o = m.clone()
+            let meta: u64 = match vm.bc.chunks[ci].constants[cid].clone() {
+                Constant.String(_) => 0x8000000000000000 | cid,
+                _ => 0,
+            }
+            o.push(meta)
+            Option.Some(o)
+        }
         Instr.Pop => jit_abs_pop(m, 1),
         Instr.Dup => {
             if m.len() < 1 { return Option.None }
@@ -328,7 +336,7 @@ pub fn jit_analyze(vm: Vm, ci: u64, start: u64, end: u64, exit_ip: u64, is_loop:
             continue
         }
         let ins = vm.bc.chunks[ci].code[ip].clone()
-        let ns = match jit_abs_step(vm, ins.clone(), st) {
+        let ns = match jit_abs_step(vm, ci, ins.clone(), st) {
             Option.Some(v) => v,
             Option.None => return Option.None,
         }

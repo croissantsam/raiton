@@ -5,7 +5,7 @@ namespace raiton.javascript
 // the hot-loop / hot-function threshold hooks called by the JIT executor.
 
 const JIT_RT_FN_THRESHOLD: u64 = 24
-const JIT_RT_LOOP_THRESHOLD: u64 = 12
+const JIT_RT_LOOP_THRESHOLD: u64 = 1
 const JIT_RT_MAX_DEOPTS: u64 = 4
 
 pub struct JitFnEntry {
