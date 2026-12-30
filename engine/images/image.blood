@@ -139,8 +139,11 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
     let bmp_prefix = "data:image/bmp;base64,"
     let gif_prefix = "data:image/gif;base64,"
     let svg_prefix = "data:image/svg+xml;base64,"
+    let jpg_prefix = "data:image/jpeg;base64,"
     let prefix = if low.starts_with(png_prefix) {
         png_prefix
+    } else if low.starts_with(jpg_prefix) {
+        jpg_prefix
     } else if low.starts_with(bmp_prefix) {
         bmp_prefix
     } else if low.starts_with(gif_prefix) {
@@ -168,7 +171,9 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
         Result.Err(_) => return Option.None,
     }
     let bytes = decode_base64(payload)
-    if prefix == bmp_prefix {
+    if prefix == jpg_prefix {
+        decode_jpeg(bytes)
+    } else if prefix == bmp_prefix {
         decode_bmp(bytes)
     } else if prefix == gif_prefix {
         decode_gif(bytes)

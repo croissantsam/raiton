@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-30, slice 173 (PNG EXIF image orientation). Every area
+Last updated: 2026-12-30, slice 174 (baseline JPEG decoder). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -289,3 +289,5 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
 | images | `css/css-images/object-view-box-fit-none-video.html` |
 
 - Slice 173: PNG EXIF orientation decoding for early eXIf chunks and legacy zTXt Raw profile type exif, with all 8 EXIF orientation transforms (rotate/flip), late eXIf ignored. Recovered image-orientation-exif-png, -2 and -3. Images 248->251, backgrounds 301, pooled 549->552/1094 = 50.5% (floor 50). object-view-box slipped: all 15 tests use script populateElements, JPEG decoding for jpg cases, and view-box clipping; needs JPEG decoder + runner script injection + paint view-box (about 600-900 lines).
+
+- Slice 174: added baseline sequential JPEG decoder (SOF0, DQT, DHT, SOS, Huffman, dequantisation, IDCT, nearest upsampling, YCbCr/grayscale, restart markers) and JPEG data-URI support plus unit tests for RGB, grayscale and restart intervals. Verified exact pixels on wpt/images/arrow-oriented-upright.jpg. Progressive SOF2 is not implemented yet. Ratios unchanged: backgrounds 301/585, images 251/509, pooled 552/1094 = 50.5% (floor 50). The three WPT jpg images used by object-view-box and EXIF tests are progressive SOF2.
