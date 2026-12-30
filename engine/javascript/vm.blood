@@ -7550,12 +7550,60 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         Instr.Binary(op) => {
             let r = vm_pop(mut vm)
             let l = vm_pop(mut vm)
-            let out = vm_binary(mut vm, op, l, r)?
-            vm.stack.push(out)
+            let mut_fast = false
+            let mut_out = Value.Undefined
+            match (l, r) {
+                (Value.Number(a), Value.Number(b)) => {
+                    if op == "+" {
+                        mut_out = Value.Number(a + b)
+                        mut_fast = true
+                    } else if op == "-" {
+                        mut_out = Value.Number(a - b)
+                        mut_fast = true
+                    } else if op == "*" {
+                        mut_out = Value.Number(a * b)
+                        mut_fast = true
+                    } else if op == "/" {
+                        mut_out = Value.Number(a / b)
+                        mut_fast = true
+                    } else if op == "%" {
+                        mut_out = Value.Number(a - std.f64.trunc(a / b) * b)
+                        mut_fast = true
+                    } else if op == "<" {
+                        mut_out = Value.Boolean(a < b)
+                        mut_fast = true
+                    } else if op == "<=" {
+                        mut_out = Value.Boolean(a <= b)
+                        mut_fast = true
+                    } else if op == ">" {
+                        mut_out = Value.Boolean(a > b)
+                        mut_fast = true
+                    } else if op == ">=" {
+                        mut_out = Value.Boolean(a >= b)
+                        mut_fast = true
+                    } else if op == "===" {
+                        mut_out = Value.Boolean(a == b && !std.f64.is_nan(a))
+                        mut_fast = true
+                    } else if op == "!==" {
+                        mut_out = Value.Boolean(!(a == b && !std.f64.is_nan(a)))
+                        mut_fast = true
+                    }
+                }
+                _ => (),
+            }
+            if mut_fast {
+                vm.stack.push(mut_out)
+            } else {
+                let out = vm_binary(mut vm, op, l, r)?
+                vm.stack.push(out)
+            }
         }
         Instr.UpdateName { op, prefix, name } => {
             let old = vm_env_get(mut vm, name)?
-            let oldn = vm_to_number(vm, old)?
+            let oldn = match old {
+                Value.Number(n) => n,
+                _ => vm_to_number(vm, old)?,
+            }
             let newn = if op == "++" { oldn + 1.0 } else { oldn - 1.0 }
             vm_env_set(mut vm, name, Value.Number(newn))?
             if prefix {
@@ -7568,7 +7616,10 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             let keyv = vm_pop(mut vm)
             let obj = vm_pop(mut vm)
             let old = vm_get_property(mut vm, obj, keyv)?
-            let oldn = vm_to_number(vm, old)?
+            let oldn = match old {
+                Value.Number(n) => n,
+                _ => vm_to_number(vm, old)?,
+            }
             let newn = if op == "++" { oldn + 1.0 } else { oldn - 1.0 }
             vm_set_property(mut vm, obj, keyv, Value.Number(newn))?
             if prefix {
@@ -7607,52 +7658,55 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             vm.stack.push(v)
         }
         Instr.Call { argc } => {
-            let args = Vec.new<Value>()
+            let base = vm.stack.len() - argc - 1
+            let callee = vm.stack[base]
+            let ordered = Vec.new<Value>()
             let ai: u64 = 0
             while ai < argc {
-                args.push(vm_pop(mut vm))
+                ordered.push(vm.stack[base + 1 + ai])
                 ai = ai + 1
             }
-            let ordered = Vec.new<Value>()
-            let oi: u64 = argc
-            while oi > 0 {
-                oi = oi - 1
-                ordered.push(args[oi])
+            let pops: u64 = argc + 1
+            let pi: u64 = 0
+            while pi < pops {
+                let _ = vm_pop(mut vm)
+                pi = pi + 1
             }
-            let callee = vm_pop(mut vm)
             vm_invoke(mut vm, callee, Value.Undefined, ordered, Option.None)?
         }
         Instr.CallMethod { argc } => {
-            let args = Vec.new<Value>()
+            let base = vm.stack.len() - argc - 2
+            let this_val = vm.stack[base]
+            let callee = vm.stack[base + 1]
+            let ordered = Vec.new<Value>()
             let ai: u64 = 0
             while ai < argc {
-                args.push(vm_pop(mut vm))
+                ordered.push(vm.stack[base + 2 + ai])
                 ai = ai + 1
             }
-            let ordered = Vec.new<Value>()
-            let oi: u64 = argc
-            while oi > 0 {
-                oi = oi - 1
-                ordered.push(args[oi])
+            let pops: u64 = argc + 2
+            let pi: u64 = 0
+            while pi < pops {
+                let _ = vm_pop(mut vm)
+                pi = pi + 1
             }
-            let callee = vm_pop(mut vm)
-            let this_val = vm_pop(mut vm)
             vm_invoke(mut vm, callee, this_val, ordered, Option.None)?
         }
         Instr.New { argc } => {
-            let args = Vec.new<Value>()
+            let base = vm.stack.len() - argc - 1
+            let callee = vm.stack[base]
+            let ordered = Vec.new<Value>()
             let ai: u64 = 0
             while ai < argc {
-                args.push(vm_pop(mut vm))
+                ordered.push(vm.stack[base + 1 + ai])
                 ai = ai + 1
             }
-            let ordered = Vec.new<Value>()
-            let oi: u64 = argc
-            while oi > 0 {
-                oi = oi - 1
-                ordered.push(args[oi])
+            let pops: u64 = argc + 1
+            let pi: u64 = 0
+            while pi < pops {
+                let _ = vm_pop(mut vm)
+                pi = pi + 1
             }
-            let callee = vm_pop(mut vm)
             let is_fn = match callee {
                 Value.Function(_) => true,
                 _ => false,

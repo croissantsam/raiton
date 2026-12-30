@@ -251,6 +251,13 @@ priv fn pos_percent(tok: str) -> Option<i64> {
     }
     let limit = b.len() - 1
     let i: u64 = 0
+    let sign: i64 = 1
+    if i < limit && (b[i] == 43 || b[i] == 45) {
+        if b[i] == 45 {
+            sign = -1
+        }
+        i = i + 1
+    }
     let v: i64 = 0
     let saw = false
     while i < limit && b[i] >= 48 && b[i] <= 57 {
@@ -261,8 +268,7 @@ priv fn pos_percent(tok: str) -> Option<i64> {
     if !saw || i != limit {
         return Option.None
     }
-    let clamped = if v < 0 { 0 } else if v > 100 { 100 } else { v }
-    Option.Some(clamped * 10)
+    Option.Some(sign * v * 10)
 }
 
 priv fn pos_value(tok: str, horizontal: bool) -> Option<i64> {

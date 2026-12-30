@@ -1625,17 +1625,19 @@ pub fn Runtime.array_set(mut rt: Runtime, v: Value, index: u64, value: Value) ->
             if rt.objects[h.index()].frozen {
                 return ()
             }
-            let hi: u64 = 0
-            let hstale = true
-            while hstale && hi < rt.objects[h.index()].holes.len() {
-                if rt.objects[h.index()].holes[hi] == index {
-                    let removed: Option<u64> = try rt.objects[h.index()].holes.remove(hi)
-                    match removed {
-                        Option.Some(_) => (),
-                        Option.None => (),
+            if !rt.objects[h.index()].holes.is_empty() {
+                let hi: u64 = 0
+                let hstale = true
+                while hstale && hi < rt.objects[h.index()].holes.len() {
+                    if rt.objects[h.index()].holes[hi] == index {
+                        let removed: Option<u64> = try rt.objects[h.index()].holes.remove(hi)
+                        match removed {
+                            Option.Some(_) => (),
+                            Option.None => (),
+                        }
+                    } else {
+                        hi = hi + 1
                     }
-                } else {
-                    hi = hi + 1
                 }
             }
             let current_len = rt.objects[h.index()].elements.len()

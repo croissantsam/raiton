@@ -61,6 +61,17 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
         Option.Some(v) => return v,
         Option.None => {}
     }
+    match key_val {
+        Value.Number(n) => {
+            if n >= 0.0 && n < 4294967295.0 && n == std.f64.floor(n) {
+                match vm.rt.array_index_get(obj, n.to_u64()) {
+                    Option.Some(v) => return v,
+                    Option.None => (),
+                }
+            }
+        }
+        _ => (),
+    }
     let key = vm_to_key(vm, key_val)?
     vm_private_brand_check(vm, obj, key)?
     match obj {
@@ -175,6 +186,17 @@ priv fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> (
     vm_private_brand_check(vm, obj, key)?
     if vm_proxy_set_hook(mut vm, obj, key_val, val)? {
         return ()
+    }
+    match key_val {
+        Value.Number(n) => {
+            if n >= 0.0 && n < 4294967295.0 && n == std.f64.floor(n) {
+                if vm.rt.is_array(obj) {
+                    vm.rt.array_set(obj, n.to_u64(), val)?
+                    return ()
+                }
+            }
+        }
+        _ => (),
     }
     if vm_ta_set_prop(mut vm, obj, key, val)? {
         return ()

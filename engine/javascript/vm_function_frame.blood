@@ -52,7 +52,7 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         Option.None => (),
     }
     let kind = vm.bc.chunks[chunk_idx].kind.clone()
-    if kind != "arrow" && kind != "async-arrow" && !vm.rt.has_own_property(env, "arguments")? {
+    if vm.bc.chunks[chunk_idx].uses_arguments && kind != "arrow" && kind != "async-arrow" && !vm.rt.has_own_property(env, "arguments")? {
         let arguments_obj = vm_arguments_object(mut vm, args)?
         vm.rt.set_property(env, "arguments", arguments_obj)?
     }

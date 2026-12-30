@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 161 (layout: float rows, clear and BFC height). Every area
+Last updated: 2026-12-29, slice 162 (canvas src preprocessing and object-position percentages). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -146,3 +146,12 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   images 183/509 -> 251/509 (+68); pooled 483/1094 = 44.1% (44%). Paint
   37 -> 44 (weighted 4.44 -> 5.28); overall 29% -> 30% (weighted 29.96 ->
   30.80). Canvas drawImage raster, gradient controls, Test262/TLS remain.
+
+- Slice 162: canvas and object-position groundwork. run_refs now attaches the
+  image named in drawImageToCanvases(...) as a src attribute on canvas elements
+  so static raster can draw it; paint treats canvas like img/embed/object for
+  object-fit/object-position; pos_percent now accepts negative and over-100
+  percentages. Pixel reftests unchanged: background 232/585, images 251/509,
+  pooled 483/1094 = 44.1% (44%); Paint 44, overall 30%. Canvas tests still
+  differ in page height/clipping and reference background matching. Gradient
+  controls, Test262/TLS and higher suite limits remain.

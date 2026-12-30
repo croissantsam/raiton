@@ -372,7 +372,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x + r.width - br, y: r.y + bt, width: br, height: r.height - bt - bb }, color: border_color(styles, el, "right") })
     }
     let tag = lower_text(trim_text(box.tag))
-    if (tag == "img" || tag == "embed" || tag == "object") && r.width > 0 && r.height > 0 {
+    if (tag == "img" || tag == "embed" || tag == "object" || tag == "canvas") && r.width > 0 && r.height > 0 {
         let attr = if tag == "object" { "data" } else { "src" }
         match doc.get_attribute(el, attr) {
             Option.Some(src) => {

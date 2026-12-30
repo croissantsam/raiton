@@ -112,6 +112,7 @@ pub struct Chunk {
     pub kind: str,
     pub bytecode_bytes: u64,
     pub strict: bool,
+    pub uses_arguments: bool,
 }
 
 pub struct Bytecode {
@@ -174,6 +175,26 @@ pub fn compile_script(script: Script) -> Bytecode fails { JsError } {
     compile_script_with_limits(script, DEFAULT_MAX_BYTECODE_BYTES, DEFAULT_MAX_SOURCE_BYTES)?
 }
 
+priv fn comp_code_uses_arguments(code: Vec<Instr>) -> bool {
+    let i: u64 = 0
+    while i < code.len() {
+        let hit = match code[i] {
+            Instr.GetName(n) => n == "arguments",
+            Instr.SetName(n) => n == "arguments",
+            Instr.DeclareName { kind: _, name } => name == "arguments",
+            Instr.DeclareFunction { name, chunk: _ } => name == "arguments",
+            Instr.UpdateName { op: _, prefix: _, name } => name == "arguments",
+            Instr.DeleteName(n) => n == "arguments",
+            _ => false,
+        }
+        if hit {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
 pub fn compile_script_with_limits(script: Script, max_bytecode_bytes: u64, max_source_bytes: u64) -> Bytecode fails { JsError } {
     let source_bytes = script.source_bytes()
     if source_bytes > max_source_bytes {
@@ -192,6 +213,21 @@ pub fn compile_script_with_limits(script: Script, max_bytecode_bytes: u64, max_s
     comp_emit(mut c, Instr.Return)?
     let main_chunk = comp_pop_chunk(mut c)?
     c.chunks[0] = main_chunk
+    let any_arguments = false
+    let ci: u64 = 0
+    while ci < c.chunks.len() {
+        if comp_code_uses_arguments(c.chunks[ci].code) {
+            any_arguments = true
+        }
+        ci = ci + 1
+    }
+    if any_arguments {
+        let cj: u64 = 0
+        while cj < c.chunks.len() {
+            c.chunks[cj].uses_arguments = true
+            cj = cj + 1
+        }
+    }
     Bytecode {
         chunks: c.chunks,
         bytecode_bytes: c.total_bytes,
@@ -255,6 +291,7 @@ priv fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
         kind: "",
         bytecode_bytes: 0,
         strict: false,
+        uses_arguments: false,
     })
     Compiler {
         chunks: chunks,
@@ -407,6 +444,7 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
         kind: b.kind,
         bytecode_bytes: b.bytes,
         strict: b.strict,
+        uses_arguments: false,
     }
     chunk
 }

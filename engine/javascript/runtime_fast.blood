@@ -158,6 +158,33 @@ pub fn Runtime.env_set_own_data(mut rt: Runtime, target: Value, key: str, value:
     }
 }
 
+// Fast indexed array read: Some(value) when `index` is a present element
+// of an array object, None when out of range, a hole, or not an array.
+pub fn Runtime.array_index_get(rt: Runtime, v: Value, index: u64) -> Option<Value> {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            let slot = rt.objects[h.index()]
+            if !slot.array || index >= slot.elements.len() {
+                return Option.None
+            }
+            if !slot.holes.is_empty() {
+                let hi: u64 = 0
+                while hi < slot.holes.len() {
+                    if slot.holes[hi] == index {
+                        return Option.None
+                    }
+                    hi = hi + 1
+                }
+            }
+            Option.Some(slot.elements[index])
+        }
+        _ => Option.None,
+    }
+}
+
 // Fast indexed read for a DOM collection object. Returns None when the
 // receiver is not a collection or the number is not a valid in-range index.
 pub fn Runtime.collection_item_at(rt: Runtime, v: Value, n: f64) -> Option<Value> {
