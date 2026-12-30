@@ -362,10 +362,55 @@ priv fn text_width_px(text: str, font_px: i64) -> i64 {
     count * char_width_px(font_px)
 }
 
+priv fn layout_calc_px(raw: str, font_px: i64) -> i64 {
+    let t = lower_text(trim_ws_text(raw))
+    let b = std.bytes.of_str(t)
+    let mut_start: u64 = 0
+    if b.len() >= 6 && b[0] == 99 && b[1] == 97 && b[2] == 108 && b[3] == 99 && b[4] == 40 {
+        mut_start = 5
+    }
+    let mut_end = b.len()
+    if mut_end > mut_start && b[mut_end - 1] == 41 { mut_end = mut_end - 1 }
+    let mut_i = mut_start
+    let mut_acc: i64 = 0
+    while mut_i < mut_end {
+        while mut_i < mut_end && (b[mut_i] == 32 || b[mut_i] == 9) { mut_i = mut_i + 1 }
+        let mut_sign: i64 = 1
+        if mut_i < mut_end && (b[mut_i] == 43 || b[mut_i] == 45) {
+            if b[mut_i] == 45 { mut_sign = -1 }
+            mut_i = mut_i + 1
+        }
+        while mut_i < mut_end && (b[mut_i] == 32 || b[mut_i] == 9) { mut_i = mut_i + 1 }
+        let num_start = mut_i
+        while mut_i < mut_end && ((b[mut_i] >= 48 && b[mut_i] <= 57) || b[mut_i] == 46) { mut_i = mut_i + 1 }
+        if mut_i == num_start { break }
+        let num_txt = match try std.text.from_utf8_slice(b.slice(num_start, mut_i).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "0",
+        }
+        let mut_mul: i64 = 1
+        if mut_i + 2 <= mut_end && b[mut_i] == 112 && b[mut_i + 1] == 120 {
+            mut_i = mut_i + 2
+        } else if mut_i + 2 <= mut_end && b[mut_i] == 101 && b[mut_i + 1] == 109 {
+            mut_mul = font_px
+            mut_i = mut_i + 2
+        } else if mut_i + 3 <= mut_end && b[mut_i] == 114 && b[mut_i + 1] == 101 && b[mut_i + 2] == 109 {
+            mut_mul = 16
+            mut_i = mut_i + 3
+        }
+        let nv = number_value(num_txt).to_i64() * mut_mul
+        mut_acc = mut_acc + mut_sign * nv
+    }
+    mut_acc
+}
+
 priv fn parse_len(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, text_raw: str) -> Len {
     let text = lower_text(trim_ws_text(text_raw))
     if text == "auto" || text.is_empty() {
         return Len.Auto
+    }
+    if text.starts_with("calc(") {
+        return Len.Length(layout_calc_px(text_raw, font_size_px(doc, styles, el)))
     }
     if ends_with_text(text, "%") {
         let v = number_value(text_prefix(text, text.len() - 1))

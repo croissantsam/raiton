@@ -14,6 +14,7 @@ priv struct Atom {
     box_el: Option<u64>,
     box_w: i64,
     box_h: i64,
+    is_break: bool,
 }
 
 priv struct Piece {
@@ -88,11 +89,15 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             true => container_el,
             false => path[path.len() - 1],
         }
-        atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), line_px: line_height_px(doc, styles, owner_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0 })
+        atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), line_px: line_height_px(doc, styles, owner_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: false })
         return
     }
     if doc.is_element(node) {
         if display_of(styles, node) == "none" {
+            return
+        }
+        if lower_text(doc.tag_name(node) ?? "") == "br" {
+            atoms.push(Atom { text: "", path: path.clone(), font_px: font_size_px(doc, styles, container_el), line_px: line_height_px(doc, styles, container_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: true })
             return
         }
         if inline_is_box(doc, styles, node) {
@@ -100,7 +105,7 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             let p2 = path.clone()
             p2.push(node)
             let lh = if d.1 > line_height_px(doc, styles, node) { d.1 } else { line_height_px(doc, styles, node) }
-            atoms.push(Atom { text: "", path: p2, font_px: font_size_px(doc, styles, node), line_px: lh, is_box: true, box_el: Option.Some(node), box_w: d.0, box_h: d.1 })
+            atoms.push(Atom { text: "", path: p2, font_px: font_size_px(doc, styles, node), line_px: lh, is_box: true, box_el: Option.Some(node), box_w: d.0, box_h: d.1, is_break: false })
             return
         }
         path.push(node)
@@ -148,6 +153,16 @@ priv fn break_lines(atoms: Vec<Atom>, avail: i64) -> Vec<Vec<Piece>> {
             Option.None
         } else {
             Option.Some(atom.path[atom.path.len() - 1])
+        }
+        if atom.is_break {
+            if !cur.is_empty() {
+                lines.push(move cur)
+                cur = Vec.new<Piece>()
+                cur_w = 0
+            }
+            pending = Option.None
+            ai = ai + 1
+            continue
         }
         if atom.is_box {
             let space_w: i64 = match pending.clone() {
