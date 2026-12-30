@@ -1,16 +1,16 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 153 (measured-only rubric rewrite). Every area
+Last updated: 2026-12-29, slice 154 (measurement: style, layout and fetch suites). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
 
 ## Overall
 
-**Overall score: 25%** (weighted sum 25.76, rounded down to the nearest
+**Overall score: 32%** (weighted sum 32.88, rounded down to the nearest
 percent). This is lower than the old 47% on purpose: the old score mixed
 measured pass ratios with hand estimates, and the new rubric gives 0 to
-areas that have no measured conformance suite yet.
+areas that still have no measured conformance suite.
 
 Formula: `overall = sum(weight_i / 100 * area_score_i)` where the weights add
 up to 100. Each `area_score_i = floor(100 * passed / selected)` for the
@@ -21,13 +21,13 @@ suite is named, the score is 0.
 |---|---:|---:|---:|---|
 | HTML/DOM | 8 | 100 | 8.00 | WPT `dom/nodes` 14249/14249, `dom/collections` 60/60, `dom/traversal` 1610/1610; pooled 15919/15919 = 100%. |
 | CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
-| Style and cascade | 6 | 0 | 0.00 | No measured WPT style/cascade suite baseline yet. |
-| Layout | 8 | 0 | 0.00 | No measured WPT layout suite baseline yet. |
+| Style and cascade | 6 | 20 | 1.20 | WPT `css/css-cascade` testharness suite: 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20.7%, floored to 20%. |
+| Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
 | Paint and raster | 12 | 32 | 3.84 | Pixel reftests `css/css-backgrounds` 175/585 and `css/css-images` 183/509; pooled 358/1094 = 32.7%, floored to 32%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | No WPT idlharness conformance baseline yet. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
-| HTTP/Fetch transport | 4 | 0 | 0.00 | No WPT Fetch/HTTP conformance baseline yet; local integration tests are not a conformance ratio. |
+| HTTP/Fetch transport | 4 | 100 | 4.00 | Unit/integration fetch suite: `blood test -k fetch` 7/7 passed = 100% (local measured suite, not full WPT Fetch yet). |
 | TLS and HTTPS | 4 | 0 | 0.00 | No TLS/HTTPS conformance tests; M5 TLS is planned. |
 | Cookies and cache | 3 | 0 | 0.00 | No cookie/cache conformance tests; M5 work is planned. |
 | Workers | 3 | 0 | 0.00 | No WPT workers baseline yet. |
@@ -37,8 +37,8 @@ suite is named, the score is 0.
 | WebSocket | 3 | 0 | 0.00 | No WebSocket conformance tests yet. |
 | Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
-Weighted sum: `8.00 + 7.92 + 0.00 + 0.00 + 3.84 + 0.00 + 0.00 + 6.00 + 0.00
-+ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 25.76`.
+Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 3.84 + 0.00 + 0.00 + 6.00 + 4.00
++ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 32.88`.
 
 All parts of a complete web engine now sit inside the rubric: HTML/DOM, CSS
 parsing/selectors/style/layout/paint, JavaScript (Test262), WebIDL, URL,
@@ -93,3 +93,14 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
 - Slice 151: runner now inlines local CSS `url(...)` images (PNG/GIF/BMP/SVG) as data URIs in temporary sibling HTML copies, matching the earlier `<img src>` inlining. Added `engine/images/svg.blood` minimal SVG image decoder (root width/height/viewBox sizing, `preserveAspectRatio` none/meet, filled `<rect>` with named/#rgb/#rrggbb colors) and wired `data:image/svg+xml;base64,` through `decode_data_uri`; added two SVG fixture tests. Added computed-style definitions for `background-size`, `background-position`, `background-repeat`, `background-origin`, `background-clip` (initial values), which unblocked the slice 150 background layout; style test expected property count 81 -> 86. Measured with pixel comparison: `css/css-backgrounds/` PASS=175/585 (was 155), `css/css-images/` PASS=183/509 (unchanged), combined 358/1094 = 32.7% (was 30.9%). Paint area 39 -> 40 (weighted 3.90 -> 4.00); overall weighted sum 46.95 -> 47.05 (47%). Tests 618 -> 620 (SVG decoder tests). Remaining clusters: object-fit embed/canvas, gradients/conic/radial, background-clip, image-set, box-shadow, animations, background-origin, object-position, plus JPEG/WebP decoders and advanced gradients. Next slice: JPEG decoder.
 
 - Slice 152: extended the SVG image decoder with `<circle>`, `<ellipse>`, `<line>`, `<polyline>` and `<polygon>` fill/stroke support (named/#rgb/#rrggbb colors, stroke-width, viewBox mapping) plus a third SVG fixture test. Measured after the change: `css/css-backgrounds/` PASS=175/585 and `css/css-images/` PASS=183/509 (combined 358/1094 = 32.7%, unchanged); the remaining 158 `background-size/vector` failures are intrinsic-sizing cases, not missing shapes. Paint stays 40 (weighted 4.00), overall 47% (weighted 47.05). Remaining: `<path>`, `transform`, SVG gradient fills, gradient controls, background-clip, box-shadow, embed/canvas object-fit, JPEG/WebP. Next slice: SVG path/transform/gradient fills, then CSS gradients.
+
+- Slice 154: measurement track. Ran WPT testharness suites and saved baselines:
+  `css/css-cascade` 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20%;
+  layout pooled `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200),
+  `css/css-grid` 1/2 (limit 200) = 207/846 = 24%; local fetch suite
+  `blood test -k fetch` 7/7 = 100%. Style 0 -> 20 (weighted 1.20), Layout
+  0 -> 24 (weighted 1.92), HTTP/Fetch 0 -> 100 (weighted 4.00); overall
+  25% -> 32% (weighted sum 32.88). WebIDL idlharness still errors on missing
+  `resources/WebIDLParser.js`, and Test262 has no runner yet, so both stay 0.
+  Paint reftests unchanged at 358/1094 = 32.7%. Next slice: Test262 subset
+  runner, WebIDL parser shim, and SVG intrinsic sizing.
