@@ -1,0 +1,119 @@
+namespace raikou.javascript
+
+// Raiton host bridge entry point: stores the Document in Raikou's opaque
+// host state, installs the host hook table, and initializes DOM bindings.
+
+priv fn dom_doc_take(mut vm: Vm) -> Option<raiton.dom.Document> {
+    if vm.host_state == 0 {
+        return Option.None
+    }
+    let raw = vm.host_state
+    vm.host_state = 0
+    std.hot.box_take<Option<raiton.dom.Document>>(raw)
+}
+
+priv fn dom_doc_put(mut vm: Vm, move doc: raiton.dom.Document) {
+    vm.host_state = std.hot.box_new<Option<raiton.dom.Document>>(Option.Some(doc))
+}
+
+pub fn Vm.with_document(bc: Bytecode, move doc: raiton.dom.Document) -> Vm fails { JsError } {
+    Vm.with_document_config(bc, move doc, RuntimeConfig.default())?
+}
+
+pub fn Vm.with_document_config(bc: Bytecode, move doc: raiton.dom.Document, config: RuntimeConfig) -> Vm fails { JsError } {
+    let vm = Vm.with_config(bc, config)?
+    vm.host_state = std.hot.box_new<Option<raiton.dom.Document>>(Option.Some(doc))
+    vm.host = dom_host_hooks()
+    vm_init_dom_bridge(mut vm)?
+    vm
+}
+
+pub fn Vm.take_document(mut vm: Vm) -> Option<raiton.dom.Document> {
+    dom_doc_take(mut vm)
+}
+
+priv fn dom_host_collection_op(mut vm: Vm, coll: Value, op: u64) -> Result<(), JsError> {
+    if op == 1 {
+        try dom_impl_dom_collection_sync_one(mut vm, coll)
+    } else {
+        try dom_impl_dom_collection_ensure(mut vm, coll)
+    }
+}
+priv fn dom_host_value_is(mut vm: Vm, v: Value, op: u64) -> Result<bool, JsError> {
+    if op == 1 {
+        try dom_impl_dom_vkeys_present(mut vm, v)
+    } else if op == 2 {
+        try dom_impl_dom_dataset_is(mut vm, v)
+    } else if op == 3 {
+        try dom_impl_dom_collection_is(mut vm, v)
+    } else {
+        try dom_impl_dom_namedmap_is(mut vm, v)
+    }
+}
+priv fn dom_host_key_is_virtual(mut vm: Vm, obj: Value, key: str, op: u64) -> Result<bool, JsError> {
+    if op == 1 {
+        try dom_impl_dom_virtual_key_is_virtual(mut vm, obj, key)
+    } else {
+        try dom_impl_dom_collection_key_is_virtual(mut vm, obj, key)
+    }
+}
+priv fn dom_host_dataset_op(mut vm: Vm, map: Value, key: str, val: Value, op: u64) -> Result<bool, JsError> {
+    if op == 1 {
+        try dom_impl_dom_dataset_delete_prop(mut vm, map, key)
+    } else {
+        let r: Result<(), JsError> = try dom_impl_dom_dataset_set_prop(mut vm, map, key, val)
+        match r {
+            Result.Ok(_) => Result.Ok(true),
+            Result.Err(e) => Result.Err(e),
+        }
+    }
+}
+priv fn dom_host_css_style_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> Result<Option<bool>, JsError> {
+    try dom_impl_dom_css_style_try_set(mut vm, obj, key, val)
+}
+priv fn dom_host_css_style_has(mut vm: Vm, obj: Value, key: str) -> Result<Option<bool>, JsError> {
+    try dom_impl_dom_css_style_has(mut vm, obj, key)
+}
+priv fn dom_host_coll_items_of(mut vm: Vm, coll: Value) -> Result<Value, JsError> {
+    try dom_impl_dom_coll_items_of(mut vm, coll)
+}
+priv fn dom_host_env_missing_global(mut vm: Vm, key: str) -> Result<Value, JsError> {
+    try dom_impl_dom_env_missing_global(mut vm, key)
+}
+priv fn dom_host_legacy_read_chain(mut vm: Vm, obj: Value, key: str) -> Result<Value, JsError> {
+    try dom_impl_dom_legacy_read_chain(mut vm, obj, key)
+}
+priv fn dom_host_window_named_lookup(mut vm: Vm, key: str) -> Result<Option<Value>, JsError> {
+    try dom_impl_dom_window_named_lookup_opt(mut vm, key)
+}
+priv fn dom_host_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Result<Value, JsError> {
+    try dom_impl_vm_dom_native_call(mut vm, id, this_val, args, construct_obj)
+}
+priv fn dom_host_mq_due(mut vm: Vm) -> Result<bool, JsError> {
+    try dom_mq_due(mut vm)
+}
+priv fn dom_host_notify_mutation_observers(mut vm: Vm) -> Result<u64, JsError> {
+    try vm_notify_mutation_observers(mut vm)
+}
+priv fn dom_host_mq_note_real_pop(mut vm: Vm) -> Result<(), JsError> {
+    try dom_mq_note_real_pop(mut vm)
+}
+
+priv fn dom_host_hooks() -> HostHooks {
+    HostHooks {
+        collection_op: dom_host_collection_op,
+        value_is: dom_host_value_is,
+        key_is_virtual: dom_host_key_is_virtual,
+        dataset_op: dom_host_dataset_op,
+        css_style_try_set: dom_host_css_style_try_set,
+        css_style_has: dom_host_css_style_has,
+        coll_items_of: dom_host_coll_items_of,
+        env_missing_global: dom_host_env_missing_global,
+        legacy_read_chain: dom_host_legacy_read_chain,
+        window_named_lookup: dom_host_window_named_lookup,
+        dom_native_call: dom_host_native_call,
+        mq_due: dom_host_mq_due,
+        notify_mutation_observers: dom_host_notify_mutation_observers,
+        mq_note_real_pop: dom_host_mq_note_real_pop,
+    }
+}

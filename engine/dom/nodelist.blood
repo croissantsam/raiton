@@ -1,0 +1,102 @@
+namespace raiton.dom
+
+// DOM NodeList (DOM Standard §4.2.10 / WebIDL), instruction M2.
+//
+// NodeList is a value snapshot of node ids owned by the Document arena
+// (the Document owns all nodes; the list only holds ids). Per spec
+// `childNodes` is live per spec; this core value snapshot remains a
+// documented limitation (the JS bridge exposes live NodeList wrappers
+// for `childNodes` and static ones for `querySelectorAll` in M4d slice
+// 5). `querySelectorAll` lists are static per spec and match both
+// models.
+
+pub struct NodeList {
+    items: Vec<u64>,
+}
+
+pub fn NodeList.empty() -> NodeList {
+    NodeList { items: Vec.new<u64>() }
+}
+
+pub fn NodeList.from(d: Document, move items: Vec<u64>) -> NodeList {
+    let _ = d
+    NodeList { items: items }
+}
+
+pub fn NodeList.len(nl: NodeList) -> u64 {
+    nl.items.len()
+}
+
+pub fn NodeList.is_empty(nl: NodeList) -> bool {
+    nl.items.is_empty()
+}
+
+pub fn NodeList.item(nl: NodeList, index: u64) -> Option<u64> {
+    if index >= nl.items.len() {
+        return Option.None
+    }
+    Option.Some(nl.items[index])
+}
+
+pub fn NodeList.index_of(nl: NodeList, node: u64) -> Option<u64> {
+    let i = 0
+    while i < nl.items.len() {
+        if nl.items[i] == node {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn NodeList.contains(nl: NodeList, node: u64) -> bool {
+    nl.index_of(node).is_some()
+}
+
+pub fn NodeList.to_vec(nl: NodeList) -> Vec<u64> {
+    nl.items.clone()
+}
+
+pub fn Document.child_nodes(d: Document, id: u64) -> NodeList {
+    NodeList { items: d.children_of(id) }
+}
+
+test "NodeList exposes items and bounds checks" {
+    let d = Document.new()
+    let div = d.create_element("div")
+    let p = d.create_element("p")
+    let span = d.create_element("span")
+    d.append_child(d.root(), div)?
+    d.append_child(div, p)?
+    d.append_child(div, span)?
+    let nl = d.child_nodes(div)
+    assert nl.len() == 2
+    assert !nl.is_empty()
+    assert nl.item(0) == Option.Some(p)
+    assert nl.item(1) == Option.Some(span)
+    assert nl.item(2) == Option.None
+    assert nl.index_of(span) == Option.Some(1)
+    assert nl.index_of(div) == Option.None
+    assert nl.contains(p)
+    assert !nl.contains(div)
+    assert nl.to_vec().len() == 2
+    let empty = NodeList.empty()
+    assert empty.is_empty()
+    assert empty.item(0) == Option.None
+    let root_kids = d.child_nodes(d.root())
+    assert root_kids.len() == 1
+    assert d.child_nodes(9999).is_empty()
+    let copied = NodeList.from(d, nl.to_vec())
+    assert copied.len() == 2
+}
+
+test "NodeList snapshot does not change after mutation" {
+    let d = Document.new()
+    let div = d.create_element("div")
+    d.append_child(d.root(), div)?
+    let before = d.child_nodes(div)
+    let p = d.create_element("p")
+    d.append_child(div, p)?
+    assert before.is_empty()
+    assert d.child_nodes(div).len() == 1
+}

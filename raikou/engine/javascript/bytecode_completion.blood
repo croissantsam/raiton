@@ -4,29 +4,29 @@ namespace raikou.javascript
 // switch / try). Split from bytecode.blood to keep file sizes small.
 // Only eval-body chunks enable this mode; normal code keeps the fast path.
 
-priv struct CptnCtx {
+pub struct CptnCtx {
     v: str,
     h: str,
 }
 
-priv fn comp_cptn_new(mut c: Compiler) -> CptnCtx {
+pub fn comp_cptn_new(mut c: Compiler) -> CptnCtx {
     let v = comp_next_temp(mut c)
     let h = comp_next_temp(mut c)
     CptnCtx { v: v, h: h }
 }
 
-priv fn comp_cptn_set_cur(mut c: Compiler, ctx: CptnCtx) -> () {
+pub fn comp_cptn_set_cur(mut c: Compiler, ctx: CptnCtx) -> () {
     let n = c.builders.len()
     c.builders[n - 1].eval_cur_v = ctx.v.clone()
     c.builders[n - 1].eval_cur_h = ctx.h.clone()
 }
 
-priv fn comp_cptn_decl(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_decl(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
     comp_emit(mut c, Instr.DeclareName { kind: "let", name: ctx.v.clone() })?;
     comp_emit(mut c, Instr.DeclareName { kind: "let", name: ctx.h.clone() })?;
 }
 
-priv fn comp_cptn_clear(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_clear(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
     comp_emit(mut c, Instr.PushUndefined)?;
     comp_emit(mut c, Instr.SetName(ctx.v.clone()))?;
     comp_emit(mut c, Instr.Pop)?;
@@ -35,14 +35,14 @@ priv fn comp_cptn_clear(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
     comp_emit(mut c, Instr.Pop)?;
 }
 
-priv fn comp_cptn_new_init(mut c: Compiler) -> CptnCtx fails { JsError } {
+pub fn comp_cptn_new_init(mut c: Compiler) -> CptnCtx fails { JsError } {
     let ctx = comp_cptn_new(mut c)
     comp_cptn_decl(mut c, ctx)?;
     comp_cptn_clear(mut c, ctx)?;
     ctx
 }
 
-priv fn comp_cptn_set_from_stack(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_set_from_stack(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
     comp_emit(mut c, Instr.SetName(ctx.v.clone()))?;
     comp_emit(mut c, Instr.Pop)?;
     comp_emit(mut c, Instr.PushTrue)?;
@@ -50,7 +50,7 @@ priv fn comp_cptn_set_from_stack(mut c: Compiler, ctx: CptnCtx) -> () fails { Js
     comp_emit(mut c, Instr.Pop)?;
 }
 
-priv fn comp_cptn_force(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_force(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
     comp_emit(mut c, Instr.GetName(ctx.h.clone()))?;
     let skip = comp_emit_placeholder(mut c, Instr.JumpIfTrue(0))?;
     comp_emit(mut c, Instr.PushUndefined)?;
@@ -63,7 +63,7 @@ priv fn comp_cptn_force(mut c: Compiler, ctx: CptnCtx) -> () fails { JsError } {
     comp_patch_jump(mut c, skip, here)?;
 }
 
-priv fn comp_cptn_merge(mut c: Compiler, child: CptnCtx, parent: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_merge(mut c: Compiler, child: CptnCtx, parent: CptnCtx) -> () fails { JsError } {
     comp_emit(mut c, Instr.GetName(child.h.clone()))?;
     let skip = comp_emit_placeholder(mut c, Instr.JumpIfFalse(0))?;
     comp_emit(mut c, Instr.GetName(child.v.clone()))?;
@@ -76,7 +76,7 @@ priv fn comp_cptn_merge(mut c: Compiler, child: CptnCtx, parent: CptnCtx) -> () 
     comp_patch_jump(mut c, skip, here)?;
 }
 
-priv fn comp_cptn_merge_direct(mut c: Compiler, child: CptnCtx, parent_v: str) -> () fails { JsError } {
+pub fn comp_cptn_merge_direct(mut c: Compiler, child: CptnCtx, parent_v: str) -> () fails { JsError } {
     comp_emit(mut c, Instr.GetName(child.h.clone()))?;
     let skip = comp_emit_placeholder(mut c, Instr.JumpIfFalse(0))?;
     comp_emit(mut c, Instr.GetName(child.v.clone()))?;
@@ -86,12 +86,12 @@ priv fn comp_cptn_merge_direct(mut c: Compiler, child: CptnCtx, parent_v: str) -
     comp_patch_jump(mut c, skip, here)?;
 }
 
-priv fn comp_cptn_from_name(mut c: Compiler, ctx: CptnCtx, from_v: str) -> () fails { JsError } {
+pub fn comp_cptn_from_name(mut c: Compiler, ctx: CptnCtx, from_v: str) -> () fails { JsError } {
     comp_emit(mut c, Instr.GetName(from_v.clone()))?;
     comp_cptn_set_from_stack(mut c, ctx)?;
 }
 
-priv fn comp_cptn_copy(mut c: Compiler, dst: CptnCtx, src: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_copy(mut c: Compiler, dst: CptnCtx, src: CptnCtx) -> () fails { JsError } {
     comp_emit(mut c, Instr.GetName(src.v.clone()))?;
     comp_emit(mut c, Instr.SetName(dst.v.clone()))?;
     comp_emit(mut c, Instr.Pop)?;
@@ -100,7 +100,7 @@ priv fn comp_cptn_copy(mut c: Compiler, dst: CptnCtx, src: CptnCtx) -> () fails 
     comp_emit(mut c, Instr.Pop)?;
 }
 
-priv fn comp_cptn_store_cur(mut c: Compiler, target_v: str, target_h: Option<str>) -> () fails { JsError } {
+pub fn comp_cptn_store_cur(mut c: Compiler, target_v: str, target_h: Option<str>) -> () fails { JsError } {
     let n = c.builders.len()
     let cv = c.builders[n - 1].eval_cur_v.clone()
     let ch = c.builders[n - 1].eval_cur_h.clone()
@@ -125,7 +125,7 @@ priv fn comp_cptn_store_cur(mut c: Compiler, target_v: str, target_h: Option<str
     }
 }
 
-priv fn comp_cptn_break(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
+pub fn comp_cptn_break(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
     let found = comp_find_break_loop(c, label.clone())
     match found {
         Option.Some(li) => {
@@ -142,7 +142,7 @@ priv fn comp_cptn_break(mut c: Compiler, label: Option<str>) -> () fails { JsErr
     comp_add_break_jump_labeled(mut c, label)?
 }
 
-priv fn comp_cptn_continue(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
+pub fn comp_cptn_continue(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
     let found = comp_find_continue_loop(c, label.clone())
     match found {
         Option.Some(li) => {
@@ -159,7 +159,7 @@ priv fn comp_cptn_continue(mut c: Compiler, label: Option<str>) -> () fails { Js
     comp_add_continue_jump_labeled(mut c, label)?
 }
 
-priv fn comp_cptn_if(mut c: Compiler, condition: Expr, consequent: Stmt, alternate: Option<Stmt>, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_if(mut c: Compiler, condition: Expr, consequent: Stmt, alternate: Option<Stmt>, ctx: CptnCtx) -> () fails { JsError } {
     let bctx = comp_cptn_new(mut c)
     comp_cptn_decl(mut c, bctx)?;
     compile_expr(mut c, condition)?;
@@ -182,7 +182,7 @@ priv fn comp_cptn_if(mut c: Compiler, condition: Expr, consequent: Stmt, alterna
     comp_patch_jump(mut c, jend, end)?
 }
 
-priv fn comp_cptn_while(mut c: Compiler, condition: Expr, body: Stmt, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_while(mut c: Compiler, condition: Expr, body: Stmt, ctx: CptnCtx) -> () fails { JsError } {
     let label = comp_take_pending_label(mut c)
     let pn = c.builders.len()
     let d = c.builders[pn - 1].scope_depth
@@ -212,7 +212,7 @@ priv fn comp_cptn_while(mut c: Compiler, condition: Expr, body: Stmt, ctx: CptnC
     comp_cptn_from_name(mut c, ctx, lv)?
 }
 
-priv fn comp_cptn_do_while(mut c: Compiler, body: Stmt, condition: Expr, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_do_while(mut c: Compiler, body: Stmt, condition: Expr, ctx: CptnCtx) -> () fails { JsError } {
     let label = comp_take_pending_label(mut c)
     let pn = c.builders.len()
     let d = c.builders[pn - 1].scope_depth
@@ -241,7 +241,7 @@ priv fn comp_cptn_do_while(mut c: Compiler, body: Stmt, condition: Expr, ctx: Cp
     comp_cptn_from_name(mut c, ctx, lv)?
 }
 
-priv fn comp_cptn_for(mut c: Compiler, init: Option<ForInit>, condition: Option<Expr>, update: Option<Expr>, body: Stmt, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_for(mut c: Compiler, init: Option<ForInit>, condition: Option<Expr>, update: Option<Expr>, body: Stmt, ctx: CptnCtx) -> () fails { JsError } {
     let label = comp_take_pending_label(mut c)
     let pn = c.builders.len()
     let outer_d = c.builders[pn - 1].scope_depth
@@ -297,7 +297,7 @@ priv fn comp_cptn_for(mut c: Compiler, init: Option<ForInit>, condition: Option<
     comp_cptn_from_name(mut c, ctx, lv)?
 }
 
-priv fn comp_cptn_switch(mut c: Compiler, discriminant: Expr, cases: Vec<SwitchCase>, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_switch(mut c: Compiler, discriminant: Expr, cases: Vec<SwitchCase>, ctx: CptnCtx) -> () fails { JsError } {
     let label = comp_take_pending_label(mut c)
     let pn = c.builders.len()
     let outer_d = c.builders[pn - 1].scope_depth
@@ -358,7 +358,7 @@ priv fn comp_cptn_switch(mut c: Compiler, discriminant: Expr, cases: Vec<SwitchC
     comp_patch_list(mut c, lctx.break_patches, result_pos)?
 }
 
-priv fn comp_cptn_try_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>, rctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_try_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>, rctx: CptnCtx) -> () fails { JsError } {
     match handler {
         Option.Some(h) => {
             let push_at = comp_emit_catch_push(mut c)?
@@ -407,7 +407,7 @@ priv fn comp_cptn_try_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<Cat
     }
 }
 
-priv fn comp_cptn_try(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>, finalizer: Option<Vec<Stmt>>, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_try(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>, finalizer: Option<Vec<Stmt>>, ctx: CptnCtx) -> () fails { JsError } {
     let rctx = comp_cptn_new_init(mut c)?
     match finalizer {
         Option.Some(fin) => {
@@ -450,7 +450,7 @@ priv fn comp_cptn_try(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchCla
     }
 }
 
-priv fn comp_cptn_finalizer_body(mut c: Compiler, body: Vec<Stmt>) -> () fails { JsError } {
+pub fn comp_cptn_finalizer_body(mut c: Compiler, body: Vec<Stmt>) -> () fails { JsError } {
     let n = c.builders.len()
     let saved_v = c.builders[n - 1].eval_cur_v.clone()
     let saved_h = c.builders[n - 1].eval_cur_h.clone()
@@ -460,13 +460,13 @@ priv fn comp_cptn_finalizer_body(mut c: Compiler, body: Vec<Stmt>) -> () fails {
     c.builders[c.builders.len() - 1].eval_cur_h = saved_h
 }
 
-priv fn comp_cptn_stmts(mut c: Compiler, stmts: Vec<Stmt>, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_stmts(mut c: Compiler, stmts: Vec<Stmt>, ctx: CptnCtx) -> () fails { JsError } {
     for stmt in stmts {
         comp_cptn_stmt(mut c, stmt, ctx)?
     }
 }
 
-priv fn comp_cptn_stmt(mut c: Compiler, stmt: Stmt, ctx: CptnCtx) -> () fails { JsError } {
+pub fn comp_cptn_stmt(mut c: Compiler, stmt: Stmt, ctx: CptnCtx) -> () fails { JsError } {
     let n = c.builders.len()
     let saved_v = c.builders[n - 1].eval_cur_v.clone()
     let saved_h = c.builders[n - 1].eval_cur_h.clone()
@@ -548,7 +548,7 @@ priv fn comp_cptn_stmt(mut c: Compiler, stmt: Stmt, ctx: CptnCtx) -> () fails { 
     c.builders[c.builders.len() - 1].eval_cur_h = saved_h
 }
 
-priv fn comp_cptn_body(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+pub fn comp_cptn_body(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
     let ctx = comp_cptn_new_init(mut c)?
     comp_cptn_stmts(mut c, stmts, ctx)?
     comp_cptn_force(mut c, ctx)?

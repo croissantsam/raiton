@@ -2,7 +2,7 @@ namespace raikou.javascript
 
 // Function-name inference helpers for the bytecode compiler.
 
-priv fn comp_is_anon_fn(e: Expr) -> bool {
+pub fn comp_is_anon_fn(e: Expr) -> bool {
     match e {
         Expr.Function { name: Option.None, params: _, body: _ } => true,
         Expr.FunctionPattern { name: Option.None, params: _, body: _ } => true,
@@ -30,7 +30,7 @@ priv fn comp_is_anon_fn(e: Expr) -> bool {
     }
 }
 
-priv fn comp_static_prop_name(k: PropertyKey) -> Option<str> {
+pub fn comp_static_prop_name(k: PropertyKey) -> Option<str> {
     match k {
         PropertyKey.Identifier(s) => Option.Some(s.clone()),
         PropertyKey.String(s) => Option.Some(s.clone()),
@@ -40,7 +40,7 @@ priv fn comp_static_prop_name(k: PropertyKey) -> Option<str> {
 }
 
 
-priv fn comp_param_length(params: Vec<Param>) -> u64 {
+pub fn comp_param_length(params: Vec<Param>) -> u64 {
     let n: u64 = 0
     let counting = true
     let i: u64 = 0
@@ -61,7 +61,7 @@ priv fn comp_param_length(params: Vec<Param>) -> u64 {
 }
 
 
-priv fn comp_has_complex_params(params: Vec<Param>) -> bool {
+pub fn comp_has_complex_params(params: Vec<Param>) -> bool {
     let i: u64 = 0
     while i < params.len() {
         if params[i].rest {

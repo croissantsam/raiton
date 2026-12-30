@@ -3,18 +3,18 @@ namespace raikou.javascript
 // Proxy constructor and trap subset (slice 142). Supports the common
 // traps get/set/has/deleteProperty/apply/construct plus Proxy.revocable.
 
-const NID_PROXY_CTOR: u64 = 4000
-const NID_PROXY_REVOCABLE: u64 = 4001
-const NID_PROXY_REVOKE: u64 = 4002
-const NID_PROXY_CALL_FALLBACK: u64 = 4003
+pub const NID_PROXY_CTOR: u64 = 4000
+pub const NID_PROXY_REVOCABLE: u64 = 4001
+pub const NID_PROXY_REVOKE: u64 = 4002
+pub const NID_PROXY_CALL_FALLBACK: u64 = 4003
 
-priv const PROXY_REF: str = "__raikou_proxy_ref"
-priv const PROXY_REVOKED: str = "__raikou_proxy_revoked"
-priv const PROXY_TARGET: str = "__raikou_proxy_target"
-priv const PROXY_HANDLER: str = "__raikou_proxy_handler"
-priv const PROXY_REVOKE_OF: str = "__raikou_proxy_revoke_of"
+pub const PROXY_REF: str = "__raikou_proxy_ref"
+pub const PROXY_REVOKED: str = "__raikou_proxy_revoked"
+pub const PROXY_TARGET: str = "__raikou_proxy_target"
+pub const PROXY_HANDLER: str = "__raikou_proxy_handler"
+pub const PROXY_REVOKE_OF: str = "__raikou_proxy_revoke_of"
 
-priv fn vm_proxy_init(mut vm: Vm) -> () fails { JsError } {
+pub fn vm_proxy_init(mut vm: Vm) -> () fails { JsError } {
     let proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(proto, vm.object_proto)?
     let ctor = vm_define_ctor(mut vm, "Proxy", NID_PROXY_CTOR, proto)?
@@ -22,11 +22,11 @@ priv fn vm_proxy_init(mut vm: Vm) -> () fails { JsError } {
     ()
 }
 
-priv fn vm_proxy_is_ref(mut vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_proxy_is_ref(mut vm: Vm, v: Value) -> bool fails { JsError } {
     vm.rt.is_proxy_ref(v)
 }
 
-priv fn vm_proxy_is_revoked(mut vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_proxy_is_revoked(mut vm: Vm, v: Value) -> bool fails { JsError } {
     if !vm_proxy_is_ref(mut vm, v)? {
         return false
     }
@@ -36,7 +36,7 @@ priv fn vm_proxy_is_revoked(mut vm: Vm, v: Value) -> bool fails { JsError } {
     }
 }
 
-priv fn vm_proxy_revoke_of(mut vm: Vm, f: Value) -> Option<Value> fails { JsError } {
+pub fn vm_proxy_revoke_of(mut vm: Vm, f: Value) -> Option<Value> fails { JsError } {
     if !vm_is_object_like(f) {
         return Option.None
     }
@@ -49,22 +49,22 @@ priv fn vm_proxy_revoke_of(mut vm: Vm, f: Value) -> Option<Value> fails { JsErro
     }
 }
 
-priv fn vm_proxy_revoke_target(mut vm: Vm, p: Value) -> () fails { JsError } {
+pub fn vm_proxy_revoke_target(mut vm: Vm, p: Value) -> () fails { JsError } {
     if vm_is_object_like(p) && vm.rt.has_own_property(p, PROXY_REF)? {
         vm_define_hidden_prop(mut vm, p, PROXY_REVOKED, Value.Boolean(true))?
     }
     ()
 }
 
-priv fn vm_proxy_target_of(mut vm: Vm, p: Value) -> Value fails { JsError } {
+pub fn vm_proxy_target_of(mut vm: Vm, p: Value) -> Value fails { JsError } {
     vm.rt.get_property(p, PROXY_TARGET)?
 }
 
-priv fn vm_proxy_handler_of(mut vm: Vm, p: Value) -> Value fails { JsError } {
+pub fn vm_proxy_handler_of(mut vm: Vm, p: Value) -> Value fails { JsError } {
     vm.rt.get_property(p, PROXY_HANDLER)?
 }
 
-priv fn vm_proxy_make(mut vm: Vm, target: Value, handler: Value) -> Value fails { JsError } {
+pub fn vm_proxy_make(mut vm: Vm, target: Value, handler: Value) -> Value fails { JsError } {
     let proxy = if vm_is_callable(target) {
         let f = vm.rt.alloc_function()?
         vm.rt.install_function(f, NATIVE_CODE_BASE + NID_PROXY_CALL_FALLBACK, vm.global, Value.Undefined)?
@@ -84,7 +84,7 @@ priv fn vm_proxy_make(mut vm: Vm, target: Value, handler: Value) -> Value fails 
     proxy
 }
 
-priv fn vm_proxy_make_revoke(mut vm: Vm, proxy: Value) -> Value fails { JsError } {
+pub fn vm_proxy_make_revoke(mut vm: Vm, proxy: Value) -> Value fails { JsError } {
     let f = vm.rt.alloc_function()?
     vm.rt.install_function(f, NATIVE_CODE_BASE + NID_PROXY_REVOKE, vm.global, Value.Undefined)?
     vm.rt.set_prototype(f, vm.function_proto)?
@@ -92,7 +92,7 @@ priv fn vm_proxy_make_revoke(mut vm: Vm, proxy: Value) -> Value fails { JsError 
     f
 }
 
-priv fn vm_proxy_trap(mut vm: Vm, proxy: Value, name: str) -> Option<Value> fails { JsError } {
+pub fn vm_proxy_trap(mut vm: Vm, proxy: Value, name: str) -> Option<Value> fails { JsError } {
     let handler = vm_proxy_handler_of(mut vm, proxy)?
     if !vm_is_object_like(handler) {
         return Option.None
@@ -104,7 +104,7 @@ priv fn vm_proxy_trap(mut vm: Vm, proxy: Value, name: str) -> Option<Value> fail
     }
 }
 
-priv fn vm_proxy_args_array(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_proxy_args_array(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let arr = vm.rt.alloc_array()?
     vm.rt.set_prototype(arr, vm.array_proto)?
     let i: u64 = 0
@@ -115,7 +115,7 @@ priv fn vm_proxy_args_array(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErr
     arr
 }
 
-priv fn vm_proxy_two_args(vm: Vm, a: Value, b: Value) -> Vec<Value> {
+pub fn vm_proxy_two_args(vm: Vm, a: Value, b: Value) -> Vec<Value> {
     let _ = vm
     let args = Vec.new<Value>()
     args.push(a)
@@ -123,7 +123,7 @@ priv fn vm_proxy_two_args(vm: Vm, a: Value, b: Value) -> Vec<Value> {
     args
 }
 
-priv fn vm_proxy_three_args(vm: Vm, a: Value, b: Value, c: Value) -> Vec<Value> {
+pub fn vm_proxy_three_args(vm: Vm, a: Value, b: Value, c: Value) -> Vec<Value> {
     let _ = vm
     let args = Vec.new<Value>()
     args.push(a)
@@ -132,7 +132,7 @@ priv fn vm_proxy_three_args(vm: Vm, a: Value, b: Value, c: Value) -> Vec<Value> 
     args
 }
 
-priv fn vm_proxy_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_proxy_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let target = dom_arg(args, 0)
     let handler = dom_arg(args, 1)
     if !vm_is_object_like(target) || !vm_is_object_like(handler) {
@@ -141,7 +141,7 @@ priv fn vm_proxy_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     vm_proxy_make(mut vm, target, handler)?
 }
 
-priv fn vm_proxy_revocable(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_proxy_revocable(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let target = dom_arg(args, 0)
     let handler = dom_arg(args, 1)
     if !vm_is_object_like(target) || !vm_is_object_like(handler) {
@@ -156,7 +156,7 @@ priv fn vm_proxy_revocable(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErro
     result
 }
 
-priv fn vm_proxy_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+pub fn vm_proxy_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
     let _ = this_val
     let _ = construct_obj
     if id == NID_PROXY_CTOR {
@@ -168,7 +168,7 @@ priv fn vm_proxy_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Val
     fail .TypeError
 }
 
-priv fn vm_proxy_get_hook(mut vm: Vm, obj: Value, key_val: Value) -> Option<Value> fails { JsError } {
+pub fn vm_proxy_get_hook(mut vm: Vm, obj: Value, key_val: Value) -> Option<Value> fails { JsError } {
     if !vm_proxy_is_ref(mut vm, obj)? {
         return Option.None
     }
@@ -189,7 +189,7 @@ priv fn vm_proxy_get_hook(mut vm: Vm, obj: Value, key_val: Value) -> Option<Valu
     }
 }
 
-priv fn vm_proxy_set_hook(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> bool fails { JsError } {
+pub fn vm_proxy_set_hook(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> bool fails { JsError } {
     if !vm_proxy_is_ref(mut vm, obj)? {
         return false
     }
@@ -212,7 +212,7 @@ priv fn vm_proxy_set_hook(mut vm: Vm, obj: Value, key_val: Value, val: Value) ->
     true
 }
 
-priv fn vm_proxy_has_hook(mut vm: Vm, obj: Value, key_val: Value) -> Option<bool> fails { JsError } {
+pub fn vm_proxy_has_hook(mut vm: Vm, obj: Value, key_val: Value) -> Option<bool> fails { JsError } {
     if !vm_proxy_is_ref(mut vm, obj)? {
         return Option.None
     }
@@ -234,7 +234,7 @@ priv fn vm_proxy_has_hook(mut vm: Vm, obj: Value, key_val: Value) -> Option<bool
     }
 }
 
-priv fn vm_proxy_delete_hook(mut vm: Vm, obj: Value, key: str) -> Option<bool> fails { JsError } {
+pub fn vm_proxy_delete_hook(mut vm: Vm, obj: Value, key: str) -> Option<bool> fails { JsError } {
     if !vm_proxy_is_ref(mut vm, obj)? {
         return Option.None
     }
@@ -256,7 +256,7 @@ priv fn vm_proxy_delete_hook(mut vm: Vm, obj: Value, key: str) -> Option<bool> f
     }
 }
 
-priv fn vm_proxy_own_keys_hook(mut vm: Vm, obj: Value) -> Option<Vec<str>> fails { JsError } {
+pub fn vm_proxy_own_keys_hook(mut vm: Vm, obj: Value) -> Option<Vec<str>> fails { JsError } {
     if !vm_proxy_is_ref(mut vm, obj)? {
         return Option.None
     }
@@ -293,7 +293,7 @@ priv fn vm_proxy_own_keys_hook(mut vm: Vm, obj: Value) -> Option<Vec<str>> fails
     }
 }
 
-priv fn vm_proxy_apply_trap(mut vm: Vm, proxy: Value, target: Value, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+pub fn vm_proxy_apply_trap(mut vm: Vm, proxy: Value, target: Value, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
     match vm_proxy_trap(mut vm, proxy, "apply")? {
         Option.Some(trap) => {
             if !vm_is_callable(trap) {
@@ -308,7 +308,7 @@ priv fn vm_proxy_apply_trap(mut vm: Vm, proxy: Value, target: Value, this_val: V
     }
 }
 
-priv fn vm_proxy_construct_trap(mut vm: Vm, proxy: Value, target: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+pub fn vm_proxy_construct_trap(mut vm: Vm, proxy: Value, target: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
     match vm_proxy_trap(mut vm, proxy, "construct")? {
         Option.Some(trap) => {
             if !vm_is_callable(trap) {
@@ -327,7 +327,7 @@ priv fn vm_proxy_construct_trap(mut vm: Vm, proxy: Value, target: Value, args: V
     }
 }
 
-priv fn vm_proxy_call_hook(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+pub fn vm_proxy_call_hook(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
     match vm_proxy_revoke_of(mut vm, callee)? {
         Option.Some(p) => {
             vm_proxy_revoke_target(mut vm, p)?
@@ -349,7 +349,7 @@ priv fn vm_proxy_call_hook(mut vm: Vm, callee: Value, this_val: Value, args: Vec
     Option.Some(vm_call_sync(mut vm, target, this_val, args)?)
 }
 
-priv fn vm_proxy_invoke_hook(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> bool fails { JsError } {
+pub fn vm_proxy_invoke_hook(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> bool fails { JsError } {
     match vm_proxy_revoke_of(mut vm, callee)? {
         Option.Some(p) => {
             vm_proxy_revoke_target(mut vm, p)?

@@ -102,7 +102,7 @@ pub fn is_contextual_word(word: str) -> bool {
 
 // ---------- code point helpers ----------
 
-priv fn decode_cp(data: [u8], at: u64) -> (u32, u64) {
+pub fn decode_cp(data: [u8], at: u64) -> (u32, u64) {
     if at >= data.len() {
         return (0, 0)
     }
@@ -137,7 +137,7 @@ priv fn decode_cp(data: [u8], at: u64) -> (u32, u64) {
     (65533, 1)
 }
 
-priv fn slice_str(data: [u8], a: u64, b: u64) -> str {
+pub fn slice_str(data: [u8], a: u64, b: u64) -> str {
     if b <= a || a >= data.len() {
         return ""
     }
@@ -148,11 +148,11 @@ priv fn slice_str(data: [u8], a: u64, b: u64) -> str {
     }
 }
 
-priv fn is_line_terminator_cp(cp: u32) -> bool {
+pub fn is_line_terminator_cp(cp: u32) -> bool {
     cp == 10 || cp == 13 || cp == 8232 || cp == 8233
 }
 
-priv fn is_whitespace_cp(cp: u32) -> bool {
+pub fn is_whitespace_cp(cp: u32) -> bool {
     if cp == 9 || cp == 11 || cp == 12 || cp == 32 || cp == 160 || cp == 5760 || cp == 65279 {
         return true
     }
@@ -162,7 +162,7 @@ priv fn is_whitespace_cp(cp: u32) -> bool {
     cp == 8239 || cp == 8287 || cp == 12288
 }
 
-priv fn is_id_start_cp(cp: u32) -> bool {
+pub fn is_id_start_cp(cp: u32) -> bool {
     if cp >= 65 && cp <= 90 {
         return true
     }
@@ -178,7 +178,7 @@ priv fn is_id_start_cp(cp: u32) -> bool {
     cp >= 128
 }
 
-priv fn is_id_part_cp(cp: u32) -> bool {
+pub fn is_id_part_cp(cp: u32) -> bool {
     if is_id_start_cp(cp) {
         return true
     }
@@ -191,7 +191,7 @@ priv fn is_id_part_cp(cp: u32) -> bool {
     cp == 8204 || cp == 8205
 }
 
-priv fn hex_val(b: u8) -> Option<u64> {
+pub fn hex_val(b: u8) -> Option<u64> {
     if b >= 48 && b <= 57 {
         return Option.Some((b - 48).to_u64())
     }
@@ -204,14 +204,14 @@ priv fn hex_val(b: u8) -> Option<u64> {
     Option.None
 }
 
-priv fn octal_val(b: u8) -> Option<u64> {
+pub fn octal_val(b: u8) -> Option<u64> {
     if b >= 48 && b <= 55 {
         return Option.Some((b - 48).to_u64())
     }
     Option.None
 }
 
-priv fn digit_valid(b: u8, base: u64) -> bool {
+pub fn digit_valid(b: u8, base: u64) -> bool {
     if base == 16 {
         return hex_val(b).is_some()
     }
@@ -224,7 +224,7 @@ priv fn digit_valid(b: u8, base: u64) -> bool {
     b == 48 || b == 49
 }
 
-priv fn digit_value(b: u8) -> u64 {
+pub fn digit_value(b: u8) -> u64 {
     if b >= 48 && b <= 57 {
         return (b - 48).to_u64()
     }
@@ -237,12 +237,12 @@ priv fn digit_value(b: u8) -> u64 {
     0
 }
 
-priv fn bytes_to_str(out: std.bytes.Bytes) -> Option<str> {
+pub fn bytes_to_str(out: std.bytes.Bytes) -> Option<str> {
     let res: Option<str> = try out.to_str()
     res
 }
 
-priv fn read_hex_digits(data: [u8], start: u64, count: u64) -> (u32, u64) fails { JsError } {
+pub fn read_hex_digits(data: [u8], start: u64, count: u64) -> (u32, u64) fails { JsError } {
     let pos = start
     let value: u32 = 0
     let i: u64 = 0
@@ -264,7 +264,7 @@ priv fn read_hex_digits(data: [u8], start: u64, count: u64) -> (u32, u64) fails 
 
 // ---------- literals ----------
 
-priv fn scan_digit_run(data: [u8], start: u64, base: u64) -> (u64, u64) fails { JsError } {
+pub fn scan_digit_run(data: [u8], start: u64, base: u64) -> (u64, u64) fails { JsError } {
     let pos = start
     let count: u64 = 0
     let prev_digit = false
@@ -290,7 +290,7 @@ priv fn scan_digit_run(data: [u8], start: u64, base: u64) -> (u64, u64) fails { 
     (pos, count)
 }
 
-priv fn strip_underscores(s: str) -> str {
+pub fn strip_underscores(s: str) -> str {
     let data = std.bytes.of_str(s)
     let out = std.bytes.Bytes.new()
     let i = 0
@@ -303,7 +303,7 @@ priv fn strip_underscores(s: str) -> str {
     bytes_to_str(out) ?? ""
 }
 
-priv fn scan_number(mut l: Lexer) -> Token fails { JsError } {
+pub fn scan_number(mut l: Lexer) -> Token fails { JsError } {
     let data = std.bytes.of_str(l.source)
     let start = l.pos
     let len = data.len()
@@ -394,7 +394,7 @@ priv fn scan_number(mut l: Lexer) -> Token fails { JsError } {
 
 // Decodes the escape whose first character is at `start` (just after the
 // backslash) for a string literal. Returns (codepoint, new position).
-priv fn string_escape(data: [u8], start: u64) -> (u32, u64) fails { JsError } {
+pub fn string_escape(data: [u8], start: u64) -> (u32, u64) fails { JsError } {
     let pos = start
     let (cp, n) = decode_cp(data, pos)
     if cp == 110 {
@@ -458,7 +458,7 @@ priv fn string_escape(data: [u8], start: u64) -> (u32, u64) fails { JsError } {
     (cp, pos + n)
 }
 
-priv fn scan_string(mut l: Lexer, quote: u8) -> Token fails { JsError } {
+pub fn scan_string(mut l: Lexer, quote: u8) -> Token fails { JsError } {
     let data = std.bytes.of_str(l.source)
     let start = l.pos
     l.pos = l.pos + 1

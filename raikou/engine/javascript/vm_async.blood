@@ -6,7 +6,7 @@ namespace raikou.javascript
 // frame with the settled value (or throws the rejection reason) when the
 // awaited Promise settles at a microtask checkpoint.
 
-priv struct VmAsyncCont {
+pub struct VmAsyncCont {
     active: bool,
     chunk: u64,
     ip: u64,
@@ -19,7 +19,7 @@ priv struct VmAsyncCont {
     promise: Value,
 }
 
-priv fn vm_async_sync_roots(mut vm: Vm) {
+pub fn vm_async_sync_roots(mut vm: Vm) {
     let i: u64 = 0
     while i < vm.async_waits.len() {
         if vm.async_waits[i].active {
@@ -42,7 +42,7 @@ priv fn vm_async_sync_roots(mut vm: Vm) {
     }
 }
 
-priv fn vm_await_suspend(mut vm: Vm, pending: Value) -> () fails { JsError } {
+pub fn vm_await_suspend(mut vm: Vm, pending: Value) -> () fails { JsError } {
     let fopt: Option<VmFrame> = try vm.frames.pop()
     let frame = match fopt {
         Option.Some(f) => f,
@@ -98,7 +98,7 @@ priv fn vm_await_suspend(mut vm: Vm, pending: Value) -> () fails { JsError } {
     ()
 }
 
-priv fn vm_resume_async(mut vm: Vm, cid: u64, settled: Value, rejected: bool) -> () fails { JsError } {
+pub fn vm_resume_async(mut vm: Vm, cid: u64, settled: Value, rejected: bool) -> () fails { JsError } {
     if cid >= vm.async_waits.len() {
         return ()
     }

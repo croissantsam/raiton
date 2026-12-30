@@ -27,11 +27,11 @@ pub const DEFAULT_MAX_STACK_DEPTH: u64 = 1024
 pub const DEFAULT_MAX_BYTECODE_BYTES: u64 = 4194304
 pub const DEFAULT_MAX_SOURCE_BYTES: u64 = 16777216
 
-priv const STRING_BASE_BYTES: u64 = 24
-priv const OBJECT_BASE_BYTES: u64 = 64
-priv const FUNCTION_BASE_BYTES: u64 = 64
-priv const PROPERTY_BYTES: u64 = 32
-priv const ELEMENT_BYTES: u64 = 8
+pub const STRING_BASE_BYTES: u64 = 24
+pub const OBJECT_BASE_BYTES: u64 = 64
+pub const FUNCTION_BASE_BYTES: u64 = 64
+pub const PROPERTY_BYTES: u64 = 32
+pub const ELEMENT_BYTES: u64 = 8
 
 @derive(Copy, Eq, Show)
 pub struct RuntimeConfig {
@@ -69,7 +69,7 @@ pub struct GcStats {
     pub freed_functions: u64,
 }
 
-priv struct HeapStringSlot {
+pub struct HeapStringSlot {
     occupied: bool,
     marked: bool,
     generation: u64,
@@ -91,7 +91,7 @@ pub struct PropertyRecord {
     pub configurable: bool,
 }
 
-priv fn property_data(value: Value) -> PropertyRecord {
+pub fn property_data(value: Value) -> PropertyRecord {
     PropertyRecord {
         value: value,
         getter: Value.Undefined,
@@ -103,7 +103,7 @@ priv fn property_data(value: Value) -> PropertyRecord {
     }
 }
 
-priv struct HeapObjectSlot {
+pub struct HeapObjectSlot {
     occupied: bool,
     marked: bool,
     generation: u64,
@@ -136,7 +136,7 @@ priv struct HeapObjectSlot {
     coll_len_version: u64,
 }
 
-priv struct HeapFunctionSlot {
+pub struct HeapFunctionSlot {
     occupied: bool,
     marked: bool,
     generation: u64,
@@ -210,7 +210,7 @@ pub fn Runtime.root_count(rt: Runtime) -> u64 {
 
 // ---------- handles and roots ----------
 
-priv fn rt_string_valid(rt: Runtime, h: Handle) -> bool {
+pub fn rt_string_valid(rt: Runtime, h: Handle) -> bool {
     if h.index() >= rt.strings.len() {
         return false
     }
@@ -218,7 +218,7 @@ priv fn rt_string_valid(rt: Runtime, h: Handle) -> bool {
     slot.occupied && slot.generation == h.generation()
 }
 
-priv fn rt_object_valid(rt: Runtime, h: Handle) -> bool {
+pub fn rt_object_valid(rt: Runtime, h: Handle) -> bool {
     if h.index() >= rt.objects.len() {
         return false
     }
@@ -226,7 +226,7 @@ priv fn rt_object_valid(rt: Runtime, h: Handle) -> bool {
     slot.occupied && slot.generation == h.generation()
 }
 
-priv fn rt_function_valid(rt: Runtime, h: Handle) -> bool {
+pub fn rt_function_valid(rt: Runtime, h: Handle) -> bool {
     if h.index() >= rt.functions.len() {
         return false
     }
@@ -290,18 +290,18 @@ pub fn Runtime.disable_auto_gc(mut rt: Runtime) {
     rt.auto_gc = false
 }
 
-priv fn rt_temp_root(mut rt: Runtime, v: Value) {
+pub fn rt_temp_root(mut rt: Runtime, v: Value) {
     rt.temp_roots.push(v)
 }
 
-priv fn rt_temp_pop(mut rt: Runtime) {
+pub fn rt_temp_pop(mut rt: Runtime) {
     match try rt.temp_roots.pop() {
         Result.Ok(_) => (),
         Result.Err(_) => (),
     }
 }
 
-priv fn rt_temp_alloc(mut rt: Runtime, v: Value) -> Value {
+pub fn rt_temp_alloc(mut rt: Runtime, v: Value) -> Value {
     if rt.gc_scope {
         rt.temp_roots.push(v)
     }
@@ -344,7 +344,7 @@ pub fn Runtime.live_functions(rt: Runtime) -> u64 {
     n
 }
 
-priv fn reserve_heap(mut rt: Runtime, additional: u64) -> () fails { JsError } {
+pub fn reserve_heap(mut rt: Runtime, additional: u64) -> () fails { JsError } {
     let over = additional > rt.config.heap_limit_bytes || rt.heap_bytes > rt.config.heap_limit_bytes - additional
     // Keep slot tables and intern maps from growing to the full byte limit
     // before the first collection: collect once a table has accumulated many
@@ -362,7 +362,7 @@ priv fn reserve_heap(mut rt: Runtime, additional: u64) -> () fails { JsError } {
     rt.heap_bytes = rt.heap_bytes + additional
 }
 
-priv fn must_validate(rt: Runtime, v: Value) -> () fails { JsError } {
+pub fn must_validate(rt: Runtime, v: Value) -> () fails { JsError } {
     if !rt.validate(v) {
         fail .InvalidHandle
     }
@@ -996,7 +996,7 @@ pub fn Runtime.alloc_weak_set(mut rt: Runtime) -> Value fails { JsError } {
     s
 }
 
-priv fn map_key_eq(a: Value, b: Value) -> bool {
+pub fn map_key_eq(a: Value, b: Value) -> bool {
     let both_nan = match (a, b) {
         (Value.Number(x), Value.Number(y)) => std.f64.is_nan(x) && std.f64.is_nan(y),
         _ => false,
@@ -1014,7 +1014,7 @@ priv fn map_key_eq(a: Value, b: Value) -> bool {
     value_is(a, b)
 }
 
-priv fn map_find(rt: Runtime, v: Value, key: Value) -> Option<u64> fails { JsError } {
+pub fn map_find(rt: Runtime, v: Value, key: Value) -> Option<u64> fails { JsError } {
     match v {
         Value.Object(h) => {
             if !rt_object_valid(rt, h) {
@@ -1037,7 +1037,7 @@ priv fn map_find(rt: Runtime, v: Value, key: Value) -> Option<u64> fails { JsErr
     }
 }
 
-priv fn set_find(rt: Runtime, v: Value, key: Value) -> Option<u64> fails { JsError } {
+pub fn set_find(rt: Runtime, v: Value, key: Value) -> Option<u64> fails { JsError } {
     match v {
         Value.Object(h) => {
             if !rt_object_valid(rt, h) {
@@ -1895,7 +1895,7 @@ pub fn Runtime.array_pop(mut rt: Runtime, v: Value) -> Value fails { JsError } {
 
 // ---------- properties and prototypes ----------
 
-priv fn own_property(rt: Runtime, target: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
+pub fn own_property(rt: Runtime, target: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
     rt.own_descriptor(target, key)?
 }
 
@@ -1987,7 +1987,7 @@ pub fn Runtime.has_property(rt: Runtime, target: Value, key: str) -> bool fails 
     }
 }
 
-priv fn rt_target_is_object(rt: Runtime, target: Value) -> bool fails { JsError } {
+pub fn rt_target_is_object(rt: Runtime, target: Value) -> bool fails { JsError } {
     match target {
         Value.Object(h) => {
             if !rt_object_valid(rt, h) {
@@ -2435,7 +2435,7 @@ pub fn Runtime.is_frozen(rt: Runtime, target: Value) -> bool fails { JsError } {
     }
 }
 
-priv fn same_identity(a: Value, b: Value) -> bool {
+pub fn same_identity(a: Value, b: Value) -> bool {
     match (a, b) {
         (Value.Object(x), Value.Object(y)) => x == y,
         (Value.Function(x), Value.Function(y)) => x == y,
@@ -2654,7 +2654,7 @@ test "runtime descriptors freeze and GC accessor edges" {
 
 // ---------- mark-and-sweep GC ----------
 
-priv fn gc_value_marked(rt: Runtime, v: Value) -> bool {
+pub fn gc_value_marked(rt: Runtime, v: Value) -> bool {
     match v {
         Value.String(h) => rt_string_valid(rt, h) && rt.strings[h.index()].marked,
         Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].marked,
@@ -2663,7 +2663,7 @@ priv fn gc_value_marked(rt: Runtime, v: Value) -> bool {
     }
 }
 
-priv fn gc_mark_drain(mut rt: Runtime, mut work: Vec<Value>) {
+pub fn gc_mark_drain(mut rt: Runtime, mut work: Vec<Value>) {
     while !work.is_empty() {
         let v: Value = match try work.pop() {
             Result.Ok(x) => x,
@@ -3036,7 +3036,7 @@ pub fn bench_runtime_gc(mut b: std.perf.Bencher) -> u64 {
 
 // ---------- tests ----------
 
-priv fn value_is(a: Value, b: Value) -> bool {
+pub fn value_is(a: Value, b: Value) -> bool {
     match (a, b) {
         (Value.Undefined, Value.Undefined) => true,
         (Value.Null, Value.Null) => true,

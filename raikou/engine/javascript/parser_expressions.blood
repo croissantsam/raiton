@@ -2,11 +2,11 @@ namespace raikou.javascript
 
 // ---------- expressions ----------
 
-priv fn parse_expression(mut p: Parser) -> Expr fails { JsError } {
+pub fn parse_expression(mut p: Parser) -> Expr fails { JsError } {
     parse_sequence(mut p, true)?
 }
 
-priv fn parse_sequence(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_sequence(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
     let first = parse_assignment(mut p, allow_in)?
     if !punct(p.cur, ",") {
         return first
@@ -21,14 +21,14 @@ priv fn parse_sequence(mut p: Parser, allow_in: bool) -> Expr fails { JsError } 
     Expr.Sequence { expressions: exprs }
 }
 
-priv fn parse_assignment(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_assignment(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
     enter(mut p)?
     let e = parse_assignment_inner(mut p, allow_in)?
     leave(mut p)
     e
 }
 
-priv fn parse_assignment_inner(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_assignment_inner(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
     if p.in_generator && word(p.cur, "yield") {
         return parse_yield_expression(mut p, allow_in)?
     }
@@ -65,7 +65,7 @@ priv fn parse_assignment_inner(mut p: Parser, allow_in: bool) -> Expr fails { Js
     left
 }
 
-priv fn assign_op_text(t: Token) -> str {
+pub fn assign_op_text(t: Token) -> str {
     match t.kind() {
         TokenKind.Punctuator(op) => {
             if op == "=" || op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=" || op == "**=" || op == "<<=" || op == ">>=" || op == ">>>=" || op == "&=" || op == "|=" || op == "^=" || op == "&&=" || op == "||=" || op == "??=" {
@@ -78,7 +78,7 @@ priv fn assign_op_text(t: Token) -> str {
     }
 }
 
-priv fn parse_conditional(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_conditional(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
     let cond = parse_binary(mut p, 1, allow_in)?
     if punct(p.cur, "?") {
         advance(mut p, true)?
@@ -90,7 +90,7 @@ priv fn parse_conditional(mut p: Parser, allow_in: bool) -> Expr fails { JsError
     cond
 }
 
-priv fn binary_prec(t: Token, allow_in: bool) -> u64 {
+pub fn binary_prec(t: Token, allow_in: bool) -> u64 {
     match t.kind() {
         TokenKind.Punctuator(op) => {
             if op == "??" {
@@ -132,7 +132,7 @@ priv fn binary_prec(t: Token, allow_in: bool) -> u64 {
     }
 }
 
-priv fn binary_op_text(t: Token) -> str {
+pub fn binary_op_text(t: Token) -> str {
     match t.kind() {
         TokenKind.Punctuator(op) => op,
         TokenKind.Identifier(w) => w,
@@ -140,7 +140,7 @@ priv fn binary_op_text(t: Token) -> str {
     }
 }
 
-priv fn parse_binary(mut p: Parser, min_prec: u64, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_binary(mut p: Parser, min_prec: u64, allow_in: bool) -> Expr fails { JsError } {
     enter(mut p)?
     let left = parse_unary(mut p)?
     let e = left
@@ -161,14 +161,14 @@ priv fn parse_binary(mut p: Parser, min_prec: u64, allow_in: bool) -> Expr fails
     e
 }
 
-priv fn parse_unary(mut p: Parser) -> Expr fails { JsError } {
+pub fn parse_unary(mut p: Parser) -> Expr fails { JsError } {
     enter(mut p)?
     let e = parse_unary_inner(mut p)?
     leave(mut p)
     e
 }
 
-priv fn parse_unary_inner(mut p: Parser) -> Expr fails { JsError } {
+pub fn parse_unary_inner(mut p: Parser) -> Expr fails { JsError } {
     if p.in_async && word(p.cur, "await") {
         advance(mut p, true)?
         let arg = parse_unary(mut p)?
@@ -227,12 +227,12 @@ priv fn parse_unary_inner(mut p: Parser) -> Expr fails { JsError } {
     expr
 }
 
-priv fn parse_lhs_expression(mut p: Parser) -> Expr fails { JsError } {
+pub fn parse_lhs_expression(mut p: Parser) -> Expr fails { JsError } {
     let base = parse_member_or_new(mut p)?
     suffix_loop(mut p, base, true)?
 }
 
-priv fn parse_member_or_new(mut p: Parser) -> Expr fails { JsError } {
+pub fn parse_member_or_new(mut p: Parser) -> Expr fails { JsError } {
     enter(mut p)?
     let e: Expr = if word(p.cur, "new") {
         advance(mut p, true)?
@@ -256,7 +256,7 @@ priv fn parse_member_or_new(mut p: Parser) -> Expr fails { JsError } {
     e
 }
 
-priv fn parse_arguments(mut p: Parser) -> Vec<Expr> fails { JsError } {
+pub fn parse_arguments(mut p: Parser) -> Vec<Expr> fails { JsError } {
     expect_punct(mut p, "(", true)?
     let args = Vec.new<Expr>()
     if punct(p.cur, ")") {
@@ -285,7 +285,7 @@ priv fn parse_arguments(mut p: Parser) -> Vec<Expr> fails { JsError } {
     args
 }
 
-priv fn validate_regex_flags(flags: str, at: u64) -> () fails { JsError } {
+pub fn validate_regex_flags(flags: str, at: u64) -> () fails { JsError } {
     let data = std.bytes.of_str(flags)
     let i: u64 = 0
     while i < data.len() {
@@ -308,7 +308,7 @@ priv fn validate_regex_flags(flags: str, at: u64) -> () fails { JsError } {
     }
 }
 
-priv fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
     let k = p.cur.kind()
     match k {
         TokenKind.Number { value, raw: _ } => {
@@ -363,7 +363,7 @@ priv fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
     }
 }
 
-priv fn parse_template(mut p: Parser, head_raw: str, head_cooked: Option<str>) -> Expr fails { JsError } {
+pub fn parse_template(mut p: Parser, head_raw: str, head_cooked: Option<str>) -> Expr fails { JsError } {
     let quasis = Vec.new<TemplateElement>()
     let exprs = Vec.new<Expr>()
     quasis.push(TemplateElement { raw: head_raw.clone(), cooked: head_cooked.clone() })
@@ -398,7 +398,7 @@ priv fn parse_template(mut p: Parser, head_raw: str, head_cooked: Option<str>) -
     Expr.Template { quasis: quasis, expressions: exprs }
 }
 
-priv fn parse_array_literal(mut p: Parser) -> Expr fails { JsError } {
+pub fn parse_array_literal(mut p: Parser) -> Expr fails { JsError } {
     advance(mut p, true)?
     let elements = Vec.new<ArrayElement>()
     while !punct(p.cur, "]") {
@@ -427,7 +427,7 @@ priv fn parse_array_literal(mut p: Parser) -> Expr fails { JsError } {
     Expr.Array { elements: elements }
 }
 
-priv fn exprs_to_params(exprs: Vec<Expr>) -> Option<Vec<Param>> {
+pub fn exprs_to_params(exprs: Vec<Expr>) -> Option<Vec<Param>> {
     let out = Vec.new<Param>()
     let i: u64 = 0
     while i < exprs.len() {
@@ -440,7 +440,7 @@ priv fn exprs_to_params(exprs: Vec<Expr>) -> Option<Vec<Param>> {
     Option.Some(out)
 }
 
-priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool, is_async: bool) -> Expr fails { JsError } {
+pub fn parse_paren_or_arrow(mut p: Parser, allow_in: bool, is_async: bool) -> Expr fails { JsError } {
     let start = Token.start(p.cur)
     advance(mut p, true)?
     if punct(p.cur, ")") {
@@ -506,7 +506,7 @@ priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool, is_async: bool) -> E
     Expr.Sequence { expressions: exprs }
 }
 
-priv fn parse_arrow_body(mut p: Parser, params: Vec<Param>, allow_in: bool, is_async: bool) -> Expr fails { JsError } {
+pub fn parse_arrow_body(mut p: Parser, params: Vec<Param>, allow_in: bool, is_async: bool) -> Expr fails { JsError } {
     let old_async = p.in_async
     let old_gen = p.in_generator
     p.in_async = is_async

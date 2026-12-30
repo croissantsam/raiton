@@ -3,7 +3,7 @@ namespace raikou.javascript
 // JIT-aware execution entry. Mirrors vm_execute.blood/vm.blood Vm.run but
 // runs vm_execute_run_jit, which may invoke compiled loop/function units.
 
-priv fn vm_execute_jit(mut vm: Vm) -> Value needs { JitSys } fails { JsError } {
+pub fn vm_execute_jit(mut vm: Vm) -> Value needs { JitSys } fails { JsError } {
     let gc_nested = vm.sync_floor != 0
     let gc_hbase = if gc_nested { vm.rt.gc_host_mark() } else { 0 }
     let gc_tbase = if gc_nested { vm.rt.gc_temp_mark() } else { 0 }

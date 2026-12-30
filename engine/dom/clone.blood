@@ -1,0 +1,138 @@
+namespace raiton.dom
+
+// Node cloning and import (DOM §4.4, M4d slices 15/17/41). Split out of
+// dom.blood to keep file sizes under the hard limit. Template elements
+// clone their content fragment when deep.
+
+priv fn clone_node_into(mut d: Document, id: u64, owner: u64, deep: bool) -> u64 fails { DomError } {
+    if id >= d.nodes.len() {
+        fail .NoSuchNode { index: id }
+    }
+    let node = d.nodes[id].clone()
+    let new_id: u64 = match node.kind.clone() {
+        NodeKind.Document => fail .WrongNodeKind { index: id },
+        NodeKind.DocumentFragment => d.create_document_fragment_in(owner),
+        NodeKind.Doctype(name) => d.create_doctype_in(owner, name),
+        NodeKind.Element { tag, ns: _ } => {
+            let tag_str: str = match try d.interner.get(tag) {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+            let ns_uri = match d.namespace_uri(id) {
+                Option.Some(n) => n,
+                Option.None => "",
+            }
+            let el = d.create_element_ns_in(owner, ns_uri, tag_str)
+            d.copy_element_name(id, el)
+            let attrs = node.attrs.clone()
+            let cloned_attrs = Vec.new<u64>()
+            let ai = 0
+            while ai < attrs.len() {
+                let src = attrs[ai]
+                if attr_node_is(d, src) {
+                    let aname = d.attribute_node_name(src)
+                    let ans = match d.attribute_node_namespace(src) {
+                        Option.Some(n) => n,
+                        Option.None => "",
+                    }
+                    let apre = d.attribute_node_prefix(src)
+                    let alocal = d.attribute_node_local_name(src)
+                    let aval = d.attribute_node_value(src)
+                    let copy = d.create_attribute_full_in(owner, aname, ans, apre, alocal, aval)
+                    let anode = d.nodes[copy].clone()
+                    anode.owner_element = Option.Some(el)
+                    d.nodes[copy] = move anode
+                    cloned_attrs.push(copy)
+                }
+                ai = ai + 1
+            }
+            let copied = d.nodes[el].clone()
+            copied.attrs = cloned_attrs
+            d.nodes[el] = move copied
+            el
+        }
+        NodeKind.Text { data } => d.create_text_node_in(owner, data),
+        NodeKind.Comment { data } => d.create_comment_in(owner, data),
+        NodeKind.CDATASection { data } => d.create_cdata_section_in(owner, data),
+        NodeKind.ProcessingInstruction { target, data } => d.create_processing_instruction_in(owner, target, data),
+        NodeKind.Attr { name, ns, prefix, local, value } => d.create_attribute_full_in(owner, name, ns, prefix, local, value),
+    }
+    if d.node_kind(id) == "doctype" {
+        let pub_id = d.doctype_public_id(id)
+        let sys_id = d.doctype_system_id(id)
+        d.set_doctype_ids(new_id, pub_id, sys_id)
+    }
+    if deep {
+        if d.is_template_element(id) {
+            let src_content = d.ensure_template_content(id)
+            let dst_content = d.ensure_template_content(new_id)
+            let content_owner = match d.owner_of(dst_content) {
+                Option.Some(o) => o,
+                Option.None => owner,
+            }
+            let ckids = d.children_of(src_content)
+            let ci: u64 = 0
+            while ci < ckids.len() {
+                let kid_clone = clone_node_into(mut d, ckids[ci], content_owner, true)?
+                d.append_child(dst_content, kid_clone)?
+                ci = ci + 1
+            }
+        } else {
+            let kids = node.children.clone()
+            let i = 0
+            while i < kids.len() {
+                let kid_clone = clone_node_into(mut d, kids[i], owner, true)?
+                d.append_child(new_id, kid_clone)?
+                i = i + 1
+            }
+        }
+    }
+    new_id
+}
+
+pub fn Document.clone_node(mut d: Document, id: u64, deep: bool) -> u64 fails { DomError } {
+    if id >= d.nodes.len() {
+        fail .NoSuchNode { index: id }
+    }
+    if d.node_kind(id) != "document" {
+        let owner = d.nodes[id].owner
+        return clone_node_into(mut d, id, owner, deep)?
+    }
+    let new_doc = if d.is_xml_document(id) {
+        d.create_document_node_xml()
+    } else {
+        d.create_document_node()
+    }
+    let ct = d.content_type(id)
+    d.set_content_type(new_doc, ct)
+    let iface = d.document_interface(id)
+    d.set_document_interface(new_doc, iface)
+    let src_url = d.url_of(id)
+    let src_base = d.base_url(id)
+    d.set_url(new_doc, src_url)
+    d.copy_base_url_to(new_doc, src_base)
+    match d.fallback_base_url(id) {
+        Option.Some(fb) => d.set_fallback_base_url(new_doc, fb),
+        Option.None => (),
+    }
+    if deep {
+        let kids = d.nodes[id].children.clone()
+        let i = 0
+        while i < kids.len() {
+            let kid_clone = clone_node_into(mut d, kids[i], new_doc, true)?
+            d.append_child(new_doc, kid_clone)?
+            i = i + 1
+        }
+    }
+    new_doc
+}
+
+pub fn Document.import_node(mut d: Document, doc_id: u64, id: u64, deep: bool) -> u64 fails { DomError } {
+    if id >= d.nodes.len() {
+        fail .NoSuchNode { index: id }
+    }
+    if d.node_kind(id) == "document" {
+        fail .WrongNodeKind { index: id }
+    }
+    clone_node_into(mut d, id, doc_id, deep)?
+}

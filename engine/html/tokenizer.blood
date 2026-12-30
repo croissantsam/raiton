@@ -1,0 +1,945 @@
+namespace raiton.html
+
+// HTML tokenizer (WHATWG HTML Standard, tokenizer states), instruction
+// §3.2/§7. Produces a flat token stream for raiton.dom's tree builder.
+//
+// Scope of this milestone (full contract: docs/contracts/html.md):
+// implemented states: data, tag open/name, before attribute name,
+// attribute name/value (double-quoted, single-quoted, unquoted),
+// after attribute value (quoted), self-closing start tag, comment
+// (<!-- ... --> and --!>), doctype (name only), bogus comment,
+// character references (numeric + a named table), RAWTEXT
+// (script/style) and RCDATA (title/textarea) after those start tags.
+//
+// Deliberate simplifications are listed in KNOWN_LIMITATIONS.md:
+// script-data escaped states, PLAINTEXT, CDATA in foreign content,
+// and the full named character reference table are not implemented.
+// The tokenizer is total over byte input: EOF inside a tag emits no
+// tag token (HTML "eof-in-tag"), and input size is bounded by
+// tokenize_limited (security §11: parser input limits).
+
+pub const DEFAULT_LIMIT: u64 = 16777216
+
+pub enum Token {
+    Text(str),
+    StartTag { name: str, attrs: Vec<(str, str)>, self_closing: bool },
+    EndTag { name: str },
+    Comment(str),
+    ProcessingInstruction { target: str, data: str },
+    Doctype { name: str, public_id: str, system_id: str },
+    Eof,
+}
+
+@derive(Copy)
+pub enum TokenizeError {
+    TooLarge { limit: u64, actual: u64 },
+}
+
+priv fn is_alpha_b(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+priv fn is_digit_b(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn is_space_b(b: u8) -> bool {
+    b == 9 || b == 10 || b == 12 || b == 13 || b == 32
+}
+
+priv fn lower_b(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+priv fn hex_val(b: u8) -> Option<u64> {
+    if b >= 48 && b <= 57 {
+        return Option.Some((b - 48).to_u64())
+    }
+    if b >= 97 && b <= 102 {
+        return Option.Some((b - 87).to_u64())
+    }
+    if b >= 65 && b <= 70 {
+        return Option.Some((b - 55).to_u64())
+    }
+    Option.None
+}
+
+priv fn slice_str(data: [u8], a: u64, b: u64) -> str {
+    match try std.text.from_utf8_slice(data[a..b]) {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn starts_at(data: [u8], at: u64, pat: [u8]) -> bool {
+    if at + pat.len() > data.len() {
+        return false
+    }
+    let i = 0
+    while i < pat.len() {
+        if data[at + i] != pat[i] {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn starts_at_ci(data: [u8], at: u64, pat: [u8]) -> bool {
+    if at + pat.len() > data.len() {
+        return false
+    }
+    let i = 0
+    while i < pat.len() {
+        if lower_b(data[at + i]) != lower_b(pat[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+// Windows-1252 remapping for numeric character references 0x80..0x9F
+// (HTML Standard, numeric character reference end state table).
+priv fn c1_map(cp: u64) -> u64 {
+    if cp == 128 { return 8364 }
+    if cp == 130 { return 8218 }
+    if cp == 131 { return 402 }
+    if cp == 132 { return 8222 }
+    if cp == 133 { return 8230 }
+    if cp == 134 { return 8224 }
+    if cp == 135 { return 8225 }
+    if cp == 136 { return 710 }
+    if cp == 137 { return 8240 }
+    if cp == 138 { return 352 }
+    if cp == 139 { return 8249 }
+    if cp == 140 { return 338 }
+    if cp == 142 { return 381 }
+    if cp == 145 { return 8216 }
+    if cp == 146 { return 8217 }
+    if cp == 147 { return 8220 }
+    if cp == 148 { return 8221 }
+    if cp == 149 { return 8226 }
+    if cp == 150 { return 8211 }
+    if cp == 151 { return 8212 }
+    if cp == 152 { return 732 }
+    cp
+}
+
+priv fn utf8_of(cp: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    if cp < 128 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 2048 {
+        out.push_byte(192 + (cp / 64).to_u8())
+        out.push_byte(128 + (cp % 64).to_u8())
+    } else if cp < 65536 {
+        out.push_byte(224 + (cp / 4096).to_u8())
+        out.push_byte(128 + ((cp / 64) % 64).to_u8())
+        out.push_byte(128 + (cp % 64).to_u8())
+    } else {
+        out.push_byte(240 + (cp / 262144).to_u8())
+        out.push_byte(128 + ((cp / 4096) % 64).to_u8())
+        out.push_byte(128 + ((cp / 64) % 64).to_u8())
+        out.push_byte(128 + (cp % 64).to_u8())
+    }
+    slice_str(out.view_of(), 0, out.len())
+}
+
+// Named character reference table (name without '&' and ';').
+// Subset of the HTML table; see KNOWN_LIMITATIONS.md.
+priv fn named_entity(word: str) -> Option<u64> {
+    if word == "amp" { return Option.Some(38) }
+    if word == "lt" { return Option.Some(60) }
+    if word == "gt" { return Option.Some(62) }
+    if word == "quot" { return Option.Some(34) }
+    if word == "apos" { return Option.Some(39) }
+    if word == "nbsp" { return Option.Some(160) }
+    if word == "copy" { return Option.Some(169) }
+    if word == "reg" { return Option.Some(174) }
+    if word == "trade" { return Option.Some(8482) }
+    if word == "hellip" { return Option.Some(8230) }
+    if word == "mdash" { return Option.Some(8212) }
+    if word == "ndash" { return Option.Some(8211) }
+    if word == "lsquo" { return Option.Some(8216) }
+    if word == "rsquo" { return Option.Some(8217) }
+    if word == "ldquo" { return Option.Some(8220) }
+    if word == "rdquo" { return Option.Some(8221) }
+    if word == "laquo" { return Option.Some(171) }
+    if word == "raquo" { return Option.Some(187) }
+    if word == "deg" { return Option.Some(177) }
+    if word == "plusmn" { return Option.Some(177) }
+    if word == "middot" { return Option.Some(183) }
+    if word == "sect" { return Option.Some(167) }
+    if word == "para" { return Option.Some(182) }
+    if word == "micro" { return Option.Some(181) }
+    if word == "times" { return Option.Some(215) }
+    if word == "divide" { return Option.Some(247) }
+    if word == "cent" { return Option.Some(162) }
+    if word == "pound" { return Option.Some(163) }
+    if word == "yen" { return Option.Some(165) }
+    if word == "euro" { return Option.Some(8364) }
+    if word == "curren" { return Option.Some(164) }
+    if word == "iexcl" { return Option.Some(161) }
+    if word == "iquest" { return Option.Some(191) }
+    if word == "szlig" { return Option.Some(223) }
+    if word == "agrave" { return Option.Some(224) }
+    if word == "eacute" { return Option.Some(233) }
+    if word == "ccedil" { return Option.Some(231) }
+    if word == "ntilde" { return Option.Some(241) }
+    if word == "ouml" { return Option.Some(246) }
+    if word == "auml" { return Option.Some(228) }
+    if word == "uuml" { return Option.Some(252) }
+    if word == "alpha" { return Option.Some(945) }
+    if word == "beta" { return Option.Some(946) }
+    if word == "pi" { return Option.Some(960) }
+    if word == "infin" { return Option.Some(8734) }
+    if word == "larr" { return Option.Some(8592) }
+    if word == "rarr" { return Option.Some(8594) }
+    if word == "harr" { return Option.Some(8596) }
+    if word == "spades" { return Option.Some(9824) }
+    if word == "hearts" { return Option.Some(9829) }
+    if word == "diams" { return Option.Some(9830) }
+    if word == "clubs" { return Option.Some(9827) }
+    if word == "check" { return Option.Some(10003) }
+    if word == "cross" { return Option.Some(10007) }
+    if word == "Tab" { return Option.Some(9) }
+    if word == "NewLine" { return Option.Some(10) }
+    Option.None
+}
+
+priv fn is_legacy_named(word: str) -> bool {
+    word == "amp" || word == "lt" || word == "gt" || word == "quot" || word == "nbsp" || word == "copy" || word == "reg"
+}
+
+// Parses a character reference at data[at] == '&'.
+// Returns (replacement text, bytes consumed including '&') or .None
+// when what follows is not a reference (caller emits '&' literally).
+priv fn parse_charref(data: [u8], at: u64) -> Option<(str, u64)> {
+    let n = data.len()
+    if at >= n || data[at] != 38 {
+        return Option.None
+    }
+    if at + 1 < n && data[at + 1] == 35 {
+        // Numeric: &#123; or &#x1F600;
+        let i = at + 2
+        let hex = i < n && (data[i] == 120 || data[i] == 88)
+        if hex {
+            i = i + 1
+        }
+        let digits_start = i
+        let value: u64 = 0
+        let overflow = false
+        while i < n {
+            let d = if hex {
+                hex_val(data[i]) ?? 999
+            } else if is_digit_b(data[i]) {
+                (data[i] - 48).to_u64()
+            } else {
+                999
+            }
+            if d == 999 {
+                break
+            }
+            if !overflow {
+                value = value * (if hex { 16 } else { 10 }) + d
+                if value > 1114111 {
+                    overflow = true
+                }
+            }
+            i = i + 1
+        }
+        if i == digits_start {
+            return Option.None
+        }
+        if i < n && data[i] == 59 {
+            i = i + 1
+        }
+        let cp = value
+        if overflow || cp > 1114111 || cp == 0 || (cp >= 55296 && cp <= 57343) {
+            cp = 65533
+        } else if cp >= 128 && cp <= 159 {
+            cp = c1_map(cp)
+        }
+        return Option.Some((utf8_of(cp), i - at))
+    }
+    // Named: alnum run, optional ';'.
+    let j = at + 1
+    while j < n && (is_alpha_b(data[j]) || is_digit_b(data[j])) {
+        j = j + 1
+    }
+    if j == at + 1 {
+        return Option.None
+    }
+    if j < n && data[j] == 59 {
+        let word = slice_str(data, at + 1, j)
+        match named_entity(word) {
+            Option.Some(cp) => return Option.Some((utf8_of(cp), j + 1 - at)),
+            Option.None => return Option.None,
+        }
+    }
+    // Legacy names without ';': longest legacy prefix wins.
+    let len = j - (at + 1)
+    while len > 0 {
+        let word = slice_str(data, at + 1, at + 1 + len)
+        if is_legacy_named(word) {
+            match named_entity(word) {
+                Option.Some(cp) => return Option.Some((utf8_of(cp), 1 + len)),
+                Option.None => return Option.None,
+            }
+        }
+        len = len - 1
+    }
+    Option.None
+}
+
+priv struct Scanner {
+    data: Vec<u8>,
+    pos: u64,
+    text: std.bytes.Bytes,
+    tokens: Vec<Token>,
+}
+
+priv fn Scanner.flush_text(mut s: Scanner) {
+    if s.text.len() > 0 {
+        let t = slice_str(s.text.view_of(), 0, s.text.len())
+        s.tokens.push(Token.Text(t))
+        s.text.clear()
+    }
+}
+
+// Value-decoding loop body shared by quoted/unquoted attribute values:
+// appends data[pos..stop) decoding character references into `out`.
+// Returns the index just past the consumed range (at `stop` or EOF).
+priv fn decode_into(data: [u8], from: u64, to: u64, mut out: std.bytes.Bytes) -> u64 {
+    let i = from
+    while i < to {
+        if data[i] == 38 {
+            match parse_charref(data, i) {
+                Option.Some((txt, used)) => {
+                    if i + used <= to {
+                        out.push_str(txt)
+                        i = i + used
+                        continue
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        out.push_byte(data[i])
+        i = i + 1
+    }
+    i
+}
+
+priv fn find_rawtext_end(data: [u8], from: u64, name: [u8]) -> Option<u64> {
+    let i = from
+    while i + 2 + name.len() <= data.len() {
+        if data[i] == 60 && data[i + 1] == 47 {
+            let ok = true
+            let k = 0
+            while k < name.len() {
+                if lower_b(data[i + 2 + k]) != name[k] {
+                    ok = false
+                    break
+                }
+                k = k + 1
+            }
+            if ok {
+                let after = i + 2 + name.len()
+                if after >= data.len() || is_space_b(data[after]) || data[after] == 47 || data[after] == 62 {
+                    return Option.Some(i)
+                }
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn Scanner.scan_raw(mut s: Scanner, name: [u8], rcdata: bool) {
+    // s.pos is just past the start tag's '>'.
+    match find_rawtext_end(s.data.view_of(), s.pos, name) {
+        Option.Some(close_at) => {
+            if close_at > s.pos {
+                if rcdata {
+                    let buf = std.bytes.Bytes.new()
+                    decode_into(s.data.view_of(), s.pos, close_at, mut buf)
+                    s.tokens.push(Token.Text(slice_str(buf.view_of(), 0, buf.len())))
+                } else {
+                    s.tokens.push(Token.Text(slice_str(s.data.view_of(), s.pos, close_at)))
+                }
+            }
+            s.pos = close_at
+        }
+        Option.None => {
+            if s.pos < s.data.len() {
+                if rcdata {
+                    let buf = std.bytes.Bytes.new()
+                    decode_into(s.data.view_of(), s.pos, s.data.len(), mut buf)
+                    s.tokens.push(Token.Text(slice_str(buf.view_of(), 0, buf.len())))
+                } else {
+                    s.tokens.push(Token.Text(slice_str(s.data.view_of(), s.pos, s.data.len())))
+                }
+            }
+            s.pos = s.data.len()
+        }
+    }
+}
+
+priv fn attr_has(attrs: Vec<(str, str)>, name: str) -> bool {
+    let i = 0
+    while i < attrs.len() {
+        if attrs[i].0 == name {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// Parses one tag starting at s.pos == '<' (start tag) or "</" (end tag).
+// Consumes through '>' and emits the token; emits nothing on EOF-in-tag.
+priv fn Scanner.parse_tag(mut s: Scanner, is_end: bool) {
+    let n = s.data.len()
+    if is_end {
+        s.pos = s.pos + 2
+    } else {
+        s.pos = s.pos + 1
+    }
+    let name_bytes = std.bytes.Bytes.new()
+    while s.pos < n {
+        let b = s.data[s.pos]
+        if is_space_b(b) || b == 47 || b == 62 {
+            break
+        }
+        name_bytes.push_byte(lower_b(b))
+        s.pos = s.pos + 1
+    }
+    let name = slice_str(name_bytes.view_of(), 0, name_bytes.len())
+    let attrs = Vec.new<(str, str)>()
+    let self_closing = false
+    loop {
+        // Before attribute name: skip whitespace.
+        while s.pos < n && is_space_b(s.data[s.pos]) {
+            s.pos = s.pos + 1
+        }
+        if s.pos >= n {
+            return
+        }
+        let c = s.data[s.pos]
+        if c == 62 {
+            s.pos = s.pos + 1
+            break
+        }
+        if c == 47 {
+            if s.pos + 1 < n && s.data[s.pos + 1] == 62 {
+                self_closing = true
+                s.pos = s.pos + 2
+                break
+            }
+            s.pos = s.pos + 1
+            continue
+        }
+        // Attribute name.
+        let aname = std.bytes.Bytes.new()
+        let first = true
+        while s.pos < n {
+            let b = s.data[s.pos]
+            if is_space_b(b) || b == 47 || b == 62 {
+                break
+            }
+            if b == 61 && !first {
+                break
+            }
+            aname.push_byte(lower_b(b))
+            s.pos = s.pos + 1
+            first = false
+        }
+        while s.pos < n && is_space_b(s.data[s.pos]) {
+            s.pos = s.pos + 1
+        }
+        let avalue = ""
+        if s.pos < n && s.data[s.pos] == 61 {
+            s.pos = s.pos + 1
+            while s.pos < n && is_space_b(s.data[s.pos]) {
+                s.pos = s.pos + 1
+            }
+            if s.pos < n {
+                let q = s.data[s.pos]
+                if q == 34 || q == 39 {
+                    s.pos = s.pos + 1
+                    let vstart = s.pos
+                    let vend = vstart
+                    while vend < n && s.data[vend] != q {
+                        vend = vend + 1
+                    }
+                    let buf = std.bytes.Bytes.new()
+                    decode_into(s.data.view_of(), vstart, vend, mut buf)
+                    avalue = slice_str(buf.view_of(), 0, buf.len())
+                    s.pos = vend
+                    if s.pos < n {
+                        s.pos = s.pos + 1
+                    }
+                } else if q == 62 {
+                    avalue = ""
+                } else {
+                    let vstart = s.pos
+                    let vend = vstart
+                    while vend < n && !is_space_b(s.data[vend]) && s.data[vend] != 62 {
+                        vend = vend + 1
+                    }
+                    let buf = std.bytes.Bytes.new()
+                    decode_into(s.data.view_of(), vstart, vend, mut buf)
+                    avalue = slice_str(buf.view_of(), 0, buf.len())
+                    s.pos = vend
+                }
+            }
+        }
+        let aname_str = slice_str(aname.view_of(), 0, aname.len())
+        if aname_str != "" && !attr_has(attrs, aname_str) {
+            attrs.push((aname_str, avalue))
+        }
+    }
+    if is_end {
+        s.tokens.push(Token.EndTag { name: name })
+        return
+    }
+    s.tokens.push(Token.StartTag { name: name.clone(), attrs: attrs, self_closing: self_closing })
+    if name == "script" || name == "style" {
+        let nb = std.bytes.of_str(name)
+        s.scan_raw(nb.view_of(), false)
+    } else if name == "title" || name == "textarea" {
+        let nb = std.bytes.of_str(name)
+        s.scan_raw(nb.view_of(), true)
+    }
+}
+
+priv fn Scanner.scan_bogus_comment(mut s: Scanner, content_from: u64) {
+    let n = s.data.len()
+    let i = content_from
+    while i < n && s.data[i] != 62 {
+        i = i + 1
+    }
+    let content = slice_str(s.data.view_of(), content_from, i)
+    s.tokens.push(Token.Comment(content))
+    s.pos = if i < n { i + 1 } else { i }
+}
+
+priv fn Scanner.scan_comment(mut s: Scanner) {
+    // s.pos at "<!--".
+    let n = s.data.len()
+    let start = s.pos
+    if starts_at(s.data.view_of(), start, std.bytes.of_str("<!-->").view_of()) {
+        s.tokens.push(Token.Comment(""))
+        s.pos = start + 5
+        return
+    }
+    if starts_at(s.data.view_of(), start, std.bytes.of_str("<!--->").view_of()) {
+        s.tokens.push(Token.Comment(""))
+        s.pos = start + 6
+        return
+    }
+    let content_from = start + 4
+    let i = content_from
+    let content_to = n
+    let after = n
+    while i + 2 < n {
+        if s.data[i] == 45 && s.data[i + 1] == 45 && s.data[i + 2] == 62 {
+            content_to = i
+            after = i + 3
+            break
+        }
+        if s.data[i] == 45 && s.data[i + 1] == 45 && i + 3 < n && s.data[i + 2] == 33 && s.data[i + 3] == 62 {
+            content_to = i
+            after = i + 4
+            break
+        }
+        i = i + 1
+    }
+    let content = slice_str(s.data.view_of(), content_from, content_to)
+    s.tokens.push(Token.Comment(content))
+    s.pos = after
+}
+
+priv fn doctype_quoted(s: Scanner, start: u64) -> (str, u64, bool) {
+    let i = start
+    let n = s.data.len()
+    if i >= n {
+        return ("", i, false)
+    }
+    let q = s.data[i]
+    if q != 34 && q != 39 {
+        return ("", i, false)
+    }
+    i = i + 1
+    let out = std.bytes.Bytes.new()
+    while i < n && s.data[i] != q && s.data[i] != 62 {
+        out.push_byte(s.data[i])
+        i = i + 1
+    }
+    let txt = slice_str(out.view_of(), 0, out.len())
+    if i < n && s.data[i] == q {
+        return (txt, i + 1, true)
+    }
+    (txt, i, false)
+}
+
+priv fn Scanner.scan_doctype(mut s: Scanner) {
+    // s.pos at "<!doctype" (case-insensitive, verified by caller).
+    let n = s.data.len()
+    let i = s.pos + 9
+    while i < n && is_space_b(s.data[i]) {
+        i = i + 1
+    }
+    let name_bytes = std.bytes.Bytes.new()
+    while i < n && !is_space_b(s.data[i]) && s.data[i] != 62 {
+        name_bytes.push_byte(lower_b(s.data[i]))
+        i = i + 1
+    }
+    let name = slice_str(name_bytes.view_of(), 0, name_bytes.len())
+    let pubid = ""
+    let sysid = ""
+    while i < n && is_space_b(s.data[i]) {
+        i = i + 1
+    }
+    if i < n && s.data[i] != 62 {
+        if starts_at_ci(s.data.view_of(), i, std.bytes.of_str("public").view_of()) {
+            i = i + 6
+            while i < n && is_space_b(s.data[i]) {
+                i = i + 1
+            }
+            let (lit, ni, ok) = doctype_quoted(s, i)
+            if ok {
+                pubid = lit
+                i = ni
+                while i < n && is_space_b(s.data[i]) {
+                    i = i + 1
+                }
+                if i < n && (s.data[i] == 34 || s.data[i] == 39) {
+                    let (lit2, ni2, ok2) = doctype_quoted(s, i)
+                    if ok2 {
+                        sysid = lit2
+                        i = ni2
+                    }
+                }
+            }
+        } else if starts_at_ci(s.data.view_of(), i, std.bytes.of_str("system").view_of()) {
+            i = i + 6
+            while i < n && is_space_b(s.data[i]) {
+                i = i + 1
+            }
+            let (lit, ni, ok) = doctype_quoted(s, i)
+            if ok {
+                sysid = lit
+                i = ni
+            }
+        }
+    }
+    while i < n && s.data[i] != 62 {
+        i = i + 1
+    }
+    s.tokens.push(Token.Doctype { name: name, public_id: pubid, system_id: sysid })
+    s.pos = if i < n { i + 1 } else { i }
+}
+
+pub fn tokenize(input: str) -> Vec<Token> fails { TokenizeError } {
+    tokenize_limited(input, DEFAULT_LIMIT)?
+}
+
+// Fragment parsing tokenizer initial state (HTML §13.2.6): context
+// title/textarea use RCDATA (character references decoded), and
+// style/xmp/iframe/noembed/noframes/script/plaintext treat all input as
+// text. Other contexts use the normal data state.
+pub fn tokenize_fragment(input: str, context_tag: str) -> Vec<Token> fails { TokenizeError } {
+    let data = std.bytes.of_str(input)
+    if data.len() > DEFAULT_LIMIT {
+        fail .TooLarge { limit: DEFAULT_LIMIT, actual: data.len() }
+    }
+    let ts = Vec.new<Token>()
+    if context_tag == "title" || context_tag == "textarea" {
+        let buf = std.bytes.Bytes.new()
+        decode_into(data.view_of(), 0, data.len(), mut buf)
+        if buf.len() > 0 {
+            ts.push(Token.Text(slice_str(buf.view_of(), 0, buf.len())))
+        }
+        return ts
+    }
+    if context_tag == "style" || context_tag == "xmp" || context_tag == "iframe" || context_tag == "noembed" || context_tag == "noframes" || context_tag == "script" || context_tag == "plaintext" {
+        if data.len() > 0 {
+            ts.push(Token.Text(input.clone()))
+        }
+        return ts
+    }
+    tokenize_limited(input, DEFAULT_LIMIT)?
+}
+
+pub fn tokenize_limited(input: str, limit: u64) -> Vec<Token> fails { TokenizeError } {
+    let data = std.bytes.of_str(input)
+    if data.len() > limit {
+        fail .TooLarge { limit: limit, actual: data.len() }
+    }
+    let tokens = Vec.new<Token>()
+    let s = Scanner { data: data, pos: 0, text: std.bytes.Bytes.new(), tokens: tokens }
+    let n = s.data.len()
+    while s.pos < n {
+        let b = s.data[s.pos]
+        if b == 38 {
+            match parse_charref(s.data.view_of(), s.pos) {
+                Option.Some((txt, used)) => {
+                    s.text.push_str(txt)
+                    s.pos = s.pos + used
+                    continue
+                }
+                Option.None => {}
+            }
+            s.text.push_byte(38)
+            s.pos = s.pos + 1
+            continue
+        }
+        if b == 60 {
+            let has_next = s.pos + 1 < n
+            if has_next && is_alpha_b(s.data[s.pos + 1]) {
+                s.flush_text()
+                s.parse_tag(false)
+                continue
+            }
+            if has_next && s.data[s.pos + 1] == 47 {
+                if s.pos + 2 < n && is_alpha_b(s.data[s.pos + 2]) {
+                    s.flush_text()
+                    s.parse_tag(true)
+                    continue
+                }
+                if s.pos + 2 < n && s.data[s.pos + 2] == 62 {
+                    s.pos = s.pos + 3
+                    continue
+                }
+                s.flush_text()
+                s.scan_bogus_comment(s.pos + 2)
+                continue
+            }
+            if has_next && s.data[s.pos + 1] == 33 {
+                if starts_at(s.data.view_of(), s.pos, std.bytes.of_str("<!--").view_of()) {
+                    s.flush_text()
+                    s.scan_comment()
+                    continue
+                }
+                if starts_at_ci(s.data.view_of(), s.pos, std.bytes.of_str("<!doctype").view_of()) {
+                    s.flush_text()
+                    s.scan_doctype()
+                    continue
+                }
+                s.flush_text()
+                s.scan_bogus_comment(s.pos + 2)
+                continue
+            }
+            if has_next && s.data[s.pos + 1] == 63 {
+                s.flush_text()
+                scan_pi_token(mut s)
+                continue
+            }
+            s.text.push_byte(60)
+            s.pos = s.pos + 1
+            continue
+        }
+        s.text.push_byte(b)
+        s.pos = s.pos + 1
+    }
+    s.flush_text()
+    s.tokens.push(Token.Eof)
+    s.tokens
+}
+
+test "start tag text end tag with entity" {
+    let ts = tokenize("<p class=\"a\">Hello &amp; bye</p>")?
+    assert ts.len() == 4
+    match ts.get(0)? {
+        Token.StartTag { name, attrs, self_closing } => {
+            assert name == "p"
+            assert attrs.len() == 1
+            assert attrs[0].0 == "class"
+            assert attrs[0].1 == "a"
+            assert self_closing == false
+        }
+        _ => assert false,
+    }
+    match ts.get(1)? {
+        Token.Text(t) => assert t == "Hello & bye",
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.EndTag { name } => assert name == "p",
+        _ => assert false,
+    }
+    match ts.get(3)? {
+        Token.Eof => assert true,
+        _ => assert false,
+    }
+}
+
+test "doctype public and system literals" {
+    let ts = tokenize("<!doctype HTML public \"STAFF\" \"staffNS.dtd\">")?
+    match ts.get(0)? {
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == "STAFF"
+            assert system_id == "staffNS.dtd"
+        }
+        _ => assert false,
+    }
+    let ts2 = tokenize("<!DOCTYPE html SYSTEM 'about:legacy-compat'>")?
+    match ts2.get(0)? {
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == ""
+            assert system_id == "about:legacy-compat"
+        }
+        _ => assert false,
+    }
+    let ts3 = tokenize("<!DOCTYPE html PUBLIC \"only-public\">")?
+    match ts3.get(0)? {
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == "only-public"
+            assert system_id == ""
+        }
+        _ => assert false,
+    }
+}
+
+test "doctype and comment" {
+    let ts = tokenize("<!DOCTYPE html><!-- hi --><br/>")?
+    match ts.get(0)? {
+        Token.Doctype { name, public_id, system_id } => {
+            assert name == "html"
+            assert public_id == ""
+            assert system_id == ""
+        }
+        _ => assert false,
+    }
+    match ts.get(1)? {
+        Token.Comment(c) => assert c == " hi ",
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.StartTag { name, self_closing, .. } => {
+            assert name == "br"
+            assert self_closing == true
+        }
+        _ => assert false,
+    }
+}
+
+test "character references numeric named legacy" {
+    let ts = tokenize("&lt;a&gt; &#65; &#x42; &copy; &copyX &unknown;")?
+    match ts.get(0)? {
+        Token.Text(t) => assert t == "<a> A B © ©X &unknown;",
+        _ => assert false,
+    }
+    let ts2 = tokenize("&#0; &#xD800; &#x110000; &#128;")?
+    match ts2.get(0)? {
+        Token.Text(t) => assert t == "� � � €",
+        _ => assert false,
+    }
+}
+
+test "attributes quoted unquoted valueless duplicates" {
+    let ts = tokenize("<A HREF=/foo/bar TITLE='hi there' DISABLED href=\"second\" data-x=1>")?
+    match ts.get(0)? {
+        Token.StartTag { name, attrs, .. } => {
+            assert name == "a"
+            assert attrs.len() == 4
+            assert attrs[0].0 == "href"
+            assert attrs[0].1 == "/foo/bar"
+            assert attrs[1].0 == "title"
+            assert attrs[1].1 == "hi there"
+            assert attrs[2].0 == "disabled"
+            assert attrs[2].1 == ""
+            assert attrs[3].0 == "data-x"
+            assert attrs[3].1 == "1"
+        }
+        _ => assert false,
+    }
+}
+
+test "attribute character references" {
+    let ts = tokenize("<a title=\"&lt;x&gt; &amp; &#65;\">")?
+    match ts.get(0)? {
+        Token.StartTag { attrs, .. } => {
+            assert attrs[0].1 == "<x> & A"
+        }
+        _ => assert false,
+    }
+}
+
+test "literal less-than is text" {
+    let ts = tokenize("a < b and 1<2")?
+    match ts.get(0)? {
+        Token.Text(t) => assert t == "a < b and 1<2",
+        _ => assert false,
+    }
+}
+
+test "script rawtext does not parse tags" {
+    let ts = tokenize("<script>if (a<b) { s = \"</p>\"; }</script>done")?
+    match ts.get(1)? {
+        Token.Text(t) => assert t == "if (a<b) { s = \"</p>\"; }",
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.EndTag { name } => assert name == "script",
+        _ => assert false,
+    }
+    match ts.get(3)? {
+        Token.Text(t) => assert t == "done",
+        _ => assert false,
+    }
+}
+
+test "title rcdata decodes entities but not tags" {
+    let ts = tokenize("<title>a<b &amp; c</title>")?
+    match ts.get(1)? {
+        Token.Text(t) => assert t == "a<b & c",
+        _ => assert false,
+    }
+}
+
+test "eof in tag emits no tag" {
+    let ts = tokenize("<p")?
+    assert ts.len() == 1
+    match ts.get(0)? {
+        Token.Eof => assert true,
+        _ => assert false,
+    }
+}
+
+test "empty end tag dropped and bogus comment" {
+    let ts = tokenize("x</>y</ bogus>")?
+    match ts.get(0)? {
+        Token.Text(t) => assert t == "xy",
+        _ => assert false,
+    }
+    match ts.get(1)? {
+        Token.Comment(c) => assert c == " bogus",
+        _ => assert false,
+    }
+}
+
+test "input limit enforced" {
+    let r: Option<Vec<Token>> = try tokenize_limited("<p>hello</p>", 4)
+    assert r.is_none()
+    let ok = tokenize_limited("<p>hi</p>", 100)?
+    assert ok.len() == 4
+}
+
+pub fn bench_tokenize(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    while b.step() {
+        let ts: Option<Vec<Token>> = try tokenize("<!DOCTYPE html><html><body><p class=\"x\">Hello &amp; world</p><br></body></html>")
+        match ts {
+            Option.Some(v) => acc = acc.wrapping_add(v.len()),
+            Option.None => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}

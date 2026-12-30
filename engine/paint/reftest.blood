@@ -1,0 +1,73 @@
+namespace raiton.paint
+
+// M3 slice 148: pixel reftest comparison.
+// Compares two RasterImage buffers channel by channel with a tolerance
+// and reports the count of differing pixels and the largest channel diff.
+
+@derive(Copy)
+pub struct PixelDiff {
+    width: u64,
+    height: u64,
+    total_pixels: u64,
+    diff_pixels: u64,
+    max_channel_diff: u64,
+    matches: bool,
+}
+
+pub fn compare_images(a: RasterImage, b: RasterImage, tolerance: u8) -> PixelDiff {
+    if a.width != b.width || a.height != b.height {
+        return PixelDiff {
+            width: a.width,
+            height: a.height,
+            total_pixels: 0,
+            diff_pixels: 0,
+            max_channel_diff: 255,
+            matches: false,
+        }
+    }
+    let total = a.width * a.height
+    let diffs: u64 = 0
+    let max_diff: u64 = 0
+    let y: u64 = 0
+    while y < a.height {
+        let x: u64 = 0
+        while x < a.width {
+            let at = (y * a.width + x) * 4
+            let c: u64 = 0
+            let worst: u64 = 0
+            while c < 4 {
+                let av = a.pixels[at + c].to_u64()
+                let bv = b.pixels[at + c].to_u64()
+                let d = if av > bv { av - bv } else { bv - av }
+                if d > worst {
+                    worst = d
+                }
+                c = c + 1
+            }
+            if worst > tolerance.to_u64() {
+                diffs = diffs + 1
+            }
+            if worst > max_diff {
+                max_diff = worst
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    PixelDiff {
+        width: a.width,
+        height: a.height,
+        total_pixels: total,
+        diff_pixels: diffs,
+        max_channel_diff: max_diff,
+        matches: diffs == 0,
+    }
+}
+
+pub fn PixelDiff.percent_equal(d: PixelDiff) -> f64 {
+    if d.total_pixels == 0 {
+        return if d.matches { 100.0 } else { 0.0 }
+    }
+    let equal = if d.total_pixels > d.diff_pixels { d.total_pixels - d.diff_pixels } else { 0 }
+    equal.to_f64() * 100.0 / d.total_pixels.to_f64()
+}

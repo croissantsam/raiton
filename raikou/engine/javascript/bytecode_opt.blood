@@ -6,7 +6,7 @@ namespace raikou.javascript
 // through. Fusion is skipped when the JumpIfFalse slot itself is a jump or
 // catch target.
 
-priv fn comp_opt_is_target(targets: Vec<u64>, idx: u64) -> bool {
+pub fn comp_opt_is_target(targets: Vec<u64>, idx: u64) -> bool {
     let i: u64 = 0
     while i < targets.len() {
         if targets[i] == idx {
@@ -17,7 +17,7 @@ priv fn comp_opt_is_target(targets: Vec<u64>, idx: u64) -> bool {
     false
 }
 
-priv fn comp_fuse_compare_jumps(mut code: Vec<Instr>) {
+pub fn comp_fuse_compare_jumps(mut code: Vec<Instr>) {
     let n = code.len()
     if n < 2 {
         return ()

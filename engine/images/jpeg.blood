@@ -1,0 +1,863 @@
+namespace raiton.images
+
+// Baseline sequential JPEG decoder: 8-bit SOF0, DQT, DHT, SOS, Huffman,
+// dequantisation, IDCT, nearest upsampling, YCbCr/grayscale, restart markers.
+
+priv struct Jhuff {
+    counts: Vec<u8>,
+    vals: Vec<u8>,
+    firstcode: Vec<i64>,
+    firstsym: Vec<u64>,
+}
+
+priv struct Jcomp {
+    id: u64,
+    h: u64,
+    v: u64,
+    qt: u64,
+    dc: u64,
+    ac: u64,
+    bw: u64,
+    bh: u64,
+    blocks: Vec<i32>,
+    pred: i64,
+}
+
+priv struct Jbit {
+    data: Vec<u8>,
+    pos: u64,
+    bitbuf: u64,
+    bitcnt: u64,
+    eof: bool,
+}
+
+priv fn j_empty_huff() -> Jhuff {
+    Jhuff { counts: Vec.filled<u8>(17, 0), vals: Vec.new<u8>(), firstcode: Vec.filled<i64>(17, 0), firstsym: Vec.filled<u64>(17, 0) }
+}
+
+priv fn j_build_huff(data: Vec<u8>, at: u64, len: u64) -> (Jhuff, u64) {
+    let h = j_empty_huff()
+    if at + 17 > data.len() || len < 17 { return (h, at) }
+    let mut_total: u64 = 0
+    let i: u64 = 0
+    while i < 16 {
+        let c = data[at + i]
+        h.counts[i + 1] = c
+        mut_total = mut_total + c.to_u64()
+        i = i + 1
+    }
+    let mut_p = at + 16
+    let vi: u64 = 0
+    while vi < mut_total && mut_p < data.len() && mut_p < at + len {
+        h.vals.push(data[mut_p])
+        mut_p = mut_p + 1
+        vi = vi + 1
+    }
+    let mut_code: i64 = 0
+    let mut_sym: u64 = 0
+    let l: u64 = 1
+    while l <= 16 {
+        h.firstcode[l] = mut_code
+        h.firstsym[l] = mut_sym
+        mut_code = (mut_code + h.counts[l].to_i64()) << 1
+        mut_sym = mut_sym + h.counts[l].to_u64()
+        l = l + 1
+    }
+    (h, at + 16 + mut_total)
+}
+
+priv fn j_read_bit(mut br: Jbit) -> u64 {
+    if br.bitcnt == 0 {
+        if br.eof || br.pos >= br.data.len() { br.eof = true; return 0 }
+        let b = br.data[br.pos]
+        if b == 255 {
+            if br.pos + 1 >= br.data.len() { br.eof = true; return 0 }
+            let n = br.data[br.pos + 1]
+            if n == 0 {
+                br.pos = br.pos + 2
+            } else if n >= 208 && n <= 215 {
+                br.pos = br.pos + 2
+            } else if n == 255 {
+                br.pos = br.pos + 1
+                return j_read_bit(mut br)
+            } else {
+                br.eof = true
+                return 0
+            }
+        } else { br.pos = br.pos + 1 }
+        let mut_val = br.data[br.pos - 1].to_u64()
+        if br.pos >= 2 && br.data[br.pos - 2] == 255 && br.data[br.pos - 1] == 0 {
+            mut_val = 255
+        } else if br.pos >= 2 && br.data[br.pos - 2] == 255 && br.data[br.pos - 1] >= 208 && br.data[br.pos - 1] <= 215 {
+            mut_val = 0
+        }
+        br.bitbuf = mut_val
+        br.bitcnt = 8
+    }
+    br.bitcnt = br.bitcnt - 1
+    (br.bitbuf >> br.bitcnt) & 1
+}
+
+priv fn j_readbits(mut br: Jbit, n: u64) -> u64 {
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < n {
+        v = (v << 1) | j_read_bit(mut br)
+        i = i + 1
+    }
+    v
+}
+
+priv fn j_align(mut br: Jbit) {
+    br.bitcnt = 0
+    br.bitbuf = 0
+    while br.pos + 1 < br.data.len() && br.data[br.pos] == 255 {
+        let n = br.data[br.pos + 1]
+        if n == 255 { br.pos = br.pos + 1 }
+        else if n >= 208 && n <= 215 { br.pos = br.pos + 2 }
+        else { break }
+    }
+}
+
+priv fn j_decode_huff(mut br: Jbit, h: Jhuff) -> i64 {
+    let mut_code: i64 = 0
+    let l: u64 = 1
+    while l <= 16 {
+        mut_code = (mut_code << 1) | j_read_bit(mut br).to_i64()
+        let fc = h.firstcode[l]
+        let cnt = h.counts[l].to_i64()
+        if mut_code >= fc && mut_code < fc + cnt {
+            let idx = h.firstsym[l] + (mut_code - fc).to_u64()
+            if idx < h.vals.len() {
+                return h.vals[idx].to_i64()
+            }
+            return 0
+        }
+        l = l + 1
+    }
+    0
+}
+
+priv fn j_extend(v: i64, size: i64) -> i64 {
+    if size <= 0 { return 0 }
+    let vt: i64 = 1 << (size - 1)
+    if v < vt { v - ((1 << size) - 1) } else { v }
+}
+
+priv fn j_clamp8(v: f64) -> u8 {
+    if v < 0.0 { return 0 }
+    if v > 255.0 { return 255 }
+    std.f64.trunc(v + 0.5).to_u8()
+}
+
+priv fn j_idct(coef: Vec<i32>, basis: Vec<f64>) -> Vec<u8> {
+    let out = Vec.filled<u8>(64, 128)
+    let y: u64 = 0
+    while y < 8 {
+        let x: u64 = 0
+        while x < 8 {
+            let sum: f64 = 0.0
+            let v: u64 = 0
+            while v < 8 {
+                let u: u64 = 0
+                while u < 8 {
+                    let c = coef[v * 8 + u].to_f64()
+                    if c != 0.0 {
+                        sum = sum + c * basis[x * 8 + u] * basis[y * 8 + v]
+                    }
+                    u = u + 1
+                }
+                v = v + 1
+            }
+            out[y * 8 + x] = j_clamp8(sum + 128.0)
+            x = x + 1
+        }
+        y = y + 1
+    }
+    out
+}
+
+pub fn decode_jpeg(data: Vec<u8>) -> Option<Image> {
+    if data.len() < 4 || data[0] != 255 || data[1] != 216 {
+        return Option.None
+    }
+    let qtabs = Vec.new<Vec<i64>>()
+    let dc_tabs = Vec.new<Jhuff>()
+    let ac_tabs = Vec.new<Jhuff>()
+    let qi: u64 = 0
+    while qi < 4 {
+        qtabs.push(Vec.filled<i64>(64, 0))
+        dc_tabs.push(j_empty_huff())
+        ac_tabs.push(j_empty_huff())
+        qi = qi + 1
+    }
+    let comps = Vec.new<Jcomp>()
+    let mut_width: u64 = 0
+    let mut_height: u64 = 0
+    let mut_maxh: u64 = 1
+    let mut_maxv: u64 = 1
+    let mut_interval: u64 = 0
+    let mut_progressive = false
+    let mut_pos: u64 = 2
+    while mut_pos + 1 < data.len() {
+        if data[mut_pos] != 255 { mut_pos = mut_pos + 1; continue }
+        while mut_pos < data.len() && data[mut_pos] == 255 { mut_pos = mut_pos + 1 }
+        if mut_pos >= data.len() { break }
+        let marker = data[mut_pos]
+        mut_pos = mut_pos + 1
+        if marker == 216 || marker == 217 || (marker >= 208 && marker <= 215) { continue }
+        if mut_pos + 2 > data.len() { break }
+        let seglen = (data[mut_pos].to_u64() << 8) | data[mut_pos + 1].to_u64()
+        if seglen < 2 || mut_pos + seglen > data.len() { break }
+        let body = mut_pos + 2
+        if marker == 219 {
+            let mut_p = body
+            let seg_end = mut_pos + seglen
+            while mut_p < seg_end {
+                let pq = data[mut_p] >> 4
+                let tq = (data[mut_p] & 15).to_u64()
+                mut_p = mut_p + 1
+                if pq > 1 || tq >= 4 { break }
+                let k: u64 = 0
+                while k < 64 && mut_p < seg_end {
+                    if pq == 0 {
+                        qtabs[tq][k] = data[mut_p].to_i64()
+                        mut_p = mut_p + 1
+                    } else if mut_p + 1 < seg_end {
+                        qtabs[tq][k] = (data[mut_p].to_i64() << 8) | data[mut_p + 1].to_i64()
+                        mut_p = mut_p + 2
+                    } else { break }
+                    k = k + 1
+                }
+            }
+        } else if marker == 196 {
+            let mut_p = body
+            let seg_end = mut_pos + seglen
+            while mut_p + 17 <= seg_end {
+                let tc = data[mut_p] >> 4
+                let th = (data[mut_p] & 15).to_u64()
+                let r = j_build_huff(data, mut_p + 1, seg_end - (mut_p + 1))
+                if th < 4 {
+                    if tc == 0 { dc_tabs[th] = r.0.clone() } else { ac_tabs[th] = r.0.clone() }
+                }
+                if r.1 <= mut_p { break }
+                mut_p = r.1
+            }
+        } else if marker == 221 {
+            if body + 2 <= mut_pos + seglen {
+                mut_interval = (data[body].to_u64() << 8) | data[body + 1].to_u64()
+            }
+        } else if marker == 192 || marker == 194 || marker == 193 || marker == 195 {
+            if marker != 192 && marker != 194 { return Option.None }
+            mut_progressive = marker == 194
+            mut_height = (data[body + 1].to_u64() << 8) | data[body + 2].to_u64()
+            mut_width = (data[body + 3].to_u64() << 8) | data[body + 4].to_u64()
+            let nf = data[body + 5].to_u64()
+            let mut_p = body + 6
+            let ci: u64 = 0
+            while ci < nf && mut_p + 3 <= mut_pos + seglen {
+                let cid = data[mut_p].to_u64()
+                let hv = data[mut_p + 1]
+                let h = (hv >> 4).to_u64()
+                let v = (hv & 15).to_u64()
+                let qt = data[mut_p + 2].to_u64()
+                comps.push(Jcomp { id: cid, h: if h == 0 { 1 } else { h }, v: if v == 0 { 1 } else { v }, qt: qt, dc: 0, ac: 0, bw: 0, bh: 0, blocks: Vec.new<i32>(), pred: 0 })
+                if h > mut_maxh { mut_maxh = h }
+                if v > mut_maxv { mut_maxv = v }
+                mut_p = mut_p + 3
+                ci = ci + 1
+            }
+        } else if marker == 218 {
+            if mut_width == 0 || mut_height == 0 || comps.is_empty() { return Option.None }
+            let ns = data[body].to_u64()
+            let mut_p = body + 1
+            let si: u64 = 0
+            while si < ns && mut_p + 2 <= mut_pos + seglen {
+                let cs = data[mut_p].to_u64()
+                let td = (data[mut_p + 1] >> 4).to_u64()
+                let ta = (data[mut_p + 1] & 15).to_u64()
+                let cj: u64 = 0
+                while cj < comps.len() {
+                    if comps[cj].id == cs {
+                        comps[cj].dc = td
+                        comps[cj].ac = ta
+                    }
+                    cj = cj + 1
+                }
+                mut_p = mut_p + 2
+                si = si + 1
+            }
+            let scan_ss = if mut_p < mut_pos + seglen { data[mut_p].to_u64() } else { 0 }
+            let scan_se = if mut_p + 1 < mut_pos + seglen { data[mut_p + 1].to_u64() } else { 63 }
+            let scan_a = if mut_p + 2 < mut_pos + seglen { data[mut_p + 2] } else { 0 }
+            let scan_ah = (scan_a >> 4).to_u64()
+            let scan_al = (scan_a & 15).to_u64()
+            let mcus_x = (mut_width + mut_maxh * 8 - 1) / (mut_maxh * 8)
+            let mcus_y = (mut_height + mut_maxv * 8 - 1) / (mut_maxv * 8)
+            let ck: u64 = 0
+            while ck < comps.len() {
+                if comps[ck].blocks.is_empty() {
+                    comps[ck].bw = mcus_x * comps[ck].h
+                    comps[ck].bh = mcus_y * comps[ck].v
+                    let n = comps[ck].bw * comps[ck].bh * 64
+                    comps[ck].blocks = Vec.filled<i32>(n, 0)
+                }
+                comps[ck].pred = 0
+                ck = ck + 1
+            }
+            let zz = [0i64,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63]
+            let br = Jbit { data: data.clone(), pos: mut_pos + seglen, bitbuf: 0, bitcnt: 0, eof: false }
+            if mut_progressive {
+                let mut_eob: i64 = 0
+                let mut_mcu_p: u64 = 0
+                let mut_preds = Vec.new<i64>()
+                let pc: u64 = 0
+                while pc < comps.len() { mut_preds.push(0); pc = pc + 1 }
+                let is_dc = scan_ss == 0
+                let mut_pbw: u64 = 0
+                let mut_pbh: u64 = 0
+                let mut_ptot: u64 = 0
+                let mut_scan_ci: Option<u64> = Option.None
+                if ns == 1 {
+                    let sc: u64 = 0
+                    while sc < comps.len() {
+                        if comps[sc].id == data[body + 1] {
+                            mut_scan_ci = Option.Some(sc)
+                            mut_pbw = comps[sc].bw
+                            mut_pbh = comps[sc].bh
+                        }
+                        sc = sc + 1
+                    }
+                } else {
+                    mut_pbw = mcus_x
+                    mut_pbh = mcus_y
+                }
+                mut_ptot = mut_pbw * mut_pbh
+                let mut_bi: u64 = 0
+                while mut_bi < mut_ptot {
+                    // decode one block (interleaved MCU handled below when ns > 1)
+                    if ns > 1 {
+                        // decode all scan components blocks in this MCU; handled by special branch
+                        break
+                    }
+                    let ci = match mut_scan_ci { Option.Some(v) => v, Option.None => 0 }
+                    let bx = mut_bi % mut_pbw
+                    let by = mut_bi / mut_pbw
+                    let boff = (by * comps[ci].bw + bx) * 64
+                    if is_dc {
+                        if scan_ah == 0 {
+                            let sym = j_decode_huff(mut br, dc_tabs[comps[ci].dc].clone())
+                            let diff = j_extend(j_readbits(mut br, sym.to_u64()).to_i64(), sym)
+                            mut_preds[ci] = mut_preds[ci] + diff
+                            comps[ci].blocks[boff] = (mut_preds[ci] << scan_al.to_i64()).to_i32()
+                        } else {
+                            let bit = j_read_bit(mut br).to_i64()
+                            if bit != 0 {
+                                let cur = comps[ci].blocks[boff].to_i64()
+                                comps[ci].blocks[boff] = (cur | (1i64 << scan_al.to_i64())).to_i32()
+                            }
+                        }
+                    } else if scan_ah == 0 {
+                        if mut_eob > 0 {
+                            mut_eob = mut_eob - 1
+                        } else {
+                            let mut_k = scan_ss
+                            while mut_k <= scan_se {
+                                let rs = j_decode_huff(mut br, ac_tabs[comps[ci].ac].clone())
+                                let s = rs & 15
+                                let r = rs >> 4
+                                if s == 0 {
+                                    if r == 15 { mut_k = mut_k + 16; continue }
+                                    mut_eob = (1 << r) + j_readbits(mut br, r.to_u64()).to_i64() - 1
+                                    break
+                                }
+                                mut_k = mut_k + r.to_u64()
+                                if mut_k > scan_se { break }
+                                let v = j_extend(j_readbits(mut br, s.to_u64()).to_i64(), s)
+                                comps[ci].blocks[boff + zz[mut_k].to_u64()] = (v << scan_al.to_i64()).to_i32()
+                                mut_k = mut_k + 1
+                            }
+                        }
+                    } else {
+                        let mut_k = scan_ss
+                        if mut_eob > 0 {
+                            while mut_k <= scan_se {
+                                let idx = zz[mut_k].to_u64()
+                                if comps[ci].blocks[boff + idx] != 0 {
+                                    if j_read_bit(mut br) != 0 {
+                                        let cur = comps[ci].blocks[boff + idx].to_i64()
+                                        let delta: i64 = if cur > 0 { 1i64 << scan_al.to_i64() } else { -(1i64 << scan_al.to_i64()) }
+                                        comps[ci].blocks[boff + idx] = (cur + delta).to_i32()
+                                    }
+                                }
+                                mut_k = mut_k + 1
+                            }
+                            mut_eob = mut_eob - 1
+                        } else {
+                            let kk = scan_ss
+                            while kk <= scan_se {
+                                let rs = j_decode_huff(mut br, ac_tabs[comps[ci].ac].clone())
+                                let s = rs & 15
+                                let mut_r = rs >> 4
+                                if s != 0 {
+                                    let nv: i64 = if j_read_bit(mut br) != 0 { 1i64 << scan_al.to_i64() } else { -(1i64 << scan_al.to_i64()) }
+                                    let mut_kip = kk
+                                                                        while mut_kip <= scan_se {
+                                        let idx = zz[mut_kip].to_u64()
+                                        if comps[ci].blocks[boff + idx] != 0 {
+                                            if j_read_bit(mut br) != 0 {
+                                                let cur = comps[ci].blocks[boff + idx].to_i64()
+                                                let delta: i64 = if cur > 0 { 1i64 << scan_al.to_i64() } else { -(1i64 << scan_al.to_i64()) }
+                                                comps[ci].blocks[boff + idx] = (cur + delta).to_i32()
+                                            }
+                                        } else {
+                                            if mut_r == 0 {
+                                                comps[ci].blocks[boff + idx] = nv.to_i32()
+                                                                                                mut_kip = mut_kip + 1
+                                                break
+                                            }
+                                            mut_r = mut_r - 1
+                                        }
+                                        mut_kip = mut_kip + 1
+                                    }
+                                    kk = mut_kip
+                                } else if mut_r == 15 {
+                                    let mut_zeros: i64 = 16
+                                    let mut_kip = kk
+                                    while mut_kip <= scan_se && mut_zeros > 0 {
+                                        let idx = zz[mut_kip].to_u64()
+                                        if comps[ci].blocks[boff + idx] != 0 {
+                                            if j_read_bit(mut br) != 0 {
+                                                let cur = comps[ci].blocks[boff + idx].to_i64()
+                                                let delta: i64 = if cur > 0 { 1i64 << scan_al.to_i64() } else { -(1i64 << scan_al.to_i64()) }
+                                                comps[ci].blocks[boff + idx] = (cur + delta).to_i32()
+                                            }
+                                        } else {
+                                            mut_zeros = mut_zeros - 1
+                                        }
+                                        mut_kip = mut_kip + 1
+                                    }
+                                    kk = mut_kip
+                                } else {
+                                    mut_eob = (1 << mut_r) + j_readbits(mut br, mut_r.to_u64()).to_i64() - 1
+                                    let mut_kip = kk
+                                    while mut_kip <= scan_se {
+                                        let idx = zz[mut_kip].to_u64()
+                                        if comps[ci].blocks[boff + idx] != 0 {
+                                            if j_read_bit(mut br) != 0 {
+                                                let cur = comps[ci].blocks[boff + idx].to_i64()
+                                                let delta: i64 = if cur > 0 { 1i64 << scan_al.to_i64() } else { -(1i64 << scan_al.to_i64()) }
+                                                comps[ci].blocks[boff + idx] = (cur + delta).to_i32()
+                                            }
+                                        }
+                                        mut_kip = mut_kip + 1
+                                    }
+                                    kk = scan_se + 1
+                                }
+                            }
+                        }
+                    }
+                    mut_mcu_p = mut_mcu_p + 1
+                    if mut_interval > 0 && mut_mcu_p % mut_interval == 0 {
+                        let rc2: u64 = 0
+                        while rc2 < mut_preds.len() { mut_preds[rc2] = 0; rc2 = rc2 + 1 }
+                        mut_eob = 0
+                        j_align(mut br)
+                    }
+                    mut_bi = mut_bi + 1
+                }
+                if ns > 1 {
+                    let my2: u64 = 0
+                    while my2 < mcus_y {
+                        let mx2: u64 = 0
+                        while mx2 < mcus_x {
+                            let cc2: u64 = 0
+                            while cc2 < comps.len() {
+                                let cv2: u64 = 0
+                                while cv2 < comps[cc2].v {
+                                    let ch2: u64 = 0
+                                    while ch2 < comps[cc2].h {
+                                        let bx = mx2 * comps[cc2].h + ch2
+                                        let by = my2 * comps[cc2].v + cv2
+                                        let boff = (by * comps[cc2].bw + bx) * 64
+                                        if is_dc {
+                                            if scan_ah == 0 {
+                                                let sym = j_decode_huff(mut br, dc_tabs[comps[cc2].dc].clone())
+                                                let diff = j_extend(j_readbits(mut br, sym.to_u64()).to_i64(), sym)
+                                                mut_preds[cc2] = mut_preds[cc2] + diff
+                                                comps[cc2].blocks[boff] = (mut_preds[cc2] << scan_al.to_i64()).to_i32()
+                                            } else {
+                                                if j_read_bit(mut br) != 0 {
+                                                    let cur = comps[cc2].blocks[boff].to_i64()
+                                                    comps[cc2].blocks[boff] = (cur | (1i64 << scan_al.to_i64())).to_i32()
+                                                }
+                                            }
+                                        } else {
+                                            // Non-interleaved AC scans are required by spec; ignore if seen.
+                                        }
+                                        ch2 = ch2 + 1
+                                    }
+                                    cv2 = cv2 + 1
+                                }
+                                cc2 = cc2 + 1
+                            }
+                            mut_mcu_p = mut_mcu_p + 1
+                            if mut_interval > 0 && mut_mcu_p % mut_interval == 0 {
+                                let rc3: u64 = 0
+                                while rc3 < mut_preds.len() { mut_preds[rc3] = 0; rc3 = rc3 + 1 }
+                                mut_eob = 0
+                                j_align(mut br)
+                            }
+                            mx2 = mx2 + 1
+                        }
+                        my2 = my2 + 1
+                    }
+                }
+                // Move to the marker after this entropy-coded scan.
+                let mut_sp = mut_pos + seglen
+                while mut_sp + 1 < data.len() {
+                    if data[mut_sp] == 255 {
+                        let sn = data[mut_sp + 1]
+                        if sn == 0 || (sn >= 208 && sn <= 215) { mut_sp = mut_sp + 2; continue }
+                        if sn == 255 { mut_sp = mut_sp + 1; continue }
+                        break
+                    }
+                    mut_sp = mut_sp + 1
+                }
+                mut_pos = mut_sp
+                continue
+            }
+            let mut_mcu_count: u64 = 0
+            let my: u64 = 0
+            while my < mcus_y {
+                let mx: u64 = 0
+                while mx < mcus_x {
+                    if ns > 1 {
+                        let cc: u64 = 0
+                        while cc < comps.len() {
+                            let cv: u64 = 0
+                            while cv < comps[cc].v {
+                                let ch: u64 = 0
+                                while ch < comps[cc].h {
+                                    let bx = mx * comps[cc].h + ch
+                                    let by = my * comps[cc].v + cv
+                                    let dc_sym = j_decode_huff(mut br, dc_tabs[comps[cc].dc].clone())
+                                    let diff = j_extend(j_readbits(mut br, dc_sym.to_u64()).to_i64(), dc_sym)
+                                    comps[cc].pred = comps[cc].pred + diff
+                                    let boff = (by * comps[cc].bw + bx) * 64
+                                    comps[cc].blocks[boff] = (comps[cc].pred * qtabs[comps[cc].qt][0]).to_i32()
+                                    let mut_k: u64 = 1
+                                    while mut_k < 64 {
+                                        let rs = j_decode_huff(mut br, ac_tabs[comps[cc].ac].clone())
+                                        let s = rs & 15
+                                        let r = rs >> 4
+                                        if s == 0 {
+                                            if r == 15 { mut_k = mut_k + 16; continue }
+                                            break
+                                        }
+                                        mut_k = mut_k + r.to_u64()
+                                        if mut_k >= 64 { break }
+                                        let v = j_extend(j_readbits(mut br, s.to_u64()).to_i64(), s)
+                                        let nat = zz[mut_k].to_u64()
+                                        comps[cc].blocks[boff + nat] = (v * qtabs[comps[cc].qt][mut_k]).to_i32()
+                                        mut_k = mut_k + 1
+                                    }
+                                    ch = ch + 1
+                                }
+                                cv = cv + 1
+                            }
+                            cc = cc + 1
+                        }
+                    } else {
+                        let cc: u64 = 0
+                        while cc < comps.len() {
+                            if comps[cc].id == data[body + 1] {
+                                let bx = mx
+                                let by = my
+                                let dc_sym = j_decode_huff(mut br, dc_tabs[comps[cc].dc].clone())
+                                let diff = j_extend(j_readbits(mut br, dc_sym.to_u64()).to_i64(), dc_sym)
+                                comps[cc].pred = comps[cc].pred + diff
+                                let boff = (by * comps[cc].bw + bx) * 64
+                                comps[cc].blocks[boff] = (comps[cc].pred * qtabs[comps[cc].qt][0]).to_i32()
+                                let mut_k2: u64 = 1
+                                while mut_k2 < 64 {
+                                    let rs = j_decode_huff(mut br, ac_tabs[comps[cc].ac].clone())
+                                    let s = rs & 15
+                                    let r = rs >> 4
+                                    if s == 0 {
+                                        if r == 15 { mut_k2 = mut_k2 + 16; continue }
+                                        break
+                                    }
+                                    mut_k2 = mut_k2 + r.to_u64()
+                                    if mut_k2 >= 64 { break }
+                                    let v = j_extend(j_readbits(mut br, s.to_u64()).to_i64(), s)
+                                    comps[cc].blocks[boff + zz[mut_k2].to_u64()] = (v * qtabs[comps[cc].qt][mut_k2]).to_i32()
+                                    mut_k2 = mut_k2 + 1
+                                }
+                            }
+                            cc = cc + 1
+                        }
+                    }
+                    mut_mcu_count = mut_mcu_count + 1
+                    if mut_interval > 0 && mut_mcu_count % mut_interval == 0 {
+                        let rc: u64 = 0
+                        while rc < comps.len() { comps[rc].pred = 0; rc = rc + 1 }
+                        j_align(mut br)
+                    }
+                    mx = mx + 1
+                }
+                my = my + 1
+            }
+            // Build IDCT basis.
+            let basis = Vec.filled<f64>(64, 0.0)
+            let bx: u64 = 0
+            while bx < 8 {
+                let bu: u64 = 0
+                while bu < 8 {
+                    let cu = if bu == 0 { 0.7071067811865476 } else { 1.0 }
+                    basis[bx * 8 + bu] = cu * std.f64.cos(((2.0 * bx.to_f64() + 1.0) * bu.to_f64() * 3.141592653589793) / 16.0) / 2.0
+                    bu = bu + 1
+                }
+                bx = bx + 1
+            }
+            let planes = Vec.new<Vec<u8>>()
+            let cp: u64 = 0
+            while cp < comps.len() {
+                let pw = comps[cp].bw * 8
+                let ph = comps[cp].bh * 8
+                let plane = Vec.filled<u8>(pw * ph, 128)
+                let by: u64 = 0
+                while by < comps[cp].bh {
+                    let bxx: u64 = 0
+                    while bxx < comps[cp].bw {
+                        let boff = (by * comps[cp].bw + bxx) * 64
+                        let cf = Vec.new<i32>()
+                        let ci2: u64 = 0
+                        while ci2 < 64 {
+                            cf.push(comps[cp].blocks[boff + ci2])
+                            ci2 = ci2 + 1
+                        }
+                        let blk = j_idct(cf, basis)
+                        let yy: u64 = 0
+                        while yy < 8 {
+                            let xx: u64 = 0
+                            while xx < 8 {
+                                plane[(by * 8 + yy) * pw + (bxx * 8 + xx)] = blk[yy * 8 + xx]
+                                xx = xx + 1
+                            }
+                            yy = yy + 1
+                        }
+                        bxx = bxx + 1
+                    }
+                    by = by + 1
+                }
+                planes.push(plane)
+                cp = cp + 1
+            }
+            if !image_size_ok(mut_width, mut_height) { return Option.None }
+            let pixels = Vec.filled<u8>(mut_width * mut_height * 4, 0)
+            let y: u64 = 0
+            while y < mut_height {
+                let x: u64 = 0
+                while x < mut_width {
+                    let dst = (y * mut_width + x) * 4
+                    if comps.len() == 1 {
+                        let sx = x * comps[0].h / mut_maxh
+                        let sy = y * comps[0].v / mut_maxv
+                        let g = planes[0][sy * (comps[0].bw * 8) + sx]
+                        pixels[dst] = g
+                        pixels[dst + 1] = g
+                        pixels[dst + 2] = g
+                        pixels[dst + 3] = 255
+                    } else {
+                        let yp = Vec.new<u8>()
+                        let cb = Vec.new<u8>()
+                        let cr = Vec.new<u8>()
+                        let si: u64 = 0
+                        while si < 3 && si < comps.len() {
+                            let sx = x * comps[si].h / mut_maxh
+                            let sy = y * comps[si].v / mut_maxv
+                            let val = planes[si][sy * (comps[si].bw * 8) + sx]
+                            if si == 0 { yp.push(val) } else if si == 1 { cb.push(val) } else { cr.push(val) }
+                            si = si + 1
+                        }
+                        let yv = yp[0].to_f64()
+                        let cbv = cb[0].to_f64() - 128.0
+                        let crv = cr[0].to_f64() - 128.0
+                        pixels[dst] = j_clamp8(yv + 1.402 * crv)
+                        pixels[dst + 1] = j_clamp8(yv - 0.344136 * cbv - 0.714136 * crv)
+                        pixels[dst + 2] = j_clamp8(yv + 1.772 * cbv)
+                        pixels[dst + 3] = 255
+                    }
+                    x = x + 1
+                }
+                y = y + 1
+            }
+            return Option.Some(Image { width: mut_width, height: mut_height, pixels: pixels })
+        }
+        mut_pos = mut_pos + seglen
+    }
+    if mut_progressive && !comps.is_empty() && mut_width > 0 && mut_height > 0 {
+        // Dequantise coefficients in place, then assemble like baseline.
+        let dcq: u64 = 0
+        while dcq < comps.len() {
+            let byy: u64 = 0
+            while byy < comps[dcq].bh {
+                let bxx: u64 = 0
+                while bxx < comps[dcq].bw {
+                    let boff = (byy * comps[dcq].bw + bxx) * 64
+                    comps[dcq].blocks[boff] = (comps[dcq].blocks[boff].to_i64() * qtabs[comps[dcq].qt][0]).to_i32()
+                    let kk2: u64 = 1
+                    while kk2 < 64 {
+                        // stored coefficient index is natural; qtable is zigzag, so map back via natural->k search
+                        let nat = comps[dcq].blocks[boff + kk2].to_i64()
+                        if nat != 0 {
+                            let mut_q: i64 = 1
+                            let mut_zzk: u64 = 1
+                            while mut_zzk < 64 {
+                                if zig_nat(mut_zzk) == kk2 { mut_q = qtabs[comps[dcq].qt][mut_zzk]; break }
+                                mut_zzk = mut_zzk + 1
+                            }
+                            comps[dcq].blocks[boff + kk2] = (nat * mut_q).to_i32()
+                        }
+                        kk2 = kk2 + 1
+                    }
+                    bxx = bxx + 1
+                }
+                byy = byy + 1
+            }
+            dcq = dcq + 1
+        }
+        return j_assemble(comps, mut_width, mut_height, mut_maxh, mut_maxv)
+    }
+    Option.None
+}
+
+priv fn zig_nat(k: u64) -> u64 {
+    let zz = [0i64,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63]
+    zz[k].to_u64()
+}
+
+priv fn j_assemble(comps: Vec<Jcomp>, mut_width: u64, mut_height: u64, mut_maxh: u64, mut_maxv: u64) -> Option<Image> {
+    // Build IDCT basis.
+    let basis = Vec.filled<f64>(64, 0.0)
+    let bx: u64 = 0
+    while bx < 8 {
+        let bu: u64 = 0
+        while bu < 8 {
+            let cu = if bu == 0 { 0.7071067811865476 } else { 1.0 }
+            basis[bx * 8 + bu] = cu * std.f64.cos(((2.0 * bx.to_f64() + 1.0) * bu.to_f64() * 3.141592653589793) / 16.0) / 2.0
+            bu = bu + 1
+        }
+        bx = bx + 1
+    }
+    let planes = Vec.new<Vec<u8>>()
+    let cp: u64 = 0
+    while cp < comps.len() {
+        let pw = comps[cp].bw * 8
+        let ph = comps[cp].bh * 8
+        let plane = Vec.filled<u8>(pw * ph, 128)
+        let by: u64 = 0
+        while by < comps[cp].bh {
+            let bxx: u64 = 0
+            while bxx < comps[cp].bw {
+                let boff = (by * comps[cp].bw + bxx) * 64
+                let cf = Vec.new<i32>()
+                let ci2: u64 = 0
+                while ci2 < 64 {
+                    cf.push(comps[cp].blocks[boff + ci2])
+                    ci2 = ci2 + 1
+                }
+                let blk = j_idct(cf, basis)
+                let yy: u64 = 0
+                while yy < 8 {
+                    let xx: u64 = 0
+                    while xx < 8 {
+                        plane[(by * 8 + yy) * pw + (bxx * 8 + xx)] = blk[yy * 8 + xx]
+                        xx = xx + 1
+                    }
+                    yy = yy + 1
+                }
+                bxx = bxx + 1
+            }
+            by = by + 1
+        }
+        planes.push(plane)
+        cp = cp + 1
+    }
+    if !image_size_ok(mut_width, mut_height) { return Option.None }
+    let pixels = Vec.filled<u8>(mut_width * mut_height * 4, 0)
+    let y: u64 = 0
+    while y < mut_height {
+        let x: u64 = 0
+        while x < mut_width {
+            let dst = (y * mut_width + x) * 4
+            if comps.len() == 1 {
+                let sx = x * comps[0].h / mut_maxh
+                let sy = y * comps[0].v / mut_maxv
+                let g = planes[0][sy * (comps[0].bw * 8) + sx]
+                pixels[dst] = g
+                pixels[dst + 1] = g
+                pixels[dst + 2] = g
+                pixels[dst + 3] = 255
+            } else {
+                let yv = j_sample_comp(planes, comps, 0, x, y, mut_maxh, mut_maxv).to_i64()
+                let cbv = j_sample_comp(planes, comps, 1, x, y, mut_maxh, mut_maxv).to_i64() - 128
+                let crv = j_sample_comp(planes, comps, 2, x, y, mut_maxh, mut_maxv).to_i64() - 128
+                let rv = yv + ((91881 * crv + 32768) >> 16)
+                let gv = yv - ((22554 * cbv + 46802 * crv + 32768) >> 16)
+                let bv = yv + ((116130 * cbv + 32768) >> 16)
+                pixels[dst] = (if rv < 0 { 0 } else if rv > 255 { 255 } else { rv }).to_u8()
+                pixels[dst + 1] = (if gv < 0 { 0 } else if gv > 255 { 255 } else { gv }).to_u8()
+                pixels[dst + 2] = (if bv < 0 { 0 } else if bv > 255 { 255 } else { bv }).to_u8()
+                pixels[dst + 3] = 255
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    return Option.Some(Image { width: mut_width, height: mut_height, pixels: pixels })
+}
+
+priv fn j_chroma_at(plane: Vec<u8>, pw: u64, ph: u64, cx: u64, cy: u64) -> i64 {
+    let x = if cx >= pw { pw - 1 } else { cx }
+    let y = if cy >= ph { ph - 1 } else { cy }
+    plane[y * pw + x].to_i64()
+}
+
+priv fn j_sample_comp(planes: Vec<Vec<u8>>, comps: Vec<Jcomp>, si: u64, x: u64, y: u64, maxh: u64, maxv: u64) -> u8 {
+    let pw = comps[si].bw * 8
+    let ph = comps[si].bh * 8
+    let ch = comps[si].h
+    let cv = comps[si].v
+    let hx = ch * 2 == maxh
+    let vx = cv * 2 == maxv
+    if ch == maxh && cv == maxv {
+        return j_chroma_at(planes[si], pw, ph, x, y).to_u8()
+    }
+    if hx && vx {
+        let cx = x / 2
+        let cy = y / 2
+        let ny = if y % 2 == 0 { if cy == 0 { 0 } else { cy - 1 } } else { cy + 1 }
+        let a = j_chroma_at(planes[si], pw, ph, cx, cy) * 3 + j_chroma_at(planes[si], pw, ph, cx, ny)
+        let b = j_chroma_at(planes[si], pw, ph, cx + 1, cy) * 3 + j_chroma_at(planes[si], pw, ph, cx + 1, ny)
+        let v = if x % 2 == 0 { (a * 4 + 8) >> 4 } else { (a * 3 + b + 7) >> 4 }
+        return v.to_u8()
+    }
+    if hx && cv == maxv {
+        let cx = x / 2
+        let a = j_chroma_at(planes[si], pw, ph, cx, y)
+        let v = if x % 2 == 0 { a } else { (a * 3 + j_chroma_at(planes[si], pw, ph, cx + 1, y) + 1) >> 2 }
+        return v.to_u8()
+    }
+    if ch == maxh && vx {
+        let cy = y / 2
+        let a = j_chroma_at(planes[si], pw, ph, x, cy)
+        let ny = if y % 2 == 0 { if cy == 0 { 0 } else { cy - 1 } } else { cy + 1 }
+        let v = if y % 2 == 0 { a } else { (a * 3 + j_chroma_at(planes[si], pw, ph, x, ny) + 1) >> 2 }
+        return v.to_u8()
+    }
+    let sx = x * ch / maxh
+    let sy = y * cv / maxv
+    j_chroma_at(planes[si], pw, ph, sx, sy).to_u8()
+}

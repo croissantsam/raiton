@@ -3,14 +3,14 @@ namespace raikou.javascript
 // Extended ISO Date.parse subset: date-only, year-month, date-time with
 // optional seconds/fraction and Z or +/-HH:MM offsets (slice 143).
 
-priv fn vm_date_parse_num(s: str) -> i64 {
+pub fn vm_date_parse_num(s: str) -> i64 {
     match vm_parse_uint_part(s) {
         Option.Some(v) => v.to_i64(),
         Option.None => -1,
     }
 }
 
-priv fn vm_date_days_in_month(y: i64, m: i64) -> i64 {
+pub fn vm_date_days_in_month(y: i64, m: i64) -> i64 {
     if m == 2 {
         let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
         if leap { 29 } else { 28 }

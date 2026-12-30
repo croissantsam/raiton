@@ -7,14 +7,14 @@ namespace raikou.javascript
 // `super(...)` lowers to `__super.call(this, ...)`; `super.name` lowers
 // to a method bound to `this` from `__super.prototype`.
 
-priv struct ClassMethodEntry {
+pub struct ClassMethodEntry {
     key: PropertyKey,
     is_static: bool,
     kind: str,
     value: Expr,
 }
 
-priv struct ClassFieldEntry {
+pub struct ClassFieldEntry {
     key: PropertyKey,
     is_static: bool,
     init: Option<Expr>,
@@ -27,11 +27,11 @@ pub fn class_num_suffix(n: u64) -> str {
     out
 }
 
-priv fn class_ident(name: str) -> Expr {
+pub fn class_ident(name: str) -> Expr {
     Expr.Identifier(name.clone())
 }
 
-priv fn class_member(move object: Expr, name: str) -> Expr {
+pub fn class_member(move object: Expr, name: str) -> Expr {
     Expr.Member {
         object: object,
         property: PropertyKey.Identifier(name.clone()),
@@ -39,7 +39,7 @@ priv fn class_member(move object: Expr, name: str) -> Expr {
     }
 }
 
-priv fn class_call(move callee: Expr, args: Vec<Expr>) -> Expr {
+pub fn class_call(move callee: Expr, args: Vec<Expr>) -> Expr {
     Expr.Call {
         callee: callee,
         arguments: args.clone(),
@@ -47,14 +47,14 @@ priv fn class_call(move callee: Expr, args: Vec<Expr>) -> Expr {
     }
 }
 
-priv fn class_expr_stmt(move expr: Expr) -> Stmt {
+pub fn class_expr_stmt(move expr: Expr) -> Stmt {
     Stmt.Expression { expr: expr }
 }
 
 // M4d slice 106: helper functions for `super.prop` get/set accessor
 // dispatch. They walk the prototype chain of the parent constructor and
 // call getters/setters with the derived receiver.
-priv fn class_super_helpers(super_tmp: str) -> Vec<Stmt> fails { JsError } {
+pub fn class_super_helpers(super_tmp: str) -> Vec<Stmt> fails { JsError } {
     let src = "function "
     src.push(super_tmp)
     src.push("_get(o, k, r) { let p = o.prototype; while (p !== null) { let d = Object.getOwnPropertyDescriptor(p, k); if (d !== undefined) { if (d.get !== undefined) { return d.get.call(r); } return d.value; } p = Object.getPrototypeOf(p); } return undefined; } function ")
@@ -98,11 +98,11 @@ priv fn class_super_helpers(super_tmp: str) -> Vec<Stmt> fails { JsError } {
     parsed.body()
 }
 
-priv fn class_is_private_name(name: str) -> bool {
+pub fn class_is_private_name(name: str) -> bool {
     name.starts_with("#")
 }
 
-priv fn class_private_key_name(p: Parser, raw: str) -> str {
+pub fn class_private_key_name(p: Parser, raw: str) -> str {
     let seq = if p.class_ids.is_empty() {
         let zero: u64 = 0
         zero
@@ -112,7 +112,7 @@ priv fn class_private_key_name(p: Parser, raw: str) -> str {
     class_private_key_seq(seq, raw)
 }
 
-priv fn class_key_name(key: PropertyKey) -> Option<str> {
+pub fn class_key_name(key: PropertyKey) -> Option<str> {
     match key.clone() {
         PropertyKey.Identifier(n) => Option.Some(n.clone()),
         PropertyKey.String(s) => Option.Some(s.clone()),
@@ -121,7 +121,7 @@ priv fn class_key_name(key: PropertyKey) -> Option<str> {
     }
 }
 
-priv fn class_key_expr(key: PropertyKey) -> Expr {
+pub fn class_key_expr(key: PropertyKey) -> Expr {
     match key.clone() {
         PropertyKey.Identifier(n) => Expr.String(n.clone()),
         PropertyKey.String(s) => Expr.String(s.clone()),
@@ -130,7 +130,7 @@ priv fn class_key_expr(key: PropertyKey) -> Expr {
     }
 }
 
-priv fn parse_class_key(mut p: Parser) -> PropertyKey fails { JsError } {
+pub fn parse_class_key(mut p: Parser) -> PropertyKey fails { JsError } {
     if punct(p.cur, "[") {
         advance(mut p, true)?
         let e = parse_assignment(mut p, true)?
@@ -170,7 +170,7 @@ priv fn parse_class_key(mut p: Parser) -> PropertyKey fails { JsError } {
     }
 }
 
-priv fn class_method_descriptor(move value: Expr) -> Expr {
+pub fn class_method_descriptor(move value: Expr) -> Expr {
     let props = Vec.new<ObjectProperty>()
     props.push(ObjectProperty {
         key: PropertyKey.Identifier("value"),
@@ -193,7 +193,7 @@ priv fn class_method_descriptor(move value: Expr) -> Expr {
     Expr.Object { properties: props }
 }
 
-priv fn class_accessor_descriptor(kind: str, move value: Expr) -> Expr {
+pub fn class_accessor_descriptor(kind: str, move value: Expr) -> Expr {
     let props = Vec.new<ObjectProperty>()
     props.push(ObjectProperty {
         key: PropertyKey.Identifier(kind.clone()),
@@ -216,7 +216,7 @@ priv fn class_accessor_descriptor(kind: str, move value: Expr) -> Expr {
     Expr.Object { properties: props }
 }
 
-priv fn class_field_stmt(target: Expr, key: PropertyKey, init: Option<Expr>) -> Stmt {
+pub fn class_field_stmt(target: Expr, key: PropertyKey, init: Option<Expr>) -> Stmt {
     let right = match init.clone() {
         Option.Some(v) => v,
         Option.None => Expr.Identifier("undefined"),
@@ -231,28 +231,28 @@ priv fn class_field_stmt(target: Expr, key: PropertyKey, init: Option<Expr>) -> 
     }
 }
 
-priv fn make_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
+pub fn make_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
     match params_to_simple(plist) {
         Option.Some(simple) => Expr.Function { name: Option.None, params: simple, body: body.clone() },
         Option.None => Expr.FunctionPattern { name: Option.None, params: plist.clone(), body: body.clone() },
     }
 }
 
-priv fn make_async_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
+pub fn make_async_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
     match params_to_simple(plist) {
         Option.Some(simple) => Expr.AsyncFunction { name: Option.None, params: simple, body: body.clone() },
         Option.None => Expr.AsyncFunctionPattern { name: Option.None, params: plist.clone(), body: body.clone() },
     }
 }
 
-priv fn make_generator_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
+pub fn make_generator_method_function(plist: Vec<Param>, body: Vec<Stmt>) -> Expr {
     match params_to_simple(plist) {
         Option.Some(simple) => Expr.GeneratorFunction { name: Option.None, params: simple, body: body.clone() },
         Option.None => Expr.GeneratorFunctionPattern { name: Option.None, params: plist.clone(), body: body.clone() },
     }
 }
 
-priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, Expr) fails { JsError } {
+pub fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, Expr) fails { JsError } {
     let class_start = Token.start(p.cur)
     advance(mut p, false)?
     let name: Option<str> = match p.cur.kind() {
@@ -628,12 +628,12 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
     (name, expr)
 }
 
-priv fn parse_class_expression(mut p: Parser, require_name: bool) -> Expr fails { JsError } {
+pub fn parse_class_expression(mut p: Parser, require_name: bool) -> Expr fails { JsError } {
     let res = parse_class_common(mut p, require_name)?
     res.1
 }
 
-priv fn parse_class_declaration(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_class_declaration(mut p: Parser) -> Stmt fails { JsError } {
     let res = parse_class_common(mut p, true)?
     let cname = match res.0 {
         Option.Some(n) => n,
@@ -651,7 +651,7 @@ priv fn parse_class_declaration(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.Variable { kind: "let", declarations: decls }
 }
 
-priv fn class_super_key_from_cur(mut p: Parser) -> Expr fails { JsError } {
+pub fn class_super_key_from_cur(mut p: Parser) -> Expr fails { JsError } {
     let key: PropertyKey = if punct(p.cur, ".") {
         advance(mut p, false)?
         match p.cur.kind() {
@@ -680,7 +680,7 @@ priv fn class_super_key_from_cur(mut p: Parser) -> Expr fails { JsError } {
     class_key_expr(key)
 }
 
-priv fn class_super_call_expr(sup: str, suffix: str, args: Vec<Expr>) -> Expr {
+pub fn class_super_call_expr(sup: str, suffix: str, args: Vec<Expr>) -> Expr {
     let name = sup.clone()
     name.push(suffix)
     class_call(class_ident(name), args)
@@ -710,7 +710,7 @@ pub fn parse_super_update_prefix(mut p: Parser, op: str) -> Expr fails { JsError
     class_super_call_expr(match p.super_name.clone() { Option.Some(n) => n, Option.None => "" }, "_upd", args)
 }
 
-priv fn parse_super_expression(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_super_expression(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
     let sup = match p.super_name.clone() {
         Option.Some(n) => n,
         Option.None => {

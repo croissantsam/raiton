@@ -1,0 +1,102 @@
+namespace raiton.selectors
+
+// Focus-within matching over the flat tree (M4d slice 48).
+// A node follows its assigned slot when it is a light child of a shadow
+// host; unassigned light children have no flat-tree parent, so their old
+// light-DOM ancestors stop matching :focus-within.
+
+priv fn focus_flat_parent(d: raiton.dom.Document, cur: u64) -> Option<u64> {
+    match d.shadow_host_of(cur) {
+        Option.Some(h) => return Option.Some(h),
+        Option.None => {}
+    }
+    match d.parent_of(cur) {
+        Option.Some(p) => {
+            if d.is_element(p) && d.shadow_root_of(p).is_some() {
+                return d.assigned_slot_of(cur)
+            }
+            Option.Some(p)
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn focus_is_within(d: raiton.dom.Document, candidate: u64, focused: u64) -> bool {
+    if focused == 0 {
+        return false
+    }
+    let cur = focused
+    let guard: u64 = 0
+    while guard < 1000000 {
+        if cur == candidate {
+            return true
+        }
+        // Top-layer elements (modal dialogs, open popovers) form a
+        // :focus-within boundary: propagation stops at the innermost one.
+        if d.is_modal_dialog(cur) || d.is_popover_open(cur) {
+            return false
+        }
+        match focus_flat_parent(d, cur) {
+            Option.Some(p) => cur = p,
+            Option.None => return false,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn focus_is_texty_control(d: raiton.dom.Document, el: u64) -> bool {
+    let tag = match d.tag_name(el) {
+        Option.Some(t) => t,
+        Option.None => return false,
+    }
+    if tag == "textarea" {
+        return true
+    }
+    if tag != "input" {
+        let cur: Option<u64> = Option.Some(el)
+        let guard: u64 = 0
+        while guard < 1000000 {
+            match cur {
+                Option.Some(id) => {
+                    match d.get_attribute_null_ns(id, "contenteditable") {
+                        Option.Some(v) => {
+                            if v != "false" {
+                                return true
+                            }
+                        }
+                        Option.None => {}
+                    }
+                    cur = d.parent_of(id)
+                }
+                Option.None => break,
+            }
+            guard = guard + 1
+        }
+        return false
+    }
+    let typ = match d.get_attribute_null_ns(el, "type") {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    let tl = std.bytes.Bytes.new()
+    let tb = std.bytes.of_str(typ)
+    let ti: u64 = 0
+    while ti < tb.len() {
+        let c = tb[ti]
+        if c >= 65 && c <= 90 {
+            tl.push_byte(c + 32)
+        } else {
+            tl.push_byte(c)
+        }
+        ti = ti + 1
+    }
+    let lt = match try tl.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => typ,
+    }
+    if lt == "button" || lt == "image" || lt == "reset" || lt == "submit" || lt == "checkbox" || lt == "radio" || lt == "file" || lt == "range" || lt == "color" || lt == "hidden" {
+        return false
+    }
+    true
+}

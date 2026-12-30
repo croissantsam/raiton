@@ -3,7 +3,7 @@ namespace raikou.javascript
 // Tight execution loop: errors propagate out of this function (handled by
 // vm_handle_error in the outer vm_execute wrapper), so the common path does
 // not build or match a Result/Option value per instruction.
-priv fn vm_execute_run_jit(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) -> Value needs { JitSys } fails { JsError } {
+pub fn vm_execute_run_jit(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) -> Value needs { JitSys } fails { JsError } {
     let gc_window: u64 = 0
     let running = true
     while running {

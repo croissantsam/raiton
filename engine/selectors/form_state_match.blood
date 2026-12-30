@@ -1,0 +1,473 @@
+namespace raiton.selectors
+
+// Form-state pseudo-class matching (:placeholder-shown, :read-only,
+// :read-write, :in-range, :out-of-range, :default, :valid, :invalid,
+// :user-valid, :user-invalid) and shared constraint-validation helpers
+// (M4d slice 135). Split from match.blood/pseudo_form.blood.
+
+priv fn sel_form_tag(d: raiton.dom.Document, el: u64, name: str) -> bool {
+    tag_is(d, el, name)
+}
+
+priv fn sel_form_lower_attr(d: raiton.dom.Document, el: u64, attr: str) -> str {
+    match d.get_attribute_null_ns(el, attr) {
+        Option.Some(v) => sel_lower(v),
+        Option.None => "",
+    }
+}
+
+priv fn sel_form_input_type(d: raiton.dom.Document, el: u64) -> str {
+    if !tag_is(d, el, "input") {
+        return ""
+    }
+    let t = sel_form_lower_attr(d, el, "type")
+    if t == "" {
+        return "text"
+    }
+    t
+}
+
+priv fn sel_form_value(d: raiton.dom.Document, el: u64) -> str {
+    if tag_is(d, el, "textarea") {
+        match d.get_attribute_null_ns(el, "value") {
+            Option.Some(v) => return v,
+            Option.None => return d.text_content(el),
+        }
+    }
+    match d.get_attribute_null_ns(el, "value") {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+}
+
+priv fn sel_form_parse_num(s: str) -> Option<f64> {
+    let bs = std.bytes.of_str(s)
+    let mut_i: u64 = 0
+    while mut_i < bs.len() && (bs[mut_i] == 32 || bs[mut_i] == 9 || bs[mut_i] == 10 || bs[mut_i] == 13) {
+        mut_i = mut_i + 1
+    }
+    if mut_i >= bs.len() {
+        return Option.None
+    }
+    let mut_neg = false
+    if bs[mut_i] == 45 {
+        mut_neg = true
+        mut_i = mut_i + 1
+    } else if bs[mut_i] == 43 {
+        mut_i = mut_i + 1
+    }
+    let mut_val: f64 = 0.0
+    let mut_int_digits: u64 = 0
+    while mut_i < bs.len() && bs[mut_i] >= 48 && bs[mut_i] <= 57 {
+        mut_val = mut_val * 10.0 + (bs[mut_i] - 48).to_f64()
+        mut_int_digits = mut_int_digits + 1
+        mut_i = mut_i + 1
+    }
+    let mut_frac_digits: u64 = 0
+    if mut_i < bs.len() && bs[mut_i] == 46 {
+        mut_i = mut_i + 1
+        let mut_scale: f64 = 0.1
+        while mut_i < bs.len() && bs[mut_i] >= 48 && bs[mut_i] <= 57 {
+            mut_val = mut_val + (bs[mut_i] - 48).to_f64() * mut_scale
+            mut_scale = mut_scale * 0.1
+            mut_frac_digits = mut_frac_digits + 1
+            mut_i = mut_i + 1
+        }
+    }
+    while mut_i < bs.len() && (bs[mut_i] == 32 || bs[mut_i] == 9 || bs[mut_i] == 10 || bs[mut_i] == 13) {
+        mut_i = mut_i + 1
+    }
+    if mut_i != bs.len() || (mut_int_digits == 0 && mut_frac_digits == 0) {
+        return Option.None
+    }
+    if mut_neg {
+        mut_val = 0.0 - mut_val
+    }
+    Option.Some(mut_val)
+}
+
+pub fn sel_validity_value_missing(d: raiton.dom.Document, el: u64) -> bool {
+    if !(tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) {
+        return false
+    }
+    if d.get_attribute_null_ns(el, "required").is_none() {
+        return false
+    }
+    if tag_is(d, el, "input") {
+        let typ = sel_form_input_type(d, el)
+        if typ == "checkbox" {
+            return !raiton.dom.Document.radio_is_checked(d, el)
+        }
+        if typ == "radio" {
+            return !raiton.dom.Document.radio_group_has_checked(d, el)
+        }
+        return sel_form_value(d, el) == ""
+    }
+    if tag_is(d, el, "textarea") {
+        return sel_form_value(d, el) == ""
+    }
+    // select
+    let opts = d.preorder(el)
+    let i: u64 = 1
+    let mut_any = false
+    while i < opts.len() {
+        if tag_is(d, opts[i], "option") {
+            mut_any = true
+            if d.get_attribute_null_ns(opts[i], "selected").is_some() {
+                return false
+            }
+        }
+        i = i + 1
+    }
+    !mut_any
+}
+
+pub fn sel_validity_type_mismatch(d: raiton.dom.Document, el: u64) -> bool {
+    if !tag_is(d, el, "input") {
+        return false
+    }
+    let typ = sel_form_input_type(d, el)
+    let v = sel_form_value(d, el)
+    if v == "" {
+        return false
+    }
+    if typ == "email" {
+        let bs = std.bytes.of_str(v)
+        let at: i64 = -1
+        let mut_at = at
+        let i: u64 = 0
+        while i < bs.len() {
+            if bs[i] == 64 {
+                if mut_at >= 0 {
+                    return true
+                }
+                mut_at = i.to_i64()
+            }
+            i = i + 1
+        }
+        if mut_at <= 0 || mut_at.to_u64() + 1 >= bs.len() {
+            return true
+        }
+        return false
+    }
+    if typ == "url" {
+        let bs = std.bytes.of_str(v)
+        let i: u64 = 0
+        while i < bs.len() {
+            if bs[i] == 58 && i > 0 {
+                return false
+            }
+            i = i + 1
+        }
+        return true
+    }
+    false
+}
+
+pub fn sel_validity_bad_input(d: raiton.dom.Document, el: u64) -> bool {
+    if !tag_is(d, el, "input") {
+        return false
+    }
+    let typ = sel_form_input_type(d, el)
+    let v = sel_form_value(d, el)
+    if v == "" {
+        return false
+    }
+    if typ == "number" || typ == "range" {
+        return sel_form_parse_num(v).is_none()
+    }
+    if typ == "date" {
+        let bs = std.bytes.of_str(v)
+        if bs.len() != 10 || bs[4] != 45 || bs[7] != 45 {
+            return true
+        }
+        let i: u64 = 0
+        while i < bs.len() {
+            if i != 4 && i != 7 && (bs[i] < 48 || bs[i] > 57) {
+                return true
+            }
+            i = i + 1
+        }
+    }
+    false
+}
+
+priv fn sel_validity_range_state(d: raiton.dom.Document, el: u64) -> i64 {
+    // -1 none, 0 in-range, 1 underflow, 2 overflow.
+    if !tag_is(d, el, "input") || sel_form_control_disabled(d, el) {
+        return -1
+    }
+    if d.get_attribute_null_ns(el, "readonly").is_some() {
+        return -1
+    }
+    let typ = sel_form_input_type(d, el)
+    let v = sel_form_value(d, el)
+    if v == "" {
+        return -1
+    }
+    let has_min = d.get_attribute_null_ns(el, "min").is_some()
+    let has_max = d.get_attribute_null_ns(el, "max").is_some()
+    if !has_min && !has_max {
+        return -1
+    }
+    let numeric = typ == "number" || typ == "range"
+    if numeric {
+        let cur = match sel_form_parse_num(v) {
+            Option.Some(x) => x,
+            Option.None => return -1,
+        }
+        if has_min {
+            match d.get_attribute_null_ns(el, "min") {
+                Option.Some(ms) => match sel_form_parse_num(ms) {
+                    Option.Some(m) => if cur < m {
+                        return 1
+                    },
+                    Option.None => {}
+                },
+                Option.None => {}
+            }
+        }
+        if has_max {
+            match d.get_attribute_null_ns(el, "max") {
+                Option.Some(ms) => match sel_form_parse_num(ms) {
+                    Option.Some(m) => if cur > m {
+                        return 2
+                    },
+                    Option.None => {}
+                },
+                Option.None => {}
+            }
+        }
+        return 0
+    }
+    let bs = std.bytes.of_str(v)
+    if has_min {
+        match d.get_attribute_null_ns(el, "min") {
+            Option.Some(m) => {
+                let mb = std.bytes.of_str(m)
+                if sel_lex_compare(bs, mb) < 0 {
+                    return 1
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if has_max {
+        match d.get_attribute_null_ns(el, "max") {
+            Option.Some(m) => {
+                let mb = std.bytes.of_str(m)
+                if sel_lex_compare(bs, mb) > 0 {
+                    return 2
+                }
+            }
+            Option.None => {}
+        }
+    }
+    0
+}
+
+priv fn sel_lex_compare(a: Vec<u8>, b: Vec<u8>) -> i64 {
+    let n = if a.len() < b.len() { a.len() } else { b.len() }
+    let i: u64 = 0
+    while i < n {
+        if a[i] < b[i] {
+            return -1
+        }
+        if a[i] > b[i] {
+            return 1
+        }
+        i = i + 1
+    }
+    if a.len() < b.len() {
+        return -1
+    }
+    if a.len() > b.len() {
+        return 1
+    }
+    0
+}
+
+pub fn sel_validity_range_underflow(d: raiton.dom.Document, el: u64) -> bool {
+    sel_validity_range_state(d, el) == 1
+}
+
+pub fn sel_validity_range_overflow(d: raiton.dom.Document, el: u64) -> bool {
+    sel_validity_range_state(d, el) == 2
+}
+
+pub fn sel_control_valid(d: raiton.dom.Document, el: u64) -> bool {
+    if !(tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) {
+        return true
+    }
+    if sel_form_control_disabled(d, el) {
+        return true
+    }
+    if sel_validity_value_missing(d, el) || sel_validity_type_mismatch(d, el) || sel_validity_bad_input(d, el) {
+        return false
+    }
+    let rs = sel_validity_range_state(d, el)
+    if rs == 1 || rs == 2 {
+        return false
+    }
+    true
+}
+
+pub fn sel_control_user_invalid(d: raiton.dom.Document, el: u64) -> bool {
+    if !d.is_user_interacted(el) {
+        return false
+    }
+    if sel_control_valid(d, el) {
+        return false
+    }
+    let doc = match d.owner_of(el) {
+        Option.Some(o) => o,
+        Option.None => d.root(),
+    }
+    let typ = sel_form_input_type(d, el)
+    if typ == "checkbox" || typ == "radio" {
+        return true
+    }
+    if d.focused_element(doc) == el {
+        return false
+    }
+    true
+}
+
+pub fn sel_control_user_valid(d: raiton.dom.Document, el: u64) -> bool {
+    if !d.is_user_interacted(el) {
+        return false
+    }
+    sel_control_valid(d, el)
+}
+
+priv fn sel_placeholder_attr(d: raiton.dom.Document, el: u64) -> bool {
+    if tag_is(d, el, "textarea") {
+        return d.get_attribute_null_ns(el, "placeholder").is_some()
+    }
+    if !tag_is(d, el, "input") {
+        return false
+    }
+    let typ = sel_form_input_type(d, el)
+    if typ == "hidden" || typ == "checkbox" || typ == "radio" || typ == "button" || typ == "submit" || typ == "reset" || typ == "file" || typ == "range" || typ == "color" || typ == "image" {
+        return false
+    }
+    d.get_attribute_null_ns(el, "placeholder").is_some()
+}
+
+priv fn sel_read_write(d: raiton.dom.Document, el: u64) -> bool {
+    if sel_form_control_disabled(d, el) {
+        return false
+    }
+    if tag_is(d, el, "textarea") {
+        return d.get_attribute_null_ns(el, "readonly").is_none()
+    }
+    if tag_is(d, el, "input") {
+        if d.get_attribute_null_ns(el, "readonly").is_some() {
+            return false
+        }
+        let typ = sel_form_input_type(d, el)
+        return typ != "hidden" && typ != "button" && typ != "submit" && typ != "reset" && typ != "checkbox" && typ != "radio" && typ != "file" && typ != "range" && typ != "color" && typ != "image"
+    }
+    let cur: Option<u64> = Option.Some(el)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(cid) => {
+                match d.get_attribute_null_ns(cid, "contenteditable") {
+                    Option.Some(v) => return v != "false",
+                    Option.None => {}
+                }
+                cur = d.parent_of(cid)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn match_form_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option<bool> {
+    if name == "enabled" {
+        return Option.Some(is_form_tag(d, el) && !sel_form_control_disabled(d, el))
+    }
+    if name == "disabled" {
+        return Option.Some(is_form_tag(d, el) && sel_form_control_disabled(d, el))
+    }
+    if name == "checked" {
+        if tag_is(d, el, "input") && raiton.dom.Document.is_radio_input(d, el) {
+            return Option.Some(raiton.dom.Document.radio_is_checked(d, el))
+        }
+        if tag_is(d, el, "input") {
+            let typ = sel_form_input_type(d, el)
+            if typ == "checkbox" {
+                return Option.Some(d.get_attribute_null_ns(el, "checked").is_some() || raiton.dom.Document.radio_is_checked(d, el))
+            }
+        }
+        return Option.Some((tag_is(d, el, "input") && d.get_attribute_null_ns(el, "checked").is_some()) || (tag_is(d, el, "option") && d.get_attribute_null_ns(el, "selected").is_some()))
+    }
+    if name == "required" {
+        return Option.Some((tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "required").is_some())
+    }
+    if name == "optional" {
+        return Option.Some((tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea")) && d.get_attribute_null_ns(el, "required").is_none())
+    }
+    if name == "read-only" {
+        return Option.Some(!sel_read_write(d, el))
+    }
+    if name == "read-write" {
+        return Option.Some(sel_read_write(d, el))
+    }
+    if name == "placeholder-shown" {
+        return Option.Some(sel_placeholder_attr(d, el) && sel_form_value(d, el) == "")
+    }
+    if name == "autofill" {
+        return Option.Some(false)
+    }
+    if name == "default" {
+        if tag_is(d, el, "input") {
+            let typ = sel_form_input_type(d, el)
+            if typ == "checkbox" || typ == "radio" {
+                return Option.Some(d.get_attribute_null_ns(el, "checked").is_some())
+            }
+        }
+        return Option.Some(sel_is_default_button(d, el) && d.get_attribute_null_ns(el, "disabled").is_none())
+    }
+    if name == "valid" {
+        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
+            return Option.Some(sel_control_valid(d, el))
+        }
+        if tag_is(d, el, "fieldset") || tag_is(d, el, "form") {
+            return Option.Some(!sel_descendant_invalid(d, el))
+        }
+        return Option.Some(false)
+    }
+    if name == "invalid" {
+        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
+            return Option.Some(!sel_control_valid(d, el))
+        }
+        if tag_is(d, el, "fieldset") || tag_is(d, el, "form") {
+            return Option.Some(sel_descendant_invalid(d, el))
+        }
+        return Option.Some(false)
+    }
+    if name == "user-valid" {
+        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
+            return Option.Some(sel_control_user_valid(d, el))
+        }
+        return Option.Some(false)
+    }
+    if name == "user-invalid" {
+        if tag_is(d, el, "input") || tag_is(d, el, "select") || tag_is(d, el, "textarea") {
+            return Option.Some(sel_control_user_invalid(d, el))
+        }
+        return Option.Some(false)
+    }
+    if name == "in-range" {
+        return Option.Some(sel_validity_range_state(d, el) == 0)
+    }
+    if name == "out-of-range" {
+        let rs = sel_validity_range_state(d, el)
+        return Option.Some(rs == 1 || rs == 2)
+    }
+    Option.None
+}

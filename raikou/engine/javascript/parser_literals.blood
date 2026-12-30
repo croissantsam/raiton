@@ -4,7 +4,7 @@ namespace raikou.javascript
 // Slice 98 adds object-literal get/set accessors and lowers objects that
 // contain accessors to an arrow IIFE using Object.defineProperty.
 
-priv fn peek_object_accessor_key(mut p: Parser) -> bool fails { JsError } {
+pub fn peek_object_accessor_key(mut p: Parser) -> bool fails { JsError } {
     ensure_peek(mut p)?
     if p.peeked.is_empty() {
         return false
@@ -19,7 +19,7 @@ priv fn peek_object_accessor_key(mut p: Parser) -> bool fails { JsError } {
     }
 }
 
-priv fn literal_key_expr(key: PropertyKey) -> Expr {
+pub fn literal_key_expr(key: PropertyKey) -> Expr {
     match key {
         PropertyKey.Identifier(n) => Expr.String(n.clone()),
         PropertyKey.String(s) => Expr.String(s.clone()),
@@ -28,7 +28,7 @@ priv fn literal_key_expr(key: PropertyKey) -> Expr {
     }
 }
 
-priv fn literal_init_prop(key: str, value: Expr) -> ObjectProperty {
+pub fn literal_init_prop(key: str, value: Expr) -> ObjectProperty {
     ObjectProperty {
         key: PropertyKey.Identifier(key.clone()),
         value: value.clone(),
@@ -37,7 +37,7 @@ priv fn literal_init_prop(key: str, value: Expr) -> ObjectProperty {
     }
 }
 
-priv fn literal_define_call(target: str, key: Expr, desc: Expr) -> Stmt {
+pub fn literal_define_call(target: str, key: Expr, desc: Expr) -> Stmt {
     let callee = Expr.Member {
         object: Expr.Identifier("Object"),
         property: PropertyKey.Identifier("defineProperty"),
@@ -52,11 +52,11 @@ priv fn literal_define_call(target: str, key: Expr, desc: Expr) -> Stmt {
     }
 }
 
-priv fn literal_descriptor(props: Vec<ObjectProperty>) -> Expr {
+pub fn literal_descriptor(props: Vec<ObjectProperty>) -> Expr {
     Expr.Object { properties: props.clone() }
 }
 
-priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr {
+pub fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr {
     let seq = p.class_seq + 1
     p.class_seq = seq
     let tmp = "__raikou_obj_"
@@ -150,7 +150,7 @@ priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr
     Expr.Call { callee: arrow, arguments: call_args, optional: false }
 }
 
-priv fn wrap_object_super(obj: Expr, sup: str, seq: u64) -> Expr fails { JsError } {
+pub fn wrap_object_super(obj: Expr, sup: str, seq: u64) -> Expr fails { JsError } {
     let home = "__raikou_ohome_"
     home.push(class_num_suffix(seq))
     let body = Vec.new<Stmt>()
@@ -195,7 +195,7 @@ priv fn wrap_object_super(obj: Expr, sup: str, seq: u64) -> Expr fails { JsError
     Expr.Call { callee: arrow, arguments: Vec.new<Expr>(), optional: false }
 }
 
-priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
+pub fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
     advance(mut p, true)?
     p.super_seq = p.super_seq + 1
     let obj_super_seq = p.super_seq

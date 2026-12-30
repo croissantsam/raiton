@@ -3,11 +3,11 @@ namespace raikou.javascript
 // Strict-mode early errors checked while compiling a strict script, function
 // body or direct eval body. Kept out of oversized bytecode.blood.
 
-priv fn comp_strict_bad_name(name: str) -> bool {
+pub fn comp_strict_bad_name(name: str) -> bool {
     name == "eval" || name == "arguments"
 }
 
-priv fn comp_strict_check_name(name: str) -> () fails { JsError } {
+pub fn comp_strict_check_name(name: str) -> () fails { JsError } {
     if name == "" || name == "__raikou_eval_body__" || name == "__raikou_eval_body_strict__" {
         return ()
     }
@@ -16,7 +16,7 @@ priv fn comp_strict_check_name(name: str) -> () fails { JsError } {
     }
 }
 
-priv fn comp_strict_check_params(params: Vec<Param>) -> () fails { JsError } {
+pub fn comp_strict_check_params(params: Vec<Param>) -> () fails { JsError } {
     let seen = Vec.new<str>()
     for p in params {
         let names = comp_pattern_names(p.pattern)
@@ -36,7 +36,7 @@ priv fn comp_strict_check_params(params: Vec<Param>) -> () fails { JsError } {
     }
 }
 
-priv fn comp_strict_check_binding(c: Compiler, name: str) -> () fails { JsError } {
+pub fn comp_strict_check_binding(c: Compiler, name: str) -> () fails { JsError } {
     if comp_current_strict(c) && comp_strict_bad_name(name) {
         fail .SyntaxError { offset: 0 }
     }

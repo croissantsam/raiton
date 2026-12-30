@@ -1,0 +1,10 @@
+namespace raiton.dom
+
+// Host helper for the JavaScript Range bridge (M4d slice 24): construct a
+// Range value from already validated boundary points stored by the bridge.
+pub fn range_from_points(start_node: u64, start_offset: u64, end_node: u64, end_offset: u64) -> Range {
+    Range {
+        start: BoundaryPoint { node: start_node, offset: start_offset },
+        end: BoundaryPoint { node: end_node, offset: end_offset },
+    }
+}

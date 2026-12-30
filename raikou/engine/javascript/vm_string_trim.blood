@@ -2,7 +2,7 @@ namespace raikou.javascript
 
 // ECMAScript String.prototype.trim whitespace and line terminator set.
 
-priv fn js_trim_decode(data: [u8], at: u64) -> (u32, u64) {
+pub fn js_trim_decode(data: [u8], at: u64) -> (u32, u64) {
     if at >= data.len() {
         return (0, 0)
     }
@@ -37,7 +37,7 @@ priv fn js_trim_decode(data: [u8], at: u64) -> (u32, u64) {
     (65533, 1)
 }
 
-priv fn js_trim_cp(cp: u32) -> bool {
+pub fn js_trim_cp(cp: u32) -> bool {
     if cp == 9 || cp == 10 || cp == 11 || cp == 12 || cp == 13 || cp == 32 {
         return true
     }

@@ -1,0 +1,2226 @@
+namespace raiton.url
+
+// WHATWG URL parser (absolute URLs only), instruction §2.3/§7.
+// Reference: WHATWG URL Standard + WPT url/resources/urltestdata.json
+// cases cited in the tests below.
+//
+// Contract summary (full contract: engine/url/CONTRACT.md):
+// - parse() takes an absolute URL string, returns an owned Url.
+// - resolve(base, input) implements WHATWG relative resolution.
+// - Stored components are canonical: scheme/host lowercased, default
+//   ports elided, dot segments removed, percent-encoded per-component
+//   (userinfo/path/query/fragment encode sets differ, per spec).
+// - Failures are UrlError; malformed UTF-8 produced by percent-decoding
+//   a host surfaces as std.Malformed.
+// - IDNA is a UTS46 subset (mapping + punycode; no normalization —
+//   see KNOWN_LIMITATIONS.md).
+
+@derive(Copy)
+pub enum UrlError {
+    EmptyInput,
+    NoScheme { at: u64 },
+    BadPort { at: u64 },
+    PortTooLarge { value: u64 },
+    MissingHost { at: u64 },
+    BadHost { at: u64 },
+    BadIpv4 { at: u64 },
+    BadIpv6 { at: u64 },
+}
+
+pub enum Host {
+    Empty,
+    Domain(str),
+    Ipv4(u32),
+    Ipv6(Vec<u32>),
+}
+
+pub enum PathKind {
+    Opaque(str),
+    Segments(Vec<str>),
+}
+
+pub struct Url {
+    scheme: str,
+    username: str,
+    password: Option<str>,
+    host: Option<Host>,
+    port: Option<u64>,
+    path: PathKind,
+    query: Option<str>,
+    fragment: Option<str>,
+}
+
+pub fn is_special_scheme(scheme: str) -> bool {
+    scheme == "ftp" || scheme == "file" || scheme == "http" || scheme == "https" || scheme == "ws" || scheme == "wss"
+}
+
+pub fn default_port(scheme: str) -> Option<u64> {
+    if scheme == "ftp" {
+        return Option.Some(21)
+    }
+    if scheme == "http" || scheme == "ws" {
+        return Option.Some(80)
+    }
+    if scheme == "https" || scheme == "wss" {
+        return Option.Some(443)
+    }
+    Option.None
+}
+
+// ---------- byte helpers (parser works on bytes; input is valid UTF-8) ----------
+
+priv fn is_alpha_b(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+priv fn is_digit_b(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn lower_b(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+priv fn hex_val(b: u8) -> Option<u64> {
+    if b >= 48 && b <= 57 {
+        return Option.Some((b - 48).to_u64())
+    }
+    if b >= 97 && b <= 102 {
+        return Option.Some((b - 87).to_u64())
+    }
+    if b >= 65 && b <= 70 {
+        return Option.Some((b - 55).to_u64())
+    }
+    Option.None
+}
+
+priv fn find_byte(data: [u8], from: u64, to: u64, t: u8) -> Option<u64> {
+    let i = from
+    while i < to {
+        if data[i] == t {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn last_byte(data: [u8], from: u64, to: u64, t: u8) -> Option<u64> {
+    let i = to
+    while i > from {
+        if data[i - 1] == t {
+            return Option.Some(i - 1)
+        }
+        i = i - 1
+    }
+    Option.None
+}
+
+priv fn slice_str(data: [u8], a: u64, b: u64) -> str fails { std.Malformed } {
+    std.text.from_utf8_slice(data[a..b])?
+}
+
+priv fn byte_in(b: u8, set: str) -> bool {
+    let d = std.bytes.of_str(set)
+    let i = 0
+    while i < d.len() {
+        if d[i] == b {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+// Percent-encode `data`. kind: 0=C0 set, 1=userinfo, 2=path,
+// 3=query (special scheme), 4=query (non-special), 5=fragment.
+priv fn encode(data: [u8], kind: u64) -> str fails { std.Malformed } {
+    let out = std.bytes.Bytes.new()
+    let digits = std.bytes.of_str("0123456789ABCDEF")
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if needs_encode(b, kind) {
+            out.push_byte(37)
+            out.push_byte(digits[(b / 16).to_u64()])
+            out.push_byte(digits[(b % 16).to_u64()])
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    out.to_str()?
+}
+
+priv fn needs_encode(b: u8, kind: u64) -> bool {
+    if b <= 31 || b > 126 {
+        return true
+    }
+    if kind == 0 {
+        return false
+    }
+    if kind == 1 {
+        // userinfo encode set
+        return byte_in(b, " \"#<>?`^|/:;=@[\\]{}")
+    }
+    if kind == 2 {
+        // path encode set ('#' and '?' are structural, absent here)
+        return byte_in(b, " \"<>`^{}")
+    }
+    if kind == 3 {
+        // special query encode set
+        return byte_in(b, " \"<>'")
+    }
+    if kind == 4 {
+        return byte_in(b, " \"<>")
+    }
+    // fragment encode set
+    byte_in(b, " \"<>`")
+}
+
+priv fn percent_decode(data: [u8]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b == 37 && i + 2 < data.len() {
+            match (hex_val(data[i + 1]), hex_val(data[i + 2])) {
+                (Option.Some(h), Option.Some(l)) => {
+                    out.push((h * 16 + l).to_u8())
+                    i = i + 3
+                    continue
+                }
+                _ => {}
+            }
+        }
+        out.push(b)
+        i = i + 1
+    }
+    out
+}
+
+priv fn ascii_lower(data: [u8]) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let i = 0
+    while i < data.len() {
+        out.push(lower_b(data[i]))
+        i = i + 1
+    }
+    out
+}
+
+priv fn split_bytes(data: [u8], delim: u8) -> Vec<Vec<u8>> {
+    let parts = Vec.new<Vec<u8>>()
+    let cur = Vec.new<u8>()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b == delim {
+            parts.push(move cur)
+            cur = Vec.new<u8>()
+        } else {
+            cur.push(b)
+        }
+        i = i + 1
+    }
+    parts.push(move cur)
+    parts
+}
+
+// ---------- IPv4 (WHATWG IPv4 parser) ----------
+
+priv fn digit_in_radix(b: u8, radix: u64) -> Option<u64> {
+    match hex_val(b) {
+        Option.Some(v) => {
+            if v < radix { Option.Some(v) } else { Option.None }
+        }
+        Option.None => Option.None,
+    }
+}
+
+
+priv fn all_digit_bytes(data: [u8]) -> bool {
+    let i = 0
+    while i < data.len() {
+        if data[i] < 48 || data[i] > 57 {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn parse_ipv4_number(part: [u8]) -> Option<u64> {
+    if part.len() == 0 {
+        return Option.None
+    }
+    if part.len() >= 2 && part[0] == 48 && (part[1] == 120 || part[1] == 88) {
+        return parse_ipv4_number_radix(part, 2, 16)
+    }
+    if part.len() >= 2 && part[0] == 48 {
+        return parse_ipv4_number_radix(part, 1, 8)
+    }
+    parse_ipv4_number_radix(part, 0, 10)
+}
+
+priv fn parse_ipv4_number_radix(part: [u8], start: u64, radix: u64) -> Option<u64> {
+    if start >= part.len() {
+        return Option.Some(0)
+    }
+    let acc: u64 = 0
+    let i = start
+    while i < part.len() {
+        match digit_in_radix(part[i], radix) {
+            Option.Some(v) => {
+                // Saturate above the u32 ceiling instead of failing:
+                // "ends in a number" must still recognise oversized
+                // numeric parts, and range checks reject them later.
+                if acc <= 4294967295 {
+                    acc = acc * radix + v
+                }
+            }
+            Option.None => return Option.None,
+        }
+        i = i + 1
+    }
+    Option.Some(acc)
+}
+
+priv fn pow256(exp: u64) -> u64 {
+    let r: u64 = 1
+    let i: u64 = 0
+    while i < exp {
+        r = r * 256
+        i = i + 1
+    }
+    r
+}
+
+// `parts` are '.'-separated host pieces (already lowercased).
+priv fn ends_in_number(parts: Vec<Vec<u8>>) -> bool {
+    if parts.is_empty() {
+        return false
+    }
+    let last_index = parts.len() - 1
+    let candidate: Vec<u8> = if parts[last_index].is_empty() && parts.len() > 1 {
+        parts.get_cloned(parts.len() - 2) ?? Vec.new<u8>()
+    } else {
+        parts.get_cloned(last_index) ?? Vec.new<u8>()
+    }
+    if candidate.is_empty() {
+        return false
+    }
+    let all_digits = all_digit_bytes(candidate.view_of())
+    if all_digits {
+        return true
+    }
+    parse_ipv4_number(candidate.view_of()).is_some()
+}
+
+priv fn parse_ipv4(parts: Vec<Vec<u8>>) -> Option<u32> {
+    let count = parts.len()
+    if count > 1 {
+        match parts.get_view(count - 1) {
+            Option.Some(view) => {
+                if view.len() == 0 {
+                    count = count - 1
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if count == 0 || count > 4 {
+        return Option.None
+    }
+    let numbers = Vec.new<u64>()
+    let i = 0
+    while i < count {
+        let part = parts.get_cloned(i) ?? Vec.new<u8>()
+        match parse_ipv4_number(part.view_of()) {
+            Option.Some(v) => numbers.push(v),
+            Option.None => return Option.None,
+        }
+        i = i + 1
+    }
+    let j: u64 = 0
+    while j + 1 < count {
+        if numbers[j] > 255 {
+            return Option.None
+        }
+        j = j + 1
+    }
+    if numbers[count - 1] >= pow256(5 - count) {
+        return Option.None
+    }
+    let value = numbers[count - 1]
+    let k: u64 = 0
+    while k + 1 < count {
+        value = value + numbers[k] * pow256(3 - k)
+        k = k + 1
+    }
+    Option.Some(value.to_u32())
+}
+
+// ---------- IPv6 (WHATWG IPv6 parser) ----------
+
+priv fn parse_ipv6(text: [u8]) -> Option<Vec<u32>> {
+    let address = Vec.filled<u32>(8, 0)
+    let piece_index: u64 = 0
+    let compress: Option<u64> = Option.None
+    let n = text.len()
+    let ip: u64 = 0
+    if ip < n && text[ip] == 58 {
+        if !(ip + 1 < n && text[ip + 1] == 58) {
+            return Option.None
+        }
+        ip = ip + 2
+        piece_index = piece_index + 1
+        compress = Option.Some(0)
+    }
+    while ip < n {
+        if piece_index == 8 {
+            return Option.None
+        }
+        if text[ip] == 58 {
+            match compress {
+                Option.Some(_) => return Option.None,
+                Option.None => {}
+            }
+            ip = ip + 1
+            piece_index = piece_index + 1
+            compress = Option.Some(piece_index)
+            continue
+        }
+        let value: u64 = 0
+        let digits: u64 = 0
+        while ip < n {
+            match hex_val(text[ip]) {
+                Option.Some(d) => {
+                    value = value * 16 + d
+                    digits = digits + 1
+                    if digits > 4 {
+                        return Option.None
+                    }
+                    ip = ip + 1
+                }
+                Option.None => break,
+            }
+        }
+        if ip < n && text[ip] == 46 {
+            if digits == 0 {
+                return Option.None
+            }
+            ip = ip - digits
+            if piece_index > 6 {
+                return Option.None
+            }
+            let ipv4nums = Vec.new<u64>()
+            let numbers_seen: u64 = 0
+            while ip < n {
+                let number: Option<u64> = Option.None
+                let part_digits: u64 = 0
+                let part_leading_zero = false
+                while ip < n && text[ip] >= 48 && text[ip] <= 57 {
+                    let d = (text[ip] - 48).to_u64()
+                    match number {
+                        Option.Some(prev) => {
+                            let nv = prev * 10 + d
+                            if nv > 255 {
+                                return Option.None
+                            }
+                            number = Option.Some(nv)
+                        }
+                        Option.None => {
+                            if d > 255 {
+                                return Option.None
+                            }
+                            number = Option.Some(d)
+                        }
+                    }
+                    if part_digits == 0 && (text[ip] - 48).to_u64() == 0 {
+                        part_leading_zero = true
+                    }
+                    part_digits = part_digits + 1
+                    ip = ip + 1
+                }
+                if part_leading_zero && part_digits > 1 {
+                    return Option.None
+                }
+                match number {
+                    Option.Some(v) => ipv4nums.push(v),
+                    Option.None => return Option.None,
+                }
+                numbers_seen = numbers_seen + 1
+                if numbers_seen == 4 {
+                    break
+                }
+                if ip >= n || text[ip] != 46 {
+                    return Option.None
+                }
+                ip = ip + 1
+            }
+            if numbers_seen != 4 || ip != n {
+                return Option.None
+            }
+            address[piece_index] = (ipv4nums[0] * 256 + ipv4nums[1]).to_u32()
+            piece_index = piece_index + 1
+            address[piece_index] = (ipv4nums[2] * 256 + ipv4nums[3]).to_u32()
+            piece_index = piece_index + 1
+            break
+        } else if ip < n && text[ip] == 58 {
+            ip = ip + 1
+            if ip >= n {
+                return Option.None
+            }
+        } else if ip < n {
+            return Option.None
+        }
+        address[piece_index] = value.to_u32()
+        piece_index = piece_index + 1
+    }
+    match compress {
+        Option.Some(c) => {
+            let swaps = piece_index - c
+            let p: u64 = 8
+            while p != 0 && swaps > 0 {
+                let a = address[p - 1]
+                let b = address[c + swaps - 1]
+                address[p - 1] = b
+                address[c + swaps - 1] = a
+                p = p - 1
+                swaps = swaps - 1
+            }
+        }
+        Option.None => {
+            if piece_index != 8 {
+                return Option.None
+            }
+        }
+    }
+    Option.Some(address)
+}
+
+priv fn serialize_ipv6(pieces: Vec<u32>) -> str {
+    // Longest run of >= 2 zero pieces (first such run) compresses to "::".
+    let compress_at: Option<u64> = Option.None
+    let compress_len: u64 = 0
+    let i: u64 = 0
+    while i < 8 {
+        if pieces[i] == 0 {
+            let start = i
+            let j = i
+            while j < 8 && pieces[j] == 0 {
+                j = j + 1
+            }
+            if j - start > compress_len {
+                compress_len = j - start
+                compress_at = Option.Some(start)
+            }
+            i = j
+        } else {
+            i = i + 1
+        }
+    }
+    if compress_len < 2 {
+        compress_at = Option.None
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_byte(91)
+    match compress_at {
+        Option.None => {
+            let k: u64 = 0
+            while k < 8 {
+                if k > 0 {
+                    out.push_byte(58)
+                }
+                push_hex_piece(mut out, pieces[k])
+                k = k + 1
+            }
+        }
+        Option.Some(c) => {
+            let k: u64 = 0
+            while k < c {
+                if k > 0 {
+                    out.push_byte(58)
+                }
+                push_hex_piece(mut out, pieces[k])
+                k = k + 1
+            }
+            out.push_byte(58)
+            out.push_byte(58)
+            let m = c + compress_len
+            let first = true
+            let j: u64 = m
+            while j < 8 {
+                if !first {
+                    out.push_byte(58)
+                }
+                first = false
+                push_hex_piece(mut out, pieces[j])
+                j = j + 1
+            }
+        }
+    }
+    out.push_byte(93)
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn push_hex_piece(mut b: std.bytes.Bytes, v: u32) {
+    if v == 0 {
+        b.push_byte(48)
+        return
+    }
+    let digits = std.bytes.of_str("0123456789abcdef")
+    let buf = Vec.new<u8>()
+    let x = v
+    while x > 0 {
+        buf.push(digits[(x % 16).to_u64()])
+        x = x / 16
+    }
+    let i = buf.len()
+    while i > 0 {
+        b.push_byte(buf[i - 1])
+        i = i - 1
+    }
+}
+
+
+// ---------- IDNA (UTS #46 subset: mapping + punycode, RFC 3492) ----------
+// Mapping covers fullwidth folding, ideographic dots, soft-hyphen and
+// other Default_Ignorable removals (small documented subset), and
+// simple case folding (ASCII + Latin-1). Normalization is NOT
+// performed: input is assumed NFC (see KNOWN_LIMITATIONS.md).
+
+priv fn decode_utf8_all(data: [u8]) -> Option<Vec<u32>> {
+    let out = Vec.new<u32>()
+    let i: u64 = 0
+    while i < data.len() {
+        let b0 = data[i]
+        if b0 < 128 {
+            out.push((b0).to_u32())
+            i = i + 1
+        } else if b0 >= 194 && b0 < 224 && i + 1 < data.len() {
+            let b1 = data[i + 1]
+            if b1 < 128 || b1 >= 192 {
+                return Option.None
+            }
+            out.push((((b0.to_u32() & 31) * 64) + (b1.to_u32() & 63)))
+            i = i + 2
+        } else if b0 >= 224 && b0 < 240 && i + 2 < data.len() {
+            let b1 = data[i + 1]
+            let b2 = data[i + 2]
+            if b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192 {
+                return Option.None
+            }
+            let cp = (((b0.to_u32() & 15) * 4096) + ((b1.to_u32() & 63) * 64) + (b2.to_u32() & 63))
+            if cp > 1114111 || (cp >= 55296 && cp <= 57343) {
+                return Option.None
+            }
+            out.push(cp)
+            i = i + 3
+        } else if b0 >= 240 && b0 < 245 && i + 3 < data.len() {
+            let b1 = data[i + 1]
+            let b2 = data[i + 2]
+            let b3 = data[i + 3]
+            if b1 < 128 || b1 >= 192 || b2 < 128 || b2 >= 192 || b3 < 128 || b3 >= 192 {
+                return Option.None
+            }
+            let cp = (((b0.to_u32() & 7) * 262144) + ((b1.to_u32() & 63) * 4096) + ((b2.to_u32() & 63) * 64) + (b3.to_u32() & 63))
+            if cp > 1114111 || (cp >= 55296 && cp <= 57343) {
+                return Option.None
+            }
+            out.push(cp)
+            i = i + 4
+        } else {
+            return Option.None
+        }
+    }
+    Option.Some(out)
+}
+
+priv fn is_default_ignorable(cp: u32) -> bool {
+    cp == 173 || cp == 847 || cp == 6158 || cp == 8203 || cp == 8288 || cp == 65279 || ((cp >= 8208 && cp <= 8211) || (cp >= 8289 && cp <= 8292) || (cp >= 65024 && cp <= 65039) || (cp >= 65520 && cp <= 65529) || (cp >= 917760 && cp <= 917999))
+}
+
+
+priv fn lower_cp(cp: u32) -> u32 {
+    if cp >= 65 && cp <= 90 {
+        return cp + 32
+    }
+    if cp >= 192 && cp <= 214 {
+        return cp + 32
+    }
+    if cp >= 216 && cp <= 222 {
+        return cp + 32
+    }
+    cp
+}
+
+priv fn puny_digit_char(v: i64) -> u8 {
+    if v < 26 {
+        (97 + v).to_u8()
+    } else {
+        (48 + v - 26).to_u8()
+    }
+}
+
+priv fn puny_digit_value(b: u8) -> Option<i64> {
+    if b >= 97 && b <= 122 {
+        return Option.Some((b - 97).to_i64())
+    }
+    if b >= 65 && b <= 90 {
+        return Option.Some((b - 65).to_i64())
+    }
+    if b >= 48 && b <= 57 {
+        return Option.Some((b - 48).to_i64() + 26)
+    }
+    Option.None
+}
+
+priv fn puny_adapt(delta: i64, numpoints: i64, first: bool) -> i64 {
+    let base: i64 = 36
+    let tmin: i64 = 1
+    let tmax: i64 = 26
+    let skew: i64 = 38
+    let damp: i64 = 700
+    let delta2: i64 = delta
+    if first {
+        delta2 = delta2 / damp
+    } else {
+        delta2 = delta2 / 2
+    }
+    delta2 = delta2 + delta2 / numpoints
+    let k: i64 = 0
+    while delta2 > ((base - tmin) * tmax) / 2 {
+        delta2 = delta2 / (base - tmin)
+        k = k + base
+    }
+    k + ((base - tmin + 1) * delta2) / (delta2 + skew)
+}
+
+priv fn punycode_encode(cps: Vec<u32>) -> Option<Vec<u8>> {
+    let base: i64 = 36
+    let tmin: i64 = 1
+    let tmax: i64 = 26
+    let out = Vec.new<u8>()
+    let basic_count: i64 = 0
+    let bi = 0
+    while bi < cps.len() {
+        if cps[bi] < 128 {
+            out.push(cps[bi].to_u8())
+            basic_count = basic_count + 1
+        }
+        bi = bi + 1
+    }
+    let h: i64 = basic_count
+    let total: i64 = cps.len().to_i64()
+    if basic_count > 0 && h < total {
+        out.push(45)
+    }
+    let n: i64 = 128
+    let delta: i64 = 0
+    let bias: i64 = 72
+    while h < total {
+        let m: i64 = -1
+        let mi = 0
+        while mi < cps.len() {
+            let cp = cps[mi].to_i64()
+            if cp >= n && (m < 0 || cp < m) {
+                m = cp
+            }
+            mi = mi + 1
+        }
+        if m < 0 {
+            return Option.None
+        }
+        if m - n > 1000000000000 / (h + 1) {
+            return Option.None
+        }
+        delta = delta + (m - n) * (h + 1)
+        n = m
+        let ci = 0
+        while ci < cps.len() {
+            let cp = cps[ci].to_i64()
+            if cp < n {
+                delta = delta + 1
+                if delta > 1000000000000000 {
+                    return Option.None
+                }
+            } else if cp == n {
+                let q: i64 = delta
+                let k: i64 = base
+                loop {
+                    let t: i64 = if k <= bias {
+                        tmin
+                    } else if k >= bias + tmax {
+                        tmax
+                    } else {
+                        k - bias
+                    }
+                    if q < t {
+                        break
+                    }
+                    let digit = t + (q - t) % (base - t)
+                    out.push(puny_digit_char(digit))
+                    q = (q - t) / (base - t)
+                    k = k + base
+                }
+                out.push(puny_digit_char(q))
+                bias = puny_adapt(delta, h + 1, h == basic_count)
+                delta = 0
+                h = h + 1
+            }
+            ci = ci + 1
+        }
+        delta = delta + 1
+        n = n + 1
+    }
+    Option.Some(out)
+}
+
+priv fn insert_cp(list: Vec<u32>, at: u64, cp: u32) -> Vec<u32> {
+    let out = Vec.new<u32>()
+    let i = 0
+    while i < at {
+        out.push(list[i])
+        i = i + 1
+    }
+    out.push(cp)
+    let j: u64 = at
+    while j < list.len() {
+        out.push(list[j])
+        j = j + 1
+    }
+    out
+}
+
+priv fn punycode_decode(input: [u8]) -> Option<Vec<u32>> {
+    let base: i64 = 36
+    let tmin: i64 = 1
+    let tmax: i64 = 26
+    let out = Vec.new<u32>()
+    let ip: u64 = 0
+    let last_delim: i64 = {
+        let found: i64 = -1
+        let di = 0
+        while di < input.len() {
+            if input[di] == 45 {
+                found = di.to_i64()
+            }
+            di = di + 1
+        }
+        found
+    }
+    if last_delim >= 0 {
+        let k = 0
+        while k < last_delim.to_u64() {
+            let b = input[k]
+            if b >= 128 {
+                return Option.None
+            }
+            out.push((b).to_u32())
+            k = k + 1
+        }
+        ip = last_delim.to_u64() + 1
+    }
+    let n: i64 = 128
+    let i: i64 = 0
+    let bias: i64 = 72
+    while ip < input.len() {
+        let oldi: i64 = i
+        let w: i64 = 1
+        let k: i64 = base
+        loop {
+            if ip >= input.len() {
+                return Option.None
+            }
+            let digit: i64 = match puny_digit_value(input[ip]) {
+                Option.Some(d) => d,
+                Option.None => return Option.None,
+            }
+            ip = ip + 1
+            if digit > 1000000000000 / w {
+                return Option.None
+            }
+            i = i + digit * w
+            let t: i64 = if k <= bias {
+                tmin
+            } else if k >= bias + tmax {
+                tmax
+            } else {
+                k - bias
+            }
+            if digit < t {
+                break
+            }
+            if w > 1000000000000000 / (base - t) {
+                return Option.None
+            }
+            w = w * (base - t)
+            k = k + base
+        }
+        let out_len1: i64 = out.len().to_i64() + 1
+        bias = puny_adapt(i - oldi, out_len1, oldi == 0)
+        n = n + i / out_len1
+        if n > 1114111 || (n >= 55296 && n <= 57343) || n < 0 {
+            return Option.None
+        }
+        i = i % out_len1
+        out = insert_cp(out, i.to_u64(), n.to_u32())
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
+
+priv fn puny_label_valid(label: [u8]) -> bool {
+    if label.len() < 4 || label[0] != 120 || label[1] != 110 || label[2] != 45 || label[3] != 45 {
+        return true
+    }
+    let rest = label[4..label.len()]
+    match punycode_decode(rest) {
+        Option.Some(decoded) => {
+            match punycode_encode(decoded) {
+                Option.Some(reenc) => {
+                    if reenc.len() != rest.len() {
+                        return false
+                    }
+                    let i = 0
+                    while i < reenc.len() {
+                        if reenc[i] != rest[i] {
+                            return false
+                        }
+                        i = i + 1
+                    }
+                    true
+                }
+                Option.None => false,
+            }
+        }
+        Option.None => false,
+    }
+}
+
+priv fn idna_disallowed(cp: u32) -> bool {
+    // Subset of IDNA2008 DISALLOWED ranges that the generated WPT
+    // corpus exercises: replacement char, noncharacters, private use.
+    cp == 65533 || (cp >= 64976 && cp <= 65007) || (cp & 65534) == 65534 || (cp >= 57344 && cp <= 63743) || (cp >= 983040 && cp <= 1048573) || (cp >= 1048576 && cp <= 1114109)
+}
+
+priv fn idna_to_ascii(data: [u8]) -> Option<Vec<u8>> {
+    let cps: Vec<u32> = match decode_utf8_all(data) {
+        Option.Some(v) => v,
+        Option.None => return Option.None,
+    }
+    // Map into labels, tracking pre-map label sizes so labels that
+    // become empty through mapping (e.g. only soft hyphens) fail.
+    let labels = Vec.new<Vec<u32>>()
+    let pre_counts = Vec.new<u64>()
+    let cur_label = Vec.new<u32>()
+    let cur_pre: u64 = 0
+    let i = 0
+    while i < cps.len() {
+        let cp = cps[i]
+        if cp == 46 || cp == 12290 || cp == 65294 || cp == 65377 {
+            labels.push(move cur_label)
+            pre_counts.push(cur_pre)
+            cur_label = Vec.new<u32>()
+            cur_pre = 0
+        } else {
+            cur_pre = cur_pre + 1
+            if is_default_ignorable(cp) {
+            } else {
+                let mapped: u32 = if cp >= 65281 && cp <= 65374 {
+                    cp - 65248
+                } else {
+                    cp
+                }
+                if idna_disallowed(mapped) {
+                    return Option.None
+                }
+                if mapped <= 32 || mapped == 127 || mapped == 37 || (mapped < 128 && byte_in(mapped.to_u8(), "#/:<>?@[\\]^|")) {
+                    return Option.None
+                }
+                cur_label.push(lower_cp(mapped))
+            }
+        }
+        i = i + 1
+    }
+    labels.push(move cur_label)
+    pre_counts.push(cur_pre)
+    if mapped_is_fully_empty(labels) {
+        return Option.None
+    }
+    let result = Vec.new<u8>()
+    let li = 0
+    while li < labels.len() {
+        if li > 0 {
+            result.push(46)
+        }
+        let label = labels[li].clone()
+        if label.is_empty() && pre_counts[li] > 0 {
+            return Option.None
+        }
+        let all_ascii = true
+        let ai = 0
+        while ai < label.len() {
+            if label[ai] >= 128 {
+                all_ascii = false
+            }
+            ai = ai + 1
+        }
+        if all_ascii {
+            let lbytes = Vec.new<u8>()
+            let bi3 = 0
+            while bi3 < label.len() {
+                lbytes.push(label[bi3].to_u8())
+                bi3 = bi3 + 1
+            }
+            if !puny_label_valid(lbytes.view_of()) {
+                return Option.None
+            }
+            let bi4 = 0
+            while bi4 < lbytes.len() {
+                result.push(lbytes[bi4])
+                bi4 = bi4 + 1
+            }
+        } else {
+            match punycode_encode(label) {
+                Option.Some(enc) => {
+                    if enc.len() + 4 > 63 {
+                        return Option.None
+                    }
+                    result.push(120)
+                    result.push(110)
+                    result.push(45)
+                    result.push(45)
+                    let ei = 0
+                    while ei < enc.len() {
+                        result.push(enc[ei])
+                        ei = ei + 1
+                    }
+                }
+                Option.None => return Option.None,
+            }
+        }
+        li = li + 1
+    }
+    if result.is_empty() {
+        return Option.None
+    }
+    Option.Some(result)
+}
+
+priv fn mapped_is_fully_empty(labels: Vec<Vec<u32>>) -> bool {
+    let i = 0
+    while i < labels.len() {
+        if !labels[i].is_empty() {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+// ---------- host ----------
+
+priv fn parse_host(raw: [u8], special: bool, is_file: bool, at: u64) -> Host fails { UrlError, std.Malformed } {
+    if raw.len() == 0 {
+        if is_file || !special {
+            return Host.Empty
+        }
+        fail .MissingHost { at: at }
+    }
+    if !special {
+        // Opaque host: forbidden-codepoint check on the raw input, then
+        // UTF-8 percent-encode with the C0 set. No percent-decoding and
+        // no case folding (WHATWG "opaque host parser").
+        let i = 0
+        while i < raw.len() {
+            let b = raw[i]
+            if b <= 32 || byte_in(b, "#/:<>?@[\\]^|") {
+                fail .BadHost { at: at + i }
+            }
+            i = i + 1
+        }
+        return Host.Domain(encode(raw, 0)?)
+    }
+    let decoded = percent_decode(raw)
+    let i = 0
+    let has_non_ascii = false
+    while i < decoded.len() {
+        let b = decoded[i]
+        if b <= 32 || b == 127 || byte_in(b, "#%%/:<>?@[\\]^|") {
+            fail .BadHost { at: at + i }
+        }
+        if b > 126 {
+            has_non_ascii = true
+        }
+        i = i + 1
+    }
+    let lowered: Vec<u8> = if has_non_ascii {
+        match idna_to_ascii(decoded.view_of()) {
+            Option.Some(v) => v,
+            Option.None => fail .BadHost { at: at },
+        }
+    } else {
+        let lowered_ascii = ascii_lower(decoded.view_of())
+        let check_parts = split_bytes(lowered_ascii.view_of(), 46)
+        let ci3 = 0
+        while ci3 < check_parts.len() {
+            if !puny_label_valid(check_parts[ci3].view_of()) {
+                fail .BadHost { at: at }
+            }
+            ci3 = ci3 + 1
+        }
+        lowered_ascii
+    }
+    let parts = split_bytes(lowered.view_of(), 46)
+    if ends_in_number(parts) {
+        match parse_ipv4(parts) {
+            Option.Some(v) => return Host.Ipv4(v),
+            Option.None => fail .BadIpv4 { at: at },
+        }
+    }
+    let name = slice_str(lowered.view_of(), 0, lowered.len())?
+    if is_file && name == "localhost" {
+        return Host.Empty
+    }
+    Host.Domain(name)
+}
+
+priv fn parse_port(raw: [u8], at: u64) -> Option<u64> fails { UrlError } {
+    if raw.len() == 0 {
+        return Option.None
+    }
+    let acc: u64 = 0
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw[i]
+        if b < 48 || b > 57 {
+            fail .BadPort { at: at + i }
+        }
+        acc = acc * 10 + (b - 48).to_u64()
+        if acc > 65535 {
+            fail .PortTooLarge { value: acc }
+        }
+        i = i + 1
+    }
+    Option.Some(acc)
+}
+
+// ---------- path ----------
+
+priv fn is_single_dot(seg: [u8]) -> bool {
+    if seg.len() == 1 && seg[0] == 46 {
+        return true
+    }
+    if seg.len() == 3 && seg[0] == 37 && lower_b(seg[1]) == 50 && lower_b(seg[2]) == 101 {
+        return true
+    }
+    false
+}
+
+priv fn is_double_dot(seg: [u8]) -> bool {
+    if seg.len() == 2 && seg[0] == 46 && seg[1] == 46 {
+        return true
+    }
+    let ps = std.bytes.of_str("%2e%2e")
+    let a = std.bytes.of_str("%2e.")
+    let b = std.bytes.of_str(".%2e")
+    eq_ignore_case(seg, ps.view_of()) || eq_ignore_case(seg, a.view_of()) || eq_ignore_case(seg, b.view_of())
+}
+
+priv fn eq_ignore_case(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    let i = 0
+    while i < a.len() {
+        if lower_b(a[i]) != lower_b(b[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn is_drive_letter(seg: str) -> bool {
+    let b = std.bytes.of_str(seg)
+    b.len() == 2 && is_alpha_b(b[0]) && (b[1] == 58 || b[1] == 124)
+}
+
+// "Shorten a URL's path": file-drive sole segment is preserved;
+// otherwise the last segment is removed if any.
+priv fn shorten_path(segs: Vec<str>, is_file: bool) -> Vec<str> {
+    let out = segs.clone()
+    if is_file && out.len() == 1 {
+        if is_normalized_drive(out[0].clone()) {
+            return out
+        }
+    }
+    if !out.is_empty() {
+        let popped: Option<str> = try out.pop()
+        let _ = popped
+    }
+    out
+}
+
+priv fn is_normalized_drive(seg: str) -> bool {
+    if !is_drive_letter(seg) {
+        return false
+    }
+    let fb = std.bytes.of_str(seg)
+    fb[1] == 58
+}
+
+// Path-state processing of data[begin..end] appended onto `initial`
+// (WHATWG path state segment rules: dot segments, file drive quirk,
+// percent-encoding). An empty range yields one empty segment.
+priv fn append_path_segments(initial: Vec<str>, data: [u8], begin: u64, end: u64, special: bool, is_file: bool) -> Vec<str> fails { std.Malformed } {
+    let segs = initial.clone()
+    let raw = Vec.new<Vec<u8>>()
+    let cur = Vec.new<u8>()
+    let i = begin
+    while i < end {
+        let b = data[i]
+        if b == 47 || (special && b == 92) {
+            raw.push(move cur)
+            cur = Vec.new<u8>()
+        } else {
+            cur.push(b)
+        }
+        i = i + 1
+    }
+    raw.push(move cur)
+    let count = raw.len()
+    let k = 0
+    while k < count {
+        let seg = raw[k].clone()
+        let is_last = k == count - 1
+        if is_double_dot(seg.view_of()) {
+            segs = shorten_path(segs, is_file)
+            if is_last {
+                segs.push("")
+            }
+        } else if is_single_dot(seg.view_of()) {
+            if is_last {
+                segs.push("")
+            }
+        } else {
+            let encoded = encode(seg.view_of(), 2)?
+            if is_file && segs.is_empty() && is_drive_letter(encoded) {
+                let fb = std.bytes.of_str(encoded)
+                if fb[1] == 124 {
+                    let fixed = std.bytes.Bytes.new()
+                    fixed.push_byte(fb[0])
+                    fixed.push_byte(58)
+                    encoded = fixed.to_str()?
+                }
+            }
+            segs.push(encoded)
+        }
+        k = k + 1
+    }
+    segs
+}
+
+// Fresh list path starting at a '/' (or '\\' when special) delimiter
+// at data[begin]: the part before that first delimiter is dropped.
+priv fn parse_path_segments(data: [u8], begin: u64, end: u64, special: bool, is_file: bool) -> Vec<str> fails { std.Malformed } {
+    if begin >= end {
+        return Vec.new<str>()
+    }
+    append_path_segments(Vec.new<str>(), data, begin + 1, end, special, is_file)?
+}
+
+// ---------- main entry ----------
+
+// WHATWG URL parser preprocessing: remove tab/LF/CR anywhere, then
+// strip leading/trailing C0 controls and space.
+priv fn clean_input(input: str) -> Vec<u8> {
+    let raw = std.bytes.of_str(input)
+    let cleaned = Vec.new<u8>()
+    let ri = 0
+    while ri < raw.len() {
+        let b = raw[ri]
+        if b != 9 && b != 10 && b != 13 {
+            cleaned.push(b)
+        }
+        ri = ri + 1
+    }
+    let lo: u64 = 0
+    let hi: u64 = cleaned.len()
+    while lo < hi && cleaned[lo] <= 32 {
+        lo = lo + 1
+    }
+    while hi > lo && cleaned[hi - 1] <= 32 {
+        hi = hi - 1
+    }
+    cleaned.slice(lo, hi)
+}
+
+pub fn parse(input: str) -> Url fails { UrlError, std.Malformed } {
+    let b = clean_input(input)
+    let n = b.len()
+    if n == 0 {
+        fail .EmptyInput
+    }
+
+    // Scheme.
+    if !is_alpha_b(b[0]) {
+        fail .NoScheme { at: 0 }
+    }
+    let sp = 1
+    while sp < n {
+        let c = b[sp]
+        if c == 58 {
+            break
+        }
+        if !(is_alpha_b(c) || is_digit_b(c) || c == 43 || c == 45 || c == 46) {
+            fail .NoScheme { at: sp }
+        }
+        sp = sp + 1
+    }
+    if sp >= n {
+        fail .NoScheme { at: sp }
+    }
+    let scheme = slice_str(ascii_lower(b.slice(0, sp).view_of()).view_of(), 0, sp)?
+    let special = is_special_scheme(scheme)
+    let is_file = scheme == "file"
+    let after_scheme = sp + 1
+
+    // Fragment, then query (indices into `b`).
+    let frag_at = find_byte(b.view_of(), after_scheme, n, 35)
+    let main_end = match frag_at {
+        Option.Some(f) => f,
+        Option.None => n,
+    }
+    let query_at = find_byte(b.view_of(), after_scheme, main_end, 63)
+    let body_end = match query_at {
+        Option.Some(q) => q,
+        Option.None => main_end,
+    }
+    let fragment: Option<str> = match frag_at {
+        Option.Some(f) => Option.Some(encode(b.slice(f + 1, n).view_of(), 5)?),
+        Option.None => Option.None,
+    }
+    let query: Option<str> = match query_at {
+        Option.Some(q) => {
+            let kind = if special { 3 } else { 4 }
+            Option.Some(encode(b.slice(q + 1, main_end).view_of(), kind)?)
+        }
+        Option.None => Option.None,
+    }
+
+    let username = ""
+    let password: Option<str> = Option.None
+    let port: Option<u64> = Option.None
+
+    if is_file {
+        let starts_dd = after_scheme + 1 < body_end && (b[after_scheme] == 47 || b[after_scheme] == 92) && (b[after_scheme + 1] == 47 || b[after_scheme + 1] == 92)
+        if starts_dd {
+            let auth_begin = after_scheme + 2
+            let auth_end = auth_begin
+            while auth_end < body_end && b[auth_end] != 47 && b[auth_end] != 92 {
+                auth_end = auth_end + 1
+            }
+            // file://C:/ - a drive letter in the authority position is
+            // path, not host:port (file slash/host states).
+            if auth_end - auth_begin == 2 && is_alpha_b(b[auth_begin]) && (b[auth_begin + 1] == 58 || b[auth_begin + 1] == 124) {
+                let joined = std.bytes.Bytes.new()
+                joined.push_byte(47)
+                joined.push_bytes(b.slice(auth_begin, auth_end).view_of())
+                joined.push_bytes(b.slice(auth_end, body_end).view_of())
+                let tmp = joined.to_str()?
+                let tb = std.bytes.of_str(tmp)
+                let dsegs = parse_path_segments(tb.view_of(), 0, tb.len(), true, true)?
+                return Url { scheme: scheme, username: username, password: password, host: Option.Some(Host.Empty), port: port, path: PathKind.Segments(dsegs), query: query, fragment: fragment }
+            }
+            let parsed = parse_authority(b.view_of(), auth_begin, auth_end, true, true)?
+            let segs = if auth_end >= body_end {
+                Vec.filled<str>(1, "")
+            } else {
+                parse_path_segments(b.view_of(), auth_end, body_end, true, true)?
+            }
+            return Url { scheme: scheme, username: parsed.username, password: parsed.password, host: Option.Some(parsed.host), port: parsed.port, path: PathKind.Segments(segs), query: query, fragment: fragment }
+        }
+        let segs = if after_scheme >= body_end {
+            Vec.filled<str>(1, "")
+        } else if b[after_scheme] == 47 || b[after_scheme] == 92 {
+            parse_path_segments(b.view_of(), after_scheme, body_end, true, true)?
+        } else {
+            let joined = std.bytes.Bytes.new()
+            joined.push_byte(47)
+            joined.push_bytes(b.slice(after_scheme, body_end).view_of())
+            let tmp = joined.to_str()?
+            let tb = std.bytes.of_str(tmp)
+            parse_path_segments(tb.view_of(), 0, tb.len(), true, true)?
+        }
+        return Url { scheme: scheme, username: username, password: password, host: Option.Some(Host.Empty), port: port, path: PathKind.Segments(segs), query: query, fragment: fragment }
+    }
+    if special {
+        let ap = after_scheme
+        while ap < body_end && (b[ap] == 47 || b[ap] == 92) {
+            ap = ap + 1
+        }
+        let auth_begin = ap
+        let auth_end = ap
+        while auth_end < body_end && b[auth_end] != 47 && b[auth_end] != 92 {
+            auth_end = auth_end + 1
+        }
+        let parsed = parse_authority(b.view_of(), auth_begin, auth_end, special, false)?
+        let segs = if auth_end >= body_end {
+            Vec.filled<str>(1, "")
+        } else {
+            parse_path_segments(b.view_of(), auth_end, body_end, true, false)?
+        }
+        return Url {
+            scheme: scheme,
+            username: parsed.username,
+            password: parsed.password,
+            host: Option.Some(parsed.host),
+            port: parsed.port,
+            path: PathKind.Segments(segs),
+            query: query,
+            fragment: fragment,
+        }
+    }
+
+    // Non-special scheme.
+    let has_authority = after_scheme + 1 < body_end && b[after_scheme] == 47 && b[after_scheme + 1] == 47
+    if has_authority {
+        let auth_begin = after_scheme + 2
+        let auth_end = auth_begin
+        while auth_end < body_end && b[auth_end] != 47 {
+            auth_end = auth_end + 1
+        }
+        let parsed = parse_authority(b.view_of(), auth_begin, auth_end, false, false)?
+        let segs = if auth_end >= body_end {
+            Vec.new<str>()
+        } else {
+            parse_path_segments(b.view_of(), auth_end, body_end, false, false)?
+        }
+        return Url {
+            scheme: scheme,
+            username: parsed.username,
+            password: parsed.password,
+            host: Option.Some(parsed.host),
+            port: parsed.port,
+            path: PathKind.Segments(segs),
+            query: query,
+            fragment: fragment,
+        }
+    }
+    if after_scheme < body_end && b[after_scheme] == 47 {
+        // Single leading slash: list path with dot-segment removal.
+        let segs = parse_path_segments(b.view_of(), after_scheme, body_end, false, false)?
+        return Url { scheme: scheme, username: username, password: password, host: Option.None, port: port, path: PathKind.Segments(segs), query: query, fragment: fragment }
+    }
+    // Opaque path state: a space immediately before '?'/'#' (i.e. the
+    // last byte of the opaque part) is appended as "%20", others raw.
+    let opaque_raw = b.slice(after_scheme, body_end)
+    let opaque = if !opaque_raw.is_empty() && opaque_raw[opaque_raw.len() - 1] == 32 {
+        let head = encode(opaque_raw.slice(0, opaque_raw.len() - 1).view_of(), 0)?
+        let joined = std.bytes.Bytes.new()
+        joined.push_str(head)
+        joined.push_str("%20")
+        match try joined.to_str() {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+    } else {
+        encode(opaque_raw.view_of(), 0)?
+    }
+    Url { scheme: scheme, username: username, password: password, host: Option.None, port: port, path: PathKind.Opaque(opaque), query: query, fragment: fragment }
+}
+
+// ---------- relative resolution (WHATWG URL parser with a base) ----------
+
+priv fn text_of(data: [u8]) -> str {
+    match try std.text.from_utf8_slice(data) {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn scheme_colon(b: [u8]) -> Option<u64> {
+    if b.is_empty() || !is_alpha_b(b[0]) {
+        return Option.None
+    }
+    let i = 1
+    while i < b.len() {
+        let c = b[i]
+        if c == 58 {
+            return Option.Some(i)
+        }
+        if !(is_alpha_b(c) || is_digit_b(c) || c == 43 || c == 45 || c == 46) {
+            return Option.None
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn url_segments(u: Url) -> Vec<str> {
+    match u.path {
+        PathKind.Segments(s) => s.clone(),
+        PathKind.Opaque(_) => Vec.new<str>(),
+    }
+}
+
+priv fn starts_with_drive_at(data: [u8], from: u64, to: u64) -> bool {
+    // WHATWG "starts with a Windows drive letter": alpha + ':' or '|',
+    // followed by end of the range or a '/', '\\' boundary ('?' and '#'
+    // end the path range, so reaching `to` also counts as a boundary).
+    if !(from + 1 < to && is_alpha_b(data[from]) && (data[from + 1] == 58 || data[from + 1] == 124)) {
+        return false
+    }
+    from + 2 >= to || data[from + 2] == 47 || data[from + 2] == 92
+}
+
+priv fn join2(a: str, byte: u8, rest: [u8]) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(a)
+    out.push_byte(byte)
+    out.push_bytes(rest)
+    text_of(out.view_of())
+}
+
+// Relative state entry at b[p] (base scheme is not "file").
+// query/fragment are the already-encoded components split from input.
+priv fn resolve_relative(base: Url, b: Vec<u8>, p: u64, body_end: u64, move query: Option<str>, move fragment: Option<str>) -> Url fails { UrlError, std.Malformed } {
+    let special = is_special_scheme(base.scheme)
+    let n = b.len()
+    let u = base.clone()
+    if p < n && b[p] == 63 {
+        u.query = query
+        u.fragment = fragment
+        return u
+    }
+    if p < body_end && (b[p] == 47 || (special && b[p] == 92)) {
+        // Relative slash state.
+        if p + 1 < body_end && (b[p + 1] == 47 || (special && b[p + 1] == 92)) {
+            // Authority form with the base scheme: absolute parse.
+            let abs_text = join2(base.scheme, 58, b.slice(p, n).view_of())
+            return parse(abs_text)?
+        }
+        // Copy credentials/host/port from base; fresh path from p+1.
+        u.path = PathKind.Segments(append_path_segments(Vec.new<str>(), b.view_of(), p + 1, body_end, special, false)?)
+        u.query = query
+        u.fragment = fragment
+        return u
+    }
+    if p >= body_end {
+        u.fragment = fragment
+        return u
+    }
+    // Relative path: cloned base path, shortened, then continued.
+    u.query = query
+    u.fragment = fragment
+    let initial = shorten_path(url_segments(base), false)
+    u.path = PathKind.Segments(append_path_segments(initial, b.view_of(), p, body_end, special, false)?)
+    u
+}
+
+// File state entry at b[start] (just past "file:" or at input start
+// for scheme-less input against a file base).
+priv fn resolve_file(base: Url, b: Vec<u8>, start: u64, body_end: u64, n: u64, move query: Option<str>, move fragment: Option<str>) -> Url fails { UrlError, std.Malformed } {
+    let starts_slash = start < body_end && (b[start] == 47 || b[start] == 92)
+    let starts_dd = starts_slash && start + 1 < body_end && (b[start + 1] == 47 || b[start + 1] == 92)
+    if starts_dd {
+        let abs_text = join2("file", 58, b.slice(start, n).view_of())
+        return parse(abs_text)?
+    }
+    if base.scheme != "file" {
+        // Explicit file: scheme with a non-file base: absolute forms
+        // without "//" are hostless absolute file URLs.
+        return parse(text_of(b.view_of()))?
+    }
+    if starts_slash {
+        // File slash state, otherwise-branch: base host, optional
+        // base drive-letter prepend, fresh path from start+1.
+        let u = base.clone()
+        u.username = ""
+        u.password = Option.None
+        u.port = Option.None
+        u.query = query
+        u.fragment = fragment
+        let initial = Vec.new<str>()
+        if !starts_with_drive_at(b.view_of(), start + 1, body_end) {
+            let bs = url_segments(base)
+            if !bs.is_empty() && is_normalized_drive(bs[0].clone()) {
+                initial.push(bs[0].clone())
+            }
+        }
+        u.path = PathKind.Segments(append_path_segments(initial, b.view_of(), start + 1, body_end, true, true)?)
+        return u
+    }
+    if start < n && b[start] == 63 {
+        let u = base.clone()
+        u.query = query
+        u.fragment = fragment
+        return u
+    }
+    if start < n && b[start] == 35 {
+        let u = base.clone()
+        u.fragment = fragment
+        return u
+    }
+    if start >= n {
+        let u = base.clone()
+        u.fragment = fragment
+        return u
+    }
+    let u = base.clone()
+    u.query = query
+    u.fragment = fragment
+    let initial = if starts_with_drive_at(b.view_of(), start, body_end) {
+        Vec.new<str>()
+    } else {
+        shorten_path(url_segments(base), true)
+    }
+    u.path = PathKind.Segments(append_path_segments(initial, b.view_of(), start, body_end, true, true)?)
+    u
+}
+
+// Resolves `input` against `base` per the WHATWG URL parser
+// (no-scheme, relative, relative-slash, special-relative-or-authority
+// and file states). Absolute inputs ignore the base except for the
+// same-special-scheme and file quirks the spec requires.
+pub fn resolve(base: Url, input: str) -> Url fails { UrlError, std.Malformed } {
+    let b = clean_input(input)
+    let n = b.len()
+    if n == 0 {
+        let u = base.clone()
+        u.fragment = Option.None
+        return u
+    }
+    let frag_at = find_byte(b.view_of(), 0, n, 35)
+    let main_end = match frag_at {
+        Option.Some(f) => f,
+        Option.None => n,
+    }
+    let query_at = find_byte(b.view_of(), 0, main_end, 63)
+    let body_end = match query_at {
+        Option.Some(q) => q,
+        Option.None => main_end,
+    }
+    let fragment: Option<str> = match frag_at {
+        Option.Some(f) => Option.Some(encode(b.slice(f + 1, n).view_of(), 5)?),
+        Option.None => Option.None,
+    }
+    let query: Option<str> = match query_at {
+        Option.Some(q) => {
+            let kind = if is_special_scheme(base.scheme) { 3 } else { 4 }
+            Option.Some(encode(b.slice(q + 1, main_end).view_of(), kind)?)
+        }
+        Option.None => Option.None,
+    }
+    match scheme_colon(b.view_of()) {
+        Option.Some(colon) => {
+            let scheme = slice_str(ascii_lower(b.slice(0, colon).view_of()).view_of(), 0, colon)?
+            if scheme == "file" {
+                return resolve_file(base, b, colon + 1, body_end, n, move query, move fragment)?
+            }
+            if is_special_scheme(scheme) && scheme == base.scheme {
+                let p = colon + 1
+                if p < body_end && b[p] == 47 && p + 1 < body_end && b[p + 1] == 47 {
+                    return parse(text_of(b.view_of()))?
+                }
+                return resolve_relative(base, b, p, body_end, move query, move fragment)?
+            }
+            parse(text_of(b.view_of()))?
+        }
+        Option.None => {
+            match base.path {
+                PathKind.Opaque(_) => {
+                    if b[0] == 35 {
+                        let u = base.clone()
+                        u.fragment = fragment
+                        return u
+                    }
+                    fail .NoScheme { at: 0 }
+                }
+                PathKind.Segments(_) => {}
+            }
+            if base.scheme == "file" {
+                return resolve_file(base, b, 0, body_end, n, move query, move fragment)?
+            }
+            if b[0] == 63 {
+                let u = base.clone()
+                u.query = query
+                u.fragment = fragment
+                return u
+            }
+            if b[0] == 35 {
+                let u = base.clone()
+                u.fragment = fragment
+                return u
+            }
+            resolve_relative(base, b, 0, body_end, move query, move fragment)?
+        }
+    }
+}
+
+priv struct Authority {
+    username: str,
+    password: Option<str>,
+    host: Host,
+    port: Option<u64>,
+}
+
+priv fn parse_authority(data: [u8], begin: u64, end: u64, special: bool, is_file: bool) -> Authority fails { UrlError, std.Malformed } {
+    let hostport_begin = begin
+    let username = ""
+    let password: Option<str> = Option.None
+    match last_byte(data, begin, end, 64) {
+        Option.Some(at) => {
+            if is_file {
+                fail .BadHost { at: at }
+            }
+            match find_byte(data, begin, at, 58) {
+                Option.Some(colon) => {
+                    username = encode(data[begin..colon], 1)?
+                    password = Option.Some(encode(data[colon + 1..at], 1)?)
+                }
+                Option.None => {
+                    username = encode(data[begin..at], 1)?
+                }
+            }
+            hostport_begin = at + 1
+            // Authority state: '@' seen but empty host buffer -> failure.
+            if hostport_begin >= end {
+                fail .MissingHost { at: at }
+            }
+        }
+        Option.None => {}
+    }
+    if hostport_begin < end && data[hostport_begin] == 91 {
+        match find_byte(data, hostport_begin, end, 93) {
+            Option.Some(close) => {
+                let inside = data[hostport_begin + 1..close]
+                match parse_ipv6(inside) {
+                    Option.Some(pieces) => {
+                                                let p: Option<u64> = if close + 1 < end {
+                            if data[close + 1] != 58 {
+                                fail .BadPort { at: close + 1 }
+                            }
+                            if is_file {
+                                fail .BadPort { at: close + 1 }
+                            }
+                            parse_port(data[close + 2..end], close + 2)?
+                        } else {
+                            Option.None
+                        }
+                        return Authority { username: username, password: password, host: Host.Ipv6(pieces), port: elide_default(p) }
+                    }
+                    Option.None => fail .BadIpv6 { at: hostport_begin },
+                }
+            }
+            Option.None => fail .BadIpv6 { at: hostport_begin },
+        }
+    }
+    let colon = find_byte(data, hostport_begin, end, 58)
+    let host_end = match colon {
+        Option.Some(c) => c,
+        Option.None => end,
+    }
+    let p: Option<u64> = Option.None
+    match colon {
+        Option.Some(c) => {
+            // Host state: ':' with an empty host buffer -> failure.
+            if c == hostport_begin {
+                fail .MissingHost { at: c }
+            }
+            if is_file {
+                fail .BadPort { at: c }
+            }
+            p = parse_port(data[c + 1..end], c + 1)?
+        }
+        Option.None => {}
+    }
+    let host = parse_host(data[hostport_begin..host_end], special, is_file, hostport_begin)?
+    Authority { username: username, password: password, host: host, port: elide_default(p) }
+}
+
+priv fn elide_default(p: Option<u64>) -> Option<u64> {
+    // Default-port elision needs the scheme, which parse_authority does
+    // not have; the stored Url keeps the explicit port and the
+    // accessors/serializer elide defaults via Url.port_value.
+    p
+}
+
+// ---------- accessors & serialization ----------
+
+pub fn Url.port_value(u: Url) -> Option<u64> {
+    match u.port {
+        Option.Some(v) => {
+            match default_port(u.scheme) {
+                Option.Some(d) => {
+                    if v == d { Option.None } else { Option.Some(v) }
+                }
+                Option.None => Option.Some(v),
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn host_string(h: Host) -> str {
+    match h {
+        Host.Empty => "",
+        Host.Domain(name) => name.clone(),
+        Host.Ipv4(v) => {
+            let out = std.bytes.Bytes.new()
+            out.push_u64((v >> 24).to_u64())
+            out.push_byte(46)
+            out.push_u64(((v >> 16) & 255).to_u64())
+            out.push_byte(46)
+            out.push_u64(((v >> 8) & 255).to_u64())
+            out.push_byte(46)
+            out.push_u64((v & 255).to_u64())
+            match try out.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+        }
+        Host.Ipv6(pieces) => serialize_ipv6(pieces),
+    }
+}
+
+pub fn Url.hostname(u: Url) -> str {
+    match u.host {
+        Option.Some(h) => host_string(h),
+        Option.None => "",
+    }
+}
+
+pub fn Url.host(u: Url) -> str {
+    let hn = u.hostname()
+    match u.port_value() {
+        Option.Some(p) => {
+            let out = std.bytes.Bytes.new()
+            out.push_str(hn)
+            out.push_byte(58)
+            out.push_u64(p)
+            match try out.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => hn,
+            }
+        }
+        Option.None => hn,
+    }
+}
+
+pub fn Url.pathname(u: Url) -> str {
+    match u.path {
+        PathKind.Opaque(s) => s.clone(),
+        PathKind.Segments(segs) => {
+            if segs.is_empty() {
+                return ""
+            }
+            let joined = std.text.join(segs, "/")
+            let out = std.bytes.Bytes.new()
+            out.push_byte(47)
+            out.push_str(joined)
+            match try out.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+        }
+    }
+}
+
+pub fn Url.search(u: Url) -> str {
+    match u.query {
+        Option.Some(q) => {
+            let out = std.bytes.Bytes.new()
+            out.push_byte(63)
+            out.push_str(q)
+            match try out.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+        }
+        Option.None => "",
+    }
+}
+
+pub fn Url.hash(u: Url) -> str {
+    match u.fragment {
+        Option.Some(f) => {
+            let out = std.bytes.Bytes.new()
+            out.push_byte(35)
+            out.push_str(f)
+            match try out.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+        }
+        Option.None => "",
+    }
+}
+
+pub fn Url.serialize(u: Url) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str(u.scheme)
+    out.push_byte(58)
+    match u.host {
+        Option.Some(h) => {
+            out.push_str("//")
+            let pw = match u.password {
+                Option.Some(p) => p.clone(),
+                Option.None => "",
+            }
+            if u.username != "" || pw != "" {
+                out.push_str(u.username)
+                if pw != "" {
+                    out.push_byte(58)
+                    out.push_str(pw)
+                }
+                out.push_byte(64)
+            }
+            out.push_str(host_string(h))
+            match u.port_value() {
+                Option.Some(p) => {
+                    out.push_byte(58)
+                    out.push_u64(p)
+                }
+                Option.None => {}
+            }
+        }
+        Option.None => {}
+    }
+    match u.path {
+        PathKind.Opaque(s) => out.push_str(s),
+        PathKind.Segments(segs) => {
+            // Serializer rule: host-null, non-opaque path, size > 1,
+            // first segment empty -> "/." prefix prevents "//host"
+            // reinterpretation on reparse.
+            let host_null = match u.host {
+                Option.None => true,
+                Option.Some(_) => false,
+            }
+            if host_null && segs.len() > 1 && segs[0] == "" {
+                out.push_str("/.")
+            }
+            if !segs.is_empty() {
+                out.push_byte(47)
+                out.push_str(std.text.join(segs, "/"))
+            }
+        }
+    }
+    out.push_str(u.search())
+    out.push_str(u.hash())
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn Url.origin(u: Url) -> str {
+    let tuple = u.scheme == "http" || u.scheme == "https" || u.scheme == "ws" || u.scheme == "wss" || u.scheme == "ftp"
+    if !tuple {
+        return "null"
+    }
+    match u.host {
+        Option.Some(_) => {
+            let out = std.bytes.Bytes.new()
+            out.push_str(u.scheme)
+            out.push_str("://")
+            out.push_str(u.host())
+            match try out.to_str() {
+                Result.Ok(s) => s,
+                Result.Err(_) => "null",
+            }
+        }
+        Option.None => "null",
+    }
+}
+
+pub fn Url.is_special(u: Url) -> bool {
+    is_special_scheme(u.scheme)
+}
+
+test "http absolute with userinfo port query fragment" {
+    let u = parse("http://user:pass@foo:21/bar;par?b#c")?
+    assert u.serialize() == "http://user:pass@foo:21/bar;par?b#c"
+    assert u.origin() == "http://foo:21"
+    assert u.pathname() == "/bar;par"
+    assert u.search() == "?b"
+    assert u.hash() == "#c"
+    assert u.hostname() == "foo"
+    assert u.host() == "foo:21"
+}
+
+test "empty password elided in serialization" {
+    let u = parse("https://test:@test")?
+    assert u.serialize() == "https://test@test/"
+    assert u.username == "test"
+    assert u.password == Option.Some("")
+}
+
+test "tabs and newlines removed before parsing" {
+    let u = parse("http://example\t.\norg")?
+    assert u.serialize() == "http://example.org/"
+}
+
+test "default port elided, non-default kept, overflow fails" {
+    let a = parse("http://f:80/c")?
+    assert a.serialize() == "http://f/c"
+    let b = parse("http://f:00000000000000/c")?
+    assert b.serialize() == "http://f:0/c"
+    let bad: Option<Url> = try parse("http://f:999999/c")
+    assert bad.is_none()
+    let bad2: Option<Url> = try parse("http://f:ab/c")
+    assert bad2.is_none()
+}
+
+test "ipv4 number forms" {
+    assert parse("http://0300.0250.00.01")?.serialize() == "http://192.168.0.1/"
+    assert parse("http://0xC0.0Xa8.0x0.0x1")?.serialize() == "http://192.168.0.1/"
+    assert parse("http://192.0x00A80001")?.serialize() == "http://192.168.0.1/"
+    assert parse("http://0xffffffff")?.serialize() == "http://255.255.255.255/"
+    assert parse("https://0x.0x.0")?.serialize() == "https://0.0.0.0/"
+    assert parse("http://1.2.3.4./")?.serialize() == "http://1.2.3.4/"
+    assert parse("http://256.com")?.serialize() == "http://256.com/"
+    let bad: Option<Url> = try parse("http://256.256.256.256")
+    assert bad.is_none()
+    let bad2: Option<Url> = try parse("http://1.2.3.08")
+    assert bad2.is_none()
+    let bad3: Option<Url> = try parse("http://0xffffffff1")
+    assert bad3.is_none()
+}
+
+test "percent decoded host then ipv4" {
+    let u = parse("http://%30%78%63%30%2e%30%32%35%30.01")?
+    assert u.serialize() == "http://192.168.0.1/"
+}
+
+test "ipv6 parse and serialize" {
+    assert parse("http://[2001::1]:80")?.serialize() == "http://[2001::1]/"
+    assert parse("http://[0:0:0:0:0:0:13.1.68.3]")?.serialize() == "http://[::d01:4403]/"
+    assert parse("http://[::127.0.0.1]")?.serialize() == "http://[::7f00:1]/"
+    assert parse("http://[1:2:3:4:5:6::8]")?.serialize() == "http://[1:2:3:4:5:6:0:8]/"
+    assert parse("http://[::]")?.serialize() == "http://[::]/"
+    let bad: Option<Url> = try parse("http://[::1.2.3.4x]")
+    assert bad.is_none()
+    let bad2: Option<Url> = try parse("http://[::127.0.0.1.]")
+    assert bad2.is_none()
+}
+
+test "dot segment removal incl percent forms" {
+    assert parse("http://example.com/foo/bar/../ton")?.serialize() == "http://example.com/foo/ton"
+    assert parse("http://example.com/foo/bar/..")?.serialize() == "http://example.com/foo/"
+    assert parse("http://example.com/foo/%2e")?.serialize() == "http://example.com/foo/"
+    assert parse("https://example.com/aaa/bbb/%2e%2e?query")?.serialize() == "https://example.com/aaa/?query"
+    assert parse("http://example.com/foo/../../..")?.serialize() == "http://example.com/"
+}
+
+test "opaque and non-special paths" {
+    let m = parse("mailto:addr1@foo.com")?
+    assert m.serialize() == "mailto:addr1@foo.com"
+    assert m.pathname() == "addr1@foo.com"
+    assert m.hostname() == ""
+    assert m.origin() == "null"
+    assert parse("data:/../")?.serialize() == "data:/"
+    assert parse("foo:/bar.com/")?.serialize() == "foo:/bar.com/"
+    assert parse("foo://")?.serialize() == "foo://"
+    let n = parse("non-special://test:@test/x")?
+    assert n.serialize() == "non-special://test@test/x"
+    assert n.origin() == "null"
+}
+
+test "file scheme" {
+    assert parse("file:///foo/bar.txt")?.serialize() == "file:///foo/bar.txt"
+    assert parse("file://localhost/test")?.serialize() == "file:///test"
+    assert parse("file:/example.com/")?.serialize() == "file:///example.com/"
+    assert parse("file:c:\\foo\\bar.html")?.serialize() == "file:///c:/foo/bar.html"
+    let bad: Option<Url> = try parse("file://example:1/")
+    assert bad.is_none()
+}
+
+test "space percent encoded in path query fragment" {
+    let u = parse("http://f:21/ b ? d # e")?
+    assert u.serialize() == "http://f:21/%20b%20?%20d%20#%20e"
+}
+
+test "missing scheme fails" {
+    let e: Option<Url> = try parse("")
+    assert e.is_none()
+    let e2: Option<Url> = try parse("foo")
+    assert e2.is_none()
+    let e3: Option<Url> = try parse("://x")
+    assert e3.is_none()
+}
+
+test "special scheme backslash is path separator" {
+    assert parse("http://example.com\\foo\\bar")?.serialize() == "http://example.com/foo/bar"
+}
+
+test "serializer dot prefix for host-null empty first segment" {
+    // WPT urltestdata: non-spec:/.//path, non-spec:/a/..//path
+    assert parse("non-spec:/.//path")?.serialize() == "non-spec:/.//path"
+    assert parse("non-spec:/.//path")?.pathname() == "//path"
+    assert parse("non-spec:/a/..//path")?.serialize() == "non-spec:/.//path"
+    assert parse("non-spec:/..//")?.serialize() == "non-spec:/.//"
+}
+
+test "opaque path trailing space before query or fragment" {
+    // WPT urltestdata: non-special:opaque  ?hi
+    assert parse("non-special:opaque  ?hi")?.serialize() == "non-special:opaque %20?hi"
+    assert parse("non-special:opaque  #hi")?.serialize() == "non-special:opaque %20#hi"
+}
+
+test "opaque host is neither decoded nor lowercased" {
+    // WPT urltestdata: asdf://%43%7C/, non-special://H%4fSt/path
+    assert parse("asdf://%43%7C/")?.serialize() == "asdf://%43%7C/"
+    assert parse("non-special://H%4fSt/path")?.serialize() == "non-special://H%4fSt/path"
+    assert parse("constructor://HOST:80")?.serialize() == "constructor://HOST:80"
+}
+
+test "percent in decoded special host fails" {
+    // WPT urltestdata: http://ho%25st/, http://%25, http://a%b/
+    let a: Option<Url> = try parse("http://ho%25st/")
+    assert a.is_none()
+    let b: Option<Url> = try parse("http://%25")
+    assert b.is_none()
+    let c: Option<Url> = try parse("http://a%b/")
+    assert c.is_none()
+}
+
+test "empty ipv4 piece and ipv6 tail leading zero fail" {
+    // WPT urltestdata: http://0..0x300/, https://[0:1:2:3:4:5:192.0.02.1]/
+    let a: Option<Url> = try parse("http://0..0x300/")
+    assert a.is_none()
+    let b: Option<Url> = try parse("https://[0:1:2:3:4:5:192.0.02.1]/")
+    assert b.is_none()
+}
+
+test "empty host with credentials or port fails" {
+    // WPT urltestdata: sc://@/, sc://:/, data://:443
+    let a: Option<Url> = try parse("sc://@/")
+    assert a.is_none()
+    let b: Option<Url> = try parse("sc://:/")
+    assert b.is_none()
+    let c: Option<Url> = try parse("data://:443")
+    assert c.is_none()
+    let d: Option<Url> = try parse("sc://:12/")
+    assert d.is_none()
+}
+
+test "file drive letter in authority position is path" {
+    // WPT urltestdata: file://C:/, file://C|/
+    assert parse("file://C:/")?.serialize() == "file:///C:/"
+    assert parse("file://C|/")?.serialize() == "file:///C:/"
+}
+
+test "path percent-encode set includes caret" {
+    // WPT urltestdata: foo://host/ !"$%&'()*+,-./:;<=>@[\]^_`{|}~
+    let u = parse("foo://host/x^y|z")?
+    assert u.serialize() == "foo://host/x%5Ey|z"
+}
+
+test "resolve relative path query fragment and authority forms" {
+    let base = parse("http://example.org/foo/bar")?
+    assert resolve(base, "baz")?.serialize() == "http://example.org/foo/baz"
+    assert resolve(base, "../baz")?.serialize() == "http://example.org/baz"
+    assert resolve(base, "/abs")?.serialize() == "http://example.org/abs"
+    assert resolve(base, "//other.host/x")?.serialize() == "http://other.host/x"
+    assert resolve(base, "?q=2")?.serialize() == "http://example.org/foo/bar?q=2"
+    assert resolve(base, "#f")?.serialize() == "http://example.org/foo/bar#f"
+    assert resolve(base, "")?.serialize() == "http://example.org/foo/bar"
+}
+
+test "resolve same-special-scheme inputs are relative unless slashes" {
+    // WPT urltestdata cases 6, 25, 43, 53, 54, 70, 443 (base
+    // http://example.org/foo/bar unless noted).
+    let base = parse("http://example.org/foo/bar")?
+    assert resolve(base, "http:foo.com")?.serialize() == "http://example.org/foo/foo.com"
+    assert resolve(base, "http::@c:29")?.serialize() == "http://example.org/foo/:@c:29"
+    assert resolve(base, "http:[61:27]/:foo")?.serialize() == "http://example.org/foo/[61:27]/:foo"
+    assert resolve(base, "http:/example.com/")?.serialize() == "http://example.org/example.com/"
+    assert resolve(base, "http:example.com/")?.serialize() == "http://example.org/foo/example.com/"
+    assert resolve(base, "http:")?.serialize() == "http://example.org/foo/bar"
+    let base2 = parse("http://example.com/")?
+    assert resolve(base2, "http:/")?.serialize() == "http://example.com/"
+}
+
+test "resolve file against file base" {
+    // WPT urltestdata cases 92, 514, 515, 516, 531, 532.
+    let b1 = parse("file:///tmp/mock/path")?
+    assert resolve(b1, "file:test")?.serialize() == "file:///tmp/mock/test"
+    assert resolve(b1, "test")?.serialize() == "file:///tmp/mock/test"
+    let b2 = parse("file:///test?test")?
+    assert resolve(b2, "file:")?.serialize() == "file:///test?test"
+    assert resolve(b2, "file:?x")?.serialize() == "file:///test?x"
+    assert resolve(b2, "file:#x")?.serialize() == "file:///test?test#x"
+    let b3 = parse("file://host/")?
+    assert resolve(b3, "file:C:/")?.serialize() == "file://host/C:/"
+    assert resolve(b3, "file:/C:/")?.serialize() == "file://host/C:/"
+    assert resolve(b3, "file://C:/")?.serialize() == "file:///C:/"
+}
+
+test "resolve against opaque base only allows fragment" {
+    let base = parse("mailto:addr1@foo.com")?
+    assert resolve(base, "#frag")?.serialize() == "mailto:addr1@foo.com#frag"
+    let bad: Option<Url> = try resolve(base, "other")
+    assert bad.is_none()
+    let bad2: Option<Url> = try resolve(base, "?q")
+    assert bad2.is_none()
+}
+
+test "drive letter prefix requires a boundary character" {
+    // WPT urltestdata: 'C|a' against file://host/dir/file stays a
+    // relative segment; 'C:/' resets the path as a drive letter.
+    let base = parse("file://host/dir/file")?
+    assert resolve(base, "C|a")?.serialize() == "file://host/dir/C|a"
+    assert resolve(base, "C|/x")?.serialize() == "file://host/C:/x"
+}
+
+test "resolve absolute input ignores base" {
+    let base = parse("http://example.org/foo/bar")?
+    assert resolve(base, "https://other.example/x")?.serialize() == "https://other.example/x"
+    assert resolve(base, "mailto:a@b.c")?.serialize() == "mailto:a@b.c"
+}
+
+
+test "idna snowman and soft hyphen from wpt" {
+    assert parse("https://%e2%98%83")?.serialize() == "https://xn--n3h/"
+    assert parse("ftp://%e2%98%83")?.serialize() == "ftp://xn--n3h/"
+    assert parse("https://a%C2%ADb/")?.serialize() == "https://ab/"
+    assert parse("file://a%C2%ADb/p")?.serialize() == "file://ab/p"
+}
+
+test "idna direct utf8 labels" {
+    assert parse("https://münchen.de/")?.serialize() == "https://xn--mnchen-3ya.de/"
+    assert parse("https://☃.com/")?.serialize() == "https://xn--n3h.com/"
+    assert parse("https://MÜNCHEN.de/")?.serialize() == "https://xn--mnchen-3ya.de/"
+}
+
+test "idna mapping fullwidth and ideographic dots" {
+    assert parse("https://ｆｕｌｌ.com/")?.serialize() == "https://full.com/"
+    assert parse("https://a。b/")?.serialize() == "https://a.b/"
+}
+
+test "idna invalid punycode label fails" {
+    let bad: Option<Url> = try parse("https://xn--abc-/")
+    assert bad.is_none()
+    assert parse("https://xn--n3h/")?.serialize() == "https://xn--n3h/"
+}
+
+pub fn bench_parse_url(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    while b.step() {
+        let u: Option<Url> = try parse("https://user:pass@example.com:8443/a/b/../c?q=1#frag")
+        match u {
+            Option.Some(url) => acc = acc.wrapping_add(url.serialize().len()),
+            Option.None => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}

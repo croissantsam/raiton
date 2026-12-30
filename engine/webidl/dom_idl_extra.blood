@@ -1,0 +1,612 @@
+namespace raiton.webidl
+
+// DOM_IDL tail split from dom_idl.blood (M4d slice 122) to keep files
+// under 1000 lines: Selection, animation, DOMRect, element/HTML interfaces.
+
+pub const DOM_IDL_TAIL: str = r#"
+interface Selection {
+  readonly attribute Node? anchorNode;
+  readonly attribute unsigned long anchorOffset;
+  readonly attribute Node? focusNode;
+  readonly attribute unsigned long focusOffset;
+  readonly attribute boolean isCollapsed;
+  readonly attribute unsigned long rangeCount;
+  readonly attribute DOMString type;
+  undefined removeAllRanges();
+  undefined addRange(Range range);
+  Range getRangeAt(unsigned long index);
+  undefined collapse(Node? node, optional unsigned long offset = 0);
+  undefined selectAllChildren(Node node);
+  undefined setBaseAndExtent(Node anchorNode, unsigned long anchorOffset, Node focusNode, unsigned long focusOffset);
+};
+
+enum AnimationPlayState { "idle", "running", "paused", "finished" };
+interface Animation {
+  attribute double? currentTime;
+  readonly attribute AnimationPlayState playState;
+  undefined cancel();
+  undefined commitStyles();
+};
+
+interface DOMRect {
+  constructor(optional double x = 0, optional double y = 0, optional double width = 0, optional double height = 0);
+  readonly attribute double x;
+  readonly attribute double y;
+  readonly attribute double width;
+  readonly attribute double height;
+  readonly attribute double top;
+  readonly attribute double right;
+  readonly attribute double bottom;
+  readonly attribute double left;
+};
+
+interface Element : Node {
+  readonly attribute DOMString tagName;
+  readonly attribute DOMString localName;
+  readonly attribute long clientWidth;
+  readonly attribute long clientHeight;
+  readonly attribute long offsetWidth;
+  readonly attribute long offsetHeight;
+  any requestFullscreen();
+  readonly attribute DOMString? prefix;
+  readonly attribute DOMString? namespaceURI;
+  attribute DOMString id;
+  attribute DOMString className;
+  attribute DOMTokenList classList;
+  attribute DOMString style;
+  readonly attribute HTMLCollection children;
+  readonly attribute Element? firstElementChild;
+  readonly attribute Element? lastElementChild;
+  readonly attribute unsigned long childElementCount;
+  readonly attribute Element? nextElementSibling;
+  readonly attribute Element? previousElementSibling;
+  readonly attribute ShadowRoot? shadowRoot;
+  readonly attribute CustomElementRegistry? customElementRegistry;
+  readonly attribute HTMLSlotElement? assignedSlot;
+  attribute DOMString slot;
+  readonly attribute NamedNodeMap attributes;
+  readonly attribute DOMStringMap dataset;
+  attribute DOMString innerHTML;
+  attribute DOMString outerHTML;
+  undefined setHTMLUnsafe(DOMString html);
+  attribute any onblur;
+  attribute any onchange;
+  attribute any onclick;
+  attribute any oncontextmenu;
+  attribute any ondblclick;
+  attribute any onfocus;
+  attribute any oninput;
+  attribute any onkeydown;
+  attribute any onkeypress;
+  attribute any onkeyup;
+  attribute any onload;
+  attribute any onmousedown;
+  attribute any onmouseenter;
+  attribute any onmouseleave;
+  attribute any onmousemove;
+  attribute any onmouseout;
+  attribute any onmouseover;
+  attribute any onmouseup;
+  attribute any onreset;
+  attribute any onscroll;
+  attribute any onsubmit;
+  DOMString? getAttribute(DOMString name);
+  DOMString? getAttributeNS(DOMString? namespace, DOMString localName);
+  undefined setAttribute(DOMString name, DOMString value);
+  undefined setAttributeNS(DOMString? namespace, DOMString qualifiedName, DOMString value);
+  undefined removeAttribute(DOMString name);
+  undefined removeAttributeNS(DOMString? namespace, DOMString localName);
+  boolean hasAttribute(DOMString name);
+  boolean hasAttributeNS(DOMString? namespace, DOMString localName);
+  Attr? getAttributeNode(DOMString name);
+  Attr? getAttributeNodeNS(DOMString? namespace, DOMString localName);
+  Attr? setAttributeNode(Attr attr);
+  Attr? setAttributeNodeNS(Attr attr);
+  Attr removeAttributeNode(Attr attr);
+  boolean hasAttributes();
+  boolean toggleAttribute(DOMString qualifiedName, optional boolean force);
+  sequence<DOMString> getAttributeNames();
+  Element? querySelector(DOMString selectors);
+  NodeList querySelectorAll(DOMString selectors);
+  HTMLCollection getElementsByTagName(DOMString qualifiedName);
+  HTMLCollection getElementsByTagNameNS(DOMString namespace, DOMString localName);
+  HTMLCollection getElementsByClassName(DOMString classNames);
+  undefined remove();
+  undefined before(DOMString node);
+  undefined after(DOMString node);
+  undefined replaceWith(DOMString node);
+  undefined append(DOMString node);
+  undefined prepend(DOMString node);
+  undefined replaceChildren(DOMString node);
+  Element? closest(DOMString selectors);
+  boolean matches(DOMString selectors);
+  boolean webkitMatchesSelector(DOMString selectors);
+  Element? insertAdjacentElement(DOMString position, Element element);
+  undefined insertAdjacentText(DOMString position, DOMString data);
+  undefined insertAdjacentHTML(DOMString position, DOMString text);
+  undefined moveBefore(Node node, Node? child);
+  ShadowRoot attachShadow(any init);
+  DOMRect getBoundingClientRect();
+  boolean hasPointerCapture(long pointerId);
+  undefined setPointerCapture(long pointerId);
+  undefined releasePointerCapture(long pointerId);
+  Animation animate(any keyframes, optional any options = null);
+  sequence<Animation> getAnimations();
+};
+
+interface ValidityState {
+  readonly attribute boolean valueMissing;
+  readonly attribute boolean typeMismatch;
+  readonly attribute boolean patternMismatch;
+  readonly attribute boolean tooLong;
+  readonly attribute boolean tooShort;
+  readonly attribute boolean rangeUnderflow;
+  readonly attribute boolean rangeOverflow;
+  readonly attribute boolean stepMismatch;
+  readonly attribute boolean badInput;
+  readonly attribute boolean customError;
+  readonly attribute boolean valid;
+};
+
+interface ElementInternals {
+  readonly attribute any states;
+  readonly attribute HTMLFormElement? form;
+  readonly attribute boolean willValidate;
+  readonly attribute ValidityState validity;
+  readonly attribute DOMString validationMessage;
+  undefined setFormValue(any value, optional any state = null);
+  undefined setValidity(optional any flags = null, optional DOMString message = "", optional HTMLElement? anchor = null);
+  boolean checkValidity();
+  boolean reportValidity();
+};
+
+interface HTMLElement : Element {
+  attribute DOMString innerText;
+  attribute DOMString title;
+  attribute DOMString lang;
+  attribute DOMString dir;
+  attribute boolean hidden;
+  attribute boolean autofocus;
+  attribute boolean inert;
+  attribute unsigned long headingOffset;
+  attribute boolean headingReset;
+  undefined focus();
+  undefined blur();
+  undefined click();
+  undefined showPopover();
+  undefined hidePopover();
+  boolean togglePopover(optional boolean force);
+  ElementInternals attachInternals();
+};
+
+interface HTMLUnknownElement : HTMLElement {
+};
+
+interface HTMLAnchorElement : HTMLElement {
+  attribute DOMString href;
+  attribute DOMString target;
+  attribute DOMString download;
+  attribute DOMString ping;
+  attribute DOMString rel;
+  attribute DOMString hreflang;
+  attribute DOMString type;
+  attribute DOMString referrerPolicy;
+  attribute DOMString text;
+  readonly attribute DOMString origin;
+  attribute DOMString protocol;
+  attribute DOMString username;
+  attribute DOMString password;
+  attribute DOMString host;
+  attribute DOMString hostname;
+  attribute DOMString port;
+  attribute DOMString pathname;
+  attribute DOMString search;
+  attribute DOMString hash;
+};
+interface HTMLAreaElement : HTMLElement {};
+interface HTMLMediaElement : HTMLElement {
+  const unsigned short NETWORK_EMPTY = 0;
+  const unsigned short NETWORK_IDLE = 1;
+  const unsigned short NETWORK_LOADING = 2;
+  const unsigned short NETWORK_NO_SOURCE = 3;
+  readonly attribute unsigned short networkState;
+  attribute boolean muted;
+  readonly attribute boolean paused;
+  readonly attribute boolean seeking;
+  readonly attribute DOMString currentSrc;
+  attribute double currentTime;
+  attribute DOMString src;
+  any play();
+  undefined pause();
+  undefined load();
+};
+interface HTMLAudioElement : HTMLMediaElement {};
+interface HTMLBaseElement : HTMLElement {};
+interface HTMLBodyElement : HTMLElement {
+  attribute any onafterprint;
+  attribute any onbeforeprint;
+  attribute any onbeforeunload;
+  attribute any onblur;
+  attribute any onerror;
+  attribute any onfocus;
+  attribute any onhashchange;
+  attribute any onload;
+  attribute any onmessage;
+  attribute any onoffline;
+  attribute any ononline;
+  attribute any onpagehide;
+  attribute any onpageshow;
+  attribute any onpopstate;
+  attribute any onresize;
+  attribute any onscroll;
+  attribute any onstorage;
+  attribute any onunload;
+};
+interface HTMLBRElement : HTMLElement {};
+interface HTMLButtonElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+  attribute boolean disabled;
+};
+interface HTMLCanvasElement : HTMLElement {};
+interface HTMLDataElement : HTMLElement {};
+interface HTMLDataListElement : HTMLElement {};
+interface HTMLDetailsElement : HTMLElement {
+  attribute boolean open;
+};
+interface HTMLDialogElement : HTMLElement {
+  attribute boolean open;
+  undefined show();
+  undefined showModal();
+  undefined close();
+  undefined requestClose(optional DOMString returnValue);
+};
+interface HTMLDirectoryElement : HTMLElement {};
+interface HTMLDivElement : HTMLElement {};
+interface HTMLDListElement : HTMLElement {};
+interface HTMLEmbedElement : HTMLElement {};
+interface HTMLFieldSetElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+  attribute boolean disabled;
+};
+interface HTMLFontElement : HTMLElement {};
+interface HTMLFormElement : HTMLElement {
+  readonly attribute HTMLCollection elements;
+  boolean checkValidity();
+  boolean reportValidity();
+  undefined reset();
+  undefined requestSubmit();
+};
+interface HTMLFrameElement : HTMLElement {
+  attribute DOMString name;
+  readonly attribute any contentWindow;
+};
+interface HTMLFrameSetElement : HTMLElement {};
+interface HTMLHeadingElement : HTMLElement {};
+interface HTMLHeadElement : HTMLElement {};
+interface HTMLHRElement : HTMLElement {};
+interface HTMLHtmlElement : HTMLElement {};
+interface HTMLIFrameElement : HTMLElement {
+  attribute DOMString name;
+  attribute DOMString src;
+  attribute DOMString srcdoc;
+  attribute DOMString allow;
+  readonly attribute Document? contentDocument;
+  readonly attribute any contentWindow;
+};
+interface HTMLImageElement : HTMLElement {
+  attribute DOMString name;
+  attribute DOMString src;
+  readonly attribute HTMLFormElement? form;
+};
+interface HTMLInputElement : HTMLElement {
+  attribute DOMString type;
+  attribute DOMString name;
+  attribute DOMString value;
+  attribute boolean checked;
+  attribute boolean indeterminate;
+  readonly attribute ValidityState validity;
+  attribute boolean required;
+  readonly attribute unsigned long selectionStart;
+  readonly attribute unsigned long selectionEnd;
+  readonly attribute DOMString selectionDirection;
+  undefined setSelectionRange(unsigned long start, unsigned long end, optional DOMString direction);
+  readonly attribute HTMLFormElement? form;
+  attribute boolean disabled;
+  attribute boolean readOnly;
+  attribute DOMString placeholder;
+};
+interface HTMLLabelElement : HTMLElement {};
+interface HTMLLegendElement : HTMLElement {};
+interface HTMLLIElement : HTMLElement {};
+interface HTMLLinkElement : HTMLElement {
+  attribute DOMString href;
+  attribute DOMString rel;
+  readonly attribute any sheet;
+};
+interface HTMLMapElement : HTMLElement {};
+interface HTMLMetaElement : HTMLElement {
+  attribute DOMString name;
+  attribute DOMString httpEquiv;
+  attribute DOMString content;
+};
+interface HTMLMeterElement : HTMLElement {};
+interface HTMLModElement : HTMLElement {};
+interface HTMLObjectElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
+interface HTMLOListElement : HTMLElement {};
+interface HTMLOptGroupElement : HTMLElement {
+  attribute DOMString label;
+  attribute boolean disabled;
+};
+interface HTMLOptionElement : HTMLElement {
+  attribute DOMString label;
+  attribute boolean selected;
+  attribute boolean disabled;
+};
+interface HTMLOutputElement : HTMLElement {
+  readonly attribute HTMLFormElement? form;
+};
+interface HTMLParagraphElement : HTMLElement {};
+interface HTMLParamElement : HTMLElement {};
+interface HTMLPreElement : HTMLElement {};
+interface HTMLProgressElement : HTMLElement {};
+interface HTMLQuoteElement : HTMLElement {};
+interface HTMLScriptElement : HTMLElement {
+  attribute DOMString text;
+  attribute DOMString innerText;
+  attribute DOMString type;
+};
+interface HTMLSelectElement : HTMLElement {
+  undefined showPicker();
+  readonly attribute HTMLFormElement? form;
+  readonly attribute unsigned long length;
+  readonly attribute HTMLCollection options;
+  attribute long selectedIndex;
+  attribute boolean disabled;
+  readonly attribute ValidityState validity;
+};
+interface HTMLSlotElement : HTMLElement {
+  attribute DOMString name;
+  NodeList assignedNodes(optional any options);
+  NodeList assignedElements(optional any options);
+};
+interface HTMLSourceElement : HTMLElement {};
+interface HTMLSpanElement : HTMLElement {};
+interface HTMLStyleElement : HTMLElement {
+  readonly attribute any sheet;
+};
+interface HTMLTableCaptionElement : HTMLElement {};
+interface HTMLTableCellElement : HTMLElement {};
+interface HTMLTableColElement : HTMLElement {};
+interface HTMLTableElement : HTMLElement {
+  readonly attribute HTMLCollection tBodies;
+  readonly attribute HTMLCollection rows;
+  void deleteRow(long index);
+};
+interface HTMLTableRowElement : HTMLElement {
+  readonly attribute HTMLCollection cells;
+};
+interface HTMLTableSectionElement : HTMLElement {
+  readonly attribute HTMLCollection rows;
+};
+interface HTMLTemplateElement : HTMLElement {
+  readonly attribute DocumentFragment content;
+};
+interface HTMLTextAreaElement : HTMLElement {
+  attribute DOMString value;
+  readonly attribute HTMLFormElement? form;
+  attribute boolean disabled;
+  attribute boolean readOnly;
+  attribute DOMString placeholder;
+  readonly attribute ValidityState validity;
+};
+interface HTMLTimeElement : HTMLElement {};
+interface HTMLTitleElement : HTMLElement {};
+interface HTMLTrackElement : HTMLElement {};
+interface HTMLUListElement : HTMLElement {};
+interface HTMLVideoElement : HTMLMediaElement {};
+
+interface Document : Node {
+  constructor();
+  readonly attribute DOMString URL;
+  readonly attribute DOMString documentURI;
+  readonly attribute DOMString compatMode;
+  readonly attribute DOMString characterSet;
+  readonly attribute DOMString charset;
+  readonly attribute DOMString inputEncoding;
+  readonly attribute DOMString contentType;
+  readonly attribute DOMString title;
+  readonly attribute any location;
+  readonly attribute Element? activeElement;
+  readonly attribute Element? fullscreenElement;
+  any exitFullscreen();
+  attribute any onfullscreenchange;
+  attribute any onfullscreenerror;
+  readonly attribute DocumentType? doctype;
+  readonly attribute Element? documentElement;
+  readonly attribute Element? head;
+  readonly attribute Element? body;
+  readonly attribute DOMImplementation implementation;
+  readonly attribute any defaultView;
+  readonly attribute HTMLCollection children;
+  readonly attribute HTMLCollection scripts;
+  readonly attribute Element? firstElementChild;
+  readonly attribute Element? lastElementChild;
+  readonly attribute unsigned long childElementCount;
+  Range createRange();
+  undefined append(DOMString node);
+  undefined prepend(DOMString node);
+  undefined replaceChildren(DOMString node);
+  undefined moveBefore(Node node, Node? child);
+  attribute any onblur;
+  attribute any onchange;
+  attribute any onclick;
+  attribute any oncontextmenu;
+  attribute any ondblclick;
+  attribute any onfocus;
+  attribute any oninput;
+  attribute any onkeydown;
+  attribute any onkeypress;
+  attribute any onkeyup;
+  attribute any onload;
+  attribute any onmousedown;
+  attribute any onmouseenter;
+  attribute any onmouseleave;
+  attribute any onmousemove;
+  attribute any onmouseout;
+  attribute any onmouseover;
+  attribute any onmouseup;
+  attribute any onreset;
+  attribute any onscroll;
+  attribute any onsubmit;
+  Event createEvent(DOMString eventInterfaceName);
+  Element createElement(DOMString localName);
+  Element createElementNS(DOMString namespace, DOMString qualifiedName);
+  Text createTextNode(DOMString data);
+  Comment createComment(DOMString data);
+  Attr createAttribute(DOMString localName);
+  Attr createAttributeNS(DOMString? namespace, DOMString qualifiedName);
+  ProcessingInstruction createProcessingInstruction(DOMString target, DOMString data);
+  CDATASection createCDATASection(DOMString data);
+  DocumentFragment createDocumentFragment();
+  Node importNode(Node node, optional boolean deep = false);
+  Node adoptNode(Node node);
+  Element? getElementById(DOMString elementId);
+  Element? elementFromPoint(double x, double y);
+  NodeList getElementsByName(DOMString elementName);
+  HTMLCollection getElementsByTagName(DOMString qualifiedName);
+  HTMLCollection getElementsByTagNameNS(DOMString namespace, DOMString localName);
+  HTMLCollection getElementsByClassName(DOMString classNames);
+  Element? querySelector(DOMString selectors);
+  NodeList querySelectorAll(DOMString selectors);
+  TreeWalker createTreeWalker(Node root, optional unsigned long whatToShow = 4294967295, optional any filter = null);
+  NodeIterator createNodeIterator(Node root, optional unsigned long whatToShow = 4294967295, optional any filter = null);
+};
+
+interface TreeWalker {
+  readonly attribute Node root;
+  readonly attribute unsigned long whatToShow;
+  readonly attribute any filter;
+  attribute Node currentNode;
+  Node? parentNode();
+  Node? firstChild();
+  Node? lastChild();
+  Node? previousSibling();
+  Node? nextSibling();
+  Node? previousNode();
+  Node? nextNode();
+};
+
+interface NodeFilter {
+  const unsigned long FILTER_ACCEPT = 1;
+  const unsigned long FILTER_REJECT = 2;
+  const unsigned long FILTER_SKIP = 3;
+  const unsigned long SHOW_ALL = 4294967295;
+  const unsigned long SHOW_ELEMENT = 1;
+  const unsigned long SHOW_ATTRIBUTE = 2;
+  const unsigned long SHOW_TEXT = 4;
+  const unsigned long SHOW_CDATA_SECTION = 8;
+  const unsigned long SHOW_ENTITY_REFERENCE = 16;
+  const unsigned long SHOW_ENTITY = 32;
+  const unsigned long SHOW_PROCESSING_INSTRUCTION = 64;
+  const unsigned long SHOW_COMMENT = 128;
+  const unsigned long SHOW_DOCUMENT = 256;
+  const unsigned long SHOW_DOCUMENT_TYPE = 512;
+  const unsigned long SHOW_DOCUMENT_FRAGMENT = 1024;
+  const unsigned long SHOW_NOTATION = 2048;
+};
+
+interface NodeIterator {
+  readonly attribute Node root;
+  readonly attribute Node referenceNode;
+  readonly attribute boolean pointerBeforeReferenceNode;
+  readonly attribute unsigned long whatToShow;
+  readonly attribute any filter;
+  Node? nextNode();
+  Node? previousNode();
+  undefined detach();
+};
+
+interface FormData {
+  constructor(optional HTMLFormElement? form = null);
+  undefined append(DOMString name, DOMString value);
+  undefined delete(DOMString name);
+  DOMString? get(DOMString name);
+  any getAll(DOMString name);
+  boolean has(DOMString name);
+  undefined set(DOMString name, DOMString value);
+};
+
+interface HTMLDocument : Document {
+  undefined write(DOMString text);
+  undefined writeln(DOMString text);
+};
+
+interface XMLDocument : Document {
+};
+
+interface DOMException {
+  constructor(optional DOMString message = "", optional DOMString name = "Error");
+  readonly attribute DOMString name;
+  readonly attribute DOMString message;
+  const unsigned short INDEX_SIZE_ERR = 1;
+  const unsigned short DOMSTRING_SIZE_ERR = 2;
+  const unsigned short HIERARCHY_REQUEST_ERR = 3;
+  const unsigned short WRONG_DOCUMENT_ERR = 4;
+  const unsigned short INVALID_CHARACTER_ERR = 5;
+  const unsigned short NO_DATA_ALLOWED_ERR = 6;
+  const unsigned short NO_MODIFICATION_ALLOWED_ERR = 7;
+  const unsigned short NOT_FOUND_ERR = 8;
+  const unsigned short NOT_SUPPORTED_ERR = 9;
+  const unsigned short INUSE_ATTRIBUTE_ERR = 10;
+  const unsigned short INVALID_STATE_ERR = 11;
+  const unsigned short SYNTAX_ERR = 12;
+  const unsigned short INVALID_MODIFICATION_ERR = 13;
+  const unsigned short NAMESPACE_ERR = 14;
+  const unsigned short INVALID_ACCESS_ERR = 15;
+  const unsigned short VALIDATION_ERR = 16;
+  const unsigned short TYPE_MISMATCH_ERR = 17;
+  const unsigned short SECURITY_ERR = 18;
+  const unsigned short NETWORK_ERR = 19;
+  const unsigned short ABORT_ERR = 20;
+  const unsigned short URL_MISMATCH_ERR = 21;
+  const unsigned short QUOTA_EXCEEDED_ERR = 22;
+  const unsigned short TIMEOUT_ERR = 23;
+  const unsigned short INVALID_NODE_TYPE_ERR = 24;
+  const unsigned short DATA_CLONE_ERR = 25;
+};
+
+interface MutationRecord {
+  readonly attribute DOMString type;
+  readonly attribute Node target;
+  readonly attribute NodeList addedNodes;
+  readonly attribute NodeList removedNodes;
+  readonly attribute any previousSibling;
+  readonly attribute any nextSibling;
+  readonly attribute DOMString? attributeName;
+  readonly attribute DOMString? attributeNamespace;
+  readonly attribute DOMString? oldValue;
+};
+
+callback MutationCallback = undefined (sequence<MutationRecord> mutations, MutationObserver observer);
+
+interface MutationObserver {
+  constructor(MutationCallback callback);
+  undefined observe(Node target, optional MutationObserverInit options = {});
+  undefined disconnect();
+  sequence<MutationRecord> takeRecords();
+};
+
+interface DOMImplementation {
+  boolean hasFeature(DOMString feature, DOMString version);
+  DocumentType createDocumentType(DOMString qualifiedName, DOMString publicId, DOMString systemId);
+  Document createDocument(DOMString? namespace, DOMString? qualifiedName, optional DocumentType? doctype = null);
+  Document createHTMLDocument(optional DOMString title);
+};
+
+interface DOMParser {
+  constructor();
+  Document parseFromString(DOMString str, DOMString type);
+};
+"#

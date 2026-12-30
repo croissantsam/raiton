@@ -1,0 +1,191 @@
+namespace raiton.dom
+
+// Document URL and base URL (HTML §2.4.3 document base URL subset, DOM
+// "clone a node" document copy; M4d slice 33). Split from dom.blood.
+//
+// Documents default to URL "about:blank". A document's base URL is the
+// first HTML-namespace <base> element in tree order that has an href
+// attribute, resolved against the document URL; when there is none, the
+// base URL copied by cloneNode (if any), otherwise the document URL.
+// Non-HTML-namespace <base> elements (for example in XML documents) are
+// ignored. Navigation, URL setters, history and blob URLs are not modeled.
+
+pub fn Document.url_of(d: Document, doc: u64) -> str {
+    let i: u64 = 0
+    while i < d.urls.len() {
+        if d.urls[i].0 == doc {
+            return d.urls[i].1.clone()
+        }
+        i = i + 1
+    }
+    "about:blank"
+}
+
+pub fn Document.set_url(mut d: Document, doc: u64, url: str) {
+    let i: u64 = 0
+    while i < d.urls.len() {
+        if d.urls[i].0 == doc {
+            d.urls[i].1 = url.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.urls.push((doc, url.clone()))
+}
+
+pub fn Document.copied_base_url(d: Document, doc: u64) -> Option<str> {
+    let i: u64 = 0
+    while i < d.base_url_copies.len() {
+        if d.base_url_copies[i].0 == doc {
+            return Option.Some(d.base_url_copies[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn Document.fallback_base_url(d: Document, doc: u64) -> Option<str> {
+    let i: u64 = 0
+    while i < d.fallback_base_urls.len() {
+        if d.fallback_base_urls[i].0 == doc {
+            return Option.Some(d.fallback_base_urls[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn Document.set_fallback_base_url(mut d: Document, doc: u64, url: str) {
+    let i: u64 = 0
+    while i < d.fallback_base_urls.len() {
+        if d.fallback_base_urls[i].0 == doc {
+            d.fallback_base_urls[i].1 = url.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.fallback_base_urls.push((doc, url.clone()))
+}
+
+pub fn Document.copy_base_url_to(mut d: Document, doc: u64, url: str) {
+    let i: u64 = 0
+    while i < d.base_url_copies.len() {
+        if d.base_url_copies[i].0 == doc {
+            d.base_url_copies[i].1 = url.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.base_url_copies.push((doc, url.clone()))
+}
+
+priv fn base_resolve_url(doc_url: str, href: str) -> Option<str> {
+    let base: Option<raiton.url.Url> = try raiton.url.parse(doc_url)
+    match base {
+        Option.Some(b) => {
+            let resolved: Option<raiton.url.Url> = try raiton.url.resolve(b, href)
+            match resolved {
+                Option.Some(u) => Option.Some(u.serialize()),
+                Option.None => Option.None,
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn base_element_href(d: Document, doc: u64) -> Option<str> {
+    let nodes = d.preorder(doc)
+    let i: u64 = 0
+    while i < nodes.len() {
+        let n = nodes[i]
+        if d.node_kind(n) == "element" {
+            let html_ns = match d.namespace_uri(n) {
+                Option.Some(u) => u == HTML_NAMESPACE,
+                Option.None => false,
+            }
+            if html_ns {
+                let is_base = match d.local_name(n) {
+                    Option.Some(l) => l == "base",
+                    Option.None => false,
+                }
+                if is_base {
+                    match d.get_attribute_null_ns(n, "href") {
+                        Option.Some(h) => return Option.Some(h),
+                        Option.None => {}
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn Document.base_url(d: Document, id: u64) -> str {
+    let doc_id: u64 = if d.node_kind(id) == "document" {
+        id
+    } else {
+        match d.owner_of(id) {
+            Option.Some(o) => o,
+            Option.None => d.root,
+        }
+    }
+    let doc_url = d.url_of(doc_id)
+    let fallback = match d.fallback_base_url(doc_id) {
+        Option.Some(u) => u,
+        Option.None => doc_url.clone(),
+    }
+    match base_element_href(d, doc_id) {
+        Option.Some(href) => {
+            match base_resolve_url(fallback, href) {
+                Option.Some(u) => {
+                    // HTML §4.2.3: about:blank/about:srcdoc documents treat a
+                    // data: base URL as the fallback base URL.
+                    if (doc_url == "about:blank" || doc_url == "about:srcdoc") && u.starts_with("data:") {
+                        return fallback
+                    }
+                    return u
+                }
+                Option.None => return fallback,
+            }
+            fallback
+        }
+        Option.None => {
+            match d.copied_base_url(doc_id) {
+                Option.Some(u) => return u,
+                Option.None => return fallback,
+            }
+            fallback
+        }
+    }
+}
+
+test "base URL follows HTML base element and survives document clones" {
+    let d = raiton.dom.parse_document("<html><head><base href='http://example.com/foo/bar'></head><body></body></html>")?
+    let root = d.root()
+    assert d.base_url(root) == "http://example.com/foo/bar"
+    let el = match raiton.dom.Document.document_element_of(d, root) { Option.Some(v) => v, Option.None => fail raiton.dom.DomError.InvalidState }
+    assert d.base_url(el) == "http://example.com/foo/bar"
+    let shallow = d.clone_node(root, false)?
+    assert d.base_url(shallow) == "http://example.com/foo/bar"
+    assert d.url_of(shallow) == "about:blank"
+    let deep = d.clone_node(root, true)?
+    assert d.base_url(deep) == "http://example.com/foo/bar"
+    // A detached XML document ignores a base element in no namespace.
+    let xd = raiton.dom.Document.new()
+    let xml = xd.create_document_node_xml()
+    let root_el = xd.create_element_ns_in(xml, "", "root")
+    let base_el = xd.create_element_ns_in(xml, "", "base")
+    xd.set_attribute(base_el, "href", "http://example.com/foo/bar")?
+    xd.append_child(xml, root_el)?
+    xd.append_child(root_el, base_el)?
+    assert xd.base_url(xml) == "about:blank"
+}
+
+test "base URL of unassigned nodes uses the owner document" {
+    let d = raiton.dom.parse_document("<html><head><base href='http://example.com/x/'></head><body></body></html>")?
+    let detached = d.create_element("div")
+    assert d.base_url(detached) == "http://example.com/x/"
+    let attr = d.create_attribute_full_in(d.root(), "class", "", Option.None, "class", "abc")
+    assert d.base_url(attr) == "http://example.com/x/"
+}

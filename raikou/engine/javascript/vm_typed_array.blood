@@ -7,47 +7,47 @@ namespace raikou.javascript
 // Int32/Uint32/Float32/Float64, subarray/slice/set/fill/indexOf/
 // includes/join/forEach/map and array-like/ArrayBuffer constructors.
 
-const TA_IS_AB: str = "__raikou_ab"
-const TA_AB_DATA: str = "__raikou_ab_data"
-const TA_AB_LEN: str = "__raikou_ab_len"
-const TA_IS: str = "__raikou_ta"
-const TA_KIND: str = "__raikou_ta_kind"
-const TA_NAME: str = "__raikou_ta_name"
-const TA_BUF: str = "__raikou_ta_buffer"
-const TA_OFF: str = "__raikou_ta_offset"
-const TA_LEN: str = "__raikou_ta_len"
-const TA_PROTOS: str = "__raikou_ta_protos"
+pub const TA_IS_AB: str = "__raikou_ab"
+pub const TA_AB_DATA: str = "__raikou_ab_data"
+pub const TA_AB_LEN: str = "__raikou_ab_len"
+pub const TA_IS: str = "__raikou_ta"
+pub const TA_KIND: str = "__raikou_ta_kind"
+pub const TA_NAME: str = "__raikou_ta_name"
+pub const TA_BUF: str = "__raikou_ta_buffer"
+pub const TA_OFF: str = "__raikou_ta_offset"
+pub const TA_LEN: str = "__raikou_ta_len"
+pub const TA_PROTOS: str = "__raikou_ta_protos"
 
-const NID_AB_CTOR: u64 = 4200
-const NID_TA_U8: u64 = 4201
-const NID_TA_I8: u64 = 4202
-const NID_TA_CLAMPED: u64 = 4203
-const NID_TA_U16: u64 = 4204
-const NID_TA_I16: u64 = 4205
-const NID_TA_U32: u64 = 4206
-const NID_TA_I32: u64 = 4207
-const NID_TA_F32: u64 = 4208
-const NID_TA_F64: u64 = 4209
-const NID_TA_SET: u64 = 4210
-const NID_TA_SUBARRAY: u64 = 4211
-const NID_TA_SLICE: u64 = 4212
-const NID_TA_FILL: u64 = 4213
-const NID_TA_INDEXOF: u64 = 4214
-const NID_TA_INCLUDES: u64 = 4215
-const NID_TA_JOIN: u64 = 4216
-const NID_TA_TOSTRING: u64 = 4217
-const NID_TA_FOREACH: u64 = 4218
-const NID_TA_MAP: u64 = 4219
-const NID_TA_ITER: u64 = 4220
-const NID_TA_ENTRIES: u64 = 4221
-const NID_TA_KEYS: u64 = 4222
-const NID_TA_FROM: u64 = 4223
-const NID_TA_OF: u64 = 4224
-const NID_AB_SLICE: u64 = 4225
-const NID_AB_ISVIEW: u64 = 4226
-const NID_TA_BYTELENGTH: u64 = 4227
+pub const NID_AB_CTOR: u64 = 4200
+pub const NID_TA_U8: u64 = 4201
+pub const NID_TA_I8: u64 = 4202
+pub const NID_TA_CLAMPED: u64 = 4203
+pub const NID_TA_U16: u64 = 4204
+pub const NID_TA_I16: u64 = 4205
+pub const NID_TA_U32: u64 = 4206
+pub const NID_TA_I32: u64 = 4207
+pub const NID_TA_F32: u64 = 4208
+pub const NID_TA_F64: u64 = 4209
+pub const NID_TA_SET: u64 = 4210
+pub const NID_TA_SUBARRAY: u64 = 4211
+pub const NID_TA_SLICE: u64 = 4212
+pub const NID_TA_FILL: u64 = 4213
+pub const NID_TA_INDEXOF: u64 = 4214
+pub const NID_TA_INCLUDES: u64 = 4215
+pub const NID_TA_JOIN: u64 = 4216
+pub const NID_TA_TOSTRING: u64 = 4217
+pub const NID_TA_FOREACH: u64 = 4218
+pub const NID_TA_MAP: u64 = 4219
+pub const NID_TA_ITER: u64 = 4220
+pub const NID_TA_ENTRIES: u64 = 4221
+pub const NID_TA_KEYS: u64 = 4222
+pub const NID_TA_FROM: u64 = 4223
+pub const NID_TA_OF: u64 = 4224
+pub const NID_AB_SLICE: u64 = 4225
+pub const NID_AB_ISVIEW: u64 = 4226
+pub const NID_TA_BYTELENGTH: u64 = 4227
 
-priv fn vm_ta_byte_size(kind: str) -> u64 {
+pub fn vm_ta_byte_size(kind: str) -> u64 {
     if kind == "u8" || kind == "i8" || kind == "clamped" {
         1
     } else if kind == "u16" || kind == "i16" {
@@ -59,7 +59,7 @@ priv fn vm_ta_byte_size(kind: str) -> u64 {
     }
 }
 
-priv fn vm_ta_kind_name(kind: str) -> str {
+pub fn vm_ta_kind_name(kind: str) -> str {
     if kind == "u8" {
         "Uint8Array"
     } else if kind == "i8" {
@@ -81,15 +81,15 @@ priv fn vm_ta_kind_name(kind: str) -> str {
     }
 }
 
-priv fn vm_ab_is(vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_ab_is(vm: Vm, v: Value) -> bool fails { JsError } {
     vm_is_object_like(v) && vm.rt.has_own_property(v, TA_IS_AB)?
 }
 
-priv fn vm_ta_is(vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_ta_is(vm: Vm, v: Value) -> bool fails { JsError } {
     vm.rt.is_typed_array(v)
 }
 
-priv fn vm_ta_kind_of(vm: Vm, v: Value) -> Option<str> fails { JsError } {
+pub fn vm_ta_kind_of(vm: Vm, v: Value) -> Option<str> fails { JsError } {
     if !vm_ta_is(vm, v)? {
         return Option.None
     }
@@ -99,7 +99,7 @@ priv fn vm_ta_kind_of(vm: Vm, v: Value) -> Option<str> fails { JsError } {
     }
 }
 
-priv fn vm_ta_tag(vm: Vm, v: Value) -> str fails { JsError } {
+pub fn vm_ta_tag(vm: Vm, v: Value) -> str fails { JsError } {
     if !vm_ta_is(vm, v)? {
         return ""
     }
@@ -109,32 +109,32 @@ priv fn vm_ta_tag(vm: Vm, v: Value) -> str fails { JsError } {
     }
 }
 
-priv fn vm_ta_len(vm: Vm, v: Value) -> u64 fails { JsError } {
+pub fn vm_ta_len(vm: Vm, v: Value) -> u64 fails { JsError } {
     match vm.rt.get_property(v, TA_LEN)? {
         Value.Number(n) => if n < 0.0 { 0 } else { n.to_u64() },
         _ => 0,
     }
 }
 
-priv fn vm_ta_off(vm: Vm, v: Value) -> u64 fails { JsError } {
+pub fn vm_ta_off(vm: Vm, v: Value) -> u64 fails { JsError } {
     match vm.rt.get_property(v, TA_OFF)? {
         Value.Number(n) => if n < 0.0 { 0 } else { n.to_u64() },
         _ => 0,
     }
 }
 
-priv fn vm_ta_buf_len(vm: Vm, buf: Value) -> u64 fails { JsError } {
+pub fn vm_ta_buf_len(vm: Vm, buf: Value) -> u64 fails { JsError } {
     match vm.rt.get_property(buf, TA_AB_LEN)? {
         Value.Number(n) => if n < 0.0 { 0 } else { n.to_u64() },
         _ => 0,
     }
 }
 
-priv fn vm_ta_buf_data(vm: Vm, buf: Value) -> Value fails { JsError } {
+pub fn vm_ta_buf_data(vm: Vm, buf: Value) -> Value fails { JsError } {
     vm.rt.get_property(buf, TA_AB_DATA)?
 }
 
-priv fn vm_ta_to_int(kind: str, x: f64) -> f64 {
+pub fn vm_ta_to_int(kind: str, x: f64) -> f64 {
     if std.f64.is_nan(x) {
         return 0.0
     }
@@ -193,18 +193,18 @@ priv fn vm_ta_to_int(kind: str, x: f64) -> f64 {
     }
 }
 
-priv fn vm_ta_read_byte(vm: Vm, data: Value, at: u64) -> u64 fails { JsError } {
+pub fn vm_ta_read_byte(vm: Vm, data: Value, at: u64) -> u64 fails { JsError } {
     match vm.rt.array_get(data, at)? {
         Value.Number(n) => n.to_u64() & 255,
         _ => 0,
     }
 }
 
-priv fn vm_ta_write_byte(mut vm: Vm, data: Value, at: u64, b: u64) -> () fails { JsError } {
+pub fn vm_ta_write_byte(mut vm: Vm, data: Value, at: u64, b: u64) -> () fails { JsError } {
     vm.rt.array_set(data, at, Value.Number((b & 255).to_f64()))?
 }
 
-priv fn vm_ta_read_elem(mut vm: Vm, v: Value, kind: str, index: u64) -> Value fails { JsError } {
+pub fn vm_ta_read_elem(mut vm: Vm, v: Value, kind: str, index: u64) -> Value fails { JsError } {
     let buf = vm.rt.get_property(v, TA_BUF)?
     let data = vm_ta_buf_data(vm, buf)?
     let bytes = vm_ta_byte_size(kind)
@@ -238,7 +238,7 @@ priv fn vm_ta_read_elem(mut vm: Vm, v: Value, kind: str, index: u64) -> Value fa
     Value.Number(std.f64.from_bits(lo | (hi << 32)))
 }
 
-priv fn vm_ta_write_elem(mut vm: Vm, v: Value, kind: str, index: u64, val: Value) -> () fails { JsError } {
+pub fn vm_ta_write_elem(mut vm: Vm, v: Value, kind: str, index: u64, val: Value) -> () fails { JsError } {
     let num = vm_to_number(mut vm, val)?
     let cv = vm_ta_to_int(kind, num)
     let buf = vm.rt.get_property(v, TA_BUF)?
@@ -272,7 +272,7 @@ priv fn vm_ta_write_elem(mut vm: Vm, v: Value, kind: str, index: u64, val: Value
     ()
 }
 
-priv fn vm_ta_make(mut vm: Vm, kind: str, buf: Value, off: u64, len: u64) -> Value fails { JsError } {
+pub fn vm_ta_make(mut vm: Vm, kind: str, buf: Value, off: u64, len: u64) -> Value fails { JsError } {
     let protos = vm.rt.get_property(vm.global, TA_PROTOS)?
     let proto = vm.rt.get_property(protos, kind)?
     let o = vm.rt.alloc_object()?
@@ -287,7 +287,7 @@ priv fn vm_ta_make(mut vm: Vm, kind: str, buf: Value, off: u64, len: u64) -> Val
     o
 }
 
-priv fn vm_ab_new(mut vm: Vm, byte_len: u64) -> Value fails { JsError } {
+pub fn vm_ab_new(mut vm: Vm, byte_len: u64) -> Value fails { JsError } {
     if byte_len > 16777216 {
         fail .RangeError
     }
@@ -310,7 +310,7 @@ priv fn vm_ab_new(mut vm: Vm, byte_len: u64) -> Value fails { JsError } {
     o
 }
 
-priv fn vm_ta_tolength(mut vm: Vm, v: Value) -> u64 fails { JsError } {
+pub fn vm_ta_tolength(mut vm: Vm, v: Value) -> u64 fails { JsError } {
     let n = vm_to_number(mut vm, v)?
     if std.f64.is_nan(n) || n <= 0.0 {
         return 0
@@ -322,7 +322,7 @@ priv fn vm_ta_tolength(mut vm: Vm, v: Value) -> u64 fails { JsError } {
     t.to_u64()
 }
 
-priv fn vm_ta_ctor(mut vm: Vm, kind: str, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+pub fn vm_ta_ctor(mut vm: Vm, kind: str, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
     match construct_obj {
         Option.Some(_) => {}
         Option.None => fail .TypeError
@@ -383,14 +383,14 @@ priv fn vm_ta_ctor(mut vm: Vm, kind: str, args: Vec<Value>, construct_obj: Optio
     vm_ta_make(mut vm, kind, buf, 0, n)?
 }
 
-priv fn vm_ta_is_undef(v: Value) -> bool {
+pub fn vm_ta_is_undef(v: Value) -> bool {
     match v {
         Value.Undefined => true,
         _ => false,
     }
 }
 
-priv fn vm_ta_relative_index(v: i64, len: u64) -> u64 {
+pub fn vm_ta_relative_index(v: i64, len: u64) -> u64 {
     let l = len.to_i64()
     let mut_i = v
     if mut_i < 0 {
@@ -407,7 +407,7 @@ priv fn vm_ta_relative_index(v: i64, len: u64) -> u64 {
 
 // -1 means not a typed array or key is ordinary; Some(Undefined) means an
 // out-of-range numeric index on a typed array.
-priv fn vm_ta_get_prop(mut vm: Vm, obj: Value, key: str) -> Option<Value> fails { JsError } {
+pub fn vm_ta_get_prop(mut vm: Vm, obj: Value, key: str) -> Option<Value> fails { JsError } {
     if !vm_ta_is(vm, obj)? {
         return Option.None
     }
@@ -436,7 +436,7 @@ priv fn vm_ta_get_prop(mut vm: Vm, obj: Value, key: str) -> Option<Value> fails 
     }
 }
 
-priv fn vm_ta_set_prop(mut vm: Vm, obj: Value, key: str, val: Value) -> bool fails { JsError } {
+pub fn vm_ta_set_prop(mut vm: Vm, obj: Value, key: str, val: Value) -> bool fails { JsError } {
     if !vm_ta_is(vm, obj)? {
         return false
     }
@@ -455,7 +455,7 @@ priv fn vm_ta_set_prop(mut vm: Vm, obj: Value, key: str, val: Value) -> bool fai
     }
 }
 
-priv fn vm_ta_from_list(mut vm: Vm, kind: str, src: Value, mapfn: Value) -> Value fails { JsError } {
+pub fn vm_ta_from_list(mut vm: Vm, kind: str, src: Value, mapfn: Value) -> Value fails { JsError } {
     let n = match vm_get_property(mut vm, src, vm.rt.alloc_string("length")?)? {
         Value.Number(n) => if n <= 0.0 || std.f64.is_nan(n) { 0 } else { std.f64.trunc(n).to_u64() },
         _ => 0,
@@ -482,7 +482,7 @@ priv fn vm_ta_from_list(mut vm: Vm, kind: str, src: Value, mapfn: Value) -> Valu
     ta
 }
 
-priv fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+pub fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
     if id == NID_AB_CTOR {
         match construct_obj {
             Option.Some(_) => {}
@@ -728,7 +728,7 @@ priv fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>
     fail .Unsupported { feature: "typed array native" }
 }
 
-priv fn vm_ta_spec(kind: str) -> (str, u64) {
+pub fn vm_ta_spec(kind: str) -> (str, u64) {
     if kind == "u8" {
         ("Uint8Array", NID_TA_U8)
     } else if kind == "i8" {
@@ -750,7 +750,7 @@ priv fn vm_ta_spec(kind: str) -> (str, u64) {
     }
 }
 
-priv fn vm_rt_set_name(mut vm: Vm, f: Value, name: str) -> () fails { JsError } {
+pub fn vm_rt_set_name(mut vm: Vm, f: Value, name: str) -> () fails { JsError } {
     let rec = PropertyRecord {
         value: vm.rt.alloc_string(name)?,
         getter: Value.Undefined,
@@ -763,7 +763,7 @@ priv fn vm_rt_set_name(mut vm: Vm, f: Value, name: str) -> () fails { JsError } 
     vm.rt.define_property(f, "name", rec)?
 }
 
-priv fn vm_ta_init_ab(mut vm: Vm) -> Value fails { JsError } {
+pub fn vm_ta_init_ab(mut vm: Vm) -> Value fails { JsError } {
     if vm.rt.has_own_property(vm.global, "__raikou_ab_ctor")? {
         return vm.rt.get_property(vm.global, "__raikou_ab_ctor")?
     }
@@ -776,7 +776,7 @@ priv fn vm_ta_init_ab(mut vm: Vm) -> Value fails { JsError } {
     ab_ctor
 }
 
-priv fn vm_ta_init_one(mut vm: Vm, kind: str) -> Value fails { JsError } {
+pub fn vm_ta_init_one(mut vm: Vm, kind: str) -> Value fails { JsError } {
     let _ = vm_ta_init_ab(mut vm)?
     if !vm.rt.has_own_property(vm.global, TA_PROTOS)? {
         let p0 = vm.rt.alloc_object()?

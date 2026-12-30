@@ -168,7 +168,7 @@ pub fn jit_name_slot(names: [str], name: str) -> Option<u64> {
     Option.None
 }
 
-fn jit_abs_pop(m0: Vec<u64>, n: u64) -> Option<Vec<u64>> {
+pub fn jit_abs_pop(m0: Vec<u64>, n: u64) -> Option<Vec<u64>> {
     let m = m0.clone()
     if m.len() < n {
         return Option.None
@@ -183,7 +183,7 @@ fn jit_abs_pop(m0: Vec<u64>, n: u64) -> Option<Vec<u64>> {
 
 // Simulate one instruction's stack effect on the metadata stack. A metadata
 // entry 0 is an ordinary value; k+1 marks a direct-call callee for chunk k.
-fn jit_abs_step(vm: Vm, ci: u64, locals: [str], ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
+pub fn jit_abs_step(vm: Vm, ci: u64, locals: [str], ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
     let m = m0.clone()
     match ins {
         Instr.Nop => Option.Some(m),
@@ -272,17 +272,17 @@ fn jit_abs_step(vm: Vm, ci: u64, locals: [str], ins: Instr, m0: Vec<u64>) -> Opt
 
 // Blood lacks a method syntax for free helpers on Vec; this tiny helper
 // keeps the simulation readable.
-fn into_push_zero(value: Vec<u64>) -> Option<Vec<u64>> {
+pub fn into_push_zero(value: Vec<u64>) -> Option<Vec<u64>> {
     let m = value.clone()
     m.push(0)
     Option.Some(m)
 }
 
-struct JitJoin {
+pub struct JitJoin {
     ok: bool,
 }
 
-fn jit_abs_join(mut states: Vec<Option<Vec<u64>>>, mut work: Vec<u64>, target: u64, st: Vec<u64>, start: u64, end: u64, exit_ip: u64, is_loop: bool, code_len: u64) -> JitJoin {
+pub fn jit_abs_join(mut states: Vec<Option<Vec<u64>>>, mut work: Vec<u64>, target: u64, st: Vec<u64>, start: u64, end: u64, exit_ip: u64, is_loop: bool, code_len: u64) -> JitJoin {
     if is_loop {
         if target == exit_ip {
             return JitJoin { ok: true }

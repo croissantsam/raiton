@@ -4,14 +4,14 @@ namespace raikou.javascript
 // Canonical values are decimal strings: "0", or optional '-' plus digits
 // with no leading zeros.
 
-priv fn bi_buf_str(buf: std.bytes.Bytes) -> str {
+pub fn bi_buf_str(buf: std.bytes.Bytes) -> str {
     match try buf.to_str() {
         Result.Ok(s) => s,
         Result.Err(_) => "0",
     }
 }
 
-priv fn bi_trim_mag(s: str) -> str {
+pub fn bi_trim_mag(s: str) -> str {
     let data = std.bytes.of_str(s)
     let i: u64 = 0
     while i < data.len() && data[i] == 48 {
@@ -29,13 +29,13 @@ priv fn bi_trim_mag(s: str) -> str {
     bi_buf_str(out)
 }
 
-priv fn bi_digit_str(d: u64) -> str {
+pub fn bi_digit_str(d: u64) -> str {
     let b = std.bytes.Bytes.new()
     b.push_byte(48 + d.to_u8())
     bi_buf_str(b)
 }
 
-priv fn bi_sign(s: str) -> i64 {
+pub fn bi_sign(s: str) -> i64 {
     let data = std.bytes.of_str(s)
     if data.len() > 0 && data[0] == 45 {
         return -1
@@ -46,7 +46,7 @@ priv fn bi_sign(s: str) -> i64 {
     1
 }
 
-priv fn bi_abs_str(s: str) -> str {
+pub fn bi_abs_str(s: str) -> str {
     let data = std.bytes.of_str(s)
     if data.len() > 0 && data[0] == 45 {
         return bi_trim_mag(s[1..s.len()].clone())
@@ -54,7 +54,7 @@ priv fn bi_abs_str(s: str) -> str {
     bi_trim_mag(s)
 }
 
-priv fn bi_cmp_mag(a: str, b: str) -> i64 {
+pub fn bi_cmp_mag(a: str, b: str) -> i64 {
     let aa = bi_abs_str(a)
     let bb = bi_abs_str(b)
     if aa.len() < bb.len() {
@@ -78,7 +78,7 @@ priv fn bi_cmp_mag(a: str, b: str) -> i64 {
     0
 }
 
-priv fn bi_cmp(a: str, b: str) -> i64 {
+pub fn bi_cmp(a: str, b: str) -> i64 {
     let sa = bi_sign(a)
     let sb = bi_sign(b)
     if sa < sb {
@@ -97,7 +97,7 @@ priv fn bi_cmp(a: str, b: str) -> i64 {
     c
 }
 
-priv fn bi_add_mag(a: str, b: str) -> str {
+pub fn bi_add_mag(a: str, b: str) -> str {
     let aa = bi_abs_str(a)
     let bb = bi_abs_str(b)
     let da = std.bytes.of_str(aa)
@@ -129,7 +129,7 @@ priv fn bi_add_mag(a: str, b: str) -> str {
 }
 
 // Requires |a| >= |b|.
-priv fn bi_sub_mag(a: str, b: str) -> str {
+pub fn bi_sub_mag(a: str, b: str) -> str {
     let aa = bi_abs_str(a)
     let bb = bi_abs_str(b)
     let da = std.bytes.of_str(aa)
@@ -162,7 +162,7 @@ priv fn bi_sub_mag(a: str, b: str) -> str {
     bi_trim_mag(bi_buf_str(out))
 }
 
-priv fn bi_mul_small(s: str, m: u64) -> str {
+pub fn bi_mul_small(s: str, m: u64) -> str {
     if m == 0 || s == "0" {
         return "0"
     }
@@ -189,16 +189,16 @@ priv fn bi_mul_small(s: str, m: u64) -> str {
     bi_trim_mag(bi_buf_str(out))
 }
 
-priv fn bi_add_small(s: str, d: u64) -> str {
+pub fn bi_add_small(s: str, d: u64) -> str {
     bi_add_mag(s, bi_digit_str(d))
 }
 
-priv fn bi_add_mag_signed(a: str, b: str) -> str {
+pub fn bi_add_mag_signed(a: str, b: str) -> str {
     // Both arguments are magnitudes.
     bi_trim_mag(bi_add_mag(a, b))
 }
 
-priv fn bi_add(a: str, b: str) -> str {
+pub fn bi_add(a: str, b: str) -> str {
     let sa = bi_sign(a)
     let sb = bi_sign(b)
     if sa == 0 {
@@ -240,7 +240,7 @@ priv fn bi_add(a: str, b: str) -> str {
     diff
 }
 
-priv fn bi_neg(a: str) -> str {
+pub fn bi_neg(a: str) -> str {
     if a == "0" {
         return "0"
     }
@@ -253,11 +253,11 @@ priv fn bi_neg(a: str) -> str {
     out
 }
 
-priv fn bi_sub(a: str, b: str) -> str {
+pub fn bi_sub(a: str, b: str) -> str {
     bi_add(a, bi_neg(b))
 }
 
-priv fn bi_mul(a: str, b: str) -> str {
+pub fn bi_mul(a: str, b: str) -> str {
     let sa = bi_sign(a)
     let sb = bi_sign(b)
     if sa == 0 || sb == 0 {
@@ -324,7 +324,7 @@ priv fn bi_mul(a: str, b: str) -> str {
 }
 
 // Unsigned long division on magnitudes; returns (quotient, remainder).
-priv fn bi_divmod_mag(a: str, b: str) -> (str, str) {
+pub fn bi_divmod_mag(a: str, b: str) -> (str, str) {
     let aa = bi_abs_str(a)
     let bb = bi_abs_str(b)
     let data = std.bytes.of_str(aa)
@@ -347,7 +347,7 @@ priv fn bi_divmod_mag(a: str, b: str) -> (str, str) {
     (bi_trim_mag(bi_buf_str(qbuf)), rem)
 }
 
-priv fn bi_div(a: str, b: str) -> str {
+pub fn bi_div(a: str, b: str) -> str {
     let sa = bi_sign(a)
     let sb = bi_sign(b)
     let pair = bi_divmod_mag(a, b)
@@ -360,7 +360,7 @@ priv fn bi_div(a: str, b: str) -> str {
     mag
 }
 
-priv fn bi_mod(a: str, b: str) -> str {
+pub fn bi_mod(a: str, b: str) -> str {
     let sa = bi_sign(a)
     let pair = bi_divmod_mag(a, b)
     let mag = pair.1
@@ -372,7 +372,7 @@ priv fn bi_mod(a: str, b: str) -> str {
     mag
 }
 
-priv fn bi_div2(s: str) -> (str, u8) {
+pub fn bi_div2(s: str) -> (str, u8) {
     let data = std.bytes.of_str(bi_abs_str(s))
     let out = std.bytes.Bytes.new()
     let rem: u64 = 0
@@ -387,7 +387,7 @@ priv fn bi_div2(s: str) -> (str, u8) {
     (bi_trim_mag(bi_buf_str(out)), rem.to_u8())
 }
 
-priv fn bi_to_bits(mag: str) -> Vec<u8> {
+pub fn bi_to_bits(mag: str) -> Vec<u8> {
     let bits = Vec.new<u8>()
     let s = bi_abs_str(mag)
     while s != "0" {
@@ -398,7 +398,7 @@ priv fn bi_to_bits(mag: str) -> Vec<u8> {
     bits
 }
 
-priv fn bi_from_bits(bits: Vec<u8>) -> str {
+pub fn bi_from_bits(bits: Vec<u8>) -> str {
     let out = "0"
     let i = bits.len()
     while i > 0 {
@@ -411,7 +411,7 @@ priv fn bi_from_bits(bits: Vec<u8>) -> str {
     out
 }
 
-priv fn bi_twos(mag: str, neg: bool, n: u64) -> Vec<u8> {
+pub fn bi_twos(mag: str, neg: bool, n: u64) -> Vec<u8> {
     let bits = bi_to_bits(mag)
     let out = Vec.new<u8>()
     let i: u64 = 0
@@ -437,7 +437,7 @@ priv fn bi_twos(mag: str, neg: bool, n: u64) -> Vec<u8> {
     out
 }
 
-priv fn bi_from_twos(bits: Vec<u8>) -> str {
+pub fn bi_from_twos(bits: Vec<u8>) -> str {
     let n = bits.len()
     if n == 0 {
         return "0"
@@ -468,7 +468,7 @@ priv fn bi_from_twos(bits: Vec<u8>) -> str {
     out
 }
 
-priv fn bi_bitop(op: str, a: str, b: str) -> str {
+pub fn bi_bitop(op: str, a: str, b: str) -> str {
     let ma = bi_abs_str(a)
     let mb = bi_abs_str(b)
     let la = bi_to_bits(ma).len()
@@ -492,11 +492,11 @@ priv fn bi_bitop(op: str, a: str, b: str) -> str {
     bi_from_twos(res)
 }
 
-priv fn bi_not(a: str) -> str {
+pub fn bi_not(a: str) -> str {
     bi_neg(bi_add(a, "1"))
 }
 
-priv fn bi_parse_count(s: str) -> i64 {
+pub fn bi_parse_count(s: str) -> i64 {
     let neg = bi_sign(s) < 0
     let mag = bi_abs_str(s)
     if mag.len() > 7 {
@@ -518,7 +518,7 @@ priv fn bi_parse_count(s: str) -> i64 {
     v
 }
 
-priv fn bi_shift_left(a: str, k: i64) -> str {
+pub fn bi_shift_left(a: str, k: i64) -> str {
     if k < 0 {
         return bi_shift_right(a, 0 - k)
     }
@@ -547,7 +547,7 @@ priv fn bi_shift_left(a: str, k: i64) -> str {
     mag2
 }
 
-priv fn bi_shift_right(a: str, k: i64) -> str {
+pub fn bi_shift_right(a: str, k: i64) -> str {
     if k < 0 {
         return bi_shift_left(a, 0 - k)
     }
@@ -598,7 +598,7 @@ priv fn bi_shift_right(a: str, k: i64) -> str {
     mag2
 }
 
-priv fn bi_radix_to_dec(raw: str, base: u64) -> str {
+pub fn bi_radix_to_dec(raw: str, base: u64) -> str {
     let data = std.bytes.of_str(raw)
     let out = "0"
     let i: u64 = 0
@@ -622,7 +622,7 @@ priv fn bi_radix_to_dec(raw: str, base: u64) -> str {
 
 // Parse a literal token raw text (digits with optional radix prefix,
 // underscores and trailing n) into a canonical BigInt decimal string.
-priv fn bi_canon_literal(raw: str) -> str {
+pub fn bi_canon_literal(raw: str) -> str {
     let is_big = raw.ends_with("n")
     let body = if is_big { raw[0..raw.len() - 1].clone() } else { raw.clone() }
     let data = std.bytes.of_str(body)
@@ -642,7 +642,7 @@ priv fn bi_canon_literal(raw: str) -> str {
 }
 
 // Exact conversion of a finite integral f64 into a canonical BigInt string.
-priv fn bi_from_f64_integral(n: f64) -> str {
+pub fn bi_from_f64_integral(n: f64) -> str {
     if n == 0.0 {
         return "0"
     }
@@ -658,12 +658,12 @@ priv fn bi_from_f64_integral(n: f64) -> str {
     mag
 }
 
-priv fn bi_from_f64_trunc(n: f64) -> str {
+pub fn bi_from_f64_trunc(n: f64) -> str {
     let t = std.f64.trunc(n)
     bi_from_f64_integral(t)
 }
 
-priv fn bi_f64_is_integral(n: f64) -> bool {
+pub fn bi_f64_is_integral(n: f64) -> bool {
     if std.f64.is_nan(n) {
         return false
     }
@@ -676,7 +676,7 @@ priv fn bi_f64_is_integral(n: f64) -> bool {
 
 // Parse a decimal/radix integer string per StringToBigInt; Option.None on
 // malformed input or empty/whitespace empty string.
-priv fn bi_parse_string(s: str) -> Option<str> {
+pub fn bi_parse_string(s: str) -> Option<str> {
     let t = s.trim()
     if t == "" {
         return Option.Some("0")
@@ -735,7 +735,7 @@ priv fn bi_parse_string(s: str) -> Option<str> {
     Option.Some(val)
 }
 
-priv fn bi_radix_to_dec_ci(raw: str, base: u64) -> str {
+pub fn bi_radix_to_dec_ci(raw: str, base: u64) -> str {
     let data = std.bytes.of_str(raw)
     let out = "0"
     let i: u64 = 0

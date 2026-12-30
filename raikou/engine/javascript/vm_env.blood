@@ -4,7 +4,7 @@ namespace raikou.javascript
 // Function/block environments store bindings in a small ordered vector
 // (Runtime.env_*), while the global object keeps its property map.
 
-priv fn vm_tdz_hit(vm: Vm, v: Value) -> bool {
+pub fn vm_tdz_hit(vm: Vm, v: Value) -> bool {
     match v {
         Value.Object(h) => match vm.tdz_marker {
             Value.Object(m) => h == m,
@@ -14,7 +14,7 @@ priv fn vm_tdz_hit(vm: Vm, v: Value) -> bool {
     }
 }
 
-priv fn vm_with_object(mut vm: Vm, env: Value) -> Option<Value> fails { JsError } {
+pub fn vm_with_object(mut vm: Vm, env: Value) -> Option<Value> fails { JsError } {
     if !vm.rt.is_env(env) {
         return Option.None
     }
@@ -28,7 +28,7 @@ priv fn vm_with_object(mut vm: Vm, env: Value) -> Option<Value> fails { JsError 
     }
 }
 
-priv fn vm_with_has(mut vm: Vm, obj: Value, name: str) -> bool fails { JsError } {
+pub fn vm_with_has(mut vm: Vm, obj: Value, name: str) -> bool fails { JsError } {
     if !vm.rt.has_property(obj, name)? {
         return false
     }
@@ -45,7 +45,7 @@ priv fn vm_with_has(mut vm: Vm, obj: Value, name: str) -> bool fails { JsError }
     true
 }
 
-priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
+pub fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
     let cur = vm_current_env(vm)
     let running = true
     while running {
@@ -97,7 +97,7 @@ priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
     dom_env_missing_global(mut vm, name)?
 }
 
-priv fn vm_env_get_with_base(mut vm: Vm, name: str) -> (Value, Value) fails { JsError } {
+pub fn vm_env_get_with_base(mut vm: Vm, name: str) -> (Value, Value) fails { JsError } {
     let cur = vm_current_env(vm)
     let running = true
     while running {
@@ -135,7 +135,7 @@ priv fn vm_env_get_with_base(mut vm: Vm, name: str) -> (Value, Value) fails { Js
     (Value.Undefined, v)
 }
 
-priv fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } {
+pub fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } {
     if !vm.rt.validate(value) {
         fail .InvalidHandle
     }
@@ -189,7 +189,7 @@ priv fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } 
     vm.rt.add_dynamic_global(vm.global, name, value)?
 }
 
-priv fn vm_with_delete_lookup(mut vm: Vm, name: str) -> Option<bool> fails { JsError } {
+pub fn vm_with_delete_lookup(mut vm: Vm, name: str) -> Option<bool> fails { JsError } {
     let cur = vm_current_env(vm)
     let running = true
     while running {
@@ -223,6 +223,6 @@ priv fn vm_with_delete_lookup(mut vm: Vm, name: str) -> Option<bool> fails { JsE
     Option.None
 }
 
-priv fn vm_env_declare_in(mut vm: Vm, env: Value, name: str, value: Value, overwrite: bool) -> () fails { JsError } {
+pub fn vm_env_declare_in(mut vm: Vm, env: Value, name: str, value: Value, overwrite: bool) -> () fails { JsError } {
     vm.rt.env_declare_fast(env, name, value, overwrite)?
 }

@@ -4,7 +4,7 @@ namespace raikou.javascript
 
 // Cooks template raw text (ECMA-262 §12.9.6.2 TV): returns None when an
 // escape sequence is malformed (template cooked value is undefined).
-priv fn cook_template(raw: str) -> Option<str> {
+pub fn cook_template(raw: str) -> Option<str> {
     let data = std.bytes.of_str(raw)
     let out = std.bytes.Bytes.new()
     let pos: u64 = 0
@@ -81,7 +81,7 @@ priv fn cook_template(raw: str) -> Option<str> {
     bytes_to_str(out)
 }
 
-priv fn scan_template_chunk(mut l: Lexer, delimiter_start: u64, is_head: bool, newline_before: bool) -> Token fails { JsError } {
+pub fn scan_template_chunk(mut l: Lexer, delimiter_start: u64, is_head: bool, newline_before: bool) -> Token fails { JsError } {
     let data = std.bytes.of_str(l.source)
     let raw = std.bytes.Bytes.new()
     let closed = false
@@ -164,7 +164,7 @@ priv fn scan_template_chunk(mut l: Lexer, delimiter_start: u64, is_head: bool, n
 
 // ---------- identifiers, regex, punctuators ----------
 
-priv fn scan_private_identifier(mut l: Lexer) -> Token fails { JsError } {
+pub fn scan_private_identifier(mut l: Lexer) -> Token fails { JsError } {
     let start = l.pos
     l.pos = l.pos + 1
     let inner = scan_identifier(mut l)?
@@ -177,7 +177,7 @@ priv fn scan_private_identifier(mut l: Lexer) -> Token fails { JsError } {
     Token { kind: TokenKind.Identifier(out), start: start, end: l.pos, line_terminator_before: false }
 }
 
-priv fn scan_identifier(mut l: Lexer) -> Token fails { JsError } {
+pub fn scan_identifier(mut l: Lexer) -> Token fails { JsError } {
     let data = std.bytes.of_str(l.source)
     let start = l.pos
     let out = std.bytes.Bytes.new()
@@ -215,7 +215,7 @@ priv fn scan_identifier(mut l: Lexer) -> Token fails { JsError } {
     Token { kind: TokenKind.Identifier(name), start: start, end: l.pos, line_terminator_before: false }
 }
 
-priv fn scan_regex(mut l: Lexer) -> Token fails { JsError } {
+pub fn scan_regex(mut l: Lexer) -> Token fails { JsError } {
     let data = std.bytes.of_str(l.source)
     let start = l.pos
     l.pos = l.pos + 1
@@ -273,7 +273,7 @@ priv fn scan_regex(mut l: Lexer) -> Token fails { JsError } {
     Token { kind: TokenKind.RegExp { pattern: pattern, flags: flags }, start: start, end: l.pos, line_terminator_before: false }
 }
 
-priv fn match_at(data: [u8], at: u64, s: str) -> bool {
+pub fn match_at(data: [u8], at: u64, s: str) -> bool {
     let pat = std.bytes.of_str(s)
     if at + pat.len() > data.len() {
         return false
@@ -288,7 +288,7 @@ priv fn match_at(data: [u8], at: u64, s: str) -> bool {
     true
 }
 
-priv fn scan_punctuator(mut l: Lexer) -> Token fails { JsError } {
+pub fn scan_punctuator(mut l: Lexer) -> Token fails { JsError } {
     let data = std.bytes.of_str(l.source)
     let start = l.pos
     let len = data.len()
@@ -386,7 +386,7 @@ priv fn scan_punctuator(mut l: Lexer) -> Token fails { JsError } {
 
 // ---------- trivia and main token loop ----------
 
-priv fn skip_trivia(mut l: Lexer) -> bool fails { JsError } {
+pub fn skip_trivia(mut l: Lexer) -> bool fails { JsError } {
     let data = std.bytes.of_str(l.source)
     let saw_line = false
     // Hashbang comment only at the very start of the source.

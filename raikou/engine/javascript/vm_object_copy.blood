@@ -3,7 +3,7 @@ namespace raikou.javascript
 // CopyDataProperties (object spread and object rest). Split from vm.blood
 // to keep the touched code in a small topic file (project file-size rule).
 
-priv fn vm_copy_list_has(items: Vec<str>, needle: str) -> bool {
+pub fn vm_copy_list_has(items: Vec<str>, needle: str) -> bool {
     let i: u64 = 0
     while i < items.len() {
         if items[i] == needle {
@@ -14,7 +14,7 @@ priv fn vm_copy_list_has(items: Vec<str>, needle: str) -> bool {
     false
 }
 
-priv fn vm_copy_key_value(mut vm: Vm, key: str) -> Value fails { JsError } {
+pub fn vm_copy_key_value(mut vm: Vm, key: str) -> Value fails { JsError } {
     let bytes = std.bytes.of_str(key)
     if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
         let table = vm.rt.get_property(vm.global, "__raikou_symbol_table")?
@@ -28,7 +28,7 @@ priv fn vm_copy_key_value(mut vm: Vm, key: str) -> Value fails { JsError } {
     vm.rt.alloc_string(key)?
 }
 
-priv fn vm_copy_ordered_keys(mut vm: Vm, src: Value) -> Vec<str> fails { JsError } {
+pub fn vm_copy_ordered_keys(mut vm: Vm, src: Value) -> Vec<str> fails { JsError } {
     let raw = vm.rt.own_property_keys(src)?
     let indices = Vec.new<str>()
     let rest = Vec.new<str>()
@@ -76,7 +76,7 @@ priv fn vm_copy_ordered_keys(mut vm: Vm, src: Value) -> Vec<str> fails { JsError
     out
 }
 
-priv fn vm_copy_own_descriptor(mut vm: Vm, src: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
+pub fn vm_copy_own_descriptor(mut vm: Vm, src: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
     if vm_proxy_is_ref(mut vm, src)? {
         if vm_proxy_is_revoked(mut vm, src)? {
             fail .TypeError
@@ -120,7 +120,7 @@ priv fn vm_copy_own_descriptor(mut vm: Vm, src: Value, key: str) -> Option<Prope
     vm_own_descriptor_for(mut vm, src, key)?
 }
 
-priv fn vm_copy_enumerable(mut vm: Vm, target: Value, src: Value, excluded: Vec<str>) -> () fails { JsError } {
+pub fn vm_copy_enumerable(mut vm: Vm, target: Value, src: Value, excluded: Vec<str>) -> () fails { JsError } {
     match src {
         Value.Null => return (),
         Value.Undefined => return (),
@@ -178,7 +178,7 @@ priv fn vm_copy_enumerable(mut vm: Vm, target: Value, src: Value, excluded: Vec<
     }
 }
 
-priv fn vm_keys_to_strs(mut vm: Vm, arr: Value) -> Vec<str> fails { JsError } {
+pub fn vm_keys_to_strs(mut vm: Vm, arr: Value) -> Vec<str> fails { JsError } {
     let out = Vec.new<str>()
     if !vm.rt.is_array(arr) {
         return out

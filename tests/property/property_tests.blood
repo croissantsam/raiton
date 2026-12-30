@@ -47,12 +47,12 @@ test "url random inputs fail cleanly or roundtrip" (seed: u64) {
             j = j + 1
         }
         let text = text_of(bytes.view_of())
-        let parsed: Option<raikou.url.Url> = try raikou.url.parse(text)
+        let parsed: Option<raiton.url.Url> = try raiton.url.parse(text)
         match parsed {
             Option.Some(u) => {
                 some_count = some_count + 1
                 let s1 = u.serialize()
-                let again: Option<raikou.url.Url> = try raikou.url.parse(s1)
+                let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
                 match again {
                     Option.Some(u2) => assert u2.serialize() == s1,
                     Option.None => assert false,
@@ -96,17 +96,17 @@ test "html tag soup tokenizes builds and stabilizes" (seed: u64) {
             j = j + 1
         }
         let text = text_of(bytes.view_of())
-        let tokenized: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize(text)
+        let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
         match tokenized {
             Option.Some(tokens) => {
                 match tokens[tokens.len() - 1].clone() {
-                    raikou.html.Token.Eof => assert true,
+                    raiton.html.Token.Eof => assert true,
                     _ => assert false,
                 }
-                let doc = raikou.dom.build(move tokens)
+                let doc = raiton.dom.build(move tokens)
                 let s1 = doc.serialize(doc.root)
                 if !s1.contains("<!--") {
-                    match try raikou.dom.parse_document(s1) {
+                    match try raiton.dom.parse_document(s1) {
                         Result.Ok(doc2) => assert doc2.serialize(doc2.root) == s1,
                         Result.Err(_) => assert false,
                     }
@@ -141,7 +141,7 @@ test "resolve random references roundtrip against varied bases" (seed: u64) {
     let resolved_count: u64 = 0
     while trials < 300 {
         let base_text = base_texts[(next_rand(mut state) % base_texts.len())]
-        let base_parsed: Option<raikou.url.Url> = try raikou.url.parse(base_text)
+        let base_parsed: Option<raiton.url.Url> = try raiton.url.parse(base_text)
         match base_parsed {
             Option.Some(base) => {
                 let bytes = std.bytes.Bytes.new()
@@ -153,12 +153,12 @@ test "resolve random references roundtrip against varied bases" (seed: u64) {
                     j = j + 1
                 }
                 let text = text_of(bytes.view_of())
-                let resolved: Option<raikou.url.Url> = try raikou.url.resolve(base, text)
+                let resolved: Option<raiton.url.Url> = try raiton.url.resolve(base, text)
                 match resolved {
                     Option.Some(u) => {
                         resolved_count = resolved_count + 1
                         let s1 = u.serialize()
-                        let again: Option<raikou.url.Url> = try raikou.url.parse(s1)
+                        let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
                         match again {
                             Option.Some(u2) => assert u2.serialize() == s1,
                             Option.None => assert false,
@@ -199,24 +199,24 @@ test "css soup tokenizes totally and serialization reaches a fixed point" (seed:
             j = j + 1
         }
         let text = text_of(bytes.view_of())
-        let tokenized: Option<Vec<raikou.css.Token>> = try raikou.css.tokenize(text)
+        let tokenized: Option<Vec<raiton.css.Token>> = try raiton.css.tokenize(text)
         match tokenized {
             Option.Some(tokens) => {
                 match tokens[tokens.len() - 1].clone() {
-                    raikou.css.Token.Eof => assert true,
+                    raiton.css.Token.Eof => assert true,
                     _ => assert false,
                 }
             }
             Option.None => assert false,
         }
-        match try raikou.css.parse_stylesheet(text) {
+        match try raiton.css.parse_stylesheet(text) {
             Result.Ok(sheet1) => {
-                let s1 = raikou.css.serialize_stylesheet(sheet1)
-                match try raikou.css.parse_stylesheet(s1) {
+                let s1 = raiton.css.serialize_stylesheet(sheet1)
+                match try raiton.css.parse_stylesheet(s1) {
                     Result.Ok(sheet2) => {
-                        let s2 = raikou.css.serialize_stylesheet(sheet2)
-                        match try raikou.css.parse_stylesheet(s2) {
-                            Result.Ok(sheet3) => assert raikou.css.serialize_stylesheet(sheet3) == s2,
+                        let s2 = raiton.css.serialize_stylesheet(sheet2)
+                        match try raiton.css.parse_stylesheet(s2) {
+                            Result.Ok(sheet3) => assert raiton.css.serialize_stylesheet(sheet3) == s2,
                             Result.Err(_) => assert false,
                         }
                     }
@@ -231,7 +231,7 @@ test "css soup tokenizes totally and serialization reaches a fixed point" (seed:
 
 test "random selector strings parse-or-fail and match deterministically" (seed: u64) {
     let state: u64 = 909001 + seed * 37
-    let doc = raikou.dom.parse_document("<html><body><div id=\"main\" class=\"wrap\"><p class=\"item\">one</p><span>two</span><a href=\"https://ex.com/\">L</a><ul><li>1</li><li>2</li></ul></div></body></html>")?
+    let doc = raiton.dom.parse_document("<html><body><div id=\"main\" class=\"wrap\"><p class=\"item\">one</p><span>two</span><a href=\"https://ex.com/\">L</a><ul><li>1</li><li>2</li></ul></div></body></html>")?
     let pieces = Vec.new<str>()
     pieces.push("div")
     pieces.push(".item")
@@ -265,10 +265,10 @@ test "random selector strings parse-or-fail and match deterministically" (seed: 
             j = j + 1
         }
         let text = text_of(bytes.view_of())
-        match raikou.selectors.parse_selector_list_str(text) {
+        match raiton.selectors.parse_selector_list_str(text) {
             Option.Some(list) => {
-                let a = raikou.selectors.query_selector_all(doc, list)
-                let b = raikou.selectors.query_selector_all(doc, list)
+                let a = raiton.selectors.query_selector_all(doc, list)
+                let b = raiton.selectors.query_selector_all(doc, list)
                 assert a == b
                 let k = 0
                 while k < a.len() {
@@ -284,7 +284,7 @@ test "random selector strings parse-or-fail and match deterministically" (seed: 
 
 test "random stylesheets compute styles for every element" (seed: u64) {
     let state: u64 = 313131 + seed * 43
-    let doc = raikou.dom.parse_document("<html><body><div id=a class=x><p id=b>hi<span id=c>deep</span></p><a href=\"https://ex.com/\">L</a></div></body></html>")?
+    let doc = raiton.dom.parse_document("<html><body><div id=a class=x><p id=b>hi<span id=c>deep</span></p><a href=\"https://ex.com/\">L</a></div></body></html>")?
     let pieces = Vec.new<str>()
     pieces.push("div{color:red}")
     pieces.push("p{font-weight:bold}")
@@ -298,7 +298,7 @@ test "random stylesheets compute styles for every element" (seed: u64) {
     pieces.push("a{color:inherit}")
     pieces.push("p{color:unset}")
     pieces.push("*{display:inline}")
-    let props = raikou.style.supported_properties()
+    let props = raiton.style.supported_properties()
     let trials: u64 = 0
     while trials < 200 {
         let bytes = std.bytes.Bytes.new()
@@ -310,11 +310,11 @@ test "random stylesheets compute styles for every element" (seed: u64) {
         }
         let text = text_of(bytes.view_of())
         let medium = if next_rand(mut state) % 2 == 0 { "screen" } else { "print" }
-        match try raikou.css.parse_stylesheet(text) {
+        match try raiton.css.parse_stylesheet(text) {
             Result.Ok(sheet) => {
-                let sheets = Vec.new<raikou.css.Stylesheet>()
+                let sheets = Vec.new<raiton.css.Stylesheet>()
                 sheets.push(sheet.clone())
-                let styles = raikou.style.compute_styles(doc, sheets, medium)
+                let styles = raiton.style.compute_styles(doc, sheets, medium)
                 let order = doc.preorder(doc.root())
                 let i = 0
                 while i < order.len() {
@@ -327,9 +327,9 @@ test "random stylesheets compute styles for every element" (seed: u64) {
                     }
                     i = i + 1
                 }
-                let sheets2 = Vec.new<raikou.css.Stylesheet>()
+                let sheets2 = Vec.new<raiton.css.Stylesheet>()
                 sheets2.push(sheet)
-                let styles2 = raikou.style.compute_styles(doc, sheets2, medium)
+                let styles2 = raiton.style.compute_styles(doc, sheets2, medium)
                 let m = 0
                 while m < order.len() {
                     if doc.is_element(order[m]) {
@@ -380,27 +380,27 @@ test "random documents layout with sane rects" (seed: u64) {
         }
         let css_text = text_of(cbytes.view_of())
         let vw: i64 = if next_rand(mut state) % 2 == 0 { 200 } else { 800 }
-        match try raikou.dom.parse_document(html_text) {
+        match try raiton.dom.parse_document(html_text) {
             Result.Ok(doc) => {
-                match try raikou.css.parse_stylesheet(css_text) {
+                match try raiton.css.parse_stylesheet(css_text) {
                     Result.Ok(sheet) => {
-                        let sheets = Vec.new<raikou.css.Stylesheet>()
+                        let sheets = Vec.new<raiton.css.Stylesheet>()
                         sheets.push(sheet.clone())
-                        let styles = raikou.style.compute_styles(doc, sheets, "screen")
-                        let tree = raikou.layout.layout_document(doc, styles, vw)
-                        let root_rect = tree.rect_at(tree.root()) ?? raikou.layout.Rect { x: -1, y: -1, width: -1, height: -1 }
+                        let styles = raiton.style.compute_styles(doc, sheets, "screen")
+                        let tree = raiton.layout.layout_document(doc, styles, vw)
+                        let root_rect = tree.rect_at(tree.root()) ?? raiton.layout.Rect { x: -1, y: -1, width: -1, height: -1 }
                         assert root_rect.width == vw
                         let bi = 0
                         while bi < tree.box_count() {
-                            let r = tree.rect_at(bi) ?? raikou.layout.Rect { x: 0, y: 0, width: 0, height: 0 }
+                            let r = tree.rect_at(bi) ?? raiton.layout.Rect { x: 0, y: 0, width: 0, height: 0 }
                             assert r.width >= 0
                             assert r.height >= 0
                             bi = bi + 1
                         }
-                        let sheets2 = Vec.new<raikou.css.Stylesheet>()
+                        let sheets2 = Vec.new<raiton.css.Stylesheet>()
                         sheets2.push(sheet)
-                        let styles2 = raikou.style.compute_styles(doc, sheets2, "screen")
-                        let tree2 = raikou.layout.layout_document(doc, styles2, vw)
+                        let styles2 = raiton.style.compute_styles(doc, sheets2, "screen")
+                        let tree2 = raiton.layout.layout_document(doc, styles2, vw)
                         assert tree2.box_count() == tree.box_count()
                         assert tree2.serialize() == tree.serialize()
                     }
@@ -446,17 +446,17 @@ test "random documents paint lists covering text boxes" (seed: u64) {
             k = k + 1
         }
         let css_text = text_of(cbytes.view_of())
-        match try raikou.dom.parse_document(html_text) {
+        match try raiton.dom.parse_document(html_text) {
             Result.Ok(doc) => {
-                match try raikou.css.parse_stylesheet(css_text) {
+                match try raiton.css.parse_stylesheet(css_text) {
                     Result.Ok(sheet) => {
-                        let sheets = Vec.new<raikou.css.Stylesheet>()
+                        let sheets = Vec.new<raiton.css.Stylesheet>()
                         sheets.push(sheet)
-                        let styles = raikou.style.compute_styles(doc, sheets, "screen")
-                        let tree = raikou.layout.layout_document(doc, styles, 200)
-                        let list = raikou.paint.build_display_list(tree, doc, styles)
-                        assert raikou.paint.damage_rect(tree, tree).is_none()
-                        let svg = raikou.paint.to_svg(list, 200, 200)
+                        let styles = raiton.style.compute_styles(doc, sheets, "screen")
+                        let tree = raiton.layout.layout_document(doc, styles, 200)
+                        let list = raiton.paint.build_display_list(tree, doc, styles)
+                        assert raiton.paint.damage_rect(tree, tree).is_none()
+                        let svg = raiton.paint.to_svg(list, 200, 200)
                         assert svg.contains("<svg")
                         assert svg.contains("</svg>")
                     }
@@ -471,7 +471,7 @@ test "random documents paint lists covering text boxes" (seed: u64) {
 
 test "random listener registrations dispatch in phase order" (seed: u64) {
     let state: u64 = 808001 + seed * 41
-    let doc = raikou.dom.Document.new()
+    let doc = raiton.dom.Document.new()
     let chain = Vec.new<u64>()
     let depth_names = Vec.new<str>()
     depth_names.push("html")
@@ -501,21 +501,21 @@ test "random listener registrations dispatch in phase order" (seed: u64) {
             let hid = next_rand(mut state) % 40
             let cap = next_rand(mut state) % 2 == 0
             let once = next_rand(mut state) % 5 == 0
-            let _added: Option<()> = try doc.add_event_listener(node, ty, hid, raikou.dom.ListenerOptions { capture: cap, once: once })
+            let _added: Option<()> = try doc.add_event_listener(node, ty, hid, raiton.dom.ListenerOptions { capture: cap, once: once })
             ti = ti + 1
         }
         let target = chain[next_rand(mut state) % chain.len()]
         let ty = types[next_rand(mut state) % types.len()]
-        let phases = Vec.new<raikou.dom.EventPhase>()
-        let ev = raikou.dom.Event.new(ty, raikou.dom.EventInit { bubbles: next_rand(mut state) % 2 == 0, cancelable: next_rand(mut state) % 2 == 0 })
-        let dispatched: Option<bool> = try raikou.dom.dispatch_event(mut doc, target, mut ev, { (id, event) -> raikou.dom.HandlerResult => {
+        let phases = Vec.new<raiton.dom.EventPhase>()
+        let ev = raiton.dom.Event.new(ty, raiton.dom.EventInit { bubbles: next_rand(mut state) % 2 == 0, cancelable: next_rand(mut state) % 2 == 0 })
+        let dispatched: Option<bool> = try raiton.dom.dispatch_event(mut doc, target, mut ev, { (id, event) -> raiton.dom.HandlerResult => {
             phases.push(event.phase)
             if id % 13 == 0 {
-                raikou.dom.HandlerResult.stop_now()
+                raiton.dom.HandlerResult.stop_now()
             } else if id % 7 == 0 {
-                raikou.dom.HandlerResult.prevent()
+                raiton.dom.HandlerResult.prevent()
             } else {
-                raikou.dom.HandlerResult.pass()
+                raiton.dom.HandlerResult.pass()
             }
         } })
         assert dispatched.is_some()
@@ -523,10 +523,10 @@ test "random listener registrations dispatch in phase order" (seed: u64) {
         let pi = 0
         while pi < phases.len() {
             let rank: i64 = match phases[pi] {
-                raikou.dom.EventPhase.Capturing => 1,
-                raikou.dom.EventPhase.AtTarget => 2,
-                raikou.dom.EventPhase.Bubbling => 3,
-                raikou.dom.EventPhase.None => 0,
+                raiton.dom.EventPhase.Capturing => 1,
+                raiton.dom.EventPhase.AtTarget => 2,
+                raiton.dom.EventPhase.Bubbling => 3,
+                raiton.dom.EventPhase.None => 0,
             }
             assert rank >= last_rank
             assert rank > 0

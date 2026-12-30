@@ -3,7 +3,7 @@ namespace raikou.javascript
 // UTF-16 code-unit length for JS string values (M4d slice 31). Split out
 // of vm.blood because that file is over the size limit.
 
-priv fn vm_utf16_len(s: str) -> u64 {
+pub fn vm_utf16_len(s: str) -> u64 {
     let bs = std.bytes.of_str(s)
     let i: u64 = 0
     let n: u64 = 0
@@ -30,7 +30,7 @@ priv fn vm_utf16_len(s: str) -> u64 {
 // Locate the UTF-8 character that covers UTF-16 index `idx`.
 // Returns (byte offset, 0 for the first code unit of the character or
 // 1 for the low surrogate half of a 4-byte scalar).
-priv fn vm_utf16_locate(s: str, idx: u64) -> Option<(u64, u64)> {
+pub fn vm_utf16_locate(s: str, idx: u64) -> Option<(u64, u64)> {
     let bs = std.bytes.of_str(s)
     let i: u64 = 0
     let u: u64 = 0
@@ -55,7 +55,7 @@ priv fn vm_utf16_locate(s: str, idx: u64) -> Option<(u64, u64)> {
     Option.None
 }
 
-priv fn vm_utf16_code_at(s: str, off: u64) -> u64 {
+pub fn vm_utf16_code_at(s: str, off: u64) -> u64 {
     let bs = std.bytes.of_str(s)
     let b0 = bs[off]
     if b0 < 128 {
@@ -80,7 +80,7 @@ priv fn vm_utf16_code_at(s: str, off: u64) -> u64 {
 }
 
 // UTF-16 code unit at index (charCodeAt semantics); None out of range.
-priv fn vm_utf16_char_unit_at(s: str, idx: u64) -> Option<u64> {
+pub fn vm_utf16_char_unit_at(s: str, idx: u64) -> Option<u64> {
     match vm_utf16_locate(s, idx) {
         Option.Some(pair) => {
             let cp = vm_utf16_code_at(s, pair.0)
@@ -104,7 +104,7 @@ priv fn vm_utf16_char_unit_at(s: str, idx: u64) -> Option<u64> {
 }
 
 // Unicode code point at UTF-16 index (codePointAt semantics); None out of range.
-priv fn vm_utf16_code_point_at(s: str, idx: u64) -> Option<u64> {
+pub fn vm_utf16_code_point_at(s: str, idx: u64) -> Option<u64> {
     match vm_utf16_locate(s, idx) {
         Option.Some(pair) => {
             let cp = vm_utf16_code_at(s, pair.0)

@@ -8,7 +8,7 @@ namespace raikou.javascript
 // property descriptors. Strict-mode property assignment/delete throw
 // TypeError on failed writes (JS "use strict" directive support).
 
-priv fn vm_key_is_internal(key: str) -> bool {
+pub fn vm_key_is_internal(key: str) -> bool {
     let bytes = std.bytes.of_str(key)
     if bytes.len() < 9 {
         return false
@@ -16,7 +16,7 @@ priv fn vm_key_is_internal(key: str) -> bool {
     bytes[0] == 95 && bytes[1] == 95 && bytes[2] == 114 && bytes[3] == 97 && bytes[4] == 105 && bytes[5] == 116 && bytes[6] == 111 && bytes[7] == 110 && bytes[8] == 95
 }
 
-priv fn vm_own_property_keys(mut vm: Vm, target: Value) -> Vec<str> fails { JsError } {
+pub fn vm_own_property_keys(mut vm: Vm, target: Value) -> Vec<str> fails { JsError } {
     match vm_proxy_own_keys_hook(mut vm, target)? {
         Option.Some(pk) => return pk,
         Option.None => (),
@@ -45,7 +45,7 @@ priv fn vm_own_property_keys(mut vm: Vm, target: Value) -> Vec<str> fails { JsEr
     vm.rt.own_property_keys(target)?
 }
 
-priv fn vm_collection_define_blocked(mut vm: Vm, target: Value, key: str) -> bool fails { JsError } {
+pub fn vm_collection_define_blocked(mut vm: Vm, target: Value, key: str) -> bool fails { JsError } {
     if dom_dataset_is(mut vm, target)? {
         return false
     }
@@ -64,7 +64,7 @@ priv fn vm_collection_define_blocked(mut vm: Vm, target: Value, key: str) -> boo
     dom_virtual_key_is_virtual(mut vm, target, key)?
 }
 
-priv fn vm_collection_try_set(mut vm: Vm, obj: Value, key: str, val: Value, strict: bool) -> bool fails { JsError } {
+pub fn vm_collection_try_set(mut vm: Vm, obj: Value, key: str, val: Value, strict: bool) -> bool fails { JsError } {
     if !vm_is_object_like(obj) {
         return false
     }
@@ -138,7 +138,7 @@ priv fn vm_collection_try_set(mut vm: Vm, obj: Value, key: str, val: Value, stri
     false
 }
 
-priv fn vm_set_property_strict(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
+pub fn vm_set_property_strict(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
     let key = vm_to_key(vm, key_val)?
     match obj {
         Value.Null => fail .TypeError,
@@ -177,7 +177,7 @@ priv fn vm_set_property_strict(mut vm: Vm, obj: Value, key_val: Value, val: Valu
     vm_set_property(mut vm, obj, key_val, val)?
 }
 
-priv fn vm_delete_property_op(mut vm: Vm, obj: Value, key: str, strict: bool) -> bool fails { JsError } {
+pub fn vm_delete_property_op(mut vm: Vm, obj: Value, key: str, strict: bool) -> bool fails { JsError } {
     match obj {
         Value.Null => fail .TypeError,
         Value.Undefined => fail .TypeError,
@@ -249,7 +249,7 @@ priv fn vm_delete_property_op(mut vm: Vm, obj: Value, key: str, strict: bool) ->
     ok
 }
 
-priv fn vm_exec_set_property(mut vm: Vm, strict: bool) -> () fails { JsError } {
+pub fn vm_exec_set_property(mut vm: Vm, strict: bool) -> () fails { JsError } {
     let val = vm_pop(mut vm)
     let key = vm_pop(mut vm)
     let obj = vm_pop(mut vm)
@@ -261,7 +261,7 @@ priv fn vm_exec_set_property(mut vm: Vm, strict: bool) -> () fails { JsError } {
     vm.stack.push(val)
 }
 
-priv fn vm_exec_delete_property(mut vm: Vm, strict: bool) -> () fails { JsError } {
+pub fn vm_exec_delete_property(mut vm: Vm, strict: bool) -> () fails { JsError } {
     let keyv = vm_pop(mut vm)
     let obj = vm_pop(mut vm)
     match obj {

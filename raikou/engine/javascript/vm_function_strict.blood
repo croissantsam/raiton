@@ -3,13 +3,13 @@ namespace raikou.javascript
 // Function caller/arguments properties and strict Function.prototype poison
 // accessors. Kept out of oversized vm.blood.
 
-const NID_FUNCTION_THROW: u64 = 4500
+pub const NID_FUNCTION_THROW: u64 = 4500
 
-priv fn vm_function_throw_native() -> Value fails { JsError } {
+pub fn vm_function_throw_native() -> Value fails { JsError } {
     fail .TypeError
 }
 
-priv fn vm_define_function_proto_prop(mut vm: Vm, f: Value, proto: Value) -> () fails { JsError } {
+pub fn vm_define_function_proto_prop(mut vm: Vm, f: Value, proto: Value) -> () fails { JsError } {
     let prec = PropertyRecord {
         value: proto,
         getter: Value.Undefined,
@@ -22,7 +22,7 @@ priv fn vm_define_function_proto_prop(mut vm: Vm, f: Value, proto: Value) -> () 
     vm.rt.define_builtin_meta(f, "prototype", move prec)?
 }
 
-priv fn vm_init_function_proto_poison(mut vm: Vm, fp: Value) -> () fails { JsError } {
+pub fn vm_init_function_proto_poison(mut vm: Vm, fp: Value) -> () fails { JsError } {
     let thrower = vm_make_native(mut vm, NID_FUNCTION_THROW)?
     let crate_rec = PropertyRecord {
         value: Value.Undefined,
@@ -46,7 +46,7 @@ priv fn vm_init_function_proto_poison(mut vm: Vm, fp: Value) -> () fails { JsErr
     vm.rt.define_property(fp, "arguments", move cargs_rec)?
 }
 
-priv fn vm_init_function_user_accessors(mut vm: Vm, f: Value, chunk_idx: u64) -> () fails { JsError } {
+pub fn vm_init_function_user_accessors(mut vm: Vm, f: Value, chunk_idx: u64) -> () fails { JsError } {
     let kind = vm.bc.chunks[chunk_idx].kind.clone()
     if kind == "arrow" || kind == "async-arrow" {
         return ()

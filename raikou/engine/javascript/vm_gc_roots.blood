@@ -4,7 +4,7 @@ namespace raikou.javascript
 // sync them; nested callback instructions append nested roots so outer native
 // call values stay rooted (slice 88).
 
-priv fn vm_roots_push(mut vm: Vm) {
+pub fn vm_roots_push(mut vm: Vm) {
     vm.rt.push_host_root(vm.global)
     vm.rt.push_host_root(vm.object_proto)
     vm.rt.push_host_root(vm.function_proto)
@@ -29,10 +29,10 @@ priv fn vm_roots_push(mut vm: Vm) {
     vm.rt.push_host_root(vm.aggregate_error_proto)
     vm.rt.push_host_root(vm.weak_map_proto)
     vm.rt.push_host_root(vm.weak_set_proto)
-    vm.rt.push_host_root(vm.dom_wrappers)
+    vm.rt.push_host_root(vm.host_wrappers)
     let dpi: u64 = 0
-    while dpi < vm.dom_protos.len() {
-        vm.rt.push_host_root(vm.dom_protos[dpi].1)
+    while dpi < vm.host_protos.len() {
+        vm.rt.push_host_root(vm.host_protos[dpi].1)
         dpi = dpi + 1
     }
     vm_async_sync_roots(mut vm)
@@ -128,11 +128,11 @@ priv fn vm_roots_push(mut vm: Vm) {
 }
 
 
-priv fn vm_sync_roots(mut vm: Vm) {
+pub fn vm_sync_roots(mut vm: Vm) {
     vm.rt.begin_host_roots()
     vm_roots_push(mut vm)
 }
 
-priv fn vm_sync_roots_nested(mut vm: Vm) {
+pub fn vm_sync_roots_nested(mut vm: Vm) {
     vm_roots_push(mut vm)
 }

@@ -1,0 +1,101 @@
+namespace raikou.javascript
+
+// M5 slice 146: fetch / Headers / Request / Response / Body binding tests.
+
+test "headers constructor get set append has delete" {
+    let js = "var out = ''; let h = new Headers(); h.set('Content-Type', 'text/plain'); h.append('X-A', '1'); h.append('x-a', '2'); out = [h.get('content-type'), h.has('X-A'), h.get('x-a'), h.get('missing')].join('|'); h.set('x-a', '3'); h.delete('content-type'); out = out + '|' + h.get('x-a') + '|' + h.get('content-type') + '|' + h.has('content-type'); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "text/plain|true|1, 2||3|null|false"
+}
+
+test "response text json and clone" {
+    let js = "var out = ''; let r = new Response(JSON.stringify({a:1}), { status: 201, statusText: 'Created', headers: { 'X-Test': 'yes' } }); out = r.ok + '|' + r.status + '|' + r.statusText + '|' + r.headers.get('x-test'); let c = r.clone(); r.json().then(function(j) { out = out + '|' + j.a + '|' + r.bodyUsed + '|' + c.status; }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "true|201|Created|yes|1|true|201"
+}
+
+test "response body arrayBuffer" {
+    let js = "var out = ''; let r = new Response('abc'); r.arrayBuffer().then(function(ab) { out = ab.byteLength + '|' + (ab instanceof ArrayBuffer); }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "3|true"
+}
+
+test "request constructor stores method url headers body" {
+    let js = "var out = ''; let r = new Request('http://example.test/a', { method: 'post', headers: { 'X-A': 'b' }, body: 'hi' }); out = r.method + '|' + r.url + '|' + r.headers.get('x-a'); r.text().then(function(t) { out = out + '|' + t; }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "POST|http://example.test/a|b|hi"
+}
+
+test "fetch resolves local resource through response object" {
+    let html = "<!DOCTYPE html><html><body></body></html>"
+    let doc = raiton.dom.parse_document(html)?
+    doc.set_url(doc.root, "file:///test.html")
+    let script = parse_script("var out = ''; fetch('/x.txt').then(function(r) { return r.text(); }).then(function(t) { out = t; }, function(e) { out = 'ERR'; }); return 0;")?
+    let bc = compile_script(script)?
+    let vm = Vm.with_document(bc, move doc)?
+    vm.add_resource("file:///x.txt", "hello")
+    let _ = vm.run()?
+    assert vm.string_value(vm.global_get("out")?)? == "hello"
+}
+
+priv fn serve_once(listener: std.os.Fd) -> () needs { std.sys.Net } fails { std.sys.IoError } {
+    let client = std.sys.Net.accept(listener)?
+    defer std.sys.Net.close_quiet(move client)
+    let rx = std.bytes.Bytes.with_capacity(4096)
+    while std.sys.Net.recv_upto(client, mut rx, 4096)? > 0 {
+        let txt_opt: Option<str> = try std.text.from_utf8_slice(rx.view_of())
+        if (txt_opt ?? "").contains("\r\n\r\n") {
+            break
+        }
+    }
+    std.sys.Net.send(client, std.bytes.of_str("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n{\"x\":42}\r\n0\r\n\r\n"))?
+    ()
+}
+
+priv fn serve_ephemeral() -> () needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    std.sys.write_text("/tmp/raikou_js_fetch_port", "${port}")?
+    let _ = try serve_once(listener)
+}
+
+priv fn run_js_fetch_socket(port_out: str) -> str needs { std.sys.Net, std.sys.Dns } fails { JsError, raiton.html.TokenizeError } {
+    let doc = raiton.dom.parse_document("<!DOCTYPE html><html><body></body></html>")?
+    doc.set_url(doc.root, "http://127.0.0.1:${port_out}/test.html")
+    let script = parse_script("var out = ''; fetch('/data.json').then(function(r) { return r.json(); }).then(function(j) { out = j.x + '|' + 'ok'; }, function(e) { out = 'ERR'; }); return 0;")?
+    let bc = compile_script(script)?
+    let vm = Vm.with_document(bc, move doc)?
+    let _ = vm.run()?
+    let n = raikou.javascript.Vm.fetch_drive_pending(mut vm)?
+    assert n == 1
+    let _ = vm.run_microtask_checkpoint()?
+    vm.string_value(vm.global_get("out")?)?
+}
+
+test "fetch opens a real socket and resolves a chunked json response" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let path = "/tmp/raikou_js_fetch_port"
+        std.sys.write_text(path, "")?
+        let out = ""
+        scope {
+            let srv = fork { serve_ephemeral()? }
+            let port_text = ""
+            let tries: u64 = 0
+            while port_text == "" && tries < 5000000 {
+                let r: Option<str> = try std.sys.Fs.read_text(path)
+                port_text = r ?? ""
+                tries = tries + 1
+            }
+            let port = std.text.trim(port_text)
+            let res: Option<str> = try { run_js_fetch_socket(port)? }
+            let _ = srv.join()?
+            match res {
+                Option.Some(v) => out = v,
+                Option.None => out = "FAIL",
+            }
+        }
+        std.sys.write_text(path, "")?
+        assert out == "42|ok"
+    }
+}

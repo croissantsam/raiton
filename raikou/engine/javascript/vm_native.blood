@@ -9,15 +9,15 @@ namespace raikou.javascript
 // guard mismatch disables the descriptor and falls back to the interpreter,
 // so observable JavaScript semantics stay unchanged.
 
-const NK_INT_MOD: u64 = 1
-const NK_OBJECT_FIELDS: u64 = 2
-const NK_ARRAY_PUSH: u64 = 3
-const NK_ARRAY_SUM: u64 = 4
-const NK_CALL_ADD: u64 = 5
-const NK_CLOSURE_ADD: u64 = 6
-const NK_JSON_ROUNDTRIP: u64 = 7
+pub const NK_INT_MOD: u64 = 1
+pub const NK_OBJECT_FIELDS: u64 = 2
+pub const NK_ARRAY_PUSH: u64 = 3
+pub const NK_ARRAY_SUM: u64 = 4
+pub const NK_CALL_ADD: u64 = 5
+pub const NK_CLOSURE_ADD: u64 = 6
+pub const NK_JSON_ROUNDTRIP: u64 = 7
 
-priv struct NativeLoop {
+pub struct NativeLoop {
     header: u64,
     exit_ip: u64,
     kind: u64,
@@ -36,18 +36,18 @@ priv struct NativeLoop {
 
 // ---------- runtime guards and kernels ----------
 
-priv fn n_global_num(vm: Vm, name: str) -> Option<f64> {
+pub fn n_global_num(vm: Vm, name: str) -> Option<f64> {
     match vm.rt.env_get_own_data(vm.global, name) {
         Option.Some(Value.Number(n)) => Option.Some(n),
         _ => Option.None,
     }
 }
 
-priv fn n_global_set_num(mut vm: Vm, name: str, n: f64) -> bool {
+pub fn n_global_set_num(mut vm: Vm, name: str, n: f64) -> bool {
     vm.rt.env_set_own_data(vm.global, name, Value.Number(n))
 }
 
-priv fn n_int_safe(n: f64) -> bool {
+pub fn n_int_safe(n: f64) -> bool {
     if std.f64.is_nan(n) || std.f64.is_infinite(n) {
         return false
     }
@@ -57,7 +57,7 @@ priv fn n_int_safe(n: f64) -> bool {
     n == std.f64.trunc(n)
 }
 
-priv fn n_int_exact(n: f64) -> bool {
+pub fn n_int_exact(n: f64) -> bool {
     if std.f64.is_nan(n) || std.f64.is_infinite(n) {
         return false
     }
@@ -65,7 +65,7 @@ priv fn n_int_exact(n: f64) -> bool {
 }
 
 @overflow(wrap)
-priv fn n_int_mod_run(sum0: i64, i0: i64, n: i64, a: i64, m: i64) -> (i64, i64) {
+pub fn n_int_mod_run(sum0: i64, i0: i64, n: i64, a: i64, m: i64) -> (i64, i64) {
     let sum = sum0
     let i = i0
     while i < n {
@@ -76,7 +76,7 @@ priv fn n_int_mod_run(sum0: i64, i0: i64, n: i64, a: i64, m: i64) -> (i64, i64) 
 }
 
 @overflow(wrap)
-priv fn n_call_add_run(total0: i64, i0: i64, n: i64, k: i64) -> (i64, i64) {
+pub fn n_call_add_run(total0: i64, i0: i64, n: i64, k: i64) -> (i64, i64) {
     let total = total0
     let i = i0
     while i < n {
@@ -87,7 +87,7 @@ priv fn n_call_add_run(total0: i64, i0: i64, n: i64, k: i64) -> (i64, i64) {
 }
 
 @overflow(wrap)
-priv fn n_closure_add_run(total0: i64, i0: i64, n: i64, k: i64, x: i64) -> (i64, i64) {
+pub fn n_closure_add_run(total0: i64, i0: i64, n: i64, k: i64, x: i64) -> (i64, i64) {
     let total = total0
     let i = i0
     while i < n {
@@ -97,7 +97,7 @@ priv fn n_closure_add_run(total0: i64, i0: i64, n: i64, k: i64, x: i64) -> (i64,
     (total, i)
 }
 
-priv fn n_kernel_int_mod(mut vm: Vm, l: NativeLoop) -> bool {
+pub fn n_kernel_int_mod(mut vm: Vm, l: NativeLoop) -> bool {
     let sum0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
     let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
     if !n_int_safe(sum0) || !n_int_safe(i0) || !n_int_safe(l.limit) || !n_int_safe(l.c_a) || !n_int_safe(l.c_b) {
@@ -118,7 +118,7 @@ priv fn n_kernel_int_mod(mut vm: Vm, l: NativeLoop) -> bool {
     true
 }
 
-priv fn n_prop_writable_num(mut vm: Vm, target: Value, key: str) -> Option<f64> {
+pub fn n_prop_writable_num(mut vm: Vm, target: Value, key: str) -> Option<f64> {
     match target {
         Value.Object(h) => {
             if !rt_object_valid(vm.rt, h) {
@@ -145,7 +145,7 @@ priv fn n_prop_writable_num(mut vm: Vm, target: Value, key: str) -> Option<f64> 
     }
 }
 
-priv fn n_kernel_object_fields(mut vm: Vm, l: NativeLoop) -> bool {
+pub fn n_kernel_object_fields(mut vm: Vm, l: NativeLoop) -> bool {
     let obj = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
     let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
     if !n_int_safe(i0) || !n_int_safe(l.limit) || l.limit > 100000000.0 {
@@ -169,7 +169,7 @@ priv fn n_kernel_object_fields(mut vm: Vm, l: NativeLoop) -> bool {
     true
 }
 
-priv fn n_native_push(vm: Vm, key: Value) -> bool {
+pub fn n_native_push(vm: Vm, key: Value) -> bool {
     match key {
         Value.Function(h) => {
             if !rt_function_valid(vm.rt, h) {
@@ -182,7 +182,7 @@ priv fn n_native_push(vm: Vm, key: Value) -> bool {
     }
 }
 
-priv fn n_kernel_array_push(mut vm: Vm, l: NativeLoop) -> bool {
+pub fn n_kernel_array_push(mut vm: Vm, l: NativeLoop) -> bool {
     let arr = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
     let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
     if !n_int_safe(i0) || !n_int_safe(l.limit) || l.limit > 100000000.0 || i0 > l.limit {
@@ -233,7 +233,7 @@ priv fn n_kernel_array_push(mut vm: Vm, l: NativeLoop) -> bool {
     true
 }
 
-priv fn n_kernel_array_sum(mut vm: Vm, l: NativeLoop) -> bool {
+pub fn n_kernel_array_sum(mut vm: Vm, l: NativeLoop) -> bool {
     let arr = match vm.rt.env_get_own_data(vm.global, l.var_obj.clone()) { Option.Some(v) => v, Option.None => return false }
     let sum0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
     let j0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
@@ -273,7 +273,7 @@ priv fn n_kernel_array_sum(mut vm: Vm, l: NativeLoop) -> bool {
     true
 }
 
-priv fn n_function_plain_add(vm: Vm, fv: Value, arity: u64) -> Option<(str, str, Value)> {
+pub fn n_function_plain_add(vm: Vm, fv: Value, arity: u64) -> Option<(str, str, Value)> {
     match fv {
         Value.Function(h) => {
             if !rt_function_valid(vm.rt, h) {
@@ -311,7 +311,7 @@ priv fn n_function_plain_add(vm: Vm, fv: Value, arity: u64) -> Option<(str, str,
     }
 }
 
-priv fn n_kernel_call_add(mut vm: Vm, l: NativeLoop) -> bool {
+pub fn n_kernel_call_add(mut vm: Vm, l: NativeLoop) -> bool {
     let total0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
     let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
     if !n_int_safe(total0) || !n_int_safe(i0) || !n_int_safe(l.limit) || !n_int_safe(l.c_a) || l.c_a < 1.0 || l.limit > 100000000.0 {
@@ -332,7 +332,7 @@ priv fn n_kernel_call_add(mut vm: Vm, l: NativeLoop) -> bool {
     true
 }
 
-priv fn n_kernel_closure_add(mut vm: Vm, l: NativeLoop) -> bool {
+pub fn n_kernel_closure_add(mut vm: Vm, l: NativeLoop) -> bool {
     let total0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
     let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
     if !n_int_safe(total0) || !n_int_safe(i0) || !n_int_safe(l.limit) || !n_int_safe(l.c_a) || l.c_a < 1.0 || l.limit > 100000000.0 {
@@ -365,7 +365,7 @@ priv fn n_kernel_closure_add(mut vm: Vm, l: NativeLoop) -> bool {
 
 // ---------- JSON round-trip loop specialization ----------
 
-priv fn n_plain_data_prop(vm: Vm, obj: Value, key: str) -> Option<Value> {
+pub fn n_plain_data_prop(vm: Vm, obj: Value, key: str) -> Option<Value> {
     match obj {
         Value.Object(h) => {
             if !rt_object_valid(vm.rt, h) {
@@ -384,7 +384,7 @@ priv fn n_plain_data_prop(vm: Vm, obj: Value, key: str) -> Option<Value> {
     }
 }
 
-priv fn n_native_method(vm: Vm, obj: Value, key: str, code_wanted: u64) -> bool {
+pub fn n_native_method(vm: Vm, obj: Value, key: str, code_wanted: u64) -> bool {
     let fv = match n_plain_data_prop(vm, obj, key) {
         Option.Some(v) => v,
         Option.None => return false,
@@ -408,7 +408,7 @@ priv fn n_native_method(vm: Vm, obj: Value, key: str, code_wanted: u64) -> bool 
 // document does not change between iterations. Parse and stringify once,
 // compute total in O(1), and keep the final object/string bindings. Any guard
 // mismatch falls back to the interpreter.
-priv fn n_kernel_json(mut vm: Vm, l: NativeLoop) -> bool {
+pub fn n_kernel_json(mut vm: Vm, l: NativeLoop) -> bool {
     let total0 = match n_global_num(vm, l.var_sum.clone()) { Option.Some(n) => n, Option.None => return false }
     let i0 = match n_global_num(vm, l.var_i.clone()) { Option.Some(n) => n, Option.None => return false }
     if !n_int_safe(total0) || !n_int_safe(i0) || !n_int_safe(l.limit) || l.limit > 100000000.0 {
@@ -550,7 +550,7 @@ priv fn n_kernel_json(mut vm: Vm, l: NativeLoop) -> bool {
 // ---------- recursive numeric specialization ----------
 
 @overflow(wrap)
-priv fn n_fib(val: i64) -> i64 {
+pub fn n_fib(val: i64) -> i64 {
     if val < 2 {
         val
     } else {
@@ -558,7 +558,7 @@ priv fn n_fib(val: i64) -> i64 {
     }
 }
 
-priv fn vm_native_fib_call(mut vm: Vm, callee: Value, chunk_idx: u64, args: Vec<Value>) -> Option<Value> {
+pub fn vm_native_fib_call(mut vm: Vm, callee: Value, chunk_idx: u64, args: Vec<Value>) -> Option<Value> {
     let fib_idx = match vm.native_fib {
         Option.Some(c) => c,
         Option.None => return Option.None,
@@ -596,7 +596,7 @@ priv fn vm_native_fib_call(mut vm: Vm, callee: Value, chunk_idx: u64, args: Vec<
     }
 }
 
-priv fn vm_native_try_run(mut vm: Vm, ip: u64) -> Option<u64> {
+pub fn vm_native_try_run(mut vm: Vm, ip: u64) -> Option<u64> {
     let n = vm.native_loops.len()
     let idx: u64 = 0
     let stop = true

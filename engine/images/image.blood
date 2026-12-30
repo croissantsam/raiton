@@ -1,0 +1,655 @@
+namespace raiton.images
+
+// Minimal image module (M3/M6 subset): RGBA8 image storage plus PNG
+// decoding from raw bytes or data:image/png;base64 URIs. Limits:
+// 8-bit non-interlaced PNG color types 0, 2, 4 and 6; no palette,
+// no interlace, no animation, 4096 px maximum dimension, 16 MiB
+// maximum decoded size (see KNOWN_LIMITATIONS.md).
+
+@derive(Copy)
+pub enum ImageError {
+    InvalidData,
+    Unsupported,
+    TooLarge,
+    DecodeFailed,
+}
+
+pub const MAX_IMAGE_DIMENSION: u64 = 4096
+pub const MAX_IMAGE_PIXELS: u64 = 16777216
+
+pub struct Image {
+    width: u64,
+    height: u64,
+    pixels: Vec<u8>,
+}
+
+pub fn Image.width(img: Image) -> u64 {
+    img.width
+}
+
+pub fn Image.height(img: Image) -> u64 {
+    img.height
+}
+
+fn image_size_ok(width: u64, height: u64) -> bool {
+    width > 0 && height > 0 && width <= MAX_IMAGE_DIMENSION && height <= MAX_IMAGE_DIMENSION && width * height <= MAX_IMAGE_PIXELS
+}
+
+pub fn Image.from_rgba(width: u64, height: u64, move pixels: Vec<u8>) -> Option<Image> {
+    if !image_size_ok(width, height) {
+        return Option.None
+    }
+    if pixels.len() != width * height * 4 {
+        return Option.None
+    }
+    Option.Some(Image { width: width, height: height, pixels: pixels })
+}
+
+pub fn Image.solid(width: u64, height: u64, r: u8, g: u8, b: u8, a: u8) -> Option<Image> {
+    if !image_size_ok(width, height) {
+        return Option.None
+    }
+    let total = width * height * 4
+    let pixels = Vec.filled<u8>(total, 0)
+    let i: u64 = 0
+    while i < width * height {
+        let at = i * 4
+        pixels[at] = r
+        pixels[at + 1] = g
+        pixels[at + 2] = b
+        pixels[at + 3] = a
+        i = i + 1
+    }
+    Option.Some(Image { width: width, height: height, pixels: pixels })
+}
+
+// Packed RGBA: 0xRRGGBBAA. Out-of-range samples return transparent.
+pub fn Image.pixel(img: Image, x: i64, y: i64) -> u32 {
+    if x < 0 || y < 0 {
+        return 0
+    }
+    let ux = x.to_u64()
+    let uy = y.to_u64()
+    if ux >= img.width || uy >= img.height {
+        return 0
+    }
+    let at = (uy * img.width + ux) * 4
+    (img.pixels[at].to_u32() << 24) | (img.pixels[at + 1].to_u32() << 16) | (img.pixels[at + 2].to_u32() << 8) | img.pixels[at + 3].to_u32()
+}
+
+fn base64_value(b: u8) -> i64 {
+    if b >= 65 && b <= 90 {
+        return (b - 65).to_i64()
+    }
+    if b >= 97 && b <= 122 {
+        return (b - 97 + 26).to_i64()
+    }
+    if b >= 48 && b <= 57 {
+        return (b - 48 + 52).to_i64()
+    }
+    if b == 43 {
+        return 62
+    }
+    if b == 47 {
+        return 63
+    }
+    -1
+}
+
+pub fn decode_base64(text: str) -> Vec<u8> {
+    let data = std.bytes.of_str(text)
+    let out = std.bytes.Bytes.new()
+    let acc: u64 = 0
+    let bits: u64 = 0
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        if b == 61 || b == 35 {
+            break
+        }
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            i = i + 1
+            continue
+        }
+        let v = base64_value(b)
+        if v >= 0 {
+            acc = (acc << 6) | v.to_u64()
+            bits = bits + 6
+            if bits >= 8 {
+                bits = bits - 8
+                out.push_byte(((acc >> bits) & 255).to_u8())
+            }
+        }
+        i = i + 1
+    }
+    let view = out.view_of()
+    let result = Vec.new<u8>()
+    let k: u64 = 0
+    while k < view.len() {
+        result.push(view[k])
+        k = k + 1
+    }
+    result
+}
+
+pub fn decode_data_uri(uri: str) -> Option<Image> {
+    let trimmed = trim_ws(uri)
+    let low = lower_ascii(trimmed)
+    let png_prefix = "data:image/png;base64,"
+    let bmp_prefix = "data:image/bmp;base64,"
+    let gif_prefix = "data:image/gif;base64,"
+    let svg_prefix = "data:image/svg+xml;base64,"
+    let jpg_prefix = "data:image/jpeg;base64,"
+    let prefix = if low.starts_with(png_prefix) {
+        png_prefix
+    } else if low.starts_with(jpg_prefix) {
+        jpg_prefix
+    } else if low.starts_with(bmp_prefix) {
+        bmp_prefix
+    } else if low.starts_with(gif_prefix) {
+        gif_prefix
+    } else if low.starts_with(svg_prefix) {
+        svg_prefix
+    } else {
+        return Option.None
+    }
+    let data = std.bytes.of_str(trimmed)
+    let hash_at = data.len()
+    let hi: u64 = prefix.len()
+    while hi < data.len() && data[hi] != 35 {
+        hi = hi + 1
+    }
+    hash_at = if hi < data.len() { hi } else { data.len() }
+    let frag = if hash_at < data.len() {
+        match try std.text.from_utf8_slice(data.slice(hash_at + 1, data.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+    } else { "" }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return Option.None,
+    }
+    let bytes = decode_base64(payload)
+    if prefix == jpg_prefix {
+        decode_jpeg(bytes)
+    } else if prefix == bmp_prefix {
+        decode_bmp(bytes)
+    } else if prefix == gif_prefix {
+        decode_gif(bytes)
+    } else if prefix == svg_prefix {
+        match try std.text.from_utf8_slice(bytes.view_of()) {
+            Result.Ok(text) => decode_svg_view(text, frag),
+            Result.Err(_) => Option.None,
+        }
+    } else {
+        decode_png(bytes)
+    }
+}
+
+fn read_le16(data: Vec<u8>, at: u64) -> u64 {
+    data[at].to_u64() | (data[at + 1].to_u64() << 8)
+}
+
+fn read_le32(data: Vec<u8>, at: u64) -> u64 {
+    data[at].to_u64() | (data[at + 1].to_u64() << 8) | (data[at + 2].to_u64() << 16) | (data[at + 3].to_u64() << 24)
+}
+
+pub fn decode_bmp(data: Vec<u8>) -> Option<Image> {
+    if data.len() < 54 || data[0] != 66 || data[1] != 77 {
+        return Option.None
+    }
+    let offset = read_le32(data, 10)
+    let dib = read_le32(data, 14)
+    if dib < 40 {
+        return Option.None
+    }
+    let w_raw = read_le32(data, 18)
+    let h_raw = read_le32(data, 22)
+    let planes = read_le16(data, 26)
+    let bpp = read_le16(data, 28)
+    let compression = read_le32(data, 30)
+    if planes != 1 || compression != 0 || !(bpp == 24 || bpp == 32) {
+        return Option.None
+    }
+    let top_down = (h_raw >> 31) != 0
+    let width = w_raw
+    let height = if top_down { ((h_raw ^ 0xFFFFFFFF) & 0xFFFFFFFF) + 1 } else { h_raw }
+    if !image_size_ok(width, height) {
+        return Option.None
+    }
+    let stride = ((width * bpp + 31) / 32) * 4
+    if offset + stride * height > data.len() {
+        return Option.None
+    }
+    let pixels = Vec.filled<u8>(width * height * 4, 0)
+    let y: u64 = 0
+    while y < height {
+        let sy = if top_down { y } else { height - 1 - y }
+        let row_off = offset + sy * stride
+        let x: u64 = 0
+        while x < width {
+            let p = row_off + x * (bpp / 8)
+            let dst = (y * width + x) * 4
+            let bval = data[p]
+            let gval = data[p + 1]
+            let rval = data[p + 2]
+            let aval = if bpp == 32 {
+                let a = data[p + 3]
+                if a == 0 { 255 } else { a }
+            } else {
+                255
+            }
+            pixels[dst] = rval
+            pixels[dst + 1] = gval
+            pixels[dst + 2] = bval
+            pixels[dst + 3] = aval
+            x = x + 1
+        }
+        y = y + 1
+    }
+    Option.Some(Image { width: width, height: height, pixels: pixels })
+}
+
+priv fn png_bits(row: Vec<u8>, sample_idx: u64, depth: u64) -> u8 {
+    if depth == 8 {
+        return row[sample_idx]
+    }
+    let bit = sample_idx * depth
+    let byte = row[bit / 8].to_u64()
+    let shift = 8 - depth - (bit % 8)
+    ((byte >> shift) & ((1 << depth) - 1)).to_u8()
+}
+
+pub fn decode_png(data: Vec<u8>) -> Option<Image> {
+    match try decode_png_inner(data) {
+        Result.Ok(img) => Option.Some(img),
+        Result.Err(_) => Option.None,
+    }
+}
+
+fn trim_ws(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+fn lower_ascii(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c >= 65 && c <= 90 {
+            out.push_byte(c + 32)
+        } else {
+            out.push_byte(c)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+fn read_be32(data: Vec<u8>, at: u64) -> u64 {
+    (data[at].to_u64() << 24) | (data[at + 1].to_u64() << 16) | (data[at + 2].to_u64() << 8) | data[at + 3].to_u64()
+}
+
+fn tag_at(data: Vec<u8>, at: u64, tag: str) -> bool {
+    let t = std.bytes.of_str(tag)
+    if t.len() != 4 || at + 4 > data.len() {
+        return false
+    }
+    data[at] == t[0] && data[at + 1] == t[1] && data[at + 2] == t[2] && data[at + 3] == t[3]
+}
+
+fn paeth(a: i64, b: i64, c: i64) -> i64 {
+    let p = a + b - c
+    let pa = if p >= a { p - a } else { a - p }
+    let pb = if p >= b { p - b } else { b - p }
+    let pc = if p >= c { p - c } else { c - p }
+    if pa <= pb && pa <= pc {
+        return a
+    }
+    if pb <= pc {
+        return b
+    }
+    c
+}
+
+priv fn exif_u16(d: Vec<u8>, at: u64, little: bool) -> u64 {
+    if at + 1 >= d.len() { return 0 }
+    if little { d[at].to_u64() | (d[at + 1].to_u64() << 8) }
+    else { (d[at].to_u64() << 8) | d[at + 1].to_u64() }
+}
+
+priv fn exif_u32(d: Vec<u8>, at: u64, little: bool) -> u64 {
+    if at + 3 >= d.len() { return 0 }
+    if little {
+        d[at].to_u64() | (d[at + 1].to_u64() << 8) | (d[at + 2].to_u64() << 16) | (d[at + 3].to_u64() << 24)
+    } else {
+        (d[at].to_u64() << 24) | (d[at + 1].to_u64() << 16) | (d[at + 2].to_u64() << 8) | d[at + 3].to_u64()
+    }
+}
+
+pub fn png_exif_orientation(d: Vec<u8>) -> u64 {
+    if d.len() < 8 { return 1 }
+    let little = d[0] == 73 && d[1] == 73
+    let big = d[0] == 77 && d[1] == 77
+    if !little && !big { return 1 }
+    let off = exif_u32(d, 4, little)
+    if off + 2 > d.len() { return 1 }
+    let n = exif_u16(d, off, little)
+    let i: u64 = 0
+    while i < n {
+        let e = off + 2 + i * 12
+        if e + 12 > d.len() { break }
+        let tag = exif_u16(d, e, little)
+        if tag == 274 {
+            let val = exif_u16(d, e + 8, little)
+            if val >= 1 && val <= 8 { return val }
+            return 1
+        }
+        i = i + 1
+    }
+    1
+}
+
+priv fn g_hexval(c: u8) -> i64 {
+    if c >= 48 && c <= 57 { return (c - 48).to_i64() }
+    if c >= 65 && c <= 70 { return (c - 65 + 10).to_i64() }
+    if c >= 97 && c <= 102 { return (c - 97 + 10).to_i64() }
+    -1
+}
+
+priv fn png_legacy_exif_orientation(prof: Vec<u8>) -> u64 {
+    // Format: newline, "exif", newline, decimal length, newline, hex bytes.
+    let ex0 = 0
+    let found = false
+    let i: u64 = 0
+    while i + 4 <= prof.len() {
+        if prof[i] == 101 && prof[i + 1] == 120 && prof[i + 2] == 105 && prof[i + 3] == 102 {
+            found = true
+            ex0 = i + 4
+            break
+        }
+        i = i + 1
+    }
+    if !found { return 1 }
+    let p = ex0
+    while p < prof.len() && (prof[p] == 10 || prof[p] == 13 || prof[p] == 32) { p = p + 1 }
+    let mut_n: u64 = 0
+    let mut_p = p
+    while mut_p < prof.len() && prof[mut_p] >= 48 && prof[mut_p] <= 57 {
+        mut_n = mut_n * 10 + (prof[mut_p] - 48).to_u64()
+        mut_p = mut_p + 1
+    }
+    let bytes = Vec.new<u8>()
+    let mut_hi: i64 = -1
+    let k = mut_p
+    while k < prof.len() {
+        let v = g_hexval(prof[k])
+        if v >= 0 {
+            if mut_hi < 0 { mut_hi = v } else {
+                bytes.push((mut_hi * 16 + v).to_u8())
+                mut_hi = -1
+                if bytes.len() >= mut_n { break }
+            }
+        }
+        k = k + 1
+    }
+    if bytes.len() >= 6 {
+        let b0 = bytes[0]
+        if b0 == 69 && bytes.len() > 6 {
+            let tiff = Vec.new<u8>()
+            let ti: u64 = 6
+            while ti < bytes.len() { tiff.push(bytes[ti]); ti = ti + 1 }
+            return png_exif_orientation(tiff)
+        }
+    }
+    png_exif_orientation(bytes)
+}
+
+pub fn png_orient_pixels(pix: Vec<u8>, w: u64, h: u64, ori: u64) -> (u64, u64, Vec<u8>) {
+    if ori <= 1 || ori > 8 { return (w, h, pix.clone()) }
+    let swap = ori >= 5
+    let nw = if swap { h } else { w }
+    let nh = if swap { w } else { h }
+    let out = Vec.filled<u8>(nw * nh * 4, 0)
+    let y: u64 = 0
+    while y < nh {
+        let x: u64 = 0
+        while x < nw {
+            let mut_sx: u64 = x
+            let mut_sy: u64 = y
+            if ori == 2 { mut_sx = w - 1 - x }
+            else if ori == 3 { mut_sx = w - 1 - x; mut_sy = h - 1 - y }
+            else if ori == 4 { mut_sy = h - 1 - y }
+            else if ori == 5 { mut_sx = y; mut_sy = x }
+            else if ori == 6 { mut_sx = y; mut_sy = h - 1 - x }
+            else if ori == 7 { mut_sx = w - 1 - y; mut_sy = h - 1 - x }
+            else if ori == 8 { mut_sx = w - 1 - y; mut_sy = x }
+            let si = (mut_sy * w + mut_sx) * 4
+            let di = (y * nw + x) * 4
+            out[di] = pix[si]
+            out[di + 1] = pix[si + 1]
+            out[di + 2] = pix[si + 2]
+            out[di + 3] = pix[si + 3]
+            x = x + 1
+        }
+        y = y + 1
+    }
+    (nw, nh, out)
+}
+
+fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
+    if data.len() < 33 {
+        fail .InvalidData
+    }
+    let sig = [137u8, 80, 78, 71, 13, 10, 26, 10]
+    let si: u64 = 0
+    while si < 8 {
+        if data[si] != sig[si] {
+            fail .InvalidData
+        }
+        si = si + 1
+    }
+    let width: u64 = 0
+    let height: u64 = 0
+    let depth: u64 = 0
+    let color_type: u64 = 0
+    let interlace: u64 = 0
+    let saw_ihdr = false
+    let palette = Vec.new<u8>()
+    let trns = Vec.new<u8>()
+    let idat = Vec.new<u8>()
+    let _saw_idat = false
+    let pos: u64 = 8
+    while pos + 12 <= data.len() {
+        let len = read_be32(data, pos)
+        if len > 67108864 || pos + 12 + len > data.len() {
+            fail .InvalidData
+        }
+        if tag_at(data, pos + 4, "IHDR") {
+            if len < 13 {
+                fail .InvalidData
+            }
+            width = read_be32(data, pos + 8)
+            height = read_be32(data, pos + 12)
+            depth = data[pos + 16].to_u64()
+            color_type = data[pos + 17].to_u64()
+            let compression = data[pos + 18].to_u64()
+            let filter_method = data[pos + 19].to_u64()
+            interlace = data[pos + 20].to_u64()
+            if compression != 0 || filter_method != 0 {
+                fail .Unsupported
+            }
+            if interlace != 0 && interlace != 1 {
+                fail .Unsupported
+            }
+            let sub_ok = (color_type == 0 || color_type == 3) && (depth == 1 || depth == 2 || depth == 4)
+            if !(color_type == 0 || color_type == 2 || color_type == 3 || color_type == 4 || color_type == 6) || (depth != 8 && !sub_ok) {
+                fail .Unsupported
+            }
+            saw_ihdr = true
+        } else if tag_at(data, pos + 4, "PLTE") {
+            if color_type != 3 || len == 0 || (len % 3) != 0 || len > 768 {
+                fail .Unsupported
+            }
+            let pi: u64 = 0
+            while pi < len {
+                palette.push(data[pos + 8 + pi])
+                pi = pi + 1
+            }
+        } else if tag_at(data, pos + 4, "tRNS") {
+            if color_type != 3 {
+                fail .Unsupported
+            }
+            let ti: u64 = 0
+            while ti < len && ti < 256 {
+                trns.push(data[pos + 8 + ti])
+                ti = ti + 1
+            }
+        } else if tag_at(data, pos + 4, "IDAT") {
+            _saw_idat = true
+            let di: u64 = 0
+            let start = pos + 8
+            while di < len {
+                idat.push(data[start + di])
+                di = di + 1
+            }
+        } else if tag_at(data, pos + 4, "IEND") {
+            break
+        }
+        pos = pos + 12 + len
+    }
+    if !saw_ihdr || !image_size_ok(width, height) || idat.is_empty() {
+        fail .InvalidData
+    }
+    if color_type == 3 && palette.len() == 0 {
+        fail .InvalidData
+    }
+    let channels: u64 = if color_type == 0 || color_type == 2 || color_type == 3 || color_type == 4 || color_type == 6 {
+        if color_type == 0 || color_type == 3 { 1 } else if color_type == 2 { 3 } else if color_type == 4 { 2 } else { 4 }
+    } else {
+        fail .Unsupported
+        return Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    }
+    let raw = decode_png_zlib(idat)?
+    let mut_off = interlace
+    if mut_off == 1 {
+        let ipx = decode_png_interlaced(raw, width, height, channels, color_type, palette, trns, depth)?
+        return Image { width: width, height: height, pixels: ipx }
+    }
+    let row_bytes = (width * channels * depth + 7) / 8
+    let needed = height * (row_bytes + 1)
+    if raw.len() < needed {
+        fail .InvalidData
+    }
+    let pixels = Vec.filled<u8>(width * height * 4, 0)
+    let prev = Vec.filled<u8>(row_bytes, 0)
+    let row = Vec.filled<u8>(row_bytes, 0)
+    let y: u64 = 0
+    while y < height {
+        let src_off = y * (row_bytes + 1)
+        let filter_type = raw[src_off]
+        let x: u64 = 0
+        while x < row_bytes {
+            let f = raw[src_off + 1 + x].to_i64()
+            let left: i64 = if x >= channels { row[x - channels].to_i64() } else { 0 }
+            let up: i64 = prev[x].to_i64()
+            let up_left: i64 = if x >= channels { prev[x - channels].to_i64() } else { 0 }
+            let pred: i64 = if filter_type == 0 {
+                0
+            } else if filter_type == 1 {
+                left
+            } else if filter_type == 2 {
+                up
+            } else if filter_type == 3 {
+                (left + up) / 2
+            } else if filter_type == 4 {
+                paeth(left, up, up_left)
+            } else {
+                fail .InvalidData
+                0
+            }
+            row[x] = (f + pred).to_u8()
+            x = x + 1
+        }
+        let xo: u64 = 0
+        while xo < width {
+            let dst = (y * width + xo) * 4
+            let si2 = xo * channels
+            if color_type == 0 && depth < 8 {
+                let raw_g = png_bits(row, si2, depth).to_u64()
+                let maxv: u64 = (1 << depth) - 1
+                let g = (raw_g * 255 / maxv).to_u8()
+                pixels[dst] = g
+                pixels[dst + 1] = g
+                pixels[dst + 2] = g
+                pixels[dst + 3] = 255
+            } else if color_type == 3 && depth < 8 {
+                let raw_i = png_bits(row, si2, depth).to_u64()
+                let idx = raw_i * 3
+                if idx + 2 >= palette.len() {
+                    fail .InvalidData
+                }
+                pixels[dst] = palette[idx]
+                pixels[dst + 1] = palette[idx + 1]
+                pixels[dst + 2] = palette[idx + 2]
+                pixels[dst + 3] = if raw_i < trns.len() { trns[raw_i] } else { 255 }
+            } else if color_type == 0 {
+                let g = row[si2]
+                pixels[dst] = g
+                pixels[dst + 1] = g
+                pixels[dst + 2] = g
+                pixels[dst + 3] = 255
+            } else if color_type == 2 {
+                pixels[dst] = row[si2]
+                pixels[dst + 1] = row[si2 + 1]
+                pixels[dst + 2] = row[si2 + 2]
+                pixels[dst + 3] = 255
+            } else if color_type == 3 {
+                let idx = row[si2].to_u64() * 3
+                if idx + 2 >= palette.len() {
+                    fail .InvalidData
+                }
+                pixels[dst] = palette[idx]
+                pixels[dst + 1] = palette[idx + 1]
+                pixels[dst + 2] = palette[idx + 2]
+                pixels[dst + 3] = if row[si2].to_u64() < trns.len() { trns[row[si2].to_u64()] } else { 255 }
+            } else if color_type == 4 {
+                let g = row[si2]
+                pixels[dst] = g
+                pixels[dst + 1] = g
+                pixels[dst + 2] = g
+                pixels[dst + 3] = row[si2 + 1]
+            } else {
+                pixels[dst] = row[si2]
+                pixels[dst + 1] = row[si2 + 1]
+                pixels[dst + 2] = row[si2 + 2]
+                pixels[dst + 3] = row[si2 + 3]
+            }
+            xo = xo + 1
+        }
+        let k: u64 = 0
+        while k < row_bytes {
+            prev[k] = row[k]
+            k = k + 1
+        }
+        y = y + 1
+    }
+    Image { width: width, height: height, pixels: pixels }
+}

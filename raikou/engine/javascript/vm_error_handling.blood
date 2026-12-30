@@ -4,7 +4,7 @@ namespace raikou.javascript
 // slice 94. Unsupported features are catchable JS errors; uncaught ones
 // still propagate as JsError.Unsupported.
 
-priv fn vm_handle_error(mut vm: Vm, e: JsError) -> Option<Value> fails { JsError } {
+pub fn vm_handle_error(mut vm: Vm, e: JsError) -> Option<Value> fails { JsError } {
     match e {
         JsError.Thrown { value } => {
             if vm_unwind(mut vm, value) {

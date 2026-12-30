@@ -1,0 +1,418 @@
+namespace raikou.javascript
+
+// Live Range boundary updates for tree mutations (M4d slice 42):
+// moveBefore removal snapping and Node.normalize text merges.
+
+priv fn dom_range_contains_walk(mut vm: Vm, node: u64, ancestor: u64) -> bool {
+    let cur = node
+    let guard: u64 = 0
+    while guard < 1000000 {
+        if cur == ancestor {
+            return true
+        }
+        match dom_parent_of(mut vm, cur) {
+            Option.Some(p) => cur = p,
+            Option.None => return false,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_child_index_in(mut vm: Vm, parent: u64, node: u64) -> u64 {
+    let kids = dom_children_of(mut vm, parent)
+    let i: u64 = 0
+    while i < kids.len() {
+        if kids[i] == node {
+            return i
+        }
+        i = i + 1
+    }
+    kids.len()
+}
+
+priv fn dom_live_range_adjust_remove(mut vm: Vm, node: u64, parent: u64, idx: u64) -> () fails { JsError } {
+    let cache = vm.host_wrappers
+    if !vm.rt.has_own_property(cache, RANGE_NEXT)? {
+        return ()
+    }
+    let count = dom_range_read_num(mut vm, cache, RANGE_NEXT)?
+    let i: u64 = 1
+    while i < count {
+        let key = RANGE_SLOT.clone()
+        key.push(dom_u64_str(i))
+        if vm.rt.has_own_property(cache, key)? {
+            let o = vm.rt.get_property(cache, key)?
+            if vm.rt.has_own_property(o, RANGE_FLAG)? {
+                let rs = dom_range_read_num(mut vm, o, RANGE_RS)?
+                let so = dom_range_read_num(mut vm, o, RANGE_RSO)?
+                if dom_range_contains_walk(mut vm, rs, node) {
+                    dom_range_write_num(mut vm, o, RANGE_RS, parent)?
+                    dom_range_write_num(mut vm, o, RANGE_RSO, idx)?
+                } else if rs == parent && so > idx {
+                    dom_range_write_num(mut vm, o, RANGE_RSO, so - 1)?
+                }
+                let re = dom_range_read_num(mut vm, o, RANGE_RE)?
+                let eo = dom_range_read_num(mut vm, o, RANGE_REO)?
+                if dom_range_contains_walk(mut vm, re, node) {
+                    dom_range_write_num(mut vm, o, RANGE_RE, parent)?
+                    dom_range_write_num(mut vm, o, RANGE_REO, idx)?
+                } else if re == parent && eo > idx {
+                    dom_range_write_num(mut vm, o, RANGE_REO, eo - 1)?
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+priv fn dom_text_old_len(mut vm: Vm, id: u64) -> Option<u64> {
+    if dom_node_kind_of(mut vm, id) != "text" {
+        return Option.None
+    }
+    match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let r: Option<u64> = match d.character_data(id) {
+                Option.Some(s) => Option.Some(s.len()),
+                Option.None => Option.None,
+            }
+            dom_doc_put(mut vm, move d)
+            r
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_normalize_range_meta(mut vm: Vm, from: u64) -> (Vec<(u64, Vec<u64>)>, Vec<(u64, u64, u64, u64)>) {
+    let parents = Vec.new<(u64, Vec<u64>)>()
+    let texts = Vec.new<(u64, u64, u64, u64)>()
+    let nodes = dom_preorder_of(mut vm, from)
+    let ni: u64 = 0
+    while ni < nodes.len() {
+        let n = nodes[ni]
+        let kids = dom_children_of(mut vm, n)
+        if kids.len() > 0 {
+            parents.push((n, kids.clone()))
+            let i: u64 = 0
+            while i < kids.len() {
+                match dom_text_old_len(mut vm, kids[i]) {
+                    Option.Some(l) => {
+                        if l > 0 {
+                            let survivor = kids[i]
+                            let base = l
+                            texts.push((survivor, survivor, 0, l))
+                            let j: u64 = i + 1
+                            while j < kids.len() {
+                                match dom_text_old_len(mut vm, kids[j]) {
+                                    Option.Some(l2) => {
+                                        if l2 > 0 {
+                                            texts.push((kids[j], survivor, base, l2))
+                                            base = base + l2
+                                        }
+                                    }
+                                    Option.None => break,
+                                }
+                                j = j + 1
+                            }
+                            i = j
+                        } else {
+                            i = i + 1
+                        }
+                    }
+                    Option.None => i = i + 1,
+                }
+            }
+        }
+        ni = ni + 1
+    }
+    (parents, texts)
+}
+
+priv fn dom_normalize_text_lookup(texts: Vec<(u64, u64, u64, u64)>, id: u64) -> Option<(u64, u64, u64)> {
+    let i: u64 = 0
+    while i < texts.len() {
+        if texts[i].0 == id {
+            return Option.Some((texts[i].1, texts[i].2, texts[i].3))
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn dom_normalize_boundary(parents: Vec<(u64, Vec<u64>)>, texts: Vec<(u64, u64, u64, u64)>, bnode: u64, boff: u64) -> (u64, u64) {
+    match dom_normalize_text_lookup(texts, bnode) {
+        Option.Some(t) => {
+            if t.0 != bnode {
+                let off = if boff > t.2 { t.1 + t.2 } else { t.1 + boff }
+                return (t.0, off)
+            }
+            return (bnode, boff)
+        }
+        Option.None => {}
+    }
+    let pi: u64 = 0
+    while pi < parents.len() {
+        if parents[pi].0 == bnode {
+            let oldkids = parents[pi].1.clone()
+            if boff > 0 && boff <= oldkids.len() {
+                let prev = oldkids[boff - 1]
+                match dom_normalize_text_lookup(texts, prev) {
+                    Option.Some(t) => return (t.0, t.1 + t.2),
+                    Option.None => {
+                        let cnt: u64 = 0
+                        let k: u64 = 0
+                        while k < boff {
+                            let ck = oldkids[k]
+                            match dom_normalize_text_lookup(texts, ck) {
+                                Option.Some(t) => {
+                                    if t.0 == ck && t.1 == 0 {
+                                        cnt = cnt + 1
+                                    }
+                                }
+                                Option.None => cnt = cnt + 1,
+                            }
+                            k = k + 1
+                        }
+                        return (bnode, cnt)
+                    }
+                }
+            }
+            return (bnode, boff)
+        }
+        pi = pi + 1
+    }
+    (bnode, boff)
+}
+
+priv fn dom_live_ranges_normalize(mut vm: Vm, parents: Vec<(u64, Vec<u64>)>, texts: Vec<(u64, u64, u64, u64)>) -> () fails { JsError } {
+    let cache = vm.host_wrappers
+    if !vm.rt.has_own_property(cache, RANGE_NEXT)? {
+        return ()
+    }
+    let count = dom_range_read_num(mut vm, cache, RANGE_NEXT)?
+    let i: u64 = 1
+    while i < count {
+        let key = RANGE_SLOT.clone()
+        key.push(dom_u64_str(i))
+        if vm.rt.has_own_property(cache, key)? {
+            let o = vm.rt.get_property(cache, key)?
+            if vm.rt.has_own_property(o, RANGE_FLAG)? {
+                let rs = dom_range_read_num(mut vm, o, RANGE_RS)?
+                let so = dom_range_read_num(mut vm, o, RANGE_RSO)?
+                let re = dom_range_read_num(mut vm, o, RANGE_RE)?
+                let eo = dom_range_read_num(mut vm, o, RANGE_REO)?
+                let ns = dom_normalize_boundary(parents, texts, rs, so)
+                let ne = dom_normalize_boundary(parents, texts, re, eo)
+                if ns.0 != rs || ns.1 != so {
+                    dom_range_write_num(mut vm, o, RANGE_RS, ns.0)?
+                    dom_range_write_num(mut vm, o, RANGE_RSO, ns.1)?
+                }
+                if ne.0 != re || ne.1 != eo {
+                    dom_range_write_num(mut vm, o, RANGE_RE, ne.0)?
+                    dom_range_write_num(mut vm, o, RANGE_REO, ne.1)?
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+// ---------- DOM Standard live-range adjustment (slice 132) ----------
+// Ranges are registered on vm.host_wrappers by dom_range_alloc. Bridge
+// tree and CharacterData mutations call these helpers so Range boundary
+// points follow the DOM Standard pre-remove/insert/replace-data steps.
+
+@derive(Copy)
+priv struct LiveInsertInfo {
+    node: u64,
+    parent: u64,
+    oldp: Option<u64>,
+    oldidx: u64,
+    insertidx: u64,
+    count: u64,
+}
+
+priv fn dom_live_range_adjust_insert(mut vm: Vm, parent: u64, idx: u64, count: u64) -> () fails { JsError } {
+    if count == 0 {
+        return ()
+    }
+    let cache = vm.host_wrappers
+    if !vm.rt.has_own_property(cache, RANGE_NEXT)? {
+        return ()
+    }
+    let n = dom_range_read_num(mut vm, cache, RANGE_NEXT)?
+    let i: u64 = 1
+    while i < n {
+        let key = RANGE_SLOT.clone()
+        key.push(dom_u64_str(i))
+        if vm.rt.has_own_property(cache, key)? {
+            let o = vm.rt.get_property(cache, key)?
+            if vm.rt.has_own_property(o, RANGE_FLAG)? {
+                let rs = dom_range_read_num(mut vm, o, RANGE_RS)?
+                let so = dom_range_read_num(mut vm, o, RANGE_RSO)?
+                if rs == parent && so > idx {
+                    dom_range_write_num(mut vm, o, RANGE_RSO, so + count)?
+                }
+                let re = dom_range_read_num(mut vm, o, RANGE_RE)?
+                let eo = dom_range_read_num(mut vm, o, RANGE_REO)?
+                if re == parent && eo > idx {
+                    dom_range_write_num(mut vm, o, RANGE_REO, eo + count)?
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+priv fn dom_live_range_replace_data(mut vm: Vm, node: u64, offset: u64, count: u64, dlen: u64) -> () fails { JsError } {
+    let cache = vm.host_wrappers
+    if !vm.rt.has_own_property(cache, RANGE_NEXT)? {
+        return ()
+    }
+    let n = dom_range_read_num(mut vm, cache, RANGE_NEXT)?
+    let i: u64 = 1
+    while i < n {
+        let key = RANGE_SLOT.clone()
+        key.push(dom_u64_str(i))
+        if vm.rt.has_own_property(cache, key)? {
+            let o = vm.rt.get_property(cache, key)?
+            if vm.rt.has_own_property(o, RANGE_FLAG)? {
+                let rs = dom_range_read_num(mut vm, o, RANGE_RS)?
+                let so = dom_range_read_num(mut vm, o, RANGE_RSO)?
+                if rs == node {
+                    if so > offset && so <= offset + count {
+                        dom_range_write_num(mut vm, o, RANGE_RSO, offset)?
+                    } else if so > offset + count {
+                        let nv = if dlen >= count { so + (dlen - count) } else { so - (count - dlen) }
+                        dom_range_write_num(mut vm, o, RANGE_RSO, nv)?
+                    }
+                }
+                let re = dom_range_read_num(mut vm, o, RANGE_RE)?
+                let eo = dom_range_read_num(mut vm, o, RANGE_REO)?
+                if re == node {
+                    if eo > offset && eo <= offset + count {
+                        dom_range_write_num(mut vm, o, RANGE_REO, offset)?
+                    } else if eo > offset + count {
+                        let nv2 = if dlen >= count { eo + (dlen - count) } else { eo - (count - dlen) }
+                        dom_range_write_num(mut vm, o, RANGE_REO, nv2)?
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+priv fn dom_live_range_tree_insert_info(mut vm: Vm, parent: u64, child: u64, reference: Option<u64>) -> LiveInsertInfo fails { JsError } {
+    if !vm.rt.has_own_property(vm.host_wrappers, RANGE_NEXT)? {
+        return LiveInsertInfo { node: child, parent: parent, oldp: Option.None, oldidx: 0, insertidx: 0, count: 0 }
+    }
+    let oldp = dom_parent_of(mut vm, child)
+    let oldidx = match oldp {
+        Option.Some(p) => dom_child_index_in(mut vm, p, child),
+        Option.None => 0,
+    }
+    let kids = dom_children_of(mut vm, parent)
+    let remaining = Vec.new<u64>()
+    let ki: u64 = 0
+    while ki < kids.len() {
+        if !(oldp == Option.Some(parent) && kids[ki] == child) {
+            remaining.push(kids[ki])
+        }
+        ki = ki + 1
+    }
+    let mut_ref: Option<u64> = reference
+    match reference {
+        Option.Some(r) => {
+            if r == child {
+                let idx = dom_child_index_in(mut vm, parent, child)
+                mut_ref = if idx + 1 < kids.len() { Option.Some(kids[idx + 1]) } else { Option.None }
+            }
+        }
+        Option.None => {}
+    }
+    let insertidx = match mut_ref {
+        Option.Some(r) => {
+            let found = remaining.len()
+            let mut_found = found
+            let j: u64 = 0
+            while j < remaining.len() {
+                if remaining[j] == r {
+                    mut_found = j
+                    break
+                }
+                j = j + 1
+            }
+            mut_found
+        }
+        Option.None => remaining.len(),
+    }
+    let count = if dom_node_kind_of(mut vm, child) == "documentfragment" {
+        dom_children_of(mut vm, child).len()
+    } else {
+        1
+    }
+    LiveInsertInfo { node: child, parent: parent, oldp: oldp, oldidx: oldidx, insertidx: insertidx, count: count }
+}
+
+priv fn dom_live_range_tree_insert_finish(mut vm: Vm, info: LiveInsertInfo) -> () fails { JsError } {
+    match info.oldp {
+        Option.Some(p) => dom_live_range_adjust_remove(mut vm, info.node, p, info.oldidx)?,
+        Option.None => {}
+    }
+    dom_live_range_adjust_insert(mut vm, info.parent, info.insertidx, info.count)?
+}
+
+priv fn dom_live_range_split_text(mut vm: Vm, old_id: u64, new_id: u64, split_offset: u64) -> () fails { JsError } {
+    let cache = vm.host_wrappers
+    if !vm.rt.has_own_property(cache, RANGE_NEXT)? {
+        return ()
+    }
+    let parent = dom_parent_of(mut vm, old_id)
+    let old_idx = match parent {
+        Option.Some(p) => dom_child_index_in(mut vm, p, old_id),
+        Option.None => 0,
+    }
+    let n = dom_range_read_num(mut vm, cache, RANGE_NEXT)?
+    let i: u64 = 1
+    while i < n {
+        let key = RANGE_SLOT.clone()
+        key.push(dom_u64_str(i))
+        if vm.rt.has_own_property(cache, key)? {
+            let o = vm.rt.get_property(cache, key)?
+            if vm.rt.has_own_property(o, RANGE_FLAG)? {
+                let rs = dom_range_read_num(mut vm, o, RANGE_RS)?
+                let so = dom_range_read_num(mut vm, o, RANGE_RSO)?
+                if rs == old_id && so > split_offset {
+                    dom_range_write_num(mut vm, o, RANGE_RS, new_id)?
+                    dom_range_write_num(mut vm, o, RANGE_RSO, so - split_offset)?
+                } else {
+                    match parent {
+                        Option.Some(p) => {
+                            if rs == p && so > old_idx + 1 {
+                                dom_range_write_num(mut vm, o, RANGE_RSO, so + 1)?
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+                let re = dom_range_read_num(mut vm, o, RANGE_RE)?
+                let eo = dom_range_read_num(mut vm, o, RANGE_REO)?
+                if re == old_id && eo > split_offset {
+                    dom_range_write_num(mut vm, o, RANGE_RE, new_id)?
+                    dom_range_write_num(mut vm, o, RANGE_REO, eo - split_offset)?
+                } else {
+                    match parent {
+                        Option.Some(p) => {
+                            if re == p && eo > old_idx + 1 {
+                                dom_range_write_num(mut vm, o, RANGE_REO, eo + 1)?
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+}

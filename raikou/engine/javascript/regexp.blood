@@ -17,14 +17,14 @@ namespace raikou.javascript
 pub const REGEXP_STEP_LIMIT: u64 = 100000
 
 @derive(Copy)
-enum RxAssert {
+pub enum RxAssert {
     Start,
     End,
     Word,
     NotWord,
 }
 
-enum RxNode {
+pub enum RxNode {
     Empty,
     Seq { items: Vec<RxNode> },
     Alt { items: Vec<RxNode> },
@@ -36,7 +36,7 @@ enum RxNode {
     Repeat { body: Vec<RxNode>, min: u64, max: Option<u64>, greedy: bool },
 }
 
-enum RxOp {
+pub enum RxOp {
     Char { byte: u64 },
     Any,
     Class { negated: bool, ranges: Vec<(u64, u64)> },
@@ -47,7 +47,7 @@ enum RxOp {
     Match,
 }
 
-priv struct RxParser {
+pub struct RxParser {
     pattern: str,
     pos: u64,
     groups: u64,
@@ -55,12 +55,12 @@ priv struct RxParser {
     names: Vec<(str, u64)>,
 }
 
-priv struct RxClassAtom {
+pub struct RxClassAtom {
     single: Option<u64>,
     ranges: Vec<(u64, u64)>,
 }
 
-priv struct RxState {
+pub struct RxState {
     pc: u64,
     pos: u64,
     caps: Vec<i64>,
@@ -88,7 +88,7 @@ pub struct RegexProgram {
     step_limit: u64,
 }
 
-priv fn rx_hex_val(b: u8) -> Option<u64> {
+pub fn rx_hex_val(b: u8) -> Option<u64> {
     if b >= 48 && b <= 57 {
         Option.Some((b - 48).to_u64())
     } else if b >= 65 && b <= 70 {
@@ -100,7 +100,7 @@ priv fn rx_hex_val(b: u8) -> Option<u64> {
     }
 }
 
-priv fn rx_utf8_chars(cp: u64) -> Vec<RxNode> {
+pub fn rx_utf8_chars(cp: u64) -> Vec<RxNode> {
     let out = Vec.new<RxNode>()
     if cp < 128 {
         out.push(RxNode.Char { byte: cp })
@@ -120,7 +120,7 @@ priv fn rx_utf8_chars(cp: u64) -> Vec<RxNode> {
     out
 }
 
-priv fn rx_decode_utf8(data: [u8], pos: u64) -> (u64, u64) {
+pub fn rx_decode_utf8(data: [u8], pos: u64) -> (u64, u64) {
     let b = data[pos]
     if b < 128 {
         return (b.to_u64(), pos + 1)
@@ -157,7 +157,7 @@ priv fn rx_decode_utf8(data: [u8], pos: u64) -> (u64, u64) {
     (mut_p_cp, pos + need)
 }
 
-priv fn rx_parse_braced_escape(mut p: RxParser) -> u64 fails { JsError } {
+pub fn rx_parse_braced_escape(mut p: RxParser) -> u64 fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     p.pos = p.pos + 1
     let cp: u64 = 0
@@ -187,7 +187,7 @@ priv fn rx_parse_braced_escape(mut p: RxParser) -> u64 fails { JsError } {
     cp
 }
 
-priv fn rx_class_ranges(letter: u8) -> Option<(bool, Vec<(u64, u64)>)> {
+pub fn rx_class_ranges(letter: u8) -> Option<(bool, Vec<(u64, u64)>)> {
     let r = Vec.new<(u64, u64)>()
     if letter == 100 || letter == 68 {
         r.push((48, 57))
@@ -208,7 +208,7 @@ priv fn rx_class_ranges(letter: u8) -> Option<(bool, Vec<(u64, u64)>)> {
     Option.None
 }
 
-priv fn rx_parse_escape_after_slash(mut p: RxParser) -> RxNode fails { JsError } {
+pub fn rx_parse_escape_after_slash(mut p: RxParser) -> RxNode fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     if p.pos >= data.len() {
         fail .SyntaxError { offset: p.pos }
@@ -317,7 +317,7 @@ priv fn rx_parse_escape_after_slash(mut p: RxParser) -> RxNode fails { JsError }
     RxNode.Char { byte: b.to_u64() }
 }
 
-priv fn rx_parse_class_atom(mut p: RxParser) -> RxClassAtom fails { JsError } {
+pub fn rx_parse_class_atom(mut p: RxParser) -> RxClassAtom fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     let out = RxClassAtom { single: Option.None, ranges: Vec.new<(u64, u64)>() }
     if p.pos >= data.len() {
@@ -432,7 +432,7 @@ priv fn rx_parse_class_atom(mut p: RxParser) -> RxClassAtom fails { JsError } {
     out
 }
 
-priv fn rx_parse_class(mut p: RxParser) -> RxNode fails { JsError } {
+pub fn rx_parse_class(mut p: RxParser) -> RxNode fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     let start_at = p.pos
     p.pos = p.pos + 1
@@ -483,7 +483,7 @@ priv fn rx_parse_class(mut p: RxParser) -> RxNode fails { JsError } {
     RxNode.Class { negated: negated, ranges: ranges }
 }
 
-priv fn rx_parse_atom(mut p: RxParser) -> RxNode fails { JsError } {
+pub fn rx_parse_atom(mut p: RxParser) -> RxNode fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     if p.pos >= data.len() {
         fail .SyntaxError { offset: p.pos }
@@ -556,7 +556,7 @@ priv fn rx_parse_atom(mut p: RxParser) -> RxNode fails { JsError } {
     RxNode.Char { byte: b.to_u64() }
 }
 
-priv fn rx_try_braces(mut p: RxParser) -> Option<(u64, Option<u64>)> {
+pub fn rx_try_braces(mut p: RxParser) -> Option<(u64, Option<u64>)> {
     let data = std.bytes.of_str(p.pattern)
     let pos = p.pos + 1
     let digits_start = pos
@@ -591,7 +591,7 @@ priv fn rx_try_braces(mut p: RxParser) -> Option<(u64, Option<u64>)> {
     Option.Some((min, max))
 }
 
-priv fn rx_parse_digits(data: [u8], start: u64, end: u64) -> u64 {
+pub fn rx_parse_digits(data: [u8], start: u64, end: u64) -> u64 {
     let v: u64 = 0
     let i = start
     while i < end {
@@ -605,7 +605,7 @@ priv fn rx_parse_digits(data: [u8], start: u64, end: u64) -> u64 {
     v
 }
 
-priv fn rx_parse_seq(mut p: RxParser) -> Vec<RxNode> fails { JsError } {
+pub fn rx_parse_seq(mut p: RxParser) -> Vec<RxNode> fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     let items = Vec.new<RxNode>()
     let running = true
@@ -635,7 +635,7 @@ priv fn rx_parse_seq(mut p: RxParser) -> Vec<RxNode> fails { JsError } {
     items
 }
 
-priv fn rx_try_quantifier(mut p: RxParser) -> Option<(u64, Option<u64>, bool)> fails { JsError } {
+pub fn rx_try_quantifier(mut p: RxParser) -> Option<(u64, Option<u64>, bool)> fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     if p.pos >= data.len() {
         return Option.None
@@ -699,7 +699,7 @@ priv fn rx_try_quantifier(mut p: RxParser) -> Option<(u64, Option<u64>, bool)> f
     Option.Some((vmin, vmax, greedy))
 }
 
-priv fn rx_parse_alt_list(mut p: RxParser) -> Vec<RxNode> fails { JsError } {
+pub fn rx_parse_alt_list(mut p: RxParser) -> Vec<RxNode> fails { JsError } {
     let data = std.bytes.of_str(p.pattern)
     let branches = Vec.new<RxNode>()
     let first = rx_parse_seq(mut p)?

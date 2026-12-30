@@ -4,7 +4,7 @@ namespace raikou.javascript
 // arguments. Symbols are modeled as objects with an internal marker in this
 // engine, so treat them as primitive values here.
 
-priv fn vm_primitive_is(vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_primitive_is(vm: Vm, v: Value) -> bool fails { JsError } {
     match v {
         Value.Object(_) => vm_symbol_is(vm, v)? || vm_bigint_is(vm, v)?,
         Value.Function(_) => false,
@@ -12,7 +12,7 @@ priv fn vm_primitive_is(vm: Vm, v: Value) -> bool fails { JsError } {
     }
 }
 
-priv fn vm_to_primitive(mut vm: Vm, v: Value, hint: str) -> Value fails { JsError } {
+pub fn vm_to_primitive(mut vm: Vm, v: Value, hint: str) -> Value fails { JsError } {
     match vm_bigint_to_primitive(mut vm, v)? {
         Option.Some(bv) => return bv,
         Option.None => {}
@@ -69,7 +69,7 @@ priv fn vm_to_primitive(mut vm: Vm, v: Value, hint: str) -> Value fails { JsErro
     }
 }
 
-priv fn vm_primitive_to_string(mut vm: Vm, p: Value, symbol_throws: bool) -> str fails { JsError } {
+pub fn vm_primitive_to_string(mut vm: Vm, p: Value, symbol_throws: bool) -> str fails { JsError } {
     match p {
         Value.Undefined => "undefined",
         Value.Null => "null",
@@ -92,7 +92,7 @@ priv fn vm_primitive_to_string(mut vm: Vm, p: Value, symbol_throws: bool) -> str
     }
 }
 
-priv fn vm_to_string_coerce(mut vm: Vm, v: Value) -> str fails { JsError } {
+pub fn vm_to_string_coerce(mut vm: Vm, v: Value) -> str fails { JsError } {
     let p = vm_to_primitive(mut vm, v, "string")?
     vm_primitive_to_string(mut vm, p, true)?
 }

@@ -1,0 +1,414 @@
+namespace raikou.javascript
+
+// Range bridge (M4d slice 24): exposes the DOM Range value API to JS and
+// tracks wrapper objects so PI pseudo-attribute data replacement can
+// collapse live boundary points inside the PI data. Range state is kept
+// on the wrapper as hidden numeric properties.
+
+const RANGE_FLAG: str = "__raikou_range"
+const RANGE_RS: str = "__raikou_range_start_node"
+const RANGE_RSO: str = "__raikou_range_start_offset"
+const RANGE_RE: str = "__raikou_range_end_node"
+const RANGE_REO: str = "__raikou_range_end_offset"
+const RANGE_NEXT: str = "__raikou_range_next"
+const RANGE_SLOT: str = "__raikou_range_"
+
+priv fn dom_range_read_num(mut vm: Vm, obj: Value, key: str) -> u64 fails { JsError } {
+    match vm.rt.get_property(obj, key)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_range_write_num(mut vm: Vm, obj: Value, key: str, n: u64) -> () fails { JsError } {
+    vm_hidden_set(mut vm, obj, key, Value.Number(n.to_f64()))?
+}
+
+priv fn dom_range_alloc(mut vm: Vm, rs: u64, so: u64, re: u64, eo: u64) -> Value fails { JsError } {
+    let proto = match dom_proto_lookup(vm, "Range") {
+        Option.Some(p) => p,
+        Option.None => vm.object_proto,
+    }
+    let o = vm.rt.alloc_object()?
+    vm.rt.set_prototype(o, proto)?
+    vm_define_hidden_prop(mut vm, o, RANGE_FLAG, Value.Boolean(true))?
+    dom_range_write_num(mut vm, o, RANGE_RS, rs)?
+    dom_range_write_num(mut vm, o, RANGE_RSO, so)?
+    dom_range_write_num(mut vm, o, RANGE_RE, re)?
+    dom_range_write_num(mut vm, o, RANGE_REO, eo)?
+    let cache = vm.host_wrappers
+    if !vm.rt.has_own_property(cache, RANGE_NEXT)? {
+        vm_define_hidden_prop(mut vm, cache, RANGE_NEXT, Value.Number(1.0))?
+    }
+    let next = dom_range_read_num(mut vm, cache, RANGE_NEXT)?
+    dom_range_write_num(mut vm, cache, RANGE_NEXT, next + 1)?
+    let key = RANGE_SLOT.clone()
+    key.push(dom_u64_str(next))
+    vm_define_hidden_prop(mut vm, cache, key, o)?
+    o
+}
+
+priv fn dom_range_new(mut vm: Vm) -> Value fails { JsError } {
+    let root = dom_root_id(mut vm)
+    dom_range_alloc(mut vm, root, 0, root, 0)?
+}
+
+priv fn dom_range_state(mut vm: Vm, this_val: Value) -> (u64, u64, u64, u64) fails { JsError } {
+    if !vm_is_object_like(this_val) {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    let branded = vm.rt.has_own_property(this_val, RANGE_FLAG)?
+    if !branded {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    let rs = dom_range_read_num(mut vm, this_val, RANGE_RS)?
+    let so = dom_range_read_num(mut vm, this_val, RANGE_RSO)?
+    let re = dom_range_read_num(mut vm, this_val, RANGE_RE)?
+    let eo = dom_range_read_num(mut vm, this_val, RANGE_REO)?
+    (rs, so, re, eo)
+}
+
+priv fn dom_range_write_state(mut vm: Vm, obj: Value, r: raiton.dom.Range) -> () fails { JsError } {
+    dom_range_write_num(mut vm, obj, RANGE_RS, r.start_container())?
+    dom_range_write_num(mut vm, obj, RANGE_RSO, r.start_offset())?
+    dom_range_write_num(mut vm, obj, RANGE_RE, r.end_container())?
+    dom_range_write_num(mut vm, obj, RANGE_REO, r.end_offset())?
+}
+
+// Collapse every live Range boundary point that is inside `node`'s data to
+// offset 0. Used when ProcessingInstruction attributes replace its data.
+priv fn dom_range_collapse_node(mut vm: Vm, node: u64) -> () fails { JsError } {
+    let cache = vm.host_wrappers
+    if !vm.rt.has_own_property(cache, RANGE_NEXT)? {
+        return ()
+    }
+    let count = dom_range_read_num(mut vm, cache, RANGE_NEXT)?
+    let i: u64 = 1
+    while i < count {
+        let key = RANGE_SLOT.clone()
+        key.push(dom_u64_str(i))
+        if vm.rt.has_own_property(cache, key)? {
+            let o = vm.rt.get_property(cache, key)?
+            if vm.rt.has_own_property(o, RANGE_FLAG)? {
+                if dom_range_read_num(mut vm, o, RANGE_RS)? == node {
+                    dom_range_write_num(mut vm, o, RANGE_RSO, 0)?
+                }
+                if dom_range_read_num(mut vm, o, RANGE_RE)? == node {
+                    dom_range_write_num(mut vm, o, RANGE_REO, 0)?
+                }
+            }
+        }
+        i = i + 1
+    }
+}
+
+priv fn dom_range_throw(mut vm: Vm, e: raiton.dom.DomError) -> () fails { JsError } {
+    let ex = dom_exception_for(mut vm, e)?
+    fail .Thrown { value: ex }
+}
+
+priv fn dom_range_core_mut(mut vm: Vm, this_val: Value, name: str, node: u64, offset: u64) -> Value fails { JsError } {
+    let st = dom_range_state(mut vm, this_val)?
+    let r0 = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+    let outcome: Result<raiton.dom.Range, raiton.dom.DomError> = match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let mut_d = d
+            let mut_r = r0
+            let res: Result<(), raiton.dom.DomError> = if name == "setStart" {
+                try mut_r.set_start(mut_d, node, offset)
+            } else if name == "setEnd" {
+                try mut_r.set_end(mut_d, node, offset)
+            } else if name == "setStartBefore" {
+                try mut_r.set_start_before(mut_d, node)
+            } else if name == "setStartAfter" {
+                try mut_r.set_start_after(mut_d, node)
+            } else if name == "setEndBefore" {
+                try mut_r.set_end_before(mut_d, node)
+            } else if name == "setEndAfter" {
+                try mut_r.set_end_after(mut_d, node)
+            } else if name == "selectNode" {
+                try mut_r.select_node(mut_d, node)
+            } else {
+                try mut_r.select_node_contents(mut_d, node)
+            }
+            dom_doc_put(mut vm, move mut_d)
+            match res {
+                Result.Ok(_) => Result.Ok(mut_r),
+                Result.Err(e) => Result.Err(e),
+            }
+        }
+        Option.None => Result.Ok(r0),
+    }
+    match outcome {
+        Result.Ok(r) => {
+            dom_range_write_state(mut vm, this_val, r)?
+            Value.Undefined
+        }
+        Result.Err(e) => {
+            dom_range_throw(mut vm, e)?
+            Value.Undefined
+        }
+    }
+}
+
+priv fn dom_range_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    let st = dom_range_state(mut vm, this_val)?
+    if name == "startContainer" {
+        return dom_wrap_node(mut vm, st.0)?
+    }
+    if name == "startOffset" {
+        return Value.Number(st.1.to_f64())
+    }
+    if name == "endContainer" {
+        return dom_wrap_node(mut vm, st.2)?
+    }
+    if name == "endOffset" {
+        return Value.Number(st.3.to_f64())
+    }
+    if name == "collapsed" {
+        return Value.Boolean(st.0 == st.2 && st.1 == st.3)
+    }
+    if name == "commonAncestorContainer" {
+        let r = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let anc = r.common_ancestor_container(d)
+                dom_doc_put(mut vm, move d)
+                return dom_wrap_node(mut vm, anc)?
+            }
+            Option.None => return dom_wrap_node(mut vm, st.0)?,
+        }
+    }
+    Value.Undefined
+}
+
+priv fn dom_range_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let st = dom_range_state(mut vm, this_val)?
+    if name == "setStart" || name == "setEnd" {
+        dom_require_argc(mut vm, args, 2)?
+        let node = dom_require_arg_node(mut vm, args, 0)?
+        let offset = dom_to_unsigned_long(mut vm, dom_arg(args, 1))?
+        return dom_range_core_mut(mut vm, this_val, name, node, offset)?
+    }
+    if name == "setStartBefore" || name == "setStartAfter" || name == "setEndBefore" || name == "setEndAfter" || name == "selectNode" || name == "selectNodeContents" {
+        dom_require_argc(mut vm, args, 1)?
+        let node = dom_require_arg_node(mut vm, args, 0)?
+        return dom_range_core_mut(mut vm, this_val, name, node, 0)?
+    }
+    if name == "collapse" {
+        let to_start = if args.len() > 0 { dom_arg_bool(mut vm, args, 0)? } else { false }
+        if to_start {
+            dom_range_write_state(mut vm, this_val, raiton.dom.range_from_points(st.0, st.1, st.0, st.1))?
+        } else {
+            dom_range_write_state(mut vm, this_val, raiton.dom.range_from_points(st.2, st.3, st.2, st.3))?
+        }
+        return Value.Undefined
+    }
+    if name == "detach" {
+        return Value.Undefined
+    }
+    if name == "cloneRange" {
+        return dom_range_alloc(mut vm, st.0, st.1, st.2, st.3)?
+    }
+    if name == "toString" {
+        let r = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        let text: str = match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let s = r.text(d)
+                dom_doc_put(mut vm, move d)
+                s
+            }
+            Option.None => "",
+        }
+        return vm.rt.alloc_string(text)?
+    }
+    if name == "compareBoundaryPoints" {
+        dom_require_argc(mut vm, args, 2)?
+        let how_num = dom_to_unsigned_long(mut vm, dom_arg(args, 0))?
+        let how = if how_num == 0 {
+            raiton.dom.CompareHow.StartToStart
+        } else if how_num == 1 {
+            raiton.dom.CompareHow.StartToEnd
+        } else if how_num == 2 {
+            raiton.dom.CompareHow.EndToEnd
+        } else if how_num == 3 {
+            raiton.dom.CompareHow.EndToStart
+        } else {
+            let ex = dom_make_exception(mut vm, "NotSupportedError", "Invalid compareHow value.")?
+            fail .Thrown { value: ex }
+        }
+        let other_state = dom_range_state(mut vm, dom_arg(args, 1))?
+        let r = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        let src = raiton.dom.range_from_points(other_state.0, other_state.1, other_state.2, other_state.3)
+        let outcome: Result<i64, raiton.dom.DomError> = match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let res: Result<i64, raiton.dom.DomError> = try r.compare_boundary_points(d, how, src)
+                dom_doc_put(mut vm, move d)
+                res
+            }
+            Option.None => Result.Ok(0),
+        }
+        match outcome {
+            Result.Ok(n) => return Value.Number(n.to_f64()),
+            Result.Err(e) => {
+                dom_range_throw(mut vm, e)?
+                return Value.Number(0.0)
+            }
+        }
+    }
+    if name == "comparePoint" || name == "isPointInRange" {
+        dom_require_argc(mut vm, args, 2)?
+        let node = dom_require_arg_node(mut vm, args, 0)?
+        let offset = dom_to_unsigned_long(mut vm, dom_arg(args, 1))?
+        let r = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        let want_bool = name == "isPointInRange"
+        let outcome: Result<i64, raiton.dom.DomError> = match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let res: Result<i64, raiton.dom.DomError> = if want_bool {
+                    let b: Result<bool, raiton.dom.DomError> = try r.is_point_in_range(d, node, offset)
+                    dom_doc_put(mut vm, move d)
+                    match b {
+                        Result.Ok(v) => Result.Ok(if v { 1 } else { 0 }),
+                        Result.Err(e) => Result.Err(e),
+                    }
+                } else {
+                    let c: Result<raiton.dom.CompareResult, raiton.dom.DomError> = try r.compare_point(d, node, offset)
+                    dom_doc_put(mut vm, move d)
+                    match c {
+                        Result.Ok(v) => match v {
+                            raiton.dom.CompareResult.Before => Result.Ok(-1),
+                            raiton.dom.CompareResult.Equal => Result.Ok(0),
+                            raiton.dom.CompareResult.After => Result.Ok(1),
+                        },
+                        Result.Err(e) => Result.Err(e),
+                    }
+                }
+                res
+            }
+            Option.None => Result.Ok(0),
+        }
+        match outcome {
+            Result.Ok(n) => {
+                if want_bool {
+                    return Value.Boolean(n == 1)
+                }
+                return Value.Number(n.to_f64())
+            }
+            Result.Err(e) => {
+                dom_range_throw(mut vm, e)?
+                return Value.Boolean(false)
+            }
+        }
+    }
+    if name == "intersectsNode" {
+        dom_require_argc(mut vm, args, 1)?
+        let node = dom_require_arg_node(mut vm, args, 0)?
+        let r = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        let ans: bool = match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let v = r.intersects_node(d, node)
+                dom_doc_put(mut vm, move d)
+                v
+            }
+            Option.None => false,
+        }
+        return Value.Boolean(ans)
+    }
+    if name == "deleteContents" {
+        let r0 = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        let outcome: Result<raiton.dom.Range, raiton.dom.DomError> = match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let mut_d = d
+                let mut_r = r0
+                let res: Result<(), raiton.dom.DomError> = try mut_r.delete_contents(mut mut_d)
+                dom_doc_put(mut vm, move mut_d)
+                match res {
+                    Result.Ok(_) => Result.Ok(mut_r),
+                    Result.Err(e) => Result.Err(e),
+                }
+            }
+            Option.None => Result.Ok(r0),
+        }
+        match outcome {
+            Result.Ok(r) => {
+                dom_range_write_state(mut vm, this_val, r)?
+                dom_refresh_and_schedule(mut vm)?
+                return Value.Undefined
+            }
+            Result.Err(e) => {
+                dom_range_throw(mut vm, e)?
+                return Value.Undefined
+            }
+        }
+    }
+    if name == "extractContents" || name == "cloneContents" {
+        let is_extract = name == "extractContents"
+        let r0 = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        let outcome: Result<(raiton.dom.Range, u64), raiton.dom.DomError> = match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let mut_d = d
+                let mut_r = r0
+                let res: Result<u64, raiton.dom.DomError> = if is_extract {
+                    try mut_r.extract_contents(mut mut_d)
+                } else {
+                    try mut_r.clone_contents(mut mut_d)
+                }
+                dom_doc_put(mut vm, move mut_d)
+                match res {
+                    Result.Ok(fid) => Result.Ok((mut_r, fid)),
+                    Result.Err(e) => Result.Err(e),
+                }
+            }
+            Option.None => Result.Ok((r0, 0)),
+        }
+        match outcome {
+            Result.Ok(pair) => {
+                if is_extract {
+                    dom_range_write_state(mut vm, this_val, pair.0)?
+                    dom_refresh_and_schedule(mut vm)?
+                }
+                return dom_wrap_node(mut vm, pair.1)?
+            }
+            Result.Err(e) => {
+                dom_range_throw(mut vm, e)?
+                return Value.Undefined
+            }
+        }
+    }
+    if name == "insertNode" || name == "surroundContents" {
+        dom_require_argc(mut vm, args, 1)?
+        let node = dom_require_arg_node(mut vm, args, 0)?
+        let r0 = raiton.dom.range_from_points(st.0, st.1, st.2, st.3)
+        let outcome: Result<raiton.dom.Range, raiton.dom.DomError> = match dom_doc_take(mut vm) {
+            Option.Some(d) => {
+                let mut_d = d
+                let mut_r = r0
+                let res: Result<(), raiton.dom.DomError> = if name == "insertNode" {
+                    try mut_r.insert_node(mut mut_d, node)
+                } else {
+                    try mut_r.surround_contents(mut mut_d, node)
+                }
+                dom_doc_put(mut vm, move mut_d)
+                match res {
+                    Result.Ok(_) => Result.Ok(mut_r),
+                    Result.Err(e) => Result.Err(e),
+                }
+            }
+            Option.None => Result.Ok(r0),
+        }
+        match outcome {
+            Result.Ok(r) => {
+                dom_range_write_state(mut vm, this_val, r)?
+                dom_refresh_and_schedule(mut vm)?
+                return Value.Undefined
+            }
+            Result.Err(e) => {
+                dom_range_throw(mut vm, e)?
+                return Value.Undefined
+            }
+        }
+    }
+    fail .Unsupported { feature: "range method" }
+}

@@ -1,0 +1,238 @@
+namespace raiton.layout
+
+// Minimal flex container layout: row/column direction, wrap, justify-content
+// space-between/around/evenly/center/flex-end and align-content spacing.
+// Items use their block outer sizes; explicit width/height are the common
+// WPT reference pattern this subset targets.
+
+priv fn flex_style(styles: raiton.style.ComputedStyles, el: u64, prop: str) -> str {
+    lower_text(trim_ws_text(style_text(styles, el, prop)))
+}
+
+priv fn flex_item_list(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let kids = layout_children_of(doc, styles, el)
+    let i: u64 = 0
+    while i < kids.len() {
+        let k = kids[i]
+        if doc.is_element(k) && display_of(styles, k) != "none" && !layout_is_absolute(styles, k) {
+            out.push(k)
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn layout_flex_element(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_x: i64, border_top_y: i64, cb_width: i64, is_root: bool) -> u64 {
+    let hz = resolve_horizontal(styles, doc, el, cb_width)
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_width)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_width)
+    let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
+    let content_top = border_top_y + bt + pt
+    let box_x = cb_x + hz.margin_left
+    let tag: str = layout_box_tag(doc, styles, el)
+    let box_id = b.new_box(BoxKind.Block, Option.Some(el), tag, "")
+    let kids = flex_item_list(doc, styles, el)
+    let dir = flex_style(styles, el, "flex-direction")
+    let column = dir == "column" || dir == "column-reverse"
+    let reverse = dir == "row-reverse" || dir == "column-reverse"
+    let wrap = flex_style(styles, el, "flex-wrap") == "wrap" || flex_style(styles, el, "flex-wrap") == "wrap-reverse"
+    let justify = flex_style(styles, el, "justify-content")
+    let align = flex_style(styles, el, "align-content")
+    let specified = used_height_px(styles, doc, el, hz.content_width)
+    let container_w = hz.content_width
+    let container_h = match specified {
+        Option.Some(h) => h,
+        Option.None => 0,
+    }
+    // Measure and place items in flex lines.
+    let child_ids = Vec.new<u64>()
+    let sizes = Vec.new<u64>()
+    let mut_cursor: i64 = content_top
+    if !column && kids.len() > 0 {
+        let mut_i: u64 = 0
+        let line_start: i64 = 0
+        let mut_line_count: u64 = 0
+        let lines = Vec.new<Vec<u64>>()
+        let cur_line = Vec.new<u64>()
+        // Layout items into lines using measured outer widths.
+        let widths = Vec.new<i64>()
+        let heights = Vec.new<i64>()
+        let mlvs = Vec.new<i64>()
+        let mtvs = Vec.new<i64>()
+        while mut_i < kids.len() {
+            let child = kids[mut_i]
+            let cw_guess = float_outer_width(doc, styles, child, container_w)
+            let cw = if cw_guess > 0 { cw_guess } else { container_w }
+            let cid = layout_block_element(mut b, doc, styles, child, 0, 0, container_w, false)
+            let cr = b.boxes[cid].rect
+            let ml = if cr.x > 0 { cr.x } else { 0 }
+            let mt = v_margin_px(styles, doc, child, "margin-top", container_w)
+            widths.push(if cw_guess > 0 { cw_guess } else if cr.width > 0 { cr.width } else { cw })
+            heights.push(cr.height + mt)
+            mlvs.push(ml)
+            mtvs.push(mt)
+            child_ids.push(cid)
+            mut_i = mut_i + 1
+        }
+        let mut_idx: u64 = 0
+        let mut_line_sum: i64 = 0
+        while mut_idx < kids.len() {
+            let w = widths[mut_idx]
+            if wrap && cur_line.len() > 0 && mut_line_sum + w > container_w {
+                lines.push(cur_line.clone())
+                cur_line = Vec.new<u64>()
+                mut_line_sum = 0
+            }
+            cur_line.push(mut_idx)
+            mut_line_sum = mut_line_sum + w
+            mut_idx = mut_idx + 1
+        }
+        if cur_line.len() > 0 {
+            lines.push(cur_line.clone())
+        }
+        let mut_y = content_top
+        let mut_li: u64 = 0
+        let line_heights = Vec.new<i64>()
+        let mut_total_lines_h: i64 = 0
+        while mut_li < lines.len() {
+            let line = lines[mut_li]
+            let mut_mh: i64 = 0
+            let mut_k: u64 = 0
+            while mut_k < line.len() {
+                let h = heights[line[mut_k]]
+                if h > mut_mh { mut_mh = h }
+                mut_k = mut_k + 1
+            }
+            line_heights.push(mut_mh)
+            mut_total_lines_h = mut_total_lines_h + mut_mh
+            mut_li = mut_li + 1
+        }
+        let mut_h = if specified.is_some() { container_h } else { mut_total_lines_h }
+        let free_h = mut_h - mut_total_lines_h
+        let mut_extra_line_gap: i64 = 0
+        let mut_lead_y: i64 = 0
+        if lines.len() > 1 {
+            if align == "space-between" {
+                mut_extra_line_gap = free_h / (lines.len() - 1).to_i64()
+            } else if align == "center" {
+                mut_lead_y = free_h / 2
+            } else if align == "flex-end" {
+                mut_lead_y = free_h
+            }
+        } else if lines.len() == 1 {
+            if align == "center" {
+                mut_lead_y = free_h / 2
+            } else if align == "flex-end" {
+                mut_lead_y = free_h
+            }
+        }
+        mut_y = content_top + mut_lead_y
+        mut_li = 0
+        while mut_li < lines.len() {
+            let line = lines[mut_li]
+            let mut_sum: i64 = 0
+            let mut_k: u64 = 0
+            while mut_k < line.len() {
+                mut_sum = mut_sum + widths[line[mut_k]]
+                mut_k = mut_k + 1
+            }
+            let free = container_w - mut_sum
+            let mut_gap: i64 = 0
+            let mut_start: i64 = content_x
+            if line.len() > 1 {
+                if justify == "space-between" {
+                    mut_gap = free / (line.len() - 1).to_i64()
+                } else if justify == "space-around" {
+                    mut_gap = free / line.len().to_i64()
+                    mut_start = content_x + mut_gap / 2
+                } else if justify == "space-evenly" {
+                    mut_gap = free / (line.len() + 1).to_i64()
+                    mut_start = content_x + mut_gap
+                } else if justify == "center" {
+                    mut_start = content_x + free / 2
+                } else if justify == "flex-end" {
+                    mut_start = content_x + free
+                }
+            } else {
+                if justify == "center" {
+                    mut_start = content_x + free / 2
+                } else if justify == "flex-end" {
+                    mut_start = content_x + free
+                }
+            }
+            let mut_x = mut_start
+            let line_h = line_heights[mut_li]
+            let mut_k2: u64 = 0
+            while mut_k2 < line.len() {
+                let idx = line[mut_k2]
+                if reverse {
+                    mut_x = mut_x + widths[idx] + mut_gap
+                } else {
+                    let cid = child_ids[idx]
+                    let cr = b.boxes[cid].rect
+                    b.set_rect(cid, Rect { x: mut_x + mlvs[idx], y: mut_y + mtvs[idx], width: cr.width, height: cr.height })
+                    mut_x = mut_x + widths[idx] + mut_gap
+                }
+                mut_k2 = mut_k2 + 1
+            }
+            if reverse {
+                // Re-place reversed row after advancing; simple reverse order.
+                let mut_x2 = content_x
+                let mut_r: u64 = 0
+                while mut_r < line.len() {
+                    let idx = line[line.len() - 1 - mut_r]
+                    let cid = child_ids[idx]
+                    let cr = b.boxes[cid].rect
+                    b.set_rect(cid, Rect { x: mut_x2 + mlvs[idx], y: mut_y + mtvs[idx], width: cr.width, height: cr.height })
+                    mut_x2 = mut_x2 + widths[idx] + mut_gap
+                    mut_r = mut_r + 1
+                }
+            }
+            mut_y = mut_y + line_h + mut_extra_line_gap
+            mut_li = mut_li + 1
+        }
+        mut_cursor = content_top + mut_h
+        let mut_k: u64 = 0
+        while mut_k < child_ids.len() {
+            b.add_child(box_id, child_ids[mut_k])
+            mut_k = mut_k + 1
+        }
+        let _ = line_start
+        let _ = mut_line_count
+        let _ = sizes
+    } else if column && kids.len() > 0 {
+        let mut_y = content_top
+        let mut_i: u64 = 0
+        while mut_i < kids.len() {
+            let child = kids[mut_i]
+            let cid = layout_block_element(mut b, doc, styles, child, content_x, mut_y, container_w, false)
+            let cr = b.boxes[cid].rect
+            mut_y = mut_y + cr.height
+            b.add_child(box_id, cid)
+            mut_i = mut_i + 1
+        }
+        mut_cursor = mut_y
+    } else {
+        mut_cursor = content_top
+    }
+    let mut_content_h = mut_cursor - content_top
+    if specified.is_some() {
+        mut_content_h = container_h
+    }
+    match max_height_px(styles, doc, el, cb_width) {
+        Option.Some(mh) => {
+            if mut_content_h > mh { mut_content_h = mh }
+        }
+        Option.None => {}
+    }
+    let min_h = min_height_px(styles, doc, el, cb_width)
+    if mut_content_h < min_h { mut_content_h = min_h }
+    let box_h = bt + pt + mut_content_h + pb + bb
+    let box_w = hz.border_l + hz.pad_l + hz.content_width + hz.pad_r + hz.border_r
+    b.set_rect(box_id, Rect { x: box_x, y: border_top_y, width: box_w, height: box_h })
+    b.place_absolute_children(doc, styles, el, box_id, content_x, mut_cursor)
+    box_id
+}

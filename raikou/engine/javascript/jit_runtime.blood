@@ -4,9 +4,9 @@ namespace raikou.javascript
 // shadow commit after a successful native run, bailout/deopt accounting and
 // the hot-loop / hot-function threshold hooks called by the JIT executor.
 
-const JIT_RT_FN_THRESHOLD: u64 = 24
-const JIT_RT_LOOP_THRESHOLD: u64 = 1
-const JIT_RT_MAX_DEOPTS: u64 = 4
+pub const JIT_RT_FN_THRESHOLD: u64 = 24
+pub const JIT_RT_LOOP_THRESHOLD: u64 = 1
+pub const JIT_RT_MAX_DEOPTS: u64 = 4
 
 pub struct JitFnEntry {
     pub chunk: u64,
@@ -35,7 +35,7 @@ pub fn JitState.new() -> JitState {
     }
 }
 
-fn jit_find_token(plan: JitPlan, v: Value) -> Option<u64> {
+pub fn jit_find_token(plan: JitPlan, v: Value) -> Option<u64> {
     let i: u64 = 0
     while i < plan.values.len() {
         if jit_same_value(plan.values[i], v) {
@@ -46,7 +46,7 @@ fn jit_find_token(plan: JitPlan, v: Value) -> Option<u64> {
     Option.None
 }
 
-fn jit_shadow_alloc(mut plan: JitPlan, size: u64) -> Option<u64> {
+pub fn jit_shadow_alloc(mut plan: JitPlan, size: u64) -> Option<u64> {
     let hp = jit_get_u64(plan.shadow, 0)
     let end = jit_get_u64(plan.shadow, 8)
     let need = ((size + 15) / 16) * 16
@@ -62,7 +62,7 @@ fn jit_shadow_alloc(mut plan: JitPlan, size: u64) -> Option<u64> {
     Option.Some(hp)
 }
 
-fn jit_decode_value(mut vm: Vm, plan: JitPlan, raw: u64) -> Option<Value> {
+pub fn jit_decode_value(mut vm: Vm, plan: JitPlan, raw: u64) -> Option<Value> {
     let hi = raw >> 48
     if hi != 0xFFF9 {
         return Option.Some(Value.Number(std.f64.from_bits(raw)))
@@ -181,7 +181,7 @@ fn jit_decode_value(mut vm: Vm, plan: JitPlan, raw: u64) -> Option<Value> {
     Option.Some(plan.values[payload])
 }
 
-fn jit_shadow_string_raw(mut plan: JitPlan, text: str) -> Option<u64> {
+pub fn jit_shadow_string_raw(mut plan: JitPlan, text: str) -> Option<u64> {
     let bytes = std.bytes.of_str(text)
     let n = bytes.len()
     let rec_opt = jit_shadow_alloc(mut plan, 16 + n + 1)
@@ -204,7 +204,7 @@ fn jit_shadow_string_raw(mut plan: JitPlan, text: str) -> Option<u64> {
     Option.Some(rec)
 }
 
-fn jit_prepare_keys(mut plan: JitPlan) {
+pub fn jit_prepare_keys(mut plan: JitPlan) {
     if !plan.str_ops {
         return ()
     }
@@ -226,7 +226,7 @@ fn jit_prepare_keys(mut plan: JitPlan) {
     }
 }
 
-fn jit_mat_value(mut vm: Vm, mut plan: JitPlan, v: Value) -> Option<u64> {
+pub fn jit_mat_value(mut vm: Vm, mut plan: JitPlan, v: Value) -> Option<u64> {
     match v {
         Value.Undefined => Option.Some(JIT_VAL_UNDEF),
         Value.Null => Option.Some(JIT_VAL_NULL),
@@ -431,7 +431,7 @@ fn jit_mat_value(mut vm: Vm, mut plan: JitPlan, v: Value) -> Option<u64> {
     }
 }
 
-fn jit_str_in(list: [str], key: str) -> bool {
+pub fn jit_str_in(list: [str], key: str) -> bool {
     let i: u64 = 0
     while i < list.len() {
         if list[i] == key {
@@ -442,7 +442,7 @@ fn jit_str_in(list: [str], key: str) -> bool {
     false
 }
 
-fn jit_guard_binds(vm: Vm, plan: JitPlan) -> bool {
+pub fn jit_guard_binds(vm: Vm, plan: JitPlan) -> bool {
     let i: u64 = 0
     while i < plan.bind_names.len() {
         let name = plan.bind_names[i].clone()
@@ -459,7 +459,7 @@ fn jit_guard_binds(vm: Vm, plan: JitPlan) -> bool {
     true
 }
 
-fn jit_register_new_allocs(mut vm: Vm, mut plan: JitPlan) -> bool {
+pub fn jit_register_new_allocs(mut vm: Vm, mut plan: JitPlan) -> bool {
     let offs = Vec.new<u64>()
     let kinds = Vec.new<u64>()
     let head = jit_get_u64(plan.shadow, JIT_OFF_ALLOC_HEAD)
@@ -498,7 +498,7 @@ fn jit_register_new_allocs(mut vm: Vm, mut plan: JitPlan) -> bool {
     true
 }
 
-fn jit_commit_traces(mut vm: Vm, mut plan: JitPlan) {
+pub fn jit_commit_traces(mut vm: Vm, mut plan: JitPlan) {
     let ti: u64 = 0
     while ti < plan.traces.len() {
         let tr = plan.traces[ti]
@@ -584,7 +584,7 @@ fn jit_commit_traces(mut vm: Vm, mut plan: JitPlan) {
     }
 }
 
-fn jit_plan_begin(mut plan: JitPlan) {
+pub fn jit_plan_begin(mut plan: JitPlan) {
     let len = plan.shadow.len()
     jit_put_u64(mut plan.shadow, 0, plan.heap_start)
     jit_put_u64(mut plan.shadow, 8, len)
@@ -595,7 +595,7 @@ fn jit_plan_begin(mut plan: JitPlan) {
     plan.traces.clear()
 }
 
-fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64) -> Option<Value> needs { JitSys } {
+pub fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64) -> Option<Value> needs { JitSys } {
     if argc > 16 {
         return Option.None
     }
@@ -642,7 +642,7 @@ fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64) ->
     }
 }
 
-fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitSys } {
+pub fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitSys } {
     jit_plan_begin(mut plan)
     jit_prepare_keys(mut plan)
     if !jit_guard_binds(vm, plan) {
@@ -723,7 +723,7 @@ fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { JitS
     Option.None
 }
 
-fn jit_find_loop_exit(vm: Vm, ci: u64, h: u64, j: u64) -> Option<u64> {
+pub fn jit_find_loop_exit(vm: Vm, ci: u64, h: u64, j: u64) -> Option<u64> {
     let i: u64 = h
     while i <= j {
         let ins = vm.bc.chunks[ci].code[i].clone()
@@ -743,7 +743,7 @@ fn jit_find_loop_exit(vm: Vm, ci: u64, h: u64, j: u64) -> Option<u64> {
     Option.None
 }
 
-fn jit_find_loop_idx(mut vm: Vm, ci: u64, header: u64) -> u64 {
+pub fn jit_find_loop_idx(mut vm: Vm, ci: u64, header: u64) -> u64 {
     let i: u64 = 0
     while i < vm.jit.loops.len() {
         if vm.jit.loops[i].chunk == ci && vm.jit.loops[i].header == header {
@@ -821,7 +821,7 @@ pub fn jit_try_loop(mut vm: Vm, ci: u64, jump_ip: u64, header: u64) -> Option<u6
     }
 }
 
-fn jit_find_fn_idx(mut vm: Vm, chunk: u64) -> u64 {
+pub fn jit_find_fn_idx(mut vm: Vm, chunk: u64) -> u64 {
     let i: u64 = 0
     while i < vm.jit.fns.len() {
         if vm.jit.fns[i].chunk == chunk {

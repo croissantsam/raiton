@@ -2,7 +2,7 @@ namespace raikou.javascript
 
 // M4d slice 104: property read/write moved from vm.blood.
 
-priv fn vm_private_brand_key(key: str) -> Option<str> {
+pub fn vm_private_brand_key(key: str) -> Option<str> {
     if !key.starts_with("__raikou_priv_") {
         return Option.None
     }
@@ -27,7 +27,7 @@ priv fn vm_private_brand_key(key: str) -> Option<str> {
     Option.Some(mut_out)
 }
 
-priv fn vm_private_brand_check(vm: Vm, obj: Value, key: str) -> () fails { JsError } {
+pub fn vm_private_brand_check(vm: Vm, obj: Value, key: str) -> () fails { JsError } {
     match vm_private_brand_key(key) {
         Option.Some(brand) => {
             let ok = false
@@ -44,7 +44,7 @@ priv fn vm_private_brand_check(vm: Vm, obj: Value, key: str) -> () fails { JsErr
     }
 }
 
-priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails { JsError } {
+pub fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails { JsError } {
     // Hot path for DOM collection indexed reads: collections are never
     // Proxy objects, so bypass the proxy property-read hook and avoid
     // per-access string/key work in large loops.
@@ -134,7 +134,7 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
                         match vm_array_index(key) {
                             Option.Some(i) => {
                                 if i < units {
-                                    let piece = raikou.dom.slice_utf16(bs, i, i + 1)
+                                    let piece = slice_utf16(bs, i, i + 1)
                                     return vm.rt.alloc_string(piece)?
                                 }
                             }
@@ -160,19 +160,26 @@ priv fn vm_get_property(mut vm: Vm, obj: Value, key_val: Value) -> Value fails {
             match vm_array_index(key) {
                 Option.Some(i) => {
                     if i < units {
-                        return vm.rt.alloc_string(raikou.dom.slice_utf16(s, i, i + 1))?
+                        return vm.rt.alloc_string(slice_utf16(s, i, i + 1))?
                     }
                 }
                 Option.None => (),
             }
-            vm_read_chain(mut vm, obj, vm.string_proto, key)?
+            let p = vm.string_proto
+            vm_read_chain(mut vm, obj, p, key)?
         }
-        Value.Number(_) => vm_read_chain(mut vm, obj, vm.number_proto, key)?,
-        Value.Boolean(_) => vm_read_chain(mut vm, obj, vm.boolean_proto, key)?,
+        Value.Number(_) => {
+            let p = vm.number_proto
+            vm_read_chain(mut vm, obj, p, key)?
+        },
+        Value.Boolean(_) => {
+            let p = vm.boolean_proto
+            vm_read_chain(mut vm, obj, p, key)?
+        },
     }
 }
 
-priv fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails { JsError } {
+pub fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails { JsError } {
     if key == "length" {
         vm.rt.note_length_write()
     }
@@ -205,7 +212,7 @@ priv fn vm_write_chain(mut vm: Vm, obj: Value, key: str, val: Value) -> () fails
 
 // M4d slice 108: set path moved from vm.blood to hold private brand checks.
 
-priv fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
+pub fn vm_set_property(mut vm: Vm, obj: Value, key_val: Value, val: Value) -> () fails { JsError } {
     match key_val {
         Value.String(_) => {
             let key = vm.rt.string_value(key_val)?

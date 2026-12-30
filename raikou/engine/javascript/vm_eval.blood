@@ -3,9 +3,9 @@ namespace raikou.javascript
 // M4d slice 87: global `eval` subset. Expression sources evaluate to a value
 // in the current environment; other sources run as a function body.
 
-priv const NID_EVAL: u64 = 295
+pub const NID_EVAL: u64 = 295
 
-priv fn vm_eval_append_chunks(mut vm: Vm, compiled: Bytecode) -> u64 {
+pub fn vm_eval_append_chunks(mut vm: Vm, compiled: Bytecode) -> u64 {
     let offset = vm.bc.chunks.len()
     let nchunks = compiled.chunks.len()
     let ci: u64 = 0
@@ -46,7 +46,7 @@ priv fn vm_eval_append_chunks(mut vm: Vm, compiled: Bytecode) -> u64 {
     offset
 }
 
-priv fn vm_eval_compile(mut vm: Vm, src: str) -> Option<Bytecode> fails { JsError } {
+pub fn vm_eval_compile(mut vm: Vm, src: str) -> Option<Bytecode> fails { JsError } {
     let cfg = vm.rt.config()
     let parsed_opt: Option<Script> = try parse_script_with_limit(src, cfg.max_source_bytes, DEFAULT_MAX_DEPTH)
     match parsed_opt {
@@ -69,7 +69,7 @@ priv fn vm_eval_compile(mut vm: Vm, src: str) -> Option<Bytecode> fails { JsErro
     }
 }
 
-priv fn vm_eval_cached(mut vm: Vm, key: str) -> Option<u64> fails { JsError } {
+pub fn vm_eval_cached(mut vm: Vm, key: str) -> Option<u64> fails { JsError } {
     if !vm.rt.has_own_property(vm.global, key)? {
         return Option.None
     }
@@ -79,7 +79,7 @@ priv fn vm_eval_cached(mut vm: Vm, key: str) -> Option<u64> fails { JsError } {
     }
 }
 
-priv fn vm_eval_compile_run(mut vm: Vm, key: str, wrapped: str) -> Option<u64> fails { JsError } {
+pub fn vm_eval_compile_run(mut vm: Vm, key: str, wrapped: str) -> Option<u64> fails { JsError } {
     let compiled_opt = vm_eval_compile(mut vm, wrapped)?
     match compiled_opt {
         Option.None => return Option.None,
@@ -115,7 +115,7 @@ priv fn vm_eval_compile_run(mut vm: Vm, key: str, wrapped: str) -> Option<u64> f
     }
 }
 
-priv fn vm_eval_trim_expr(src: str) -> str {
+pub fn vm_eval_trim_expr(src: str) -> str {
     let data = std.bytes.of_str(src)
     let end = data.len()
     let running = true
@@ -132,7 +132,7 @@ priv fn vm_eval_trim_expr(src: str) -> str {
     src[0..end].clone()
 }
 
-priv fn vm_eval_run(mut vm: Vm, src: str) -> Value fails { JsError } {
+pub fn vm_eval_run(mut vm: Vm, src: str) -> Value fails { JsError } {
     let trimmed = vm_eval_trim_expr(src)
     let nframes_now = vm.frames.len()
     let caller_strict = false
@@ -292,7 +292,7 @@ priv fn vm_eval_run(mut vm: Vm, src: str) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_eval_native(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_eval_native(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     if args.len() == 0 {
         return Value.Undefined
     }

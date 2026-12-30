@@ -3,7 +3,7 @@ namespace raikou.javascript
 // M4d slice 108: private class brand checks, field accessors, undeclared
 // private-name tracking, and brand-check wrappers moved out of parser_class.
 
-priv fn class_private_record_decl(mut p: Parser, raw: str) {
+pub fn class_private_record_decl(mut p: Parser, raw: str) {
     if !p.class_priv_decl.is_empty() {
         let idx = p.class_priv_decl.len() - 1
         let exists = false
@@ -20,7 +20,7 @@ priv fn class_private_record_decl(mut p: Parser, raw: str) {
     }
 }
 
-priv fn class_private_record_use_at(mut p: Parser, idx: u64, raw: str) {
+pub fn class_private_record_use_at(mut p: Parser, idx: u64, raw: str) {
     let exists = false
     let i: u64 = 0
     while i < p.class_priv_used[idx].len() {
@@ -34,7 +34,7 @@ priv fn class_private_record_use_at(mut p: Parser, idx: u64, raw: str) {
     }
 }
 
-priv fn class_private_key_seq(seq: u64, raw: str) -> str {
+pub fn class_private_key_seq(seq: u64, raw: str) -> str {
     let out = "__raikou_priv_"
     out.push(class_num_suffix(seq))
     out.push("_")
@@ -74,13 +74,13 @@ pub fn class_private_use_key(mut p: Parser, raw: str) -> str {
     class_private_key_seq(mut_seq, raw)
 }
 
-fn class_private_brand(seq: u64) -> str {
+pub fn class_private_brand(seq: u64) -> str {
     let out = "__raikou_brand_"
     out.push(class_num_suffix(seq))
     out
 }
 
-fn class_private_backing(seq: u64, key: str) -> str {
+pub fn class_private_backing(seq: u64, key: str) -> str {
     let out = "__raikou_pv_"
     out.push(class_num_suffix(seq))
     out.push("_")

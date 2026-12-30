@@ -17,7 +17,7 @@ pub fn bench_parse_js(mut b: std.perf.Bencher) -> u64 {
 
 // ---------- tests ----------
 
-priv fn is_syntax_error(src: str) -> bool {
+pub fn is_syntax_error(src: str) -> bool {
     let r: Option<Script> = try parse_script(src)
     r.is_none()
 }

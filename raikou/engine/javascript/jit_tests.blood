@@ -1,6 +1,6 @@
 namespace raikou.javascript
 
-priv fn jit_eval_num_jit(src: str) -> f64 needs { JitSys } fails { JsError } {
+pub fn jit_eval_num_jit(src: str) -> f64 needs { JitSys } fails { JsError } {
     let script = parse_script(src)?
     let bc = compile_script(script)?
     let vm = Vm.default(bc)?
@@ -15,7 +15,7 @@ priv fn jit_eval_num_jit(src: str) -> f64 needs { JitSys } fails { JsError } {
     }
 }
 
-priv fn jit_eval_num_int(src: str) -> f64 fails { JsError } {
+pub fn jit_eval_num_int(src: str) -> f64 fails { JsError } {
     match evaluate(src)? {
         Value.Number(n) => n,
         _ => {

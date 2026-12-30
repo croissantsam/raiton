@@ -54,7 +54,7 @@ pub fn Value.type_name(v: Value) -> str {
     }
 }
 
-priv struct StringSlot {
+pub struct StringSlot {
     occupied: bool,
     generation: u64,
     refs: u64,
@@ -62,7 +62,7 @@ priv struct StringSlot {
 }
 
 @derive(Copy)
-priv struct Slot {
+pub struct Slot {
     occupied: bool,
     generation: u64,
 }
@@ -107,7 +107,7 @@ pub fn ValueStore.max_entries(s: ValueStore) -> u64 {
 
 // ---------- handle validation ----------
 
-priv fn string_handle_valid(s: ValueStore, h: Handle) -> bool {
+pub fn string_handle_valid(s: ValueStore, h: Handle) -> bool {
     if h.index >= s.strings.len() {
         return false
     }
@@ -115,7 +115,7 @@ priv fn string_handle_valid(s: ValueStore, h: Handle) -> bool {
     slot.occupied && slot.generation == h.generation
 }
 
-priv fn object_handle_valid(s: ValueStore, h: Handle) -> bool {
+pub fn object_handle_valid(s: ValueStore, h: Handle) -> bool {
     if h.index >= s.objects.len() {
         return false
     }
@@ -123,7 +123,7 @@ priv fn object_handle_valid(s: ValueStore, h: Handle) -> bool {
     slot.occupied && slot.generation == h.generation
 }
 
-priv fn function_handle_valid(s: ValueStore, h: Handle) -> bool {
+pub fn function_handle_valid(s: ValueStore, h: Handle) -> bool {
     if h.index >= s.functions.len() {
         return false
     }
@@ -237,7 +237,7 @@ pub fn ValueStore.string_value(s: ValueStore, v: Value) -> str fails { JsError }
     }
 }
 
-priv fn release_string(mut s: ValueStore, h: Handle) -> () fails { JsError } {
+pub fn release_string(mut s: ValueStore, h: Handle) -> () fails { JsError } {
     if !string_handle_valid(s, h) {
         fail .InvalidHandle
     }
@@ -293,7 +293,7 @@ pub fn ValueStore.alloc_function(mut s: ValueStore) -> Value fails { JsError } {
     Value.Function(Handle { index: idx, generation: s.functions[idx].generation })
 }
 
-priv fn release_object(mut s: ValueStore, h: Handle) -> () fails { JsError } {
+pub fn release_object(mut s: ValueStore, h: Handle) -> () fails { JsError } {
     if !object_handle_valid(s, h) {
         fail .InvalidHandle
     }
@@ -302,7 +302,7 @@ priv fn release_object(mut s: ValueStore, h: Handle) -> () fails { JsError } {
     s.free_objects.push(h.index)
 }
 
-priv fn release_function(mut s: ValueStore, h: Handle) -> () fails { JsError } {
+pub fn release_function(mut s: ValueStore, h: Handle) -> () fails { JsError } {
     if !function_handle_valid(s, h) {
         fail .InvalidHandle
     }
@@ -436,7 +436,7 @@ test "value strings intern, resolve, refcount and free with generation check" {
     assert s.validate(v3)
 }
 
-priv fn panic_handle() -> Handle {
+pub fn panic_handle() -> Handle {
     Handle { index: 0, generation: 0 }
 }
 

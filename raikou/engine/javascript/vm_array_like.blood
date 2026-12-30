@@ -8,7 +8,7 @@ namespace raikou.javascript
 // is observed; collection items are read from the hidden items array to
 // avoid per-access string allocation in hot loops.
 
-priv fn vm_arraylike_ensure(mut vm: Vm, v: Value) -> Value fails { JsError } {
+pub fn vm_arraylike_ensure(mut vm: Vm, v: Value) -> Value fails { JsError } {
     match v {
         Value.Object(_) => v,
         Value.Function(_) => v,
@@ -16,7 +16,7 @@ priv fn vm_arraylike_ensure(mut vm: Vm, v: Value) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_coll_intrinsic_length(mut vm: Vm, v: Value) -> Option<u64> fails { JsError } {
+pub fn vm_coll_intrinsic_length(mut vm: Vm, v: Value) -> Option<u64> fails { JsError } {
     if !vm.rt.is_collection_obj(v) {
         return Option.None
     }
@@ -47,7 +47,7 @@ priv fn vm_coll_intrinsic_length(mut vm: Vm, v: Value) -> Option<u64> fails { Js
     Option.None
 }
 
-priv fn vm_arraylike_length(mut vm: Vm, v: Value) -> u64 fails { JsError } {
+pub fn vm_arraylike_length(mut vm: Vm, v: Value) -> u64 fails { JsError } {
     if vm.rt.is_array(v) {
         return vm.rt.array_length(v)?
     }
@@ -70,7 +70,7 @@ priv fn vm_arraylike_length(mut vm: Vm, v: Value) -> u64 fails { JsError } {
     std.f64.trunc(ln).to_u64()
 }
 
-priv fn vm_arraylike_get(mut vm: Vm, v: Value, i: u64) -> Value fails { JsError } {
+pub fn vm_arraylike_get(mut vm: Vm, v: Value, i: u64) -> Value fails { JsError } {
     if vm.rt.is_array(v) {
         return vm.rt.array_get(v, i)?
     }
@@ -94,7 +94,7 @@ priv fn vm_arraylike_get(mut vm: Vm, v: Value, i: u64) -> Value fails { JsError 
     vm_get_property(mut vm, v, key)?
 }
 
-priv fn vm_arraylike_slice(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_arraylike_slice(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let arr = vm_arraylike_ensure(mut vm, this_val)?
     let len = vm_arraylike_length(mut vm, arr)?.to_i64()
     let start = vm_slice_bound(mut vm, args, 0, 0.0, len)?.to_i64()
@@ -111,7 +111,7 @@ priv fn vm_arraylike_slice(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Val
     out
 }
 
-priv fn vm_arraylike_join(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_arraylike_join(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let arr = vm_arraylike_ensure(mut vm, this_val)?
     let sep = vm_arg_string_or(mut vm, args, 0, ",")?
     let len = vm_arraylike_length(mut vm, arr)?
@@ -135,7 +135,7 @@ priv fn vm_arraylike_join(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Valu
     vm.rt.alloc_string(out)?
 }
 
-priv fn vm_array_filter(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_array_filter(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let arr = vm_arraylike_ensure(mut vm, this_val)?
     let cb = if args.len() > 0 { args[0] } else { Value.Undefined }
     let is_fn = match cb {

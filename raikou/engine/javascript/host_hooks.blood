@@ -1,0 +1,253 @@
+namespace raikou.javascript
+
+// Host hook interface. Raikou (the JavaScript engine) exposes these
+// function-pointer slots so an embedding host (raiiii, the Raiton web
+// engine: DOM, layout, paint) can attach host objects and external global
+// lookup. Raikou contains no DOM, CSS, layout or paint code.
+
+pub struct HostHooks {
+    pub collection_op: fn(mut Vm, Value, u64) -> Result<(), JsError>,
+    pub value_is: fn(mut Vm, Value, u64) -> Result<bool, JsError>,
+    pub key_is_virtual: fn(mut Vm, Value, str, u64) -> Result<bool, JsError>,
+    pub dataset_op: fn(mut Vm, Value, str, Value, u64) -> Result<bool, JsError>,
+    pub css_style_try_set: fn(mut Vm, Value, str, Value) -> Result<Option<bool>, JsError>,
+    pub css_style_has: fn(mut Vm, Value, str) -> Result<Option<bool>, JsError>,
+    pub coll_items_of: fn(mut Vm, Value) -> Result<Value, JsError>,
+    pub env_missing_global: fn(mut Vm, str) -> Result<Value, JsError>,
+    pub legacy_read_chain: fn(mut Vm, Value, str) -> Result<Value, JsError>,
+    pub window_named_lookup: fn(mut Vm, str) -> Result<Option<Value>, JsError>,
+    pub dom_native_call: fn(mut Vm, u64, Value, Vec<Value>, Option<Value>) -> Result<Value, JsError>,
+    pub mq_due: fn(mut Vm) -> Result<bool, JsError>,
+    pub notify_mutation_observers: fn(mut Vm) -> Result<u64, JsError>,
+    pub mq_note_real_pop: fn(mut Vm) -> Result<(), JsError>,
+}
+
+pub const NID_HOST_BASE: u64 = 5000
+pub const COLL_DIRTY: str = "__raikou_coll_dirty"
+
+pub fn host_default_unit3(mut vm: Vm, a: Value, op: u64) -> Result<(), JsError> { Result.Ok(()) }
+pub fn host_default_false3(mut vm: Vm, a: Value, op: u64) -> Result<bool, JsError> { Result.Ok(false) }
+pub fn host_default_false4(mut vm: Vm, a: Value, b: str, op: u64) -> Result<bool, JsError> { Result.Ok(false) }
+pub fn host_default_dataset(mut vm: Vm, a: Value, b: str, c: Value, op: u64) -> Result<bool, JsError> { Result.Ok(false) }
+pub fn host_default_none_bool4(mut vm: Vm, a: Value, b: str, c: Value) -> Result<Option<bool>, JsError> { Result.Ok(Option.None) }
+pub fn host_default_none_bool3(mut vm: Vm, a: Value, b: str) -> Result<Option<bool>, JsError> { Result.Ok(Option.None) }
+pub fn host_default_undef2(mut vm: Vm, a: Value) -> Result<Value, JsError> { Result.Ok(Value.Undefined) }
+pub fn host_default_ref_error(mut vm: Vm, a: str) -> Result<Value, JsError> { Result.Err(JsError.ReferenceError) }
+pub fn host_default_undef3(mut vm: Vm, a: Value, b: str) -> Result<Value, JsError> { Result.Ok(Value.Undefined) }
+pub fn host_default_none_val(mut vm: Vm, a: str) -> Result<Option<Value>, JsError> { Result.Ok(Option.None) }
+pub fn host_default_unsupported(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Result<Value, JsError> { Result.Err(JsError.Unsupported { feature: "dom" }) }
+pub fn host_default_false1(mut vm: Vm) -> Result<bool, JsError> { Result.Ok(false) }
+pub fn host_default_zero(mut vm: Vm) -> Result<u64, JsError> { Result.Ok(0) }
+pub fn host_default_unit1(mut vm: Vm) -> Result<(), JsError> { Result.Ok(()) }
+
+pub fn HostHooks.none() -> HostHooks {
+    HostHooks {
+        collection_op: host_default_unit3,
+        value_is: host_default_false3,
+        key_is_virtual: host_default_false4,
+        dataset_op: host_default_dataset,
+        css_style_try_set: host_default_none_bool4,
+        css_style_has: host_default_none_bool3,
+        coll_items_of: host_default_undef2,
+        env_missing_global: host_default_ref_error,
+        legacy_read_chain: host_default_undef3,
+        window_named_lookup: host_default_none_val,
+        dom_native_call: host_default_unsupported,
+        mq_due: host_default_false1,
+        notify_mutation_observers: host_default_zero,
+        mq_note_real_pop: host_default_unit1,
+    }
+}
+
+pub fn dom_arg(args: Vec<Value>, idx: u64) -> Value {
+    if idx < args.len() { args[idx] } else { Value.Undefined }
+}
+
+pub fn dom_collection_ensure(mut vm: Vm, coll: Value) -> () fails { JsError } {
+    let f = vm.host.collection_op
+    match f(mut vm, coll, 0) {
+        Result.Ok(v) => v,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_collection_sync_one(mut vm: Vm, coll: Value) -> () fails { JsError } {
+    let f = vm.host.collection_op
+    match f(mut vm, coll, 1) {
+        Result.Ok(v) => v,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_vkeys_present(mut vm: Vm, v: Value) -> bool fails { JsError } {
+    let f = vm.host.value_is
+    match f(mut vm, v, 1) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_dataset_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
+    let f = vm.host.value_is
+    match f(mut vm, v, 2) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_collection_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
+    let f = vm.host.value_is
+    match f(mut vm, v, 3) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_namedmap_is(mut vm: Vm, v: Value) -> bool fails { JsError } {
+    let f = vm.host.value_is
+    match f(mut vm, v, 4) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_virtual_key_is_virtual(mut vm: Vm, obj: Value, key: str) -> bool fails { JsError } {
+    let f = vm.host.key_is_virtual
+    match f(mut vm, obj, key, 1) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_collection_key_is_virtual(mut vm: Vm, coll: Value, key: str) -> bool fails { JsError } {
+    let f = vm.host.key_is_virtual
+    match f(mut vm, coll, key, 2) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_dataset_set_prop(mut vm: Vm, map: Value, key: str, val: Value) -> () fails { JsError } {
+    let f = vm.host.dataset_op
+    match f(mut vm, map, key, val, 0) {
+        Result.Ok(_) => (),
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_dataset_delete_prop(mut vm: Vm, map: Value, key: str) -> bool fails { JsError } {
+    let f = vm.host.dataset_op
+    match f(mut vm, map, key, Value.Undefined, 1) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_css_style_try_set(mut vm: Vm, obj: Value, key: str, val: Value) -> Option<bool> fails { JsError } {
+    let f = vm.host.css_style_try_set
+    match f(mut vm, obj, key, val) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_coll_items_of(mut vm: Vm, coll: Value) -> Value fails { JsError } {
+    let f = vm.host.coll_items_of
+    match f(mut vm, coll) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_env_missing_global(mut vm: Vm, key: str) -> Value fails { JsError } {
+    let f = vm.host.env_missing_global
+    match f(mut vm, key) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_window_named_lookup_opt(mut vm: Vm, key: str) -> Option<Value> fails { JsError } {
+    let f = vm.host.window_named_lookup
+    match f(mut vm, key) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_css_style_has(mut vm: Vm, obj: Value, key: str) -> Option<bool> fails { JsError } {
+    let f = vm.host.css_style_has
+    match f(mut vm, obj, key) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn dom_legacy_read_chain(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError } {
+    if vm.rt.is_collection_obj(obj) {
+        match obj {
+            Value.Object(_) => dom_collection_ensure(mut vm, obj)?,
+            _ => (),
+        }
+    }
+    let val = vm_read_chain(mut vm, obj, obj, key)?
+    match val {
+        Value.Undefined => {},
+        _ => return val,
+    }
+    let f = vm.host.legacy_read_chain
+    match f(mut vm, obj, key) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+pub fn vm_dom_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    let f = vm.host.dom_native_call
+    match f(mut vm, id, this_val, args, construct_obj) {
+        Result.Ok(x) => x,
+        Result.Err(e) => fail e.clone(),
+    }
+}
+
+// Core microtask checkpoint loop. The host delivers host-specific work
+// (for example MutationObserver notifications) in queue order via hooks.
+pub fn vm_checkpoint(mut vm: Vm) -> u64 fails { JsError } {
+    let total: u64 = 0
+    let running = true
+    while running {
+        let due_f = vm.host.mq_due
+        let due = match due_f(mut vm) {
+            Result.Ok(v) => v,
+            Result.Err(e) => fail e.clone(),
+        }
+        if due {
+            let notify_f = vm.host.notify_mutation_observers
+            let delivered = match notify_f(mut vm) {
+                Result.Ok(v) => v,
+                Result.Err(e) => fail e.clone(),
+            }
+            total = total + delivered
+            if total >= MAX_MICROTASKS_PER_CHECKPOINT {
+                fail .ResourceLimit { kind: "microtasks", limit: MAX_MICROTASKS_PER_CHECKPOINT }
+            }
+        } else {
+            match vm_pop_microtask(mut vm) {
+                Option.Some(job) => {
+                    let note_f = vm.host.mq_note_real_pop
+                    match note_f(mut vm) {
+                        Result.Ok(_) => (),
+                        Result.Err(e) => fail e.clone(),
+                    }
+                    if total >= MAX_MICROTASKS_PER_CHECKPOINT {
+                        fail .ResourceLimit { kind: "microtasks", limit: MAX_MICROTASKS_PER_CHECKPOINT }
+                    }
+                    vm_run_microtask_job(mut vm, job)?
+                    total = total + 1
+                }
+                Option.None => running = false,
+            }
+        }
+    }
+    total
+}

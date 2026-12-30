@@ -2,7 +2,7 @@ namespace raikou.javascript
 
 // ---------- program and blocks ----------
 
-priv fn parse_program(mut p: Parser) -> Script fails { JsError } {
+pub fn parse_program(mut p: Parser) -> Script fails { JsError } {
     let body = Vec.new<Stmt>()
     while !is_eof(p.cur) {
         let s = parse_statement(mut p)?
@@ -11,7 +11,7 @@ priv fn parse_program(mut p: Parser) -> Script fails { JsError } {
     Script { body: body, source_bytes: p.source_bytes }
 }
 
-priv fn parse_block_body(mut p: Parser, next_regex: bool) -> Vec<Stmt> fails { JsError } {
+pub fn parse_block_body(mut p: Parser, next_regex: bool) -> Vec<Stmt> fails { JsError } {
     if !punct(p.cur, "{") {
         syntax_at(p.cur)?
     }
@@ -29,14 +29,14 @@ priv fn parse_block_body(mut p: Parser, next_regex: bool) -> Vec<Stmt> fails { J
     body
 }
 
-priv fn parse_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_statement(mut p: Parser) -> Stmt fails { JsError } {
     enter(mut p)?
     let s = parse_statement_inner(mut p)?
     leave(mut p)
     s
 }
 
-priv fn parse_statement_inner(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_statement_inner(mut p: Parser) -> Stmt fails { JsError } {
     if punct(p.cur, "{") {
         let body = parse_block_body(mut p, true)?
         return Stmt.Block { body: body }
@@ -148,7 +148,7 @@ priv fn parse_statement_inner(mut p: Parser) -> Stmt fails { JsError } {
     }
 }
 
-priv fn expect_semicolon(mut p: Parser) -> () fails { JsError } {
+pub fn expect_semicolon(mut p: Parser) -> () fails { JsError } {
     if punct(p.cur, ";") {
         advance(mut p, true)?
         return
@@ -159,14 +159,14 @@ priv fn expect_semicolon(mut p: Parser) -> () fails { JsError } {
     syntax_at(p.cur)?
 }
 
-priv fn parse_variable_statement(mut p: Parser, kind: str) -> Stmt fails { JsError } {
+pub fn parse_variable_statement(mut p: Parser, kind: str) -> Stmt fails { JsError } {
     advance(mut p, true)?
     let decls = parse_variable_declarations(mut p, kind, true, true)?
     expect_semicolon(mut p)?
     Stmt.Variable { kind: kind.clone(), declarations: decls }
 }
 
-priv fn parse_variable_declarations(mut p: Parser, kind: str, allow_in: bool, require_const_init: bool) -> Vec<VarDeclarator> fails { JsError } {
+pub fn parse_variable_declarations(mut p: Parser, kind: str, allow_in: bool, require_const_init: bool) -> Vec<VarDeclarator> fails { JsError } {
     let decls = Vec.new<VarDeclarator>()
     let running = true
     while running {
@@ -200,7 +200,7 @@ priv fn parse_variable_declarations(mut p: Parser, kind: str, allow_in: bool, re
     decls
 }
 
-priv fn parse_if_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_if_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     expect_punct(mut p, "(", true)?
     let cond = parse_expression(mut p)?
@@ -215,7 +215,7 @@ priv fn parse_if_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.If { condition: cond, consequent: cons, alternate: alt }
 }
 
-priv fn parse_while_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_while_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     expect_punct(mut p, "(", true)?
     let cond = parse_expression(mut p)?
@@ -224,7 +224,7 @@ priv fn parse_while_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.While { condition: cond, body: body }
 }
 
-priv fn parse_do_while_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_do_while_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     let body = parse_statement(mut p)?
     if !word(p.cur, "while") {
@@ -242,7 +242,7 @@ priv fn parse_do_while_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.DoWhile { body: body, condition: cond }
 }
 
-priv fn parse_for_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_for_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     expect_punct(mut p, "(", true)?
     if punct(p.cur, ";") {
@@ -309,7 +309,7 @@ priv fn parse_for_statement(mut p: Parser) -> Stmt fails { JsError } {
     finish_for_statement(mut p, Option.Some(init))?
 }
 
-priv fn finish_for_statement(mut p: Parser, init: Option<ForInit>) -> Stmt fails { JsError } {
+pub fn finish_for_statement(mut p: Parser, init: Option<ForInit>) -> Stmt fails { JsError } {
     let condition: Option<Expr> = if punct(p.cur, ";") {
         Option.None
     } else {
@@ -326,7 +326,7 @@ priv fn finish_for_statement(mut p: Parser, init: Option<ForInit>) -> Stmt fails
     Stmt.For { init: init.clone(), condition: condition, update: update, body: body }
 }
 
-priv fn parse_return_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_return_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     if punct(p.cur, ";") {
         advance(mut p, true)?
@@ -340,7 +340,7 @@ priv fn parse_return_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.Return { argument: Option.Some(e) }
 }
 
-priv fn parse_throw_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_throw_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     if Token.line_terminator_before(p.cur) || punct(p.cur, ";") || punct(p.cur, "}") || is_eof(p.cur) {
         syntax_at(p.cur)?
@@ -350,7 +350,7 @@ priv fn parse_throw_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.Throw { argument: e }
 }
 
-priv fn parse_break_continue_statement(mut p: Parser, is_break: bool) -> Stmt fails { JsError } {
+pub fn parse_break_continue_statement(mut p: Parser, is_break: bool) -> Stmt fails { JsError } {
     advance(mut p, true)?
     let label: Option<str> = if !punct(p.cur, ";") && !punct(p.cur, "}") && !is_eof(p.cur) && !Token.line_terminator_before(p.cur) {
         let name = required_binding_name(p.cur)?
@@ -367,7 +367,7 @@ priv fn parse_break_continue_statement(mut p: Parser, is_break: bool) -> Stmt fa
     }
 }
 
-priv fn parse_try_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_try_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     if !punct(p.cur, "{") {
         syntax_at(p.cur)?
@@ -409,7 +409,7 @@ priv fn parse_try_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.Try { body: body, handler: handler, finalizer: finalizer }
 }
 
-priv fn parse_switch_statement(mut p: Parser) -> Stmt fails { JsError } {
+pub fn parse_switch_statement(mut p: Parser) -> Stmt fails { JsError } {
     advance(mut p, true)?
     expect_punct(mut p, "(", true)?
     let discr = parse_expression(mut p)?
@@ -454,7 +454,7 @@ priv fn parse_switch_statement(mut p: Parser) -> Stmt fails { JsError } {
     Stmt.Switch { discriminant: discr, cases: cases }
 }
 
-priv fn parse_function_declaration(mut p: Parser, is_async: bool) -> Stmt fails { JsError } {
+pub fn parse_function_declaration(mut p: Parser, is_async: bool) -> Stmt fails { JsError } {
     advance(mut p, false)?
     let is_gen = false
     if punct(p.cur, "*") {
@@ -483,7 +483,7 @@ priv fn parse_function_declaration(mut p: Parser, is_async: bool) -> Stmt fails 
     }
 }
 
-priv fn parse_function_expression(mut p: Parser, is_async: bool) -> Expr fails { JsError } {
+pub fn parse_function_expression(mut p: Parser, is_async: bool) -> Expr fails { JsError } {
     advance(mut p, false)?
     let is_gen = false
     if punct(p.cur, "*") {
@@ -521,7 +521,7 @@ priv fn parse_function_expression(mut p: Parser, is_async: bool) -> Expr fails {
     }
 }
 
-priv fn parse_param_list(mut p: Parser) -> Vec<Param> fails { JsError } {
+pub fn parse_param_list(mut p: Parser) -> Vec<Param> fails { JsError } {
     let saved_gen = p.in_generator
     p.in_generator = false
     expect_punct(mut p, "(", false)?
@@ -565,7 +565,7 @@ priv fn parse_param_list(mut p: Parser) -> Vec<Param> fails { JsError } {
     params
 }
 
-priv fn params_to_simple(params: Vec<Param>) -> Option<Vec<str>> {
+pub fn params_to_simple(params: Vec<Param>) -> Option<Vec<str>> {
     let out = Vec.new<str>()
     let i: u64 = 0
     while i < params.len() {

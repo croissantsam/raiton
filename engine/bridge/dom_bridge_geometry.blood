@@ -1,0 +1,335 @@
+namespace raikou.javascript
+
+// DOM bridge: Element.getBoundingClientRect() and DOMRect (M4d slice 69).
+// Layout is recomputed from document styles on each call; elements with no
+// layout boxes (display:none or disconnected) return a zero rect.
+
+const RECT_X: str = "__raikou_rect_x"
+const RECT_Y: str = "__raikou_rect_y"
+const RECT_W: str = "__raikou_rect_w"
+const RECT_H: str = "__raikou_rect_h"
+
+priv fn dom_rect_arg(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
+    let v = dom_arg(args, idx)
+    match v {
+        Value.Undefined => 0.0,
+        _ => vm_to_number(mut vm, v)?,
+    }
+}
+
+priv fn dom_rect_new(mut vm: Vm, x: f64, y: f64, width: f64, height: f64) -> Value fails { JsError } {
+    let proto = match dom_proto_lookup(vm, "DOMRect") {
+        Option.Some(p) => p,
+        Option.None => vm.object_proto,
+    }
+    let o = vm.rt.alloc_object()?
+    vm.rt.set_prototype(o, proto)?
+    vm_define_hidden_prop(mut vm, o, RECT_X, Value.Number(x))?
+    vm_define_hidden_prop(mut vm, o, RECT_Y, Value.Number(y))?
+    vm_define_hidden_prop(mut vm, o, RECT_W, Value.Number(width))?
+    vm_define_hidden_prop(mut vm, o, RECT_H, Value.Number(height))?
+    o
+}
+
+priv fn dom_rect_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let x = dom_rect_arg(mut vm, args, 0)?
+    let y = dom_rect_arg(mut vm, args, 1)?
+    let w = dom_rect_arg(mut vm, args, 2)?
+    let h = dom_rect_arg(mut vm, args, 3)?
+    dom_rect_new(mut vm, x, y, w, h)?
+}
+
+priv fn dom_rect_num(mut vm: Vm, obj: Value, key: str) -> f64 fails { JsError } {
+    match vm.rt.get_property(obj, key)? {
+        Value.Number(n) => n,
+        _ => 0.0,
+    }
+}
+
+priv fn dom_rect_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    if !vm_is_object_like(this_val) || !vm.rt.has_own_property(this_val, RECT_X)? {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "x" {
+        return vm.rt.get_property(this_val, RECT_X)?
+    }
+    if name == "y" {
+        return vm.rt.get_property(this_val, RECT_Y)?
+    }
+    if name == "width" {
+        return vm.rt.get_property(this_val, RECT_W)?
+    }
+    if name == "height" {
+        return vm.rt.get_property(this_val, RECT_H)?
+    }
+    let x = dom_rect_num(mut vm, this_val, RECT_X)?
+    let y = dom_rect_num(mut vm, this_val, RECT_Y)?
+    let w = dom_rect_num(mut vm, this_val, RECT_W)?
+    let h = dom_rect_num(mut vm, this_val, RECT_H)?
+    if name == "left" {
+        return Value.Number(x)
+    }
+    if name == "top" {
+        return Value.Number(y)
+    }
+    if name == "right" {
+        return Value.Number(x + w)
+    }
+    if name == "bottom" {
+        return Value.Number(y + h)
+    }
+    Value.Undefined
+}
+
+priv fn dom_geometry_norm(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    let out = std.bytes.Bytes.new()
+    let i = lo
+    while i < hi {
+        let c = b[i]
+        if c >= 65 && c <= 90 {
+            out.push_byte(c + 32)
+        } else {
+            out.push_byte(c)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_geometry_style_hides(styles: raiton.style.ComputedStyles, id: u64) -> bool {
+    match styles.get_text(id, "display") {
+        Option.Some(v) => {
+            if dom_geometry_norm(v) == "none" {
+                return true
+            }
+        }
+        Option.None => {}
+    }
+    match styles.get_text(id, "content-visibility") {
+        Option.Some(v) => {
+            if dom_geometry_norm(v) == "hidden" {
+                return true
+            }
+        }
+        Option.None => {}
+    }
+    false
+}
+
+priv fn dom_geometry_hidden_chain(d: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let cur: Option<u64> = Option.Some(el)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if dom_geometry_style_hides(styles, id) {
+                    return true
+                }
+                cur = d.parent_of(id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_geometry_hidden_by_slot(d: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let slot = match d.assigned_slot_of(el) {
+        Option.Some(s) => s,
+        Option.None => return false,
+    }
+    let cur: Option<u64> = Option.Some(slot)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if dom_geometry_style_hides(styles, id) {
+                    return true
+                }
+                cur = d.parent_of(id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_geometry_preferred_style(mut vm: Vm) -> str fails { JsError } {
+    let pref_val = dom_hidden_or(mut vm, vm.global, "__raikou_default_style_title", Value.Undefined)?
+    match pref_val {
+        Value.Undefined => "",
+        Value.Null => "",
+        _ => vm_to_key(vm, pref_val)?,
+    }
+}
+
+priv fn dom_geometry_doc_rect(mut vm: Vm, el: u64) -> (f64, f64, f64, f64) fails { JsError } {
+    let preferred = dom_geometry_preferred_style(mut vm)?
+    match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let el_doc = match d.owner_of(el) {
+                Option.Some(o) => o,
+                Option.None => d.root(),
+            }
+            let base = d.base_url(el_doc)
+            let sources = raiton.style.document_stylesheets_with_preferred_root(d, el_doc, "screen", preferred)
+            let sheets = Vec.new<raiton.css.Stylesheet>()
+            let si: u64 = 0
+            while si < sources.len() {
+                match sources[si].clone() {
+                    raiton.style.SheetSource.Inline(text) => {
+                        let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                        match parsed {
+                            Option.Some(sheet) => sheets.push(sheet),
+                            Option.None => {}
+                        }
+                    }
+                    raiton.style.SheetSource.External(href) => {
+                        match dom_css_external_text(mut vm, base, href) {
+                            Option.Some(text) => {
+                                let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                                match parsed {
+                                    Option.Some(sheet) => sheets.push(sheet),
+                                    Option.None => {}
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
+                }
+                si = si + 1
+            }
+            let styles = raiton.style.compute_styles_for_root(d, el_doc, sheets, "screen")
+            match dom_transition_value(mut vm, el, "", "left")? {
+                Option.Some(v) => styles.set_text(el, "left", v),
+                Option.None => {}
+            }
+            match dom_transition_value(mut vm, el, "", "transform")? {
+                Option.Some(v) => styles.set_text(el, "transform", v),
+                Option.None => {}
+            }
+            match d.fullscreen_element(el_doc) {
+                Option.Some(fs_el) => {
+                    if fs_el == el {
+                        if dom_geometry_hidden_chain(d, styles, el) {
+                            dom_doc_put(mut vm, move d)
+                            return (0.0, 0.0, 0.0, 0.0)
+                        }
+                        dom_doc_put(mut vm, move d)
+                        return (0.0, 0.0, 800.0, 600.0)
+                    }
+                }
+                Option.None => {}
+            }
+            if dom_geometry_hidden_by_slot(d, styles, el) {
+                dom_doc_put(mut vm, move d)
+                return (0.0, 0.0, 0.0, 0.0)
+            }
+            let tree = raiton.layout.layout_document_root(d, el_doc, styles, 800)
+            let boxes = raiton.layout.LayoutTree.find_by_element(tree, el)
+            let found = false
+            let min_x: i64 = 0
+            let min_y: i64 = 0
+            let max_r: i64 = 0
+            let max_b: i64 = 0
+            let i: u64 = 0
+            while i < boxes.len() {
+                match raiton.layout.LayoutTree.rect_at(tree, boxes[i]) {
+                    Option.Some(r) => {
+                        let rr = r.x + r.width
+                        let bb = r.y + r.height
+                        if !found {
+                            min_x = r.x
+                            min_y = r.y
+                            max_r = rr
+                            max_b = bb
+                            found = true
+                        } else {
+                            if r.x < min_x { min_x = r.x }
+                            if r.y < min_y { min_y = r.y }
+                            if rr > max_r { max_r = rr }
+                            if bb > max_b { max_b = bb }
+                        }
+                    }
+                    Option.None => {}
+                }
+                i = i + 1
+            }
+            let tr_raw = trans_opt_text(styles.get_text(el, "transform"))
+            let tx = dom_geometry_translate_x(tr_raw)
+            dom_doc_put(mut vm, move d)
+            if !found {
+                (0.0, 0.0, 0.0, 0.0)
+            } else {
+                (min_x.to_f64() + tx, min_y.to_f64(), (max_r - min_x).to_f64(), (max_b - min_y).to_f64())
+            }
+        }
+        Option.None => (0.0, 0.0, 0.0, 0.0),
+    }
+}
+
+priv fn dom_geometry_translate_x(raw: str) -> f64 {
+    let low = dom_geometry_norm(raw)
+    if !low.starts_with("translatex(") {
+        return 0.0
+    }
+    let bs = std.bytes.of_str(low)
+    let i: u64 = 11
+    let sign: f64 = 1.0
+    if i < bs.len() && bs[i] == 45 {
+        sign = -1.0
+        i = i + 1
+    }
+    let whole: f64 = 0.0
+    let frac: f64 = 0.0
+    let scale: f64 = 0.1
+    let dot = false
+    while i < bs.len() {
+        let b = bs[i]
+        if b == 46 {
+            dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = (b - 48).to_f64()
+            if dot {
+                frac = frac + d * scale
+                scale = scale * 0.1
+            } else {
+                whole = whole * 10.0 + d
+            }
+        } else {
+            break
+        }
+        i = i + 1
+    }
+    sign * (whole + frac)
+}
+
+priv fn dom_element_client_metric(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    let el = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, el, "element", "Illegal invocation.")?
+    let r = dom_geometry_doc_rect(mut vm, el)?
+    let v = if name == "clientWidth" || name == "offsetWidth" { r.2 } else { r.3 }
+    Value.Number(std.f64.trunc(v))
+}
+
+priv fn dom_element_bounding_client_rect(mut vm: Vm, this_val: Value) -> Value fails { JsError } {
+    let el = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, el, "element", "Illegal invocation.")?
+    let r = dom_geometry_doc_rect(mut vm, el)?
+    dom_rect_new(mut vm, r.0, r.1, r.2, r.3)?
+}

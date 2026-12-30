@@ -1,21 +1,21 @@
 namespace raikou
 
 // Raikou command-line entry: run one JavaScript file.
-//   raikou js <file|-> [html-file]   run JS (optionally with a DOM document)
+//   raikou js <file|->               run JS from a file or stdin
 //   raikou info                      print version, host CPU and active engine path
 
 priv fn usage() -> str {
-    "usage:\n  raikou js <file|-> [html-file]\n  raikou info\n"
+    "usage:\n  raikou js <file|->\n  raikou info\n"
 }
 
 priv fn read_input(args: Vec<str>, index: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if index >= args.len() || args[index] == "-" {
         let bytes = std.sys.Stdio.read_all_bytes(16777216)?
-        raikou.dom.decode_document_bytes(std.bytes.Bytes.into_vec(move bytes))
+        std.bytes.Bytes.into_str_lossy(move bytes)
     } else {
         let bytes_opt: Option<Vec<u8>> = try std.sys.Fs.read(args[index])
         match bytes_opt {
-            Option.Some(b) => raikou.dom.decode_document_bytes(b),
+            Option.Some(b) => std.bytes.Bytes.from_vec(b).into_str_lossy(),
             Option.None => "",
         }
     }
@@ -60,7 +60,7 @@ pub fn main() fails { std.sys.IoError } {
             return
         }
         if args.len() < 2 {
-            std.sys.Stdio.write_out("error: js needs <file|-> [html-file]\n")?
+            std.sys.Stdio.write_out("error: js needs <file|->\n")?
             std.sys.Process.exit(2)
             return
         }
@@ -87,30 +87,7 @@ pub fn main() fails { std.sys.IoError } {
                         std.sys.Process.exit(1)
                     }
                     Option.Some(bc) => {
-                        let vm_opt: Option<raikou.javascript.Vm> = if args.len() > 2 {
-                            let html_opt: Option<str> = try read_input(args, 2)
-                            match html_opt {
-                                Option.Some(html) => {
-                                    let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document(html)
-                                    match doc_opt {
-                                        Option.Some(doc) => {
-                                            let doc_path = args[2]
-                                            let doc_url = if doc_path.starts_with("/") {
-                                                "file://${doc_path}"
-                                            } else {
-                                                "file:///${doc_path}"
-                                            }
-                                            doc.set_url(doc.root, doc_url)
-                                            try raikou.javascript.Vm.with_document(bc, doc)
-                                        }
-                                        Option.None => Option.None,
-                                    }
-                                }
-                                Option.None => Option.None,
-                            }
-                        } else {
-                            try raikou.javascript.Vm.default(bc)
-                        }
+                        let vm_opt: Option<raikou.javascript.Vm> = try raikou.javascript.Vm.default(bc)
                         match vm_opt {
                             Option.None => {
                                 std.sys.Stdio.write_out("error: could not start JavaScript VM\n")?

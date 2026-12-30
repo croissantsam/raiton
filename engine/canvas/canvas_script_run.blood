@@ -1,0 +1,426 @@
+namespace raiton.canvas
+
+// Replay side of the static Canvas 2D script adapter.
+
+priv fn eval_primary(toks: Vec<CanvasTok>, i: u64, hi: u64) -> (f64, u64) {
+    if i >= hi {
+        return (0.0, i)
+    }
+    let t = toks[i]
+    if t.kind == 3 && t.text == "-" {
+        let p = eval_primary(toks, i + 1, hi)
+        return (-p.0, p.1)
+    }
+    if t.kind == 3 && t.text == "+" {
+        return eval_primary(toks, i + 1, hi)
+    }
+    if t.kind == 3 && t.text == "(" {
+        let v = eval_expr(toks, i + 1, hi)
+        let mut_j = v.1
+        if mut_j < hi && toks[mut_j].text == ")" {
+            mut_j = mut_j + 1
+        }
+        return (v.0, mut_j)
+    }
+    if t.kind == 1 {
+        match try std.num.parse_f64(t.text) {
+            Result.Ok(v) => return (v, i + 1),
+            Result.Err(_) => return (0.0, i + 1),
+        }
+    }
+    if t.kind == 0 && t.text == "Math" && i + 2 < hi && toks[i + 1].text == "." && toks[i + 2].kind == 0 {
+        let cname = toks[i + 2].text
+        if cname == "PI" { return (3.141592653589793, i + 3) }
+        if cname == "E" { return (2.718281828459045, i + 3) }
+    }
+    (0.0, i + 1)
+}
+
+priv fn eval_term(toks: Vec<CanvasTok>, i: u64, hi: u64) -> (f64, u64) {
+    let v = eval_primary(toks, i, hi)
+    let mut_acc = v.0
+    let mut_p = v.1
+    while mut_p < hi {
+        let op = toks[mut_p].text
+        if toks[mut_p].kind != 3 || (op != "*" && op != "/") {
+            break
+        }
+        let r = eval_primary(toks, mut_p + 1, hi)
+        if op == "*" {
+            mut_acc = mut_acc * r.0
+        } else if r.0 != 0.0 {
+            mut_acc = mut_acc / r.0
+        }
+        mut_p = r.1
+    }
+    (mut_acc, mut_p)
+}
+
+priv fn eval_expr(toks: Vec<CanvasTok>, i: u64, hi: u64) -> (f64, u64) {
+    let v = eval_term(toks, i, hi)
+    let mut_acc = v.0
+    let mut_p = v.1
+    while mut_p < hi {
+        let op = toks[mut_p].text
+        if toks[mut_p].kind != 3 || (op != "+" && op != "-") {
+            break
+        }
+        let r = eval_term(toks, mut_p + 1, hi)
+        if op == "+" {
+            mut_acc = mut_acc + r.0
+        } else {
+            mut_acc = mut_acc - r.0
+        }
+        mut_p = r.1
+    }
+    (mut_acc, mut_p)
+}
+
+priv fn eval_tokens(toks: Vec<CanvasTok>, lo: u64, hi: u64) -> f64 {
+    if lo >= hi {
+        return 0.0
+    }
+    if hi == lo + 1 && toks[lo].kind == 2 {
+        return 0.0
+    }
+    let v = eval_expr(toks, lo, hi)
+    v.0
+}
+
+priv fn arg_is_string(toks: Vec<CanvasTok>, lo: u64, hi: u64) -> bool {
+    hi > lo && toks[lo].kind == 2
+}
+
+priv fn parse_call(toks: Vec<CanvasTok>, open: u64) -> (Vec<f64>, Vec<str>, u64) {
+    let nums = Vec.new<f64>()
+    let strs = Vec.new<str>()
+    let mut_i = open + 1
+    let mut_depth: i64 = 1
+    let mut_start = mut_i
+    while mut_i < toks.len() {
+        let t = toks[mut_i]
+        if t.kind == 3 && (t.text == "(" || t.text == "[" || t.text == "{") {
+            mut_depth = mut_depth + 1
+        } else if t.kind == 3 && (t.text == ")" || t.text == "]" || t.text == "}") {
+            mut_depth = mut_depth - 1
+            if mut_depth == 0 {
+                if mut_i > mut_start {
+                    let is_str = arg_is_string(toks, mut_start, mut_i)
+                    if is_str {
+                        nums.push(0.0)
+                        strs.push(toks[mut_start].text.clone())
+                    } else {
+                        nums.push(eval_tokens(toks, mut_start, mut_i))
+                        strs.push("")
+                    }
+                }
+                return (nums, strs, mut_i)
+            }
+        } else if t.kind == 3 && t.text == "," && mut_depth == 1 {
+            if mut_i > mut_start {
+                let is_str = arg_is_string(toks, mut_start, mut_i)
+                if is_str {
+                    nums.push(0.0)
+                    strs.push(toks[mut_start].text.clone())
+                } else {
+                    nums.push(eval_tokens(toks, mut_start, mut_i))
+                    strs.push("")
+                }
+            }
+            mut_start = mut_i + 1
+        }
+        mut_i = mut_i + 1
+    }
+    (nums, strs, mut_i)
+}
+
+priv fn first_data_uri(toks: Vec<CanvasTok>) -> str {
+    let i: u64 = 0
+    while i < toks.len() {
+        if toks[i].kind == 2 && toks[i].text.starts_with("data:image/") {
+            return toks[i].text.clone()
+        }
+        i = i + 1
+    }
+    ""
+}
+
+priv fn find_grad(grad_names: Vec<str>, name: str) -> i64 {
+    let i: u64 = 0
+    while i < grad_names.len() {
+        if grad_names[i] == name {
+            return i.to_i64()
+        }
+        i = i + 1
+    }
+    -1
+}
+
+priv fn find_path(path_names: Vec<str>, name: str) -> i64 {
+    let i: u64 = 0
+    while i < path_names.len() {
+        if path_names[i] == name {
+            return i.to_i64()
+        }
+        i = i + 1
+    }
+    -1
+}
+
+priv fn replay_tokens(mut c: Canvas2D, toks: Vec<CanvasTok>) {
+    let grad_names = Vec.new<str>()
+    let grads = Vec.new<CanvasGradient>()
+    let path_names = Vec.new<str>()
+    let paths = Vec.new<CanvasPath2D>()
+    let data_uri = first_data_uri(toks)
+    let mut_i: u64 = 0
+    while mut_i < toks.len() {
+        let t = toks[mut_i]
+        if t.kind != 0 {
+            mut_i = mut_i + 1
+            continue
+        }
+        let name = t.text
+        if name == "new" && mut_i + 2 < toks.len() && toks[mut_i + 1].kind == 0 && toks[mut_i + 1].text == "Path2D" && toks[mut_i + 2].text == "(" {
+            let mut_pvar = ""
+            if mut_i >= 3 && toks[mut_i - 1].text == "=" && toks[mut_i - 3].kind == 0 {
+                mut_pvar = toks[mut_i - 3].text.clone()
+            }
+            let mut_j2 = mut_i + 2
+            let mut_depth2: i64 = 0
+            while mut_j2 < toks.len() {
+                if toks[mut_j2].text == "(" { mut_depth2 = mut_depth2 + 1 }
+                if toks[mut_j2].text == ")" {
+                    mut_depth2 = mut_depth2 - 1
+                    if mut_depth2 <= 0 {
+                        mut_j2 = mut_j2 + 1
+                        break
+                    }
+                }
+                mut_j2 = mut_j2 + 1
+            }
+            if !mut_pvar.is_empty() {
+                path_names.push(mut_pvar)
+                paths.push(CanvasPath2D.new())
+            }
+            mut_i = mut_j2
+            continue
+        }
+        if mut_i + 3 < toks.len() && toks[mut_i + 1].text == "." && toks[mut_i + 3].text == "(" {
+            let pidx = find_path(path_names, name)
+            if pidx >= 0 && toks[mut_i + 2].kind == 0 {
+                let mname = toks[mut_i + 2].text
+                let call = parse_call(toks, mut_i + 3)
+                let nums = call.0
+                let close = call.2
+                let pi = pidx.to_u64()
+                if mname == "moveTo" && nums.len() >= 2 {
+                    paths[pi].move_to(nums[0].to_i64(), nums[1].to_i64())
+                } else if mname == "lineTo" && nums.len() >= 2 {
+                    paths[pi].line_to(nums[0].to_i64(), nums[1].to_i64())
+                } else if mname == "closePath" {
+                    paths[pi].close_path()
+                } else if mname == "rect" && nums.len() >= 4 {
+                    paths[pi].rect(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+                } else if mname == "arc" && nums.len() >= 5 {
+                    paths[pi].arc(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3], nums[4])
+                } else if mname == "quadraticCurveTo" && nums.len() >= 4 {
+                    paths[pi].quadratic_curve_to(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+                } else if mname == "bezierCurveTo" && nums.len() >= 6 {
+                    paths[pi].bezier_curve_to(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64(), nums[4].to_i64(), nums[5].to_i64())
+                }
+                mut_i = close + 1
+                continue
+            }
+        }
+        if (name == "fillStyle" || name == "strokeStyle") && mut_i + 2 < toks.len() && toks[mut_i + 1].text == "=" {
+            let vt = toks[mut_i + 2]
+            if vt.kind == 2 {
+                if name == "fillStyle" {
+                    c.set_fill_style(vt.text)
+                } else {
+                    c.set_stroke_style(vt.text)
+                }
+            } else if vt.kind == 0 {
+                let gi = find_grad(grad_names, vt.text)
+                if gi >= 0 {
+                    let gg = grads[gi.to_u64()]
+                    if name == "fillStyle" {
+                        c.set_fill_gradient(gg)
+                    } else {
+                        c.set_stroke_gradient(gg)
+                    }
+                }
+            }
+            mut_i = mut_i + 3
+            continue
+        }
+        if (name == "lineCap" || name == "lineJoin" || name == "globalCompositeOperation" || name == "shadowColor" || name == "font") && mut_i + 2 < toks.len() && toks[mut_i + 1].text == "=" {
+            let vt = toks[mut_i + 2]
+            let sv = if vt.kind == 2 { vt.text } else { "" }
+            if name == "lineCap" { c.set_line_cap(sv) }
+            else if name == "lineJoin" { c.set_line_join(sv) }
+            else if name == "globalCompositeOperation" { c.set_global_composite_operation(sv) }
+            else if name == "shadowColor" { c.set_shadow_color(sv) }
+            else if name == "font" { c.set_font(sv) }
+            mut_i = mut_i + 3
+            continue
+        }
+        if (name == "lineWidth" || name == "globalAlpha" || name == "shadowBlur" || name == "shadowOffsetX" || name == "shadowOffsetY") && mut_i + 2 < toks.len() && toks[mut_i + 1].text == "=" {
+            let v = eval_tokens(toks, mut_i + 2, mut_i + 4)
+            if name == "lineWidth" { c.set_line_width(v) }
+            else if name == "globalAlpha" { c.set_global_alpha(v) }
+            else if name == "shadowBlur" { c.set_shadow_blur(v) }
+            else if name == "shadowOffsetX" { c.set_shadow_offset_x(v) }
+            else if name == "shadowOffsetY" { c.set_shadow_offset_y(v) }
+            mut_i = mut_i + 4
+            continue
+        }
+        if (name == "createLinearGradient" || name == "createRadialGradient") && mut_i + 1 < toks.len() && toks[mut_i + 1].text == "(" {
+            let call = parse_call(toks, mut_i + 1)
+            let nums = call.0
+            let close = call.2
+            let mut_var = ""
+            if mut_i >= 4 && toks[mut_i - 1].text == "." && toks[mut_i - 3].text == "=" && toks[mut_i - 4].kind == 0 {
+                mut_var = toks[mut_i - 4].text.clone()
+            }
+            if nums.len() >= 4 {
+                let g = if name == "createLinearGradient" {
+                    c.create_linear_gradient(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+                } else {
+                    c.create_radial_gradient(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64(), nums[4].to_i64(), nums[5].to_i64())
+                }
+                if !mut_var.is_empty() {
+                    grad_names.push(mut_var)
+                    grads.push(g)
+                }
+            }
+            mut_i = close + 1
+            continue
+        }
+        if name == "addColorStop" && mut_i >= 2 && toks[mut_i - 1].text == "." && toks[mut_i - 2].kind == 0 && mut_i + 1 < toks.len() && toks[mut_i + 1].text == "(" {
+            let call = parse_call(toks, mut_i + 1)
+            let gi = find_grad(grad_names, toks[mut_i - 2].text)
+            let close = call.2
+            if gi >= 0 && call.0.len() >= 2 && call.1.len() >= 2 {
+                let idx = gi.to_u64()
+                let col = call.1[1]
+                grads[idx].add_color_stop(call.0[0], col)
+            }
+            mut_i = close + 1
+            continue
+        }
+        if mut_i + 1 < toks.len() && toks[mut_i + 1].text == "(" {
+            let call = parse_call(toks, mut_i + 1)
+            let nums = call.0
+            let strs = call.1
+            let close = call.2
+            if name == "fillRect" && nums.len() >= 4 {
+                c.fill_rect(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+            } else if name == "clearRect" && nums.len() >= 4 {
+                c.clear_rect(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+            } else if name == "strokeRect" && nums.len() >= 4 {
+                c.stroke_rect(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+            } else if name == "beginPath" {
+                c.begin_path()
+            } else if name == "moveTo" && nums.len() >= 2 {
+                c.move_to(nums[0].to_i64(), nums[1].to_i64())
+            } else if name == "lineTo" && nums.len() >= 2 {
+                c.line_to(nums[0].to_i64(), nums[1].to_i64())
+            } else if name == "arc" && nums.len() >= 5 {
+                c.arc(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3], nums[4])
+            } else if name == "closePath" {
+                c.close_path()
+            } else if name == "rect" && nums.len() >= 4 {
+                c.rect(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+            } else if name == "quadraticCurveTo" && nums.len() >= 4 {
+                c.quadratic_curve_to(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64())
+            } else if name == "bezierCurveTo" && nums.len() >= 6 {
+                c.bezier_curve_to(nums[0].to_i64(), nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64(), nums[4].to_i64(), nums[5].to_i64())
+            } else if name == "fill" {
+                if mut_i + 3 < toks.len() && toks[mut_i + 2].kind == 0 && toks[mut_i + 3].text == ")" {
+                    let pidx = find_path(path_names, toks[mut_i + 2].text)
+                    if pidx >= 0 {
+                        c.fill_path(paths[pidx.to_u64()].clone())
+                    } else {
+                        c.fill()
+                    }
+                } else {
+                    c.fill()
+                }
+            } else if name == "stroke" {
+                if mut_i + 3 < toks.len() && toks[mut_i + 2].kind == 0 && toks[mut_i + 3].text == ")" {
+                    let pidx = find_path(path_names, toks[mut_i + 2].text)
+                    if pidx >= 0 {
+                        c.stroke_path(paths[pidx.to_u64()].clone())
+                    } else {
+                        c.stroke()
+                    }
+                } else {
+                    c.stroke()
+                }
+            } else if name == "clip" {
+                if mut_i + 3 < toks.len() && toks[mut_i + 2].kind == 0 && toks[mut_i + 3].text == ")" {
+                    let pidx = find_path(path_names, toks[mut_i + 2].text)
+                    if pidx >= 0 {
+                        c.clip_path(paths[pidx.to_u64()].clone())
+                    } else {
+                        c.clip()
+                    }
+                } else {
+                    c.clip()
+                }
+            } else if name == "translate" && nums.len() >= 2 {
+                c.translate(nums[0], nums[1])
+            } else if name == "scale" && nums.len() >= 2 {
+                c.scale(nums[0], nums[1])
+            } else if name == "rotate" && nums.len() >= 1 {
+                c.rotate(nums[0])
+            } else if name == "setTransform" && nums.len() >= 6 {
+                c.set_transform(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5])
+            } else if name == "transform" && nums.len() >= 6 {
+                c.transform(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5])
+            } else if name == "resetTransform" {
+                c.reset_transform()
+            } else if name == "fillText" && strs.len() >= 1 && nums.len() >= 3 {
+                c.fill_text(strs[0], nums[1].to_i64(), nums[2].to_i64())
+            } else if name == "strokeText" && strs.len() >= 1 && nums.len() >= 3 {
+                c.stroke_text(strs[0], nums[1].to_i64(), nums[2].to_i64())
+            } else if name == "drawImage" {
+                let mut_uri = data_uri.clone()
+                if strs.len() > 0 && strs[0].starts_with("data:image/") {
+                    mut_uri = strs[0].clone()
+                }
+                match raiton.images.decode_data_uri(mut_uri) {
+                    Option.Some(img) => {
+                        if nums.len() >= 5 {
+                            c.draw_image_scaled(img, nums[1].to_i64(), nums[2].to_i64(), nums[3].to_i64(), nums[4].to_i64())
+                        } else if nums.len() >= 3 {
+                            c.draw_image(img, nums[1].to_i64(), nums[2].to_i64())
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+            mut_i = close + 1
+            continue
+        }
+        mut_i = mut_i + 1
+    }
+}
+
+pub fn canvas_render_element(doc: raiton.dom.Document, el: u64) -> Canvas2D {
+    let sz = canvas_buffer_size(doc, el)
+    let w = if sz.0 > 0 { sz.0.to_u64() } else { 300 }
+    let h = if sz.1 > 0 { sz.1.to_u64() } else { 150 }
+    let c = Canvas2D.new(w, h)
+    let txt = canvas_script_text(doc)
+    let toks = canvas_tokenize(txt)
+    replay_tokens(mut c, toks)
+    c
+}
+
+pub fn canvas_data_uri(doc: raiton.dom.Document, el: u64) -> Option<str> {
+    let c = canvas_render_element(doc, el)
+    Option.Some(c.to_png_data_uri())
+}

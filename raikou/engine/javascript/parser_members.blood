@@ -3,7 +3,7 @@ namespace raikou.javascript
 // M4d slice 107: member-suffix and identifier-primary parsing moved from
 // parser.blood (which is over the size limit) to hold private-name lowering.
 
-priv fn suffix_loop(mut p: Parser, expr: Expr, allow_calls: bool) -> Expr fails { JsError } {
+pub fn suffix_loop(mut p: Parser, expr: Expr, allow_calls: bool) -> Expr fails { JsError } {
     let steps = Vec.new<ChainStep>()
     let has_optional = false
     let running = true
@@ -74,7 +74,7 @@ priv fn suffix_loop(mut p: Parser, expr: Expr, allow_calls: bool) -> Expr fails 
     mut_e
 }
 
-priv fn parse_identifier_primary(mut p: Parser, name: str, allow_in: bool) -> Expr fails { JsError } {
+pub fn parse_identifier_primary(mut p: Parser, name: str, allow_in: bool) -> Expr fails { JsError } {
     if class_is_private_name(name) {
         if p.class_ids.is_empty() {
             syntax_at(p.cur)?

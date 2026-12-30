@@ -14,20 +14,20 @@ namespace raikou.javascript
 //   704    local/global slot values (slot_count * 8 bytes)
 //   heap   shadow object/array records
 
-const JIT_OFF_HEAP_PTR: u64 = 0
-const JIT_OFF_HEAP_END: u64 = 8
-const JIT_OFF_CIF: u64 = 16
-const JIT_OFF_ATYPES: u64 = 272
-const JIT_OFF_AVALUE: u64 = 320
-const JIT_OFF_RVALUE: u64 = 448
-const JIT_OFF_ARGS: u64 = 512
-const JIT_OFF_FNARGS: u64 = 576
-const JIT_OFF_PROP_CACHE: u64 = 704
-const JIT_OFF_SLOTS: u64 = 960
-const JIT_OFF_CIF_CACHE: u64 = 536
-const JIT_OFF_EXC: u64 = 568
+pub const JIT_OFF_HEAP_PTR: u64 = 0
+pub const JIT_OFF_HEAP_END: u64 = 8
+pub const JIT_OFF_CIF: u64 = 16
+pub const JIT_OFF_ATYPES: u64 = 272
+pub const JIT_OFF_AVALUE: u64 = 320
+pub const JIT_OFF_RVALUE: u64 = 448
+pub const JIT_OFF_ARGS: u64 = 512
+pub const JIT_OFF_FNARGS: u64 = 576
+pub const JIT_OFF_PROP_CACHE: u64 = 704
+pub const JIT_OFF_SLOTS: u64 = 960
+pub const JIT_OFF_CIF_CACHE: u64 = 536
+pub const JIT_OFF_EXC: u64 = 568
 
-const JIT_ABI_SYSV_ARM64: u32 = 1
+pub const JIT_ABI_SYSV_ARM64: u32 = 1
 
 pub struct JitAsm {
     code: Vec<u32>,
@@ -35,7 +35,7 @@ pub struct JitAsm {
     fixups: Vec<JitFixup>,
 }
 
-struct JitFixup {
+pub struct JitFixup {
     at: u64,
     label: u64,
     kind: u64,
@@ -80,23 +80,23 @@ pub fn jit_place(mut a: JitAsm, id: u64) {
     ()
 }
 
-fn jit_emit(mut a: JitAsm, w: u32) {
+pub fn jit_emit(mut a: JitAsm, w: u32) {
     a.code.push(w)
     ()
 }
 
-fn jit_fix(mut a: JitAsm, label: u64, kind: u64, base: u32) {
+pub fn jit_fix(mut a: JitAsm, label: u64, kind: u64, base: u32) {
     let at = a.code.len()
     a.code.push(base)
     a.fixups.push(JitFixup { at: at, label: label, kind: kind, base: base })
     ()
 }
 
-fn je_movz(mut a: JitAsm, rd: u32, imm: u64, hw: u32) {
+pub fn je_movz(mut a: JitAsm, rd: u32, imm: u64, hw: u32) {
     jit_emit(mut a, 0xD2800000 | (hw << 21) | (((imm & 65535).to_u32()) << 5) | rd)
 }
 
-fn je_movk(mut a: JitAsm, rd: u32, imm: u64, hw: u32) {
+pub fn je_movk(mut a: JitAsm, rd: u32, imm: u64, hw: u32) {
     jit_emit(mut a, 0xF2800000 | (hw << 21) | (((imm & 65535).to_u32()) << 5) | rd)
 }
 

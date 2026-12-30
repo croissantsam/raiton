@@ -22,14 +22,14 @@ pub fn vm_to_property_key(mut vm: Vm, v: Value) -> str fails { JsError } {
     }
 }
 
-priv fn vm_exec_to_property_key(mut vm: Vm) -> () fails { JsError } {
+pub fn vm_exec_to_property_key(mut vm: Vm) -> () fails { JsError } {
     let k = vm_pop(mut vm)
     let ks = vm_to_property_key(mut vm, k)?
     let kv = vm.rt.alloc_string(ks)?
     vm.stack.push(kv)
 }
 
-priv fn vm_exec_define_data_property(mut vm: Vm) -> () fails { JsError } {
+pub fn vm_exec_define_data_property(mut vm: Vm) -> () fails { JsError } {
     let val = vm_pop(mut vm)
     let keyv = vm_pop(mut vm)
     let obj = vm_pop(mut vm)
@@ -47,7 +47,7 @@ priv fn vm_exec_define_data_property(mut vm: Vm) -> () fails { JsError } {
     vm.stack.push(val)
 }
 
-priv fn vm_exec_set_proto_literal(mut vm: Vm) -> () fails { JsError } {
+pub fn vm_exec_set_proto_literal(mut vm: Vm) -> () fails { JsError } {
     let v = vm_pop(mut vm)
     let obj = vm_pop(mut vm)
     match v {

@@ -3,7 +3,7 @@ namespace raikou.javascript
 // RegExp bytecode compiler and backtracking matcher (M4b slice 5), split
 // from regexp.blood in M4d slice 94.
 
-priv fn rx_compile_node(mut prog: Vec<RxOp>, move node: RxNode) -> () fails { JsError } {
+pub fn rx_compile_node(mut prog: Vec<RxOp>, move node: RxNode) -> () fails { JsError } {
     match node {
         RxNode.Empty => (),
         RxNode.Seq { items } => {
@@ -108,11 +108,11 @@ priv fn rx_compile_node(mut prog: Vec<RxOp>, move node: RxNode) -> () fails { Js
     }
 }
 
-priv fn rx_is_word(b: u8) -> bool {
+pub fn rx_is_word(b: u8) -> bool {
     (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || b == 95 || (b >= 97 && b <= 122)
 }
 
-priv fn rx_fold(b: u8) -> u8 {
+pub fn rx_fold(b: u8) -> u8 {
     if b >= 65 && b <= 90 {
         b + 32
     } else {
@@ -120,7 +120,7 @@ priv fn rx_fold(b: u8) -> u8 {
     }
 }
 
-priv fn rx_class_matches_cp(cp: u64, ranges: Vec<(u64, u64)>, negated: bool, icase: bool) -> bool {
+pub fn rx_class_matches_cp(cp: u64, ranges: Vec<(u64, u64)>, negated: bool, icase: bool) -> bool {
     let folded = if cp >= 65 && cp <= 90 { cp + 32 } else { cp }
     let upper = if cp >= 97 && cp <= 122 { cp - 32 } else { cp }
     let hit = false
@@ -136,7 +136,7 @@ priv fn rx_class_matches_cp(cp: u64, ranges: Vec<(u64, u64)>, negated: bool, ica
     }
 }
 
-priv fn rx_class_matches(b: u8, ranges: Vec<(u64, u64)>, negated: bool, icase: bool) -> bool {
+pub fn rx_class_matches(b: u8, ranges: Vec<(u64, u64)>, negated: bool, icase: bool) -> bool {
     let bu = b.to_u64()
     let folded = rx_fold(b).to_u64()
     let upper = if b >= 97 && b <= 122 { (b - 32).to_u64() } else { bu }
@@ -153,7 +153,7 @@ priv fn rx_class_matches(b: u8, ranges: Vec<(u64, u64)>, negated: bool, icase: b
     }
 }
 
-priv fn rx_find_from(prog: RegexProgram, data: [u8], from: u64) -> Option<RegexMatch> fails { JsError } {
+pub fn rx_find_from(prog: RegexProgram, data: [u8], from: u64) -> Option<RegexMatch> fails { JsError } {
     let start = from
     let pos = start
     let len = data.len()
@@ -187,7 +187,7 @@ pub fn regex_find(prog: RegexProgram, subject: str, from: u64) -> Option<RegexMa
     rx_find_from(prog, data, from)?
 }
 
-priv fn rx_exec_at(prog: RegexProgram, data: [u8], start_pos: u64) -> Option<RegexMatch> fails { JsError } {
+pub fn rx_exec_at(prog: RegexProgram, data: [u8], start_pos: u64) -> Option<RegexMatch> fails { JsError } {
     let caps_len: u64 = (prog.groups + 1) * 2
     let init_caps = Vec.new<i64>()
     let zi: u64 = 0

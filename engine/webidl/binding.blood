@@ -1,0 +1,1199 @@
+namespace raiton.webidl
+
+// WebIDL binding layer: merges definitions (partials, includes,
+// mixins), classifies members, and maps WebIDL types to host boundary
+// kinds. The boundary uses strings, numbers, booleans and opaque host
+// object ids only (docs/decisions/ADR-0004-javascript-runtime.md).
+// Actual DOM/JS bridge objects are a later M4d slice.
+
+pub struct InterfaceBinding {
+    name: str,
+    parent: Option<str>,
+    callback: bool,
+    constructors: Vec<Operation>,
+    attributes: Vec<Attribute>,
+    operations: Vec<Operation>,
+    constants: Vec<Constant>,
+    collections: Vec<CollectionDecl>,
+    extended: Vec<ExtendedAttribute>,
+    offset: u64,
+}
+
+pub struct DictionaryBinding {
+    name: str,
+    parent: Option<str>,
+    fields: Vec<DictionaryField>,
+    extended: Vec<ExtendedAttribute>,
+    offset: u64,
+}
+
+pub struct NamespaceBinding {
+    name: str,
+    attributes: Vec<Attribute>,
+    operations: Vec<Operation>,
+    constants: Vec<Constant>,
+    extended: Vec<ExtendedAttribute>,
+    offset: u64,
+}
+
+pub struct BindingTable {
+    interfaces: Vec<InterfaceBinding>,
+    dictionaries: Vec<DictionaryBinding>,
+    enums: Vec<EnumDef>,
+    typedefs: Vec<TypedefDef>,
+    callbacks: Vec<CallbackDef>,
+    namespaces: Vec<NamespaceBinding>,
+}
+
+@derive(Copy, Eq, Show)
+pub enum HostKind {
+    Void,
+    Any,
+    Boolean,
+    Integer,
+    BigInt,
+    Number,
+    String,
+    Object,
+    Symbol,
+    Sequence,
+    Record,
+    Promise,
+    Array,
+    Enum,
+    Dictionary,
+    Callback,
+    Interface,
+    Unknown,
+}
+
+pub fn InterfaceBinding.operation(b: InterfaceBinding, name: str) -> Option<Operation> {
+    let i = 0
+    while i < b.operations.len() {
+        if b.operations[i].name == name {
+            return Option.Some(b.operations[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn InterfaceBinding.attribute(b: InterfaceBinding, name: str) -> Option<Attribute> {
+    let i = 0
+    while i < b.attributes.len() {
+        if b.attributes[i].name == name {
+            return Option.Some(b.attributes[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn InterfaceBinding.constant(b: InterfaceBinding, name: str) -> Option<Constant> {
+    let i = 0
+    while i < b.constants.len() {
+        if b.constants[i].name == name {
+            return Option.Some(b.constants[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn InterfaceBinding.has_collection(b: InterfaceBinding, kind: str) -> bool {
+    let i = 0
+    while i < b.collections.len() {
+        if b.collections[i].kind == kind {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn InterfaceBinding.member_count(b: InterfaceBinding) -> u64 {
+    b.constructors.len() + b.attributes.len() + b.operations.len() + b.constants.len() + b.collections.len()
+}
+
+// Snapshot accessors used by the M4d DOM↔JavaScript host bridge
+// (engine/javascript/dom_bridge.blood). They return owned copies of the
+// public descriptor data so consumers never read binding internals.
+pub fn InterfaceBinding.interface_name(b: InterfaceBinding) -> str {
+    b.name.clone()
+}
+
+pub fn InterfaceBinding.parent_name(b: InterfaceBinding) -> Option<str> {
+    b.parent.clone()
+}
+
+pub fn InterfaceBinding.operation_names(b: InterfaceBinding) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i = 0
+    while i < b.operations.len() {
+        out.push(b.operations[i].name.clone())
+        i = i + 1
+    }
+    out
+}
+
+// (attribute name, readonly) in declaration order; static attributes are
+// skipped (none in the DOM subset).
+pub fn InterfaceBinding.attribute_entries(b: InterfaceBinding) -> Vec<(str, bool)> {
+    let out = Vec.new<(str, bool)>()
+    let i = 0
+    while i < b.attributes.len() {
+        if !b.attributes[i].static_ {
+            out.push((b.attributes[i].name.clone(), b.attributes[i].readonly))
+        }
+        i = i + 1
+    }
+    out
+}
+
+// (constant name, literal text) in declaration order.
+pub fn InterfaceBinding.constant_entries(b: InterfaceBinding) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    let i = 0
+    while i < b.constants.len() {
+        out.push((b.constants[i].name.clone(), b.constants[i].value.clone()))
+        i = i + 1
+    }
+    out
+}
+
+pub fn InterfaceBinding.has_constructor(b: InterfaceBinding) -> bool {
+    !b.constructors.is_empty()
+}
+
+// WebIDL function `length`: arguments before the first optional or variadic
+// argument.
+pub fn InterfaceBinding.operation_required_args(b: InterfaceBinding, name: str) -> u64 {
+    let i = 0
+    while i < b.operations.len() {
+        if b.operations[i].name == name {
+            let op = b.operations[i]
+            let n: u64 = 0
+            let j = 0
+            while j < op.arguments.len() {
+                if op.arguments[j].optional || op.arguments[j].variadic {
+                    break
+                }
+                n = n + 1
+                j = j + 1
+            }
+            return n
+        }
+        i = i + 1
+    }
+    0
+}
+
+pub fn InterfaceBinding.constructor_required_args(b: InterfaceBinding) -> u64 {
+    if b.constructors.is_empty() {
+        return 0
+    }
+    let op = b.constructors[0]
+    let n: u64 = 0
+    let j = 0
+    while j < op.arguments.len() {
+        if op.arguments[j].optional || op.arguments[j].variadic {
+            break
+        }
+        n = n + 1
+        j = j + 1
+    }
+    n
+}
+
+pub fn BindingTable.interface_names(t: BindingTable) -> Vec<str> {
+    let out = Vec.new<str>()
+    let i = 0
+    while i < t.interfaces.len() {
+        out.push(t.interfaces[i].name.clone())
+        i = i + 1
+    }
+    out
+}
+
+pub fn BindingTable.interface(t: BindingTable, name: str) -> Option<InterfaceBinding> {
+    let i = 0
+    while i < t.interfaces.len() {
+        if t.interfaces[i].name == name {
+            return Option.Some(t.interfaces[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn BindingTable.dictionary(t: BindingTable, name: str) -> Option<DictionaryBinding> {
+    let i = 0
+    while i < t.dictionaries.len() {
+        if t.dictionaries[i].name == name {
+            return Option.Some(t.dictionaries[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn BindingTable.namespace(t: BindingTable, name: str) -> Option<NamespaceBinding> {
+    let i = 0
+    while i < t.namespaces.len() {
+        if t.namespaces[i].name == name {
+            return Option.Some(t.namespaces[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn BindingTable.enum_values(t: BindingTable, name: str) -> Option<Vec<str>> {
+    let i = 0
+    while i < t.enums.len() {
+        if t.enums[i].name == name {
+            return Option.Some(t.enums[i].values.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn BindingTable.callback(t: BindingTable, name: str) -> Option<CallbackDef> {
+    let i = 0
+    while i < t.callbacks.len() {
+        if t.callbacks[i].name == name {
+            return Option.Some(t.callbacks[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn BindingTable.typedef(t: BindingTable, name: str) -> Option<TypedefDef> {
+    let i = 0
+    while i < t.typedefs.len() {
+        if t.typedefs[i].name == name {
+            return Option.Some(t.typedefs[i].clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn BindingTable.interface_count(t: BindingTable) -> u64 {
+    t.interfaces.len()
+}
+
+pub fn BindingTable.dictionary_count(t: BindingTable) -> u64 {
+    t.dictionaries.len()
+}
+
+pub fn BindingTable.enum_count(t: BindingTable) -> u64 {
+    t.enums.len()
+}
+
+pub fn BindingTable.namespace_count(t: BindingTable) -> u64 {
+    t.namespaces.len()
+}
+
+pub fn BindingTable.callback_count(t: BindingTable) -> u64 {
+    t.callbacks.len()
+}
+
+pub fn BindingTable.typedef_count(t: BindingTable) -> u64 {
+    t.typedefs.len()
+}
+
+pub fn BindingTable.host_kind(t: BindingTable, ty: TypeRef) -> HostKind {
+    host_kind_depth(t, ty, 0)
+}
+
+priv fn host_kind_depth(t: BindingTable, ty: TypeRef, depth: u64) -> HostKind {
+    if depth > MAX_TYPE_DEPTH {
+        return HostKind.Unknown
+    }
+    match ty.kind() {
+        TypeKind.Void => HostKind.Void,
+        TypeKind.Any => HostKind.Any,
+        TypeKind.Undefined => HostKind.Any,
+        TypeKind.Boolean => HostKind.Boolean,
+        TypeKind.Byte => HostKind.Integer,
+        TypeKind.Octet => HostKind.Integer,
+        TypeKind.Short => HostKind.Integer,
+        TypeKind.UnsignedShort => HostKind.Integer,
+        TypeKind.Long => HostKind.Integer,
+        TypeKind.UnsignedLong => HostKind.Integer,
+        TypeKind.LongLong => HostKind.Integer,
+        TypeKind.UnsignedLongLong => HostKind.Integer,
+        TypeKind.BigInt => HostKind.BigInt,
+        TypeKind.Float => HostKind.Number,
+        TypeKind.UnrestrictedFloat => HostKind.Number,
+        TypeKind.Double => HostKind.Number,
+        TypeKind.UnrestrictedDouble => HostKind.Number,
+        TypeKind.DOMString => HostKind.String,
+        TypeKind.ByteString => HostKind.String,
+        TypeKind.USVString => HostKind.String,
+        TypeKind.Object => HostKind.Object,
+        TypeKind.Symbol => HostKind.Symbol,
+        TypeKind.Sequence => HostKind.Sequence,
+        TypeKind.Record => HostKind.Record,
+        TypeKind.Promise => HostKind.Promise,
+        TypeKind.FrozenArray => HostKind.Array,
+        TypeKind.ObservableArray => HostKind.Array,
+        TypeKind.Named => {
+            if t.enum_values(ty.name).is_some() { return HostKind.Enum }
+            if t.dictionary(ty.name).is_some() { return HostKind.Dictionary }
+            if t.callback(ty.name).is_some() { return HostKind.Callback }
+            if t.interface(ty.name).is_some() { return HostKind.Interface }
+            match t.typedef(ty.name) {
+                Option.Some(td) => return host_kind_depth(t, td.ty, depth + 1),
+                Option.None => {}
+            }
+            HostKind.Unknown
+        }
+    }
+}
+
+// ---------- binding construction ----------
+
+priv fn names_contain(names: Vec<str>, name: str) -> bool {
+    let i = 0
+    while i < names.len() {
+        if names[i] == name {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn find_interface(items: Vec<InterfaceBinding>, name: str) -> Option<u64> {
+    let i = 0
+    while i < items.len() {
+        if items[i].name == name {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn find_dictionary(items: Vec<DictionaryBinding>, name: str) -> Option<u64> {
+    let i = 0
+    while i < items.len() {
+        if items[i].name == name {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn find_namespace(items: Vec<NamespaceBinding>, name: str) -> Option<u64> {
+    let i = 0
+    while i < items.len() {
+        if items[i].name == name {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn interface_has_name(b: InterfaceBinding, name: str) -> bool {
+    let i = 0
+    while i < b.attributes.len() {
+        if b.attributes[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < b.constants.len() {
+        if b.constants[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < b.operations.len() {
+        if b.operations[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn interface_has_non_operation(b: InterfaceBinding, name: str) -> bool {
+    let i = 0
+    while i < b.attributes.len() {
+        if b.attributes[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < b.constants.len() {
+        if b.constants[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn namespace_has_name(b: NamespaceBinding, name: str) -> bool {
+    let i = 0
+    while i < b.attributes.len() {
+        if b.attributes[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < b.constants.len() {
+        if b.constants[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < b.operations.len() {
+        if b.operations[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn namespace_has_non_operation(b: NamespaceBinding, name: str) -> bool {
+    let i = 0
+    while i < b.attributes.len() {
+        if b.attributes[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < b.constants.len() {
+        if b.constants[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn dictionary_has_field(b: DictionaryBinding, name: str) -> bool {
+    let i = 0
+    while i < b.fields.len() {
+        if b.fields[i].name == name {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn add_operation(mut b: InterfaceBinding, move op: Operation, offset: u64) -> () fails { WebIdlError } {
+    if !op.name.is_empty() && interface_has_non_operation(b, op.name) {
+        fail .Duplicate { offset: offset, name: op.name.clone() }
+    }
+    b.operations.push(move op)
+}
+
+priv fn add_attribute(mut b: InterfaceBinding, move attr: Attribute, offset: u64) -> () fails { WebIdlError } {
+    if interface_has_name(b, attr.name) {
+        fail .Duplicate { offset: offset, name: attr.name.clone() }
+    }
+    b.attributes.push(move attr)
+}
+
+priv fn add_constant(mut b: InterfaceBinding, move c: Constant, offset: u64) -> () fails { WebIdlError } {
+    if interface_has_name(b, c.name) {
+        fail .Duplicate { offset: offset, name: c.name.clone() }
+    }
+    b.constants.push(move c)
+}
+
+priv fn merge_members(mut b: InterfaceBinding, members: Vec<Member>, offset: u64) -> () fails { WebIdlError } {
+    let i = 0
+    while i < members.len() {
+        match members[i].clone() {
+            Member.Operation(o) => add_operation(mut b, move o, offset)?,
+            Member.Constructor(o) => b.constructors.push(move o),
+            Member.Attribute(a) => add_attribute(mut b, move a, offset)?,
+            Member.Constant(c) => add_constant(mut b, move c, offset)?,
+            Member.Collection(c) => b.collections.push(move c),
+            Member.Field(_) => fail .Unsupported { offset: offset, feature: "dictionary field in interface" },
+        }
+        i = i + 1
+    }
+}
+
+priv fn merge_interface(mut target: InterfaceBinding, source: InterfaceBinding, offset: u64) -> () fails { WebIdlError } {
+    let i = 0
+    while i < source.constructors.len() {
+        target.constructors.push(source.constructors[i].clone())
+        i = i + 1
+    }
+    i = 0
+    while i < source.attributes.len() {
+        add_attribute(mut target, move source.attributes[i].clone(), offset)?
+        i = i + 1
+    }
+    i = 0
+    while i < source.operations.len() {
+        add_operation(mut target, move source.operations[i].clone(), offset)?
+        i = i + 1
+    }
+    i = 0
+    while i < source.constants.len() {
+        add_constant(mut target, move source.constants[i].clone(), offset)?
+        i = i + 1
+    }
+    i = 0
+    while i < source.collections.len() {
+        target.collections.push(source.collections[i].clone())
+        i = i + 1
+    }
+}
+
+priv fn to_interface_binding(d: InterfaceDef) -> InterfaceBinding {
+    let b = InterfaceBinding {
+        name: d.name.clone(),
+        parent: d.parent.clone(),
+        callback: d.callback,
+        constructors: Vec.new<Operation>(),
+        attributes: Vec.new<Attribute>(),
+        operations: Vec.new<Operation>(),
+        constants: Vec.new<Constant>(),
+        collections: Vec.new<CollectionDecl>(),
+        extended: d.extended.clone(),
+        offset: d.offset,
+    }
+    b
+}
+
+priv fn merge_namespace_members(mut b: NamespaceBinding, members: Vec<Member>, offset: u64) -> () fails { WebIdlError } {
+    let i = 0
+    while i < members.len() {
+        match members[i].clone() {
+            Member.Operation(o) => {
+                if !o.name.is_empty() && namespace_has_non_operation(b, o.name) {
+                    fail .Duplicate { offset: offset, name: o.name.clone() }
+                }
+                b.operations.push(move o)
+            }
+            Member.Attribute(a) => {
+                if namespace_has_name(b, a.name) {
+                    fail .Duplicate { offset: offset, name: a.name.clone() }
+                }
+                b.attributes.push(move a)
+            }
+            Member.Constant(c) => {
+                if namespace_has_name(b, c.name) {
+                    fail .Duplicate { offset: offset, name: c.name.clone() }
+                }
+                b.constants.push(move c)
+            }
+            Member.Constructor(_) => fail .Unsupported { offset: offset, feature: "constructor in namespace" },
+            Member.Field(_) => fail .Unsupported { offset: offset, feature: "dictionary field in namespace" },
+            Member.Collection(_) => fail .Unsupported { offset: offset, feature: "collection in namespace" },
+        }
+        i = i + 1
+    }
+}
+
+priv fn dictionary_chain_has(items: Vec<DictionaryBinding>, start: str, wanted: str) -> bool {
+    let current = start.clone()
+    let steps: u64 = 0
+    while steps <= items.len() {
+        match find_dictionary(items, current) {
+            Option.Some(idx) => {
+                let d = items[idx].clone()
+                if dictionary_has_field(d, wanted) {
+                    return true
+                }
+                match d.parent {
+                    Option.Some(p) => current = p.clone(),
+                    Option.None => return false,
+                }
+            }
+            Option.None => return false,
+        }
+        steps = steps + 1
+    }
+    false
+}
+
+priv fn validate_dictionary_parents(items: Vec<DictionaryBinding>) -> () fails { WebIdlError } {
+    let i = 0
+    while i < items.len() {
+        let d = items[i].clone()
+        match d.parent {
+            Option.Some(p) => {
+                match find_dictionary(items, p) {
+                    Option.Some(_) => {}
+                    Option.None => fail .Unknown { offset: d.offset, name: p.clone() },
+                }
+                let current = p.clone()
+                let steps: u64 = 0
+                while steps <= items.len() {
+                    if current == d.name {
+                        fail .InheritCycle { name: d.name.clone() }
+                    }
+                    match find_dictionary(items, current) {
+                        Option.Some(idx) => {
+                            match items[idx].parent {
+                                Option.Some(next) => current = next.clone(),
+                                Option.None => break,
+                            }
+                        }
+                        Option.None => break,
+                    }
+                    steps = steps + 1
+                }
+                if steps > items.len() {
+                    fail .InheritCycle { name: d.name.clone() }
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+}
+
+priv fn validate_interface_parents(items: Vec<InterfaceBinding>) -> () fails { WebIdlError } {
+    let i = 0
+    while i < items.len() {
+        let d = items[i].clone()
+        match d.parent {
+            Option.Some(p) => {
+                match find_interface(items, p) {
+                    Option.Some(_) => {}
+                    Option.None => fail .Unknown { offset: d.offset, name: p.clone() },
+                }
+                let current = p.clone()
+                let steps: u64 = 0
+                while steps <= items.len() {
+                    if current == d.name {
+                        fail .InheritCycle { name: d.name.clone() }
+                    }
+                    match find_interface(items, current) {
+                        Option.Some(idx) => {
+                            match items[idx].parent {
+                                Option.Some(next) => current = next.clone(),
+                                Option.None => break,
+                            }
+                        }
+                        Option.None => break,
+                    }
+                    steps = steps + 1
+                }
+                if steps > items.len() {
+                    fail .InheritCycle { name: d.name.clone() }
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+}
+
+pub fn build_bindings(move defs: Vec<Definition>) -> BindingTable fails { WebIdlError } {
+    let names = Vec.new<str>()
+    let interfaces = Vec.new<InterfaceBinding>()
+    let mixins = Vec.new<InterfaceBinding>()
+    let partials = Vec.new<InterfaceDef>()
+    let includes = Vec.new<IncludesDef>()
+    let dictionaries = Vec.new<DictionaryBinding>()
+    let dictionary_partials = Vec.new<DictionaryDef>()
+    let enums = Vec.new<EnumDef>()
+    let typedefs = Vec.new<TypedefDef>()
+    let callbacks = Vec.new<CallbackDef>()
+    let namespaces = Vec.new<NamespaceBinding>()
+    let namespace_partials = Vec.new<NamespaceDef>()
+
+    let i = 0
+    while i < defs.len() {
+        let def = defs[i].clone()
+        match def {
+            Definition.Interface(d) => {
+                if d.partial {
+                    partials.push(d)
+                } else {
+                    if names_contain(names, d.name) {
+                        fail .Duplicate { offset: d.offset, name: d.name.clone() }
+                    }
+                    names.push(d.name.clone())
+                    let b = to_interface_binding(d)
+                    merge_members(mut b, d.members, d.offset)?
+                    if d.mixin {
+                        mixins.push(b)
+                    } else {
+                        interfaces.push(b)
+                    }
+                }
+            }
+            Definition.Dictionary(d) => {
+                if d.partial {
+                    dictionary_partials.push(d)
+                } else {
+                    if names_contain(names, d.name) {
+                        fail .Duplicate { offset: d.offset, name: d.name.clone() }
+                    }
+                    names.push(d.name.clone())
+                    let b = DictionaryBinding { name: d.name.clone(), parent: d.parent.clone(), fields: Vec.new<DictionaryField>(), extended: d.extended.clone(), offset: d.offset }
+                    let j = 0
+                    while j < d.members.len() {
+                        let f = d.members[j].clone()
+                        if dictionary_has_field(b, f.name) {
+                            fail .Duplicate { offset: d.offset, name: f.name.clone() }
+                        }
+                        b.fields.push(f)
+                        j = j + 1
+                    }
+                    dictionaries.push(b)
+                }
+            }
+            Definition.Enum(d) => {
+                if names_contain(names, d.name) {
+                    fail .Duplicate { offset: d.offset, name: d.name.clone() }
+                }
+                names.push(d.name.clone())
+                let j = 0
+                while j < d.values.len() {
+                    let k = j + 1
+                    while k < d.values.len() {
+                        if d.values[j] == d.values[k] {
+                            fail .Duplicate { offset: d.offset, name: d.values[j].clone() }
+                        }
+                        k = k + 1
+                    }
+                    j = j + 1
+                }
+                enums.push(d)
+            }
+            Definition.Typedef(d) => {
+                if names_contain(names, d.name) {
+                    fail .Duplicate { offset: d.offset, name: d.name.clone() }
+                }
+                names.push(d.name.clone())
+                typedefs.push(d)
+            }
+            Definition.Callback(d) => {
+                if names_contain(names, d.name) {
+                    fail .Duplicate { offset: d.offset, name: d.name.clone() }
+                }
+                names.push(d.name.clone())
+                callbacks.push(d)
+            }
+            Definition.Namespace(d) => {
+                if d.partial {
+                    namespace_partials.push(d)
+                } else {
+                    if names_contain(names, d.name) {
+                        fail .Duplicate { offset: d.offset, name: d.name.clone() }
+                    }
+                    names.push(d.name.clone())
+                    let b = NamespaceBinding { name: d.name.clone(), attributes: Vec.new<Attribute>(), operations: Vec.new<Operation>(), constants: Vec.new<Constant>(), extended: d.extended.clone(), offset: d.offset }
+                    merge_namespace_members(mut b, d.members, d.offset)?
+                    namespaces.push(b)
+                }
+            }
+            Definition.Includes(d) => {
+                includes.push(d)
+            }
+        }
+        i = i + 1
+    }
+
+    // Apply partial interface and partial mixin definitions.
+    let pi = 0
+    while pi < partials.len() {
+        let part = partials[pi].clone()
+        if part.mixin {
+            match find_interface(mixins, part.name) {
+                Option.Some(idx) => merge_members(mut mixins[idx], part.members, part.offset)?,
+                Option.None => fail .Unknown { offset: part.offset, name: part.name.clone() },
+            }
+        } else {
+            match find_interface(interfaces, part.name) {
+                Option.Some(idx) => merge_members(mut interfaces[idx], part.members, part.offset)?,
+                Option.None => fail .Unknown { offset: part.offset, name: part.name.clone() },
+            }
+        }
+        pi = pi + 1
+    }
+
+    // Apply includes in source order after partials.
+    let ii = 0
+    while ii < includes.len() {
+        let inc = includes[ii].clone()
+        match find_interface(interfaces, inc.target) {
+            Option.Some(ti) => {
+                match find_interface(mixins, inc.mixin) {
+                    Option.Some(mi) => merge_interface(mut interfaces[ti], mixins[mi].clone(), inc.offset)?,
+                    Option.None => fail .Unknown { offset: inc.offset, name: inc.mixin.clone() },
+                }
+            }
+            Option.None => fail .Unknown { offset: inc.offset, name: inc.target.clone() },
+        }
+        ii = ii + 1
+    }
+
+    // Apply partial dictionary definitions.
+    let di = 0
+    while di < dictionary_partials.len() {
+        let part = dictionary_partials[di].clone()
+        match find_dictionary(dictionaries, part.name) {
+            Option.Some(idx) => {
+                let j = 0
+                while j < part.members.len() {
+                    let f = part.members[j].clone()
+                    if dictionary_has_field(dictionaries[idx], f.name) {
+                        fail .Duplicate { offset: part.offset, name: f.name.clone() }
+                    }
+                    dictionaries[idx].fields.push(f)
+                    j = j + 1
+                }
+            }
+            Option.None => fail .Unknown { offset: part.offset, name: part.name.clone() },
+        }
+        di = di + 1
+    }
+
+    // Dictionary parent validation and inherited-name conflict check.
+    validate_dictionary_parents(dictionaries)?
+    let dk = 0
+    while dk < dictionaries.len() {
+        let d = dictionaries[dk].clone()
+        match d.parent {
+            Option.Some(p) => {
+                let fi = 0
+                while fi < d.fields.len() {
+                    if dictionary_chain_has(dictionaries, p, d.fields[fi].name) {
+                        fail .Duplicate { offset: d.offset, name: d.fields[fi].name.clone() }
+                    }
+                    fi = fi + 1
+                }
+            }
+            Option.None => {}
+        }
+        dk = dk + 1
+    }
+
+    // Apply partial namespace definitions.
+    let ni = 0
+    while ni < namespace_partials.len() {
+        let part = namespace_partials[ni].clone()
+        match find_namespace(namespaces, part.name) {
+            Option.Some(idx) => merge_namespace_members(mut namespaces[idx], part.members, part.offset)?,
+            Option.None => fail .Unknown { offset: part.offset, name: part.name.clone() },
+        }
+        ni = ni + 1
+    }
+
+    validate_interface_parents(interfaces)?
+
+    BindingTable { interfaces: interfaces, dictionaries: dictionaries, enums: enums, typedefs: typedefs, callbacks: callbacks, namespaces: namespaces }
+}
+
+pub fn generate(source: str) -> BindingTable fails { WebIdlError } {
+    let defs = parse(source)?
+    build_bindings(move defs)?
+}
+
+// ---------- tests ----------
+
+priv fn webidl_type(name: str) -> TypeRef {
+    TypeRef { name: name.clone(), nullable: false, arguments: Vec.new<TypeRef>() }
+}
+
+priv fn webidl_generic(name: str, inner: str) -> TypeRef {
+    let args = Vec.new<TypeRef>()
+    args.push(webidl_type(inner))
+    TypeRef { name: name.clone(), nullable: false, arguments: args }
+}
+
+priv fn is_duplicate_error(source: str, wanted: str) -> bool {
+    match try generate(source) {
+        Result.Ok(_) => false,
+        Result.Err(e) => match e {
+            WebIdlError.Duplicate { offset: _, name } => name == wanted,
+            _ => false,
+        },
+    }
+}
+
+priv fn is_unknown_error(source: str, wanted: str) -> bool {
+    match try generate(source) {
+        Result.Ok(_) => false,
+        Result.Err(e) => match e {
+            WebIdlError.Unknown { offset: _, name } => name == wanted,
+            _ => false,
+        },
+    }
+}
+
+test "webidl binding merges partials mixins includes and classifies members" {
+    let src = r#"
+interface EventTarget { undefined addEventListener(DOMString type, EventListener? callback); };
+interface Node : EventTarget {
+  const unsigned short ELEMENT_NODE = 1;
+  readonly attribute unsigned short nodeType;
+  Node? appendChild(Node child);
+  iterable<Node>;
+};
+partial interface Node { readonly attribute DOMString? nodeName; };
+interface mixin CharacterData { attribute DOMString data; };
+Node includes CharacterData;
+interface NodeList {
+  readonly attribute unsigned long length;
+  getter Node? item(unsigned long index);
+  iterable<Node>;
+};
+dictionary EventListenerOptions { boolean capture = false; };
+dictionary AddEventListenerOptions : EventListenerOptions { boolean once = false; boolean passive = false; };
+enum MutationType { "attributes", "characterData", "childList" };
+typedef DOMString EventName;
+callback MutationCallback = undefined (sequence<Node> mutations, MutationObserver observer);
+namespace DOM { readonly attribute DOMString version; const long MAX = 1; undefined log(optional DOMString msg = ""); };
+partial namespace DOM { undefined warn(); };
+"#
+    let table = generate(src)?
+    assert table.interface_count() == 3
+    assert table.dictionary_count() == 2
+    assert table.enum_count() == 1
+    assert table.typedef_count() == 1
+    assert table.callback_count() == 1
+    assert table.namespace_count() == 1
+
+    let target = match table.interface("EventTarget") {
+        Option.Some(v) => v,
+        Option.None => { assert false; node_binding_fallback() },
+    }
+    assert target.operations.len() == 1
+    assert target.operation("addEventListener").is_some()
+
+    let node = match table.interface("Node") {
+        Option.Some(v) => v,
+        Option.None => { assert false; node_binding_fallback() },
+    }
+    assert node.parent == Option.Some("EventTarget")
+    assert !node.callback
+    assert node.constructors.is_empty()
+    assert node.attributes.len() == 3
+    assert node.operations.len() == 1
+    assert node.constants.len() == 1
+    assert node.collections.len() == 1
+    assert node.member_count() == 6
+    assert node.has_collection("iterable")
+    match node.attribute("nodeName") {
+        Option.Some(a) => assert a.readonly && a.ty.nullable && a.ty.name == "DOMString",
+        Option.None => assert false,
+    }
+    match node.attribute("data") {
+        Option.Some(a) => assert a.ty.name == "DOMString" && !a.readonly,
+        Option.None => assert false,
+    }
+    match node.constant("ELEMENT_NODE") {
+        Option.Some(c) => assert c.value == "1" && c.ty.name == "unsigned short",
+        Option.None => assert false,
+    }
+    match node.operation("appendChild") {
+        Option.Some(o) => {
+            assert o.return_type.nullable && o.return_type.name == "Node"
+            assert o.arguments.len() == 1
+            assert o.arguments[0].name == "child"
+            assert o.arguments[0].ty.name == "Node"
+        }
+        Option.None => assert false,
+    }
+
+    let list = match table.interface("NodeList") {
+        Option.Some(v) => v,
+        Option.None => { assert false; node_binding_fallback() },
+    }
+    assert list.has_collection("iterable")
+    match list.operation("item") {
+        Option.Some(o) => {
+            assert o.special == Option.Some("getter")
+            assert o.return_type.nullable
+            assert o.arguments[0].ty.name == "unsigned long"
+        }
+        Option.None => assert false,
+    }
+    match list.attribute("length") {
+        Option.Some(a) => assert a.readonly && a.ty.name == "unsigned long",
+        Option.None => assert false,
+    }
+
+    let base = match table.dictionary("EventListenerOptions") {
+        Option.Some(v) => v,
+        Option.None => { assert false; dictionary_binding_fallback() },
+    }
+    assert base.parent.is_none()
+    assert base.fields.len() == 1
+    assert base.fields[0].name == "capture"
+    assert base.fields[0].default_value == Option.Some("false")
+
+    let opts = match table.dictionary("AddEventListenerOptions") {
+        Option.Some(v) => v,
+        Option.None => { assert false; dictionary_binding_fallback() },
+    }
+    assert opts.parent == Option.Some("EventListenerOptions")
+    assert opts.fields.len() == 2
+    assert opts.fields[0].name == "once" && !opts.fields[0].required
+    assert opts.fields[1].name == "passive"
+    assert opts.fields[1].default_value == Option.Some("false")
+
+    match table.enum_values("MutationType") {
+        Option.Some(v) => {
+            assert v.len() == 3
+            assert v[0] == "attributes" && v[1] == "characterData" && v[2] == "childList"
+        }
+        Option.None => assert false,
+    }
+    match table.typedef("EventName") {
+        Option.Some(t) => assert t.ty.name == "DOMString",
+        Option.None => assert false,
+    }
+    match table.callback("MutationCallback") {
+        Option.Some(c) => {
+            assert c.return_type.name == "undefined"
+            assert c.arguments.len() == 2
+            assert c.arguments[0].name == "mutations"
+            assert c.arguments[0].ty.name == "sequence"
+            assert c.arguments[0].ty.arguments[0].name == "Node"
+        }
+        Option.None => assert false,
+    }
+    let dom = match table.namespace("DOM") {
+        Option.Some(v) => v,
+        Option.None => { assert false; namespace_binding_fallback() },
+    }
+    assert dom.attributes.len() == 1
+    assert dom.constants.len() == 1
+    assert dom.operations.len() == 2
+    assert dom.operations[0].name == "log"
+    assert dom.operations[0].arguments[0].default_value == Option.Some("")
+    assert dom.operations[1].name == "warn"
+}
+
+// Placeholder values used only after a failed assert so match arms type-check.
+priv fn node_binding_fallback() -> InterfaceBinding {
+    InterfaceBinding { name: "", parent: Option.None, callback: false, constructors: Vec.new<Operation>(), attributes: Vec.new<Attribute>(), operations: Vec.new<Operation>(), constants: Vec.new<Constant>(), collections: Vec.new<CollectionDecl>(), extended: Vec.new<ExtendedAttribute>(), offset: 0 }
+}
+
+priv fn dictionary_binding_fallback() -> DictionaryBinding {
+    DictionaryBinding { name: "", parent: Option.None, fields: Vec.new<DictionaryField>(), extended: Vec.new<ExtendedAttribute>(), offset: 0 }
+}
+
+priv fn namespace_binding_fallback() -> NamespaceBinding {
+    NamespaceBinding { name: "", attributes: Vec.new<Attribute>(), operations: Vec.new<Operation>(), constants: Vec.new<Constant>(), extended: Vec.new<ExtendedAttribute>(), offset: 0 }
+}
+
+test "webidl binding rejects duplicate unknown and cyclic definitions" {
+    assert is_duplicate_error("interface A {}; interface A {};", "A")
+    match try generate("interface A {}; interface A {};") {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Duplicate { offset, name: _ } => assert offset == 16,
+            _ => assert false,
+        },
+    }
+    assert is_duplicate_error("interface A {}; enum A { \"x\" };", "A")
+    assert is_duplicate_error("enum E { \"a\", \"a\" };", "a")
+    assert is_duplicate_error("interface A { attribute long x; }; partial interface A { attribute long x; };", "x")
+    assert is_duplicate_error("interface A { attribute long x; }; interface mixin M { attribute long x; }; A includes M;", "x")
+    assert is_duplicate_error("interface A { attribute long x; void x(); };", "x")
+    assert is_duplicate_error("dictionary D { long a; long a; };", "a")
+    assert is_duplicate_error("dictionary P { long a; }; dictionary C : P { long a; };", "a")
+    assert is_unknown_error("partial interface A { attribute long x; };", "A")
+    assert is_unknown_error("partial dictionary D { long a; };", "D")
+    assert is_unknown_error("partial namespace N { undefined f(); };", "N")
+    assert is_unknown_error("interface A {}; A includes M;", "M")
+    assert is_unknown_error("interface mixin M {}; A includes M;", "A")
+    assert is_unknown_error("dictionary C : Missing { long a; };", "Missing")
+    match try generate("dictionary A : B {}; dictionary B : A {};") {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.InheritCycle { name } => assert name == "A" || name == "B",
+            _ => assert false,
+        },
+    }
+    assert is_unknown_error("interface A : Missing {};", "Missing")
+    match try generate("interface A : B {}; interface B : A {};") {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.InheritCycle { name } => assert name == "A" || name == "B",
+            _ => assert false,
+        },
+    }
+    // Overloaded operations are valid and keep source order.
+    let table = generate("interface O { void f(long a); void f(DOMString a); };")?
+    let o = match table.interface("O") {
+        Option.Some(v) => v,
+        Option.None => { assert false; node_binding_fallback() },
+    }
+    assert o.operations.len() == 2
+    match o.operation("f") {
+        Option.Some(first) => {
+            assert first.arguments[0].ty.name == "long"
+            let second = o.operations[1].clone()
+            assert second.arguments[0].ty.name == "DOMString"
+        }
+        Option.None => assert false,
+    }
+}
+
+test "webidl binding maps WebIDL types to host boundary kinds" {
+    let table = generate(r#"
+interface Node {};
+dictionary Options {};
+enum Mode { "a" };
+callback Handler = undefined ();
+typedef DOMString Label;
+typedef Label Alias;
+typedef LoopB LoopA;
+typedef LoopA LoopB;
+typedef Node NodeAlias;
+"#)?
+    assert table.host_kind(webidl_type("void")) == HostKind.Void
+    assert table.host_kind(webidl_type("any")) == HostKind.Any
+    assert table.host_kind(webidl_type("boolean")) == HostKind.Boolean
+    assert table.host_kind(webidl_type("unsigned long")) == HostKind.Integer
+    assert table.host_kind(webidl_type("long long")) == HostKind.Integer
+    assert table.host_kind(webidl_type("bigint")) == HostKind.BigInt
+    assert table.host_kind(webidl_type("double")) == HostKind.Number
+    assert table.host_kind(webidl_type("unrestricted double")) == HostKind.Number
+    assert table.host_kind(webidl_type("DOMString")) == HostKind.String
+    assert table.host_kind(webidl_type("ByteString")) == HostKind.String
+    assert table.host_kind(webidl_type("USVString")) == HostKind.String
+    assert table.host_kind(webidl_type("object")) == HostKind.Object
+    assert table.host_kind(webidl_type("symbol")) == HostKind.Symbol
+    assert table.host_kind(webidl_generic("sequence", "Node")) == HostKind.Sequence
+    assert table.host_kind(webidl_generic("FrozenArray", "Node")) == HostKind.Array
+    assert table.host_kind(webidl_generic("ObservableArray", "Node")) == HostKind.Array
+    assert table.host_kind(webidl_generic("Promise", "void")) == HostKind.Promise
+    let rec_args = Vec.new<TypeRef>()
+    rec_args.push(webidl_type("DOMString"))
+    rec_args.push(webidl_type("Node"))
+    let rec = TypeRef { name: "record", nullable: false, arguments: rec_args }
+    assert table.host_kind(rec) == HostKind.Record
+    assert table.host_kind(webidl_type("Node")) == HostKind.Interface
+    assert table.host_kind(webidl_type("Options")) == HostKind.Dictionary
+    assert table.host_kind(webidl_type("Mode")) == HostKind.Enum
+    assert table.host_kind(webidl_type("Handler")) == HostKind.Callback
+    assert table.host_kind(webidl_type("Label")) == HostKind.String
+    assert table.host_kind(webidl_type("Alias")) == HostKind.String
+    assert table.host_kind(webidl_type("NodeAlias")) == HostKind.Interface
+    assert table.host_kind(webidl_type("ExternalThing")) == HostKind.Unknown
+    // A typedef cycle terminates at the depth limit instead of recursing forever.
+    assert table.host_kind(webidl_type("LoopA")) == HostKind.Unknown
+}

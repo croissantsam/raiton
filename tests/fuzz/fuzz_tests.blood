@@ -22,12 +22,12 @@ test "every prefix of a complex url parses or fails cleanly" {
     let i = 0
     while i <= bytes.len() {
         let text = text_of(bytes.slice(0, i).view_of())
-        let parsed: Option<raikou.url.Url> = try raikou.url.parse(text)
+        let parsed: Option<raiton.url.Url> = try raiton.url.parse(text)
         match parsed {
             Option.Some(u) => {
                 parsed_ok = parsed_ok + 1
                 let s1 = u.serialize()
-                let again: Option<raikou.url.Url> = try raikou.url.parse(s1)
+                let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
                 match again {
                     Option.Some(u2) => assert u2.serialize() == s1,
                     Option.None => assert false,
@@ -47,15 +47,15 @@ test "every prefix of a complex html document tokenizes to eof" {
     let i = 0
     while i <= bytes.len() {
         let text = text_of(bytes.slice(0, i).view_of())
-        let tokenized: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize(text)
+        let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
         match tokenized {
             Option.Some(tokens) => {
                 built_ok = built_ok + 1
                 match tokens[tokens.len() - 1].clone() {
-                    raikou.html.Token.Eof => assert true,
+                    raiton.html.Token.Eof => assert true,
                     _ => assert false,
                 }
-                let built = raikou.dom.build(move tokens)
+                let built = raiton.dom.build(move tokens)
                 let rendered = built.serialize(built.root)
                 assert rendered.len() >= 0
             }
@@ -74,9 +74,9 @@ test "oversized html input fails with the documented limit" {
         i = i + 1
     }
     let text = text_of(big.view_of())
-    let limited: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize_limited(text, 1024)
+    let limited: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize_limited(text, 1024)
     assert limited.is_none()
-    let ok: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize_limited(text, 1048576)
+    let ok: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize_limited(text, 1048576)
     assert ok.is_some()
 }
 
@@ -88,10 +88,10 @@ test "adversarial nesting is bounded by input size" {
         i = i + 1
     }
     let text = text_of(deep.view_of())
-    let tokenized: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize(text)
+    let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
     match tokenized {
         Option.Some(tokens) => {
-            let built = raikou.dom.build(move tokens)
+            let built = raiton.dom.build(move tokens)
             assert built.node_count() == 2004
         }
         Option.None => assert false,
@@ -105,25 +105,25 @@ test "every prefix of a complex stylesheet tokenizes and parses" {
     let i = 0
     while i <= bytes.len() {
         let text = text_of(bytes.slice(0, i).view_of())
-        let tokenized: Option<Vec<raikou.css.Token>> = try raikou.css.tokenize(text)
+        let tokenized: Option<Vec<raiton.css.Token>> = try raiton.css.tokenize(text)
         match tokenized {
             Option.Some(tokens) => {
                 match tokens[tokens.len() - 1].clone() {
-                    raikou.css.Token.Eof => assert true,
+                    raiton.css.Token.Eof => assert true,
                     _ => assert false,
                 }
             }
             Option.None => assert false,
         }
-        match try raikou.css.parse_stylesheet(text) {
+        match try raiton.css.parse_stylesheet(text) {
             Result.Ok(sheet1) => {
                 parsed_ok = parsed_ok + 1
-                let s1 = raikou.css.serialize_stylesheet(sheet1)
-                match try raikou.css.parse_stylesheet(s1) {
+                let s1 = raiton.css.serialize_stylesheet(sheet1)
+                match try raiton.css.parse_stylesheet(s1) {
                     Result.Ok(sheet2) => {
-                        let s2 = raikou.css.serialize_stylesheet(sheet2)
-                        match try raikou.css.parse_stylesheet(s2) {
-                            Result.Ok(sheet3) => assert raikou.css.serialize_stylesheet(sheet3) == s2,
+                        let s2 = raiton.css.serialize_stylesheet(sheet2)
+                        match try raiton.css.parse_stylesheet(s2) {
+                            Result.Ok(sheet3) => assert raiton.css.serialize_stylesheet(sheet3) == s2,
                             Result.Err(_) => assert false,
                         }
                     }
@@ -170,12 +170,12 @@ test "url adversarial corpus fails cleanly or roundtrips" {
     let i = 0
     while i < corpus.len() {
         let text = corpus[i]
-        let parsed: Option<raikou.url.Url> = try raikou.url.parse(text)
+        let parsed: Option<raiton.url.Url> = try raiton.url.parse(text)
         match parsed {
             Option.Some(u) => {
                 parsed_ok = parsed_ok + 1
                 let s1 = u.serialize()
-                let again: Option<raikou.url.Url> = try raikou.url.parse(s1)
+                let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
                 match again {
                     Option.Some(u2) => assert u2.serialize() == s1,
                     Option.None => assert false,
@@ -200,16 +200,16 @@ test "url adversarial corpus fails cleanly or roundtrips" {
     refs.push("?q=1#y")
     refs.push("#")
     refs.push("%zz")
-    let base: Option<raikou.url.Url> = try raikou.url.parse("https://user@host.example:81/a/b?x=1#f")
+    let base: Option<raiton.url.Url> = try raiton.url.parse("https://user@host.example:81/a/b?x=1#f")
     match base {
         Option.Some(b) => {
             let ri = 0
             while ri < refs.len() {
-                let resolved: Option<raikou.url.Url> = try raikou.url.resolve(b, refs[ri])
+                let resolved: Option<raiton.url.Url> = try raiton.url.resolve(b, refs[ri])
                 match resolved {
                     Option.Some(u) => {
                         let s1 = u.serialize()
-                        let again: Option<raikou.url.Url> = try raikou.url.parse(s1)
+                        let again: Option<raiton.url.Url> = try raiton.url.parse(s1)
                         match again {
                             Option.Some(u2) => assert u2.serialize() == s1,
                             Option.None => assert false,
@@ -252,18 +252,18 @@ test "html malformed corpus tokenizes builds and serializes" {
     let i = 0
     while i < corpus.len() {
         let text = corpus[i]
-        let tokenized: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize(text)
+        let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
         match tokenized {
             Option.Some(tokens) => {
                 built_ok = built_ok + 1
                 match tokens[tokens.len() - 1].clone() {
-                    raikou.html.Token.Eof => assert true,
+                    raiton.html.Token.Eof => assert true,
                     _ => assert false,
                 }
-                let built = raikou.dom.build(move tokens)
+                let built = raiton.dom.build(move tokens)
                 let rendered = built.serialize(built.root)
                 if !rendered.contains("<!--") {
-                    match try raikou.dom.parse_document(rendered) {
+                    match try raiton.dom.parse_document(rendered) {
                         Result.Ok(doc2) => assert doc2.serialize(doc2.root) == rendered,
                         Result.Err(_) => assert false,
                     }
@@ -282,14 +282,14 @@ test "html malformed corpus tokenizes builds and serializes" {
     raw.push_byte(1)
     raw.push_byte(127)
     let text = text_of(raw.view_of())
-    let tokenized: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize(text)
+    let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
     match tokenized {
         Option.Some(tokens) => {
             match tokens[tokens.len() - 1].clone() {
-                raikou.html.Token.Eof => assert true,
+                raiton.html.Token.Eof => assert true,
                 _ => assert false,
             }
-            let built = raikou.dom.build(move tokens)
+            let built = raiton.dom.build(move tokens)
             assert built.serialize(built.root).len() > 0
         }
         Option.None => assert false,
@@ -318,24 +318,24 @@ test "css adversarial corpus tokenizes and reaches serialization fixed point" {
     while i < corpus.len() {
         let text = corpus[i]
         checked = checked + 1
-        let tokenized: Option<Vec<raikou.css.Token>> = try raikou.css.tokenize(text)
+        let tokenized: Option<Vec<raiton.css.Token>> = try raiton.css.tokenize(text)
         match tokenized {
             Option.Some(tokens) => {
                 match tokens[tokens.len() - 1].clone() {
-                    raikou.css.Token.Eof => assert true,
+                    raiton.css.Token.Eof => assert true,
                     _ => assert false,
                 }
             }
             Option.None => assert false,
         }
-        match try raikou.css.parse_stylesheet(text) {
+        match try raiton.css.parse_stylesheet(text) {
             Result.Ok(sheet1) => {
-                let s1 = raikou.css.serialize_stylesheet(sheet1)
-                match try raikou.css.parse_stylesheet(s1) {
+                let s1 = raiton.css.serialize_stylesheet(sheet1)
+                match try raiton.css.parse_stylesheet(s1) {
                     Result.Ok(sheet2) => {
-                        let s2 = raikou.css.serialize_stylesheet(sheet2)
-                        match try raikou.css.parse_stylesheet(s2) {
-                            Result.Ok(sheet3) => assert raikou.css.serialize_stylesheet(sheet3) == s2,
+                        let s2 = raiton.css.serialize_stylesheet(sheet2)
+                        match try raiton.css.parse_stylesheet(s2) {
+                            Result.Ok(sheet3) => assert raiton.css.serialize_stylesheet(sheet3) == s2,
                             Result.Err(_) => assert false,
                         }
                     }
@@ -355,7 +355,7 @@ priv fn fz_next(mut state: u64) -> u64 {
     state % 2147483648
 }
 
-priv fn check_dom_invariants(d: raikou.dom.Document) {
+priv fn check_dom_invariants(d: raiton.dom.Document) {
     let count = d.node_count()
     assert d.parent_of(d.root()) == Option.None
     let i = 0
@@ -400,7 +400,7 @@ priv fn check_dom_invariants(d: raikou.dom.Document) {
     }
 }
 
-priv fn pick_container(d: raikou.dom.Document, ids: Vec<u64>, r: u64) -> u64 {
+priv fn pick_container(d: raiton.dom.Document, ids: Vec<u64>, r: u64) -> u64 {
     let n = ids.len()
     if n == 0 {
         return d.root()
@@ -1105,7 +1105,7 @@ test "js runtime gc and property operation sequence keeps heap invariants" {
 
 test "dom mutation and range fuzz keeps tree invariants" (seed: u64, mut t: std.Tape) {
     let state: u64 = 515001 + seed * 97
-    let d = raikou.dom.Document.new()
+    let d = raiton.dom.Document.new()
     let ids = Vec.new<u64>()
     ids.push(d.root())
     let html = d.create_element("html")
@@ -1136,7 +1136,7 @@ test "dom mutation and range fuzz keeps tree invariants" (seed: u64, mut t: std.
     tags.push("u")
     tags.push("q")
     let oid = d.create_mutation_observer()
-    let opts = raikou.dom.ObserveOptions { child_list: true, attributes: true, character_data: true, subtree: true, attribute_old_value: true, character_data_old_value: true, attribute_filter: Vec.new<str>() }
+    let opts = raiton.dom.ObserveOptions { child_list: true, attributes: true, character_data: true, subtree: true, attribute_old_value: true, character_data_old_value: true, attribute_filter: Vec.new<str>() }
     d.observe(d.root(), oid, move opts)?
     let delivered: u64 = 0
     let step: u64 = 0
@@ -1193,8 +1193,8 @@ test "dom mutation and range fuzz keeps tree invariants" (seed: u64, mut t: std.
         } else {
             let n1 = ids[fz_next(mut state) % ids.len()]
             let n2 = ids[fz_next(mut state) % ids.len()]
-            let l1: u64 = raikou.dom.node_length(d, n1) ?? 0
-            let l2: u64 = raikou.dom.node_length(d, n2) ?? 0
+            let l1: u64 = raiton.dom.node_length(d, n1) ?? 0
+            let l2: u64 = raiton.dom.node_length(d, n2) ?? 0
             let o1 = fz_next(mut state) % (l1 + 1)
             let o2 = fz_next(mut state) % (l2 + 1)
             let r = d.create_range()
@@ -1225,7 +1225,7 @@ test "dom mutation and range fuzz keeps tree invariants" (seed: u64, mut t: std.
                     ids.push(wrap)
                     let _res: Option<()> = try r.surround_contents(mut d, wrap)
                 } else {
-                    let _res: Option<raikou.dom.CompareResult> = try r.compare_point(d, n1, o1)
+                    let _res: Option<raiton.dom.CompareResult> = try r.compare_point(d, n1, o1)
                     let _res2: Option<bool> = try r.is_point_in_range(d, n2, o2)
                 }
             }
@@ -1292,11 +1292,11 @@ namespace DOM { readonly attribute DOMString version; undefined ping(optional lo
     let i: u64 = 0
     while i <= bytes.len() {
         let text = text_of(bytes.slice(0, i).view_of())
-        let parsed: Option<Vec<raikou.webidl.Definition>> = try raikou.webidl.parse(text)
+        let parsed: Option<Vec<raiton.webidl.Definition>> = try raiton.webidl.parse(text)
         match parsed {
             Option.Some(defs) => {
                 parsed_ok = parsed_ok + 1
-                let built: Option<raikou.webidl.BindingTable> = try raikou.webidl.build_bindings(move defs)
+                let built: Option<raiton.webidl.BindingTable> = try raiton.webidl.build_bindings(move defs)
                 match built {
                     Option.Some(t) => {
                         built_ok = built_ok + 1
@@ -1312,7 +1312,7 @@ namespace DOM { readonly attribute DOMString version; undefined ping(optional lo
     }
     assert parsed_ok > 0
     assert built_ok > 0
-    let table = raikou.webidl.generate(src)?
+    let table = raiton.webidl.generate(src)?
     assert table.interface_count() == 2
 }
 
@@ -1338,10 +1338,10 @@ test "webidl parser handles adversarial corpus without traps" {
     corpus.push("callback C = undefined (optional DOMString a = \"x\\\"y\");")
     let i = 0
     while i < corpus.len() {
-        let parsed: Option<Vec<raikou.webidl.Definition>> = try raikou.webidl.parse(corpus[i])
+        let parsed: Option<Vec<raiton.webidl.Definition>> = try raiton.webidl.parse(corpus[i])
         match parsed {
             Option.Some(defs) => {
-                let built: Option<raikou.webidl.BindingTable> = try raikou.webidl.build_bindings(move defs)
+                let built: Option<raiton.webidl.BindingTable> = try raiton.webidl.build_bindings(move defs)
                 assert built.is_some() || built.is_none()
             }
             Option.None => {}
@@ -1379,7 +1379,7 @@ test "dom bridge adversarial corpus returns cleanly" {
     let rejected: u64 = 0
     let i = 0
     while i < sources.len() {
-        let doc = raikou.dom.parse_document("<html><body><div id=\"a\"><span>x</span></div></body></html>")?
+        let doc = raiton.dom.parse_document("<html><body><div id=\"a\"><span>x</span></div></body></html>")?
         let parsed: Option<raikou.javascript.Script> = try raikou.javascript.parse_script(sources[i])
         match parsed {
             Option.Some(script) => {

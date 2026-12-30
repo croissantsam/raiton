@@ -1,0 +1,390 @@
+namespace raiton.paint
+
+// Paint: display-list generation from the layout box tree (CSS 2.1
+// §9.4 painting order subset), instruction §9. Emits filled rects,
+// text runs, decoded image draws, overflow clip markers and opacity
+// groups. Traversal lives in paint_display.blood; SVG serialization
+// in paint_svg.blood; the RGBA raster backend in raster.blood.
+//
+// Scope (CONTRACT.md, M3 slice 131): backgrounds, border edges (square
+// corners), text runs with computed color/font-size, `<img>` and CSS
+// `background-image` url() data URIs, overflow clipping stacks for
+// hidden/clip/scroll/auto, opacity groups, and stacking contexts
+// (root, positioned numeric z-index, fixed/sticky, opacity < 1).
+// Damage tracking stays geometry-only.
+
+pub enum PaintItem {
+    Fill { rect: raiton.layout.Rect, color: str },
+    FillMask { rect: raiton.layout.Rect, color: str, mask: str },
+    FillRing { rect: raiton.layout.Rect, inner: raiton.layout.Rect, color: str, r0x: i64, r0y: i64, r1x: i64, r1y: i64, r2x: i64, r2y: i64, r3x: i64, r3y: i64, q0x: i64, q0y: i64, q1x: i64, q1y: i64, q2x: i64, q2y: i64, q3x: i64, q3y: i64 },
+    Gradient { rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool, cx: i64, cy: i64, closest: bool, space_hsl: bool, hue_mode: i64 },
+    Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64, letter_spacing: i64, bold: bool, ahem: bool, blur: i64 },
+    ShadowBlur { rect: raiton.layout.Rect, hole: raiton.layout.Rect, blur: i64, color: str },
+    Image { rect: raiton.layout.Rect, src: str, fit: str, pos: str, orient: str, view: str },
+    PushClip { rect: raiton.layout.Rect },
+    PushRoundClip { rect: raiton.layout.Rect, r0x: i64, r0y: i64, r1x: i64, r1y: i64, r2x: i64, r2y: i64, r3x: i64, r3y: i64 },
+    PopClip,
+    PushOpacity { alpha: i64 },
+    PopOpacity,
+}
+
+pub struct DisplayList {
+    items: Vec<PaintItem>,
+}
+
+pub fn DisplayList.len(list: DisplayList) -> u64 {
+    list.items.len()
+}
+
+pub fn build_display_list(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles) -> DisplayList {
+    let items = Vec.new<PaintItem>()
+    if !tree.boxes.is_empty() {
+        paint_box(tree, doc, styles, tree.root(), Option.None, mut items)
+    }
+    DisplayList { items: items }
+}
+
+pub fn max_fill_bottom(list: DisplayList) -> i64 {
+    let mut_m: i64 = 0
+    let i: u64 = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { rect, color } => {
+                let _ = color
+                let b = rect.y + rect.height
+                if b > mut_m { mut_m = b }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    mut_m
+}
+
+pub fn with_canvas_base(list: DisplayList, w: i64, h: i64, color: str) -> DisplayList {
+    let out = Vec.new<PaintItem>()
+    out.push(PaintItem.Fill { rect: raiton.layout.Rect { x: 0, y: 0, width: w, height: h }, color: color.clone() })
+    let i = 0
+    while i < list.items.len() {
+        out.push(list.items[i].clone())
+        i = i + 1
+    }
+    DisplayList { items: out }
+}
+
+pub fn serialize_debug(list: DisplayList) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { rect, color } => {
+                out.push_str("fill (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") ")
+                out.push_str(color)
+                out.push_byte(10)
+            }
+            PaintItem.FillMask { rect, color, mask } => {
+                out.push_str("fill-mask (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") ")
+                out.push_str(color)
+                out.push_byte(32)
+                out.push_str(mask)
+                out.push_byte(10)
+            }
+            PaintItem.FillRing { rect, color, .. } => {
+                out.push_str("fill-ring (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") ")
+                out.push_str(color)
+                out.push_byte(10)
+            }
+            PaintItem.Gradient { rect, angle, stops, radial, repeat, conic, .. } => {
+                let _ = repeat
+                let _ = conic
+                out.push_str("gradient (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") ")
+                if radial {
+                    out.push_str("radial ")
+                }
+                out.push_str("angle=")
+                out.push_i64(angle)
+                let gi: u64 = 0
+                while gi < stops.len() {
+                    out.push_byte(32)
+                    out.push_str(stops[gi].clone())
+                    gi = gi + 1
+                }
+                out.push_byte(10)
+            }
+            PaintItem.ShadowBlur { rect, color, blur, .. } => {
+                out.push_str("shadow-blur (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") blur=")
+                out.push_i64(blur)
+                out.push_byte(32)
+                out.push_str(color)
+                out.push_byte(10)
+            }
+            PaintItem.Text { rect, text, color, font_size, letter_spacing, bold, ahem, blur } => {
+                let _ = ahem
+                let _ = blur
+                out.push_str("text (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") font=")
+                out.push_i64(font_size)
+                if bold {
+                    out.push_str(" bold")
+                }
+                if letter_spacing != 0 {
+                    out.push_str(" ls=")
+                    out.push_i64(letter_spacing)
+                }
+                out.push_byte(32)
+                out.push_str(color)
+                out.push_byte(34)
+                out.push_str(text)
+                out.push_byte(34)
+                out.push_byte(10)
+            }
+            PaintItem.Image { rect, src, fit, pos, .. } => {
+                out.push_str("image (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") ")
+                if fit != "fill" && fit != "stretch" {
+                    out.push_str("fit=")
+                    out.push_str(fit)
+                    out.push_byte(32)
+                }
+                if pos != "50% 50%" && !pos.is_empty() {
+                    out.push_str("pos=")
+                    out.push_str(pos)
+                    out.push_byte(32)
+                }
+                out.push_str(src)
+                out.push_byte(10)
+            }
+            PaintItem.PushClip { rect } => {
+                out.push_str("push-clip (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(")\n")
+            }
+            PaintItem.PushRoundClip { rect, .. } => {
+                out.push_str("push-round-clip (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(")\n")
+            }
+            PaintItem.PopClip => out.push_str("pop-clip\n"),
+            PaintItem.PushOpacity { alpha } => {
+                out.push_str("push-opacity ")
+                out.push_i64(alpha)
+                out.push_byte(10)
+            }
+            PaintItem.PopOpacity => out.push_str("pop-opacity\n"),
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+// ---------- damage tracking (geometry-only diff between two trees) ----------
+
+pub fn rect_union(a: raiton.layout.Rect, b: raiton.layout.Rect) -> raiton.layout.Rect {
+    let x = if a.x < b.x { a.x } else { b.x }
+    let y = if a.y < b.y { a.y } else { b.y }
+    let right = a.x + a.width
+    let right_b = b.x + b.width
+    let bottom = a.y + a.height
+    let bottom_b = b.y + b.height
+    let r = if right > right_b { right } else { right_b }
+    let bot = if bottom > bottom_b { bottom } else { bottom_b }
+    raiton.layout.Rect { x: x, y: y, width: r - x, height: bot - y }
+}
+
+pub fn rect_intersects(a: raiton.layout.Rect, b: raiton.layout.Rect) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+pub fn clip_rect(r: raiton.layout.Rect, clip: raiton.layout.Rect) -> Option<raiton.layout.Rect> {
+    if !rect_intersects(r, clip) {
+        return Option.None
+    }
+    let x = if r.x > clip.x { r.x } else { clip.x }
+    let y = if r.y > clip.y { r.y } else { clip.y }
+    let right = r.x + r.width
+    let clip_right = clip.x + clip.width
+    let bottom = r.y + r.height
+    let clip_bottom = clip.y + clip.height
+    let rr = if right < clip_right { right } else { clip_right }
+    let bb = if bottom < clip_bottom { bottom } else { clip_bottom }
+    Option.Some(raiton.layout.Rect { x: x, y: y, width: rr - x, height: bb - y })
+}
+
+priv fn rect_eq(a: raiton.layout.Rect, b: raiton.layout.Rect) -> bool {
+    a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height
+}
+
+pub fn damage_rect(old_tree: raiton.layout.LayoutTree, new_tree: raiton.layout.LayoutTree) -> Option<raiton.layout.Rect> {
+    let damage: Option<raiton.layout.Rect> = Option.None
+    let n = if old_tree.boxes.len() > new_tree.boxes.len() {
+        old_tree.boxes.len()
+    } else {
+        new_tree.boxes.len()
+    }
+    let i = 0
+    while i < n {
+        let changed: bool = if i >= old_tree.boxes.len() || i >= new_tree.boxes.len() {
+            true
+        } else {
+            let ob = old_tree.boxes[i].clone()
+            let nb = new_tree.boxes[i].clone()
+            !rect_eq(ob.rect, nb.rect) || ob.kind != nb.kind || ob.text != nb.text || ob.tag != nb.tag
+        }
+        if changed {
+            let r_old: Option<raiton.layout.Rect> = if i < old_tree.boxes.len() {
+                Option.Some(old_tree.boxes[i].rect)
+            } else {
+                Option.None
+            }
+            let r_new: Option<raiton.layout.Rect> = if i < new_tree.boxes.len() {
+                Option.Some(new_tree.boxes[i].rect)
+            } else {
+                Option.None
+            }
+            match (r_old, r_new) {
+                (Option.Some(a), Option.Some(b)) => {
+                    let u = rect_union(a, b)
+                    damage = match damage {
+                        Option.Some(cur) => Option.Some(rect_union(cur, u)),
+                        Option.None => Option.Some(u),
+                    }
+                }
+                (Option.Some(a), Option.None) => {
+                    damage = match damage {
+                        Option.Some(cur) => Option.Some(rect_union(cur, a)),
+                        Option.None => Option.Some(a),
+                    }
+                }
+                (Option.None, Option.Some(b)) => {
+                    damage = match damage {
+                        Option.Some(cur) => Option.Some(rect_union(cur, b)),
+                        Option.None => Option.Some(b),
+                    }
+                }
+                (Option.None, Option.None) => {}
+            }
+        }
+        i = i + 1
+    }
+    damage
+}
+
+pub fn clip_to_damage(list: DisplayList, damage: raiton.layout.Rect) -> DisplayList {
+    let out = Vec.new<PaintItem>()
+    let i = 0
+    while i < list.items.len() {
+        let item = list.items[i].clone()
+        let keep = match item.clone() {
+            PaintItem.Fill { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.FillRing { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.Gradient { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.Text { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.FillMask { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.ShadowBlur { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.Image { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.PushClip { .. } => true,
+            PaintItem.PopClip => true,
+            PaintItem.PushOpacity { .. } => true,
+            PaintItem.PushRoundClip { .. } => true,
+            PaintItem.PopOpacity => true,
+        }
+        if keep {
+            out.push(item)
+        }
+        i = i + 1
+    }
+    DisplayList { items: out }
+}
+
+pub fn bench_paint_display_list(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document("<html><body><div id=a><p>hello world again</p><p>second</p></div></body></html>")
+    let sheet_opt: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet("div{margin-top:10px;background-color:red} p{color:blue}")
+    match (doc_opt, sheet_opt) {
+        (Option.Some(doc), Option.Some(sheet)) => {
+            let sheets = Vec.new<raiton.css.Stylesheet>()
+            sheets.push(sheet)
+            let styles = raiton.style.compute_styles(doc, sheets, "screen")
+            let tree = raiton.layout.layout_document(doc, styles, 800)
+            while b.step() {
+                let list = build_display_list(tree, doc, styles)
+                acc = acc.wrapping_add(list.len())
+            }
+        }
+        _ => {
+            while b.step() {
+                acc = acc.wrapping_add(1)
+            }
+        }
+    }
+    acc.black_box()
+}

@@ -1,0 +1,211 @@
+namespace raikou.javascript
+
+// CSS unicode-range component validation and canonical serialization
+// (split from dom_bridge_cssom_values for the file-size target, slice 132).
+
+priv fn cssom_urange_strip_comments(raw: str) -> str {
+    let bs = std.bytes.of_str(raw)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        if i + 1 < bs.len() && bs[i] == 47 && bs[i + 1] == 42 {
+            i = i + 2
+            let closed = false
+            while i + 1 < bs.len() {
+                if bs[i] == 42 && bs[i + 1] == 47 {
+                    i = i + 2
+                    closed = true
+                    break
+                }
+                i = i + 1
+            }
+            if !closed {
+                return ""
+            }
+        } else {
+            out.push_byte(bs[i])
+            i = i + 1
+        }
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn cssom_hex_digit(b: u8) -> i64 {
+    if b >= 48 && b <= 57 {
+        return (b - 48).to_i64()
+    }
+    if b >= 65 && b <= 70 {
+        return (b - 55).to_i64()
+    }
+    if b >= 97 && b <= 102 {
+        return (b - 87).to_i64()
+    }
+    -1
+}
+
+priv fn cssom_urange_hex_fmt(v: u64) -> str {
+    let digits = std.bytes.of_str("0123456789ABCDEF")
+    let out = std.bytes.Bytes.new()
+    if v == 0 {
+        out.push_byte(48)
+    } else {
+        let rev = Vec.new<u8>()
+        let x = v
+        let mut_x = x
+        while mut_x > 0 {
+            rev.push(digits[mut_x % 16])
+            mut_x = mut_x / 16
+        }
+        let k = rev.len()
+        let mut_k = k
+        while mut_k > 0 {
+            out.push_byte(rev[mut_k - 1])
+            mut_k = mut_k - 1
+        }
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "0",
+    }
+}
+
+priv fn cssom_val_unicode_range(raw: str) -> Option<str> {
+    let clean = cssom_urange_strip_comments(raw)
+    let bs = std.bytes.of_str(clean)
+    if bs.len() < 3 {
+        return Option.None
+    }
+    if !(bs[0] == 85 || bs[0] == 117) || bs[1] != 43 {
+        return Option.None
+    }
+    let pos: u64 = 2
+    let mut_pos = pos
+    let dcount: u64 = 0
+    let mut_dc = dcount
+    let val: u64 = 0
+    let mut_val = val
+    while mut_pos < bs.len() && mut_dc < 7 {
+        let d = cssom_hex_digit(bs[mut_pos])
+        if d < 0 {
+            break
+        }
+        mut_val = mut_val * 16 + d.to_u64()
+        mut_dc = mut_dc + 1
+        mut_pos = mut_pos + 1
+    }
+    let qcount: u64 = 0
+    let mut_q = qcount
+    let qpos = mut_pos
+    let mut_qpos = qpos
+    while mut_qpos < bs.len() && bs[mut_qpos] == 63 && mut_dc + mut_q < 7 {
+        mut_q = mut_q + 1
+        mut_qpos = mut_qpos + 1
+    }
+    if mut_q > 0 {
+        if mut_dc > 6 || mut_dc + mut_q > 6 {
+            return Option.None
+        }
+        if mut_qpos != bs.len() {
+            return Option.None
+        }
+        let start = mut_val * (1 << (4 * mut_q))
+        let end = start + ((1 << (4 * mut_q)) - 1)
+        if start > 1114111 || end > 1114111 {
+            return Option.None
+        }
+        let a = cssom_urange_hex_fmt(start)
+        let b = cssom_urange_hex_fmt(end)
+        if start == end {
+            return Option.Some("U+${a}")
+        }
+        return Option.Some("U+${a}-${b}")
+    }
+    if mut_dc == 0 || mut_dc > 6 || mut_val > 1114111 {
+        return Option.None
+    }
+    if mut_pos < bs.len() && bs[mut_pos] == 45 {
+        mut_pos = mut_pos + 1
+        let s2: u64 = 0
+        let mut_v2 = s2
+        let c2: u64 = 0
+        let mut_c2 = c2
+        while mut_pos < bs.len() && mut_c2 < 7 {
+            let d = cssom_hex_digit(bs[mut_pos])
+            if d < 0 {
+                break
+            }
+            mut_v2 = mut_v2 * 16 + d.to_u64()
+            mut_c2 = mut_c2 + 1
+            mut_pos = mut_pos + 1
+        }
+        if mut_c2 == 0 || mut_c2 > 6 || mut_v2 > 1114111 || mut_pos != bs.len() {
+            return Option.None
+        }
+        if mut_val > mut_v2 {
+            return Option.None
+        }
+        let a = cssom_urange_hex_fmt(mut_val)
+        let b = cssom_urange_hex_fmt(mut_v2)
+        if mut_val == mut_v2 {
+            return Option.Some("U+${a}")
+        }
+        return Option.Some("U+${a}-${b}")
+    }
+    if mut_pos != bs.len() {
+        return Option.None
+    }
+    let a = cssom_urange_hex_fmt(mut_val)
+    Option.Some("U+${a}")
+}
+
+priv fn cssom_val_bg_image(one: Option<raiton.css.ComponentValue>, comps: Vec<raiton.css.ComponentValue>) -> Option<str> {
+    match one {
+        Option.Some(c) => match c {
+            raiton.css.ComponentValue.Token(raiton.css.Token.Url(v)) => {
+                Option.Some("url(${raiton.css.serialize_string(v)})")
+            }
+            raiton.css.ComponentValue.Function { name, contents } => {
+                if dom_style_lower(name) != "url" {
+                    return Option.Some(raiton.css.serialize_components(comps))
+                }
+                let found: Option<str> = Option.None
+                let mut_found = found
+                let count: u64 = 0
+                let mut_count = count
+                let i: u64 = 0
+                while i < contents.len() {
+                    match contents[i].clone() {
+                        raiton.css.ComponentValue.Token(raiton.css.Token.Whitespace(_)) => {}
+                        raiton.css.ComponentValue.Token(raiton.css.Token.String(v, _)) => {
+                            mut_found = Option.Some(v)
+                            mut_count = mut_count + 1
+                        }
+                        raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                            mut_found = Option.Some(v)
+                            mut_count = mut_count + 1
+                        }
+                        _ => return Option.None,
+                    }
+                    i = i + 1
+                }
+                if mut_count != 1 {
+                    return Option.None
+                }
+                match mut_found {
+                    Option.Some(v) => Option.Some("url(${raiton.css.serialize_string(v)})"),
+                    Option.None => Option.Some(raiton.css.serialize_components(comps)),
+                }
+            }
+            _ => Option.Some(raiton.css.serialize_components(comps)),
+        },
+        Option.None => Option.Some(raiton.css.serialize_components(comps)),
+    }
+}
+
+// Parse + normalize a declaration value for `prop`. Returns:
+//   Option.Some("")       -> empty value (remove declaration)
+//   Option.Some(canonical) -> valid value
+//   Option.None           -> invalid value (leave previous declaration)

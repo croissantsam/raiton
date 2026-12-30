@@ -211,7 +211,7 @@ pub fn op_binary_name(id: u64) -> str {
     ""
 }
 
-priv fn op_name_id(mut names: Vec<str>, name: str) -> u64 {
+pub fn op_name_id(mut names: Vec<str>, name: str) -> u64 {
     let i: u64 = 0
     while i < names.len() {
         if names[i] == name {
@@ -224,7 +224,7 @@ priv fn op_name_id(mut names: Vec<str>, name: str) -> u64 {
     idx
 }
 
-priv fn op_cmp_id(opname: str) -> u64 {
+pub fn op_cmp_id(opname: str) -> u64 {
     if opname == "<" {
         return 0
     }

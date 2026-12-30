@@ -4,11 +4,11 @@ namespace raikou.javascript
 // path handles finite positive operands inline and calls vm_rem for the
 // NaN, Infinity, zero and signed-zero cases.
 
-priv fn vm_pow(a: f64, b: f64) -> f64 {
+pub fn vm_pow(a: f64, b: f64) -> f64 {
     std.f64.pow(a, b)
 }
 
-priv fn vm_rem(a: f64, b: f64) -> f64 {
+pub fn vm_rem(a: f64, b: f64) -> f64 {
     if std.f64.is_nan(a) || std.f64.is_nan(b) {
         return std.f64.NAN
     }

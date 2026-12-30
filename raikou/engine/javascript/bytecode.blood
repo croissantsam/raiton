@@ -194,7 +194,7 @@ pub fn compile_script(script: Script) -> Bytecode fails { JsError } {
     compile_script_with_limits(script, DEFAULT_MAX_BYTECODE_BYTES, DEFAULT_MAX_SOURCE_BYTES)?
 }
 
-priv fn comp_code_uses_arguments(code: Vec<Instr>) -> bool {
+pub fn comp_code_uses_arguments(code: Vec<Instr>) -> bool {
     let i: u64 = 0
     while i < code.len() {
         let hit = match code[i] {
@@ -256,7 +256,7 @@ pub fn compile_script_with_limits(script: Script, max_bytecode_bytes: u64, max_s
 
 // ---------- compiler state ----------
 
-priv struct LoopCtx {
+pub struct LoopCtx {
     break_patches: Vec<u64>,
     continue_patches: Vec<u64>,
     break_depth: u64,
@@ -271,13 +271,13 @@ priv struct LoopCtx {
     eval_h: Option<str>,
 }
 
-priv struct FinalizerCtx {
+pub struct FinalizerCtx {
     body: Vec<Stmt>,
     scope_depth: u64,
     catch_depth: u64,
 }
 
-priv struct Builder {
+pub struct Builder {
     code: Vec<Instr>,
     constants: Vec<Constant>,
     params: Vec<str>,
@@ -299,14 +299,14 @@ priv struct Builder {
     eval_cur_h: str,
 }
 
-priv struct Compiler {
+pub struct Compiler {
     chunks: Vec<Chunk>,
     builders: Vec<Builder>,
     max_bytecode_bytes: u64,
     total_bytes: u64,
 }
 
-priv fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
+pub fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
     let chunks = Vec.new<Chunk>()
     chunks.push(Chunk {
         code: Vec.new<Instr>(),
@@ -332,11 +332,11 @@ priv fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
     }
 }
 
-priv fn comp_str_bytes(s: str) -> u64 {
+pub fn comp_str_bytes(s: str) -> u64 {
     std.bytes.of_str(s).len()
 }
 
-priv fn comp_instr_size(ins: Instr) -> u64 {
+pub fn comp_instr_size(ins: Instr) -> u64 {
     match ins {
         Instr.GetName(name) => 16 + comp_str_bytes(name),
         Instr.SetName(name) => 16 + comp_str_bytes(name),
@@ -368,7 +368,7 @@ priv fn comp_instr_size(ins: Instr) -> u64 {
     }
 }
 
-priv fn comp_constant_size(k: Constant) -> u64 {
+pub fn comp_constant_size(k: Constant) -> u64 {
     match k {
         Constant.Number(_) => 16,
         Constant.BigInt(s) => 8 + comp_str_bytes(s),
@@ -378,14 +378,14 @@ priv fn comp_constant_size(k: Constant) -> u64 {
     }
 }
 
-priv fn comp_reserve(mut c: Compiler, add: u64) -> () fails { JsError } {
+pub fn comp_reserve(mut c: Compiler, add: u64) -> () fails { JsError } {
     if add > c.max_bytecode_bytes || c.total_bytes > c.max_bytecode_bytes - add {
         fail .ResourceLimit { kind: "bytecode", limit: c.max_bytecode_bytes }
     }
     c.total_bytes = c.total_bytes + add
 }
 
-priv fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: str) {
+pub fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: str) {
     c.builders.push(Builder {
         code: Vec.new<Instr>(),
         constants: Vec.new<Constant>(),
@@ -409,7 +409,7 @@ priv fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: st
     })
 }
 
-priv fn comp_emit(mut c: Compiler, ins: Instr) -> () fails { JsError } {
+pub fn comp_emit(mut c: Compiler, ins: Instr) -> () fails { JsError } {
     let add = comp_instr_size(ins)
     comp_reserve(mut c, add)?
     let n = c.builders.len()
@@ -417,14 +417,14 @@ priv fn comp_emit(mut c: Compiler, ins: Instr) -> () fails { JsError } {
     c.builders[n - 1].bytes = c.builders[n - 1].bytes + add
 }
 
-priv fn comp_emit_placeholder(mut c: Compiler, ins: Instr) -> u64 fails { JsError } {
+pub fn comp_emit_placeholder(mut c: Compiler, ins: Instr) -> u64 fails { JsError } {
     let n = c.builders.len()
     let idx = c.builders[n - 1].code.len()
     comp_emit(mut c, ins)?
     idx
 }
 
-priv fn comp_patch_jump(mut c: Compiler, at: u64, target: u64) -> () fails { JsError } {
+pub fn comp_patch_jump(mut c: Compiler, at: u64, target: u64) -> () fails { JsError } {
     let n = c.builders.len()
     let old = c.builders[n - 1].code[at].clone()
     match old {
@@ -440,7 +440,7 @@ priv fn comp_patch_jump(mut c: Compiler, at: u64, target: u64) -> () fails { JsE
     }
 }
 
-priv fn comp_patch_catch(mut c: Compiler, at: u64, target: u64) -> () fails { JsError } {
+pub fn comp_patch_catch(mut c: Compiler, at: u64, target: u64) -> () fails { JsError } {
     let n = c.builders.len()
     let old = c.builders[n - 1].code[at].clone()
     match old {
@@ -449,13 +449,13 @@ priv fn comp_patch_catch(mut c: Compiler, at: u64, target: u64) -> () fails { Js
     }
 }
 
-priv fn comp_patch_list(mut c: Compiler, patches: Vec<u64>, target: u64) -> () fails { JsError } {
+pub fn comp_patch_list(mut c: Compiler, patches: Vec<u64>, target: u64) -> () fails { JsError } {
     for at in patches {
         comp_patch_jump(mut c, at, target)?
     }
 }
 
-priv fn comp_add_constant(mut c: Compiler, k: Constant) -> u64 fails { JsError } {
+pub fn comp_add_constant(mut c: Compiler, k: Constant) -> u64 fails { JsError } {
     let add = comp_constant_size(k)
     comp_reserve(mut c, add)?
     let n = c.builders.len()
@@ -465,12 +465,12 @@ priv fn comp_add_constant(mut c: Compiler, k: Constant) -> u64 fails { JsError }
     idx
 }
 
-priv fn comp_push_string(mut c: Compiler, s: str) -> () fails { JsError } {
+pub fn comp_push_string(mut c: Compiler, s: str) -> () fails { JsError } {
     let idx = comp_add_constant(mut c, Constant.String(s.clone()))?
     comp_emit(mut c, Instr.PushConstant(idx))?
 }
 
-priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
+pub fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
     let b: Builder = match try c.builders.pop() {
         Result.Ok(x) => x,
         Result.Err(_) => fail .Unsupported { feature: "compiler chunk stack" },
@@ -498,14 +498,14 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
     chunk
 }
 
-priv fn comp_finish_chunk(mut c: Compiler) -> u64 fails { JsError } {
+pub fn comp_finish_chunk(mut c: Compiler) -> u64 fails { JsError } {
     let chunk = comp_pop_chunk(mut c)?
     let idx = c.chunks.len()
     c.chunks.push(chunk)
     idx
 }
 
-priv fn comp_push_loop_full(mut c: Compiler, break_depth: u64, continue_depth: u64, break_catch_depth: u64, continue_catch_depth: u64, label: Option<str>, is_loop: bool, catch_unlabeled_break: bool, close_name: Option<str>) {
+pub fn comp_push_loop_full(mut c: Compiler, break_depth: u64, continue_depth: u64, break_catch_depth: u64, continue_catch_depth: u64, label: Option<str>, is_loop: bool, catch_unlabeled_break: bool, close_name: Option<str>) {
     let n = c.builders.len()
     c.builders[n - 1].loops.push(LoopCtx {
         break_patches: Vec.new<u64>(),
@@ -523,11 +523,11 @@ priv fn comp_push_loop_full(mut c: Compiler, break_depth: u64, continue_depth: u
     })
 }
 
-priv fn comp_push_loop(mut c: Compiler, break_depth: u64, continue_depth: u64, break_catch_depth: u64, continue_catch_depth: u64) {
+pub fn comp_push_loop(mut c: Compiler, break_depth: u64, continue_depth: u64, break_catch_depth: u64, continue_catch_depth: u64) {
     comp_push_loop_full(mut c, break_depth, continue_depth, break_catch_depth, continue_catch_depth, Option.None, true, true, Option.None)
 }
 
-priv fn comp_pop_loop(mut c: Compiler) -> LoopCtx fails { JsError } {
+pub fn comp_pop_loop(mut c: Compiler) -> LoopCtx fails { JsError } {
     let n = c.builders.len()
     match try c.builders[n - 1].loops.pop() {
         Result.Ok(ctx) => ctx,
@@ -535,7 +535,7 @@ priv fn comp_pop_loop(mut c: Compiler) -> LoopCtx fails { JsError } {
     }
 }
 
-priv fn comp_pop_finalizer(mut c: Compiler) -> FinalizerCtx fails { JsError } {
+pub fn comp_pop_finalizer(mut c: Compiler) -> FinalizerCtx fails { JsError } {
     let n = c.builders.len()
     match try c.builders[n - 1].finalizers.pop() {
         Result.Ok(ctx) => ctx,
@@ -543,13 +543,13 @@ priv fn comp_pop_finalizer(mut c: Compiler) -> FinalizerCtx fails { JsError } {
     }
 }
 
-priv fn comp_enter_scope(mut c: Compiler) -> () fails { JsError } {
+pub fn comp_enter_scope(mut c: Compiler) -> () fails { JsError } {
     comp_emit(mut c, Instr.EnterScope)?
     let n = c.builders.len()
     c.builders[n - 1].scope_depth = c.builders[n - 1].scope_depth + 1
 }
 
-priv fn comp_exit_scope(mut c: Compiler) -> () fails { JsError } {
+pub fn comp_exit_scope(mut c: Compiler) -> () fails { JsError } {
     comp_emit(mut c, Instr.ExitScope)?
     let n = c.builders.len()
     if c.builders[n - 1].scope_depth > 0 {
@@ -557,14 +557,14 @@ priv fn comp_exit_scope(mut c: Compiler) -> () fails { JsError } {
     }
 }
 
-priv fn comp_emit_catch_push(mut c: Compiler) -> u64 fails { JsError } {
+pub fn comp_emit_catch_push(mut c: Compiler) -> u64 fails { JsError } {
     let n = c.builders.len()
     let at = comp_emit_placeholder(mut c, Instr.PushCatch { catch_ip: 0 })?
     c.builders[n - 1].catch_depth = c.builders[n - 1].catch_depth + 1
     at
 }
 
-priv fn comp_emit_catch_pop(mut c: Compiler) -> () fails { JsError } {
+pub fn comp_emit_catch_pop(mut c: Compiler) -> () fails { JsError } {
     comp_emit(mut c, Instr.PopCatch)?
     let n = c.builders.len()
     if c.builders[n - 1].catch_depth > 0 {
@@ -576,7 +576,7 @@ priv fn comp_emit_catch_pop(mut c: Compiler) -> () fails { JsError } {
 // that leaves all finalizers whose scope_depth >= target_depth. Pops
 // handler entries deeper than each finalizer's own catch depth first, and
 // returns the logical (scope_depth, catch_depth) after those finalizers.
-priv fn comp_emit_finalizers(mut c: Compiler, target_depth: u64) -> (u64, u64) fails { JsError } {
+pub fn comp_emit_finalizers(mut c: Compiler, target_depth: u64) -> (u64, u64) fails { JsError } {
     let n = c.builders.len()
     let saved_scope = c.builders[n - 1].scope_depth
     let saved_catch = c.builders[n - 1].catch_depth
@@ -632,26 +632,26 @@ priv fn comp_emit_finalizers(mut c: Compiler, target_depth: u64) -> (u64, u64) f
     (path_scope, path_catch)
 }
 
-priv fn comp_next_temp(mut c: Compiler) -> str {
+pub fn comp_next_temp(mut c: Compiler) -> str {
     let n = c.builders.len()
     let id = c.builders[n - 1].temp_counter
     c.builders[n - 1].temp_counter = id + 1
     "__raikou_fin_${id}"
 }
 
-priv fn comp_next_iter_temp(mut c: Compiler) -> str {
+pub fn comp_next_iter_temp(mut c: Compiler) -> str {
     let n = c.builders.len()
     let id = c.builders[n - 1].temp_counter
     c.builders[n - 1].temp_counter = id + 1
     "__raikou_iter_${id}"
 }
 
-priv fn comp_emit_close_name(mut c: Compiler, name: str) -> () fails { JsError } {
+pub fn comp_emit_close_name(mut c: Compiler, name: str) -> () fails { JsError } {
     comp_emit(mut c, Instr.GetName(name.clone()))?
     comp_emit(mut c, Instr.IteratorClose)?
 }
 
-priv fn comp_close_loops_to(mut c: Compiler, li: u64) -> () fails { JsError } {
+pub fn comp_close_loops_to(mut c: Compiler, li: u64) -> () fails { JsError } {
     let m = c.builders.len()
     let n = c.builders[m - 1].loops.len()
     let mut_i: i64 = n.to_i64() - 1
@@ -665,7 +665,7 @@ priv fn comp_close_loops_to(mut c: Compiler, li: u64) -> () fails { JsError } {
     }
 }
 
-priv fn comp_find_break_loop(c: Compiler, label: Option<str>) -> Option<u64> {
+pub fn comp_find_break_loop(c: Compiler, label: Option<str>) -> Option<u64> {
     let n = c.builders.len()
     let m = c.builders[n - 1].loops.len()
     match label {
@@ -697,7 +697,7 @@ priv fn comp_find_break_loop(c: Compiler, label: Option<str>) -> Option<u64> {
     }
 }
 
-priv fn comp_find_continue_loop(c: Compiler, label: Option<str>) -> Option<u64> {
+pub fn comp_find_continue_loop(c: Compiler, label: Option<str>) -> Option<u64> {
     let n = c.builders.len()
     let m = c.builders[n - 1].loops.len()
     match label {
@@ -731,7 +731,7 @@ priv fn comp_find_continue_loop(c: Compiler, label: Option<str>) -> Option<u64> 
     }
 }
 
-priv fn comp_add_break_jump_labeled(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
+pub fn comp_add_break_jump_labeled(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
     let found = comp_find_break_loop(c, label)
     let li: u64 = match found {
         Option.Some(i) => i,
@@ -764,11 +764,11 @@ priv fn comp_add_break_jump_labeled(mut c: Compiler, label: Option<str>) -> () f
     c.builders[l - 1].loops[li].break_patches.push(idx)
 }
 
-priv fn comp_add_break_jump(mut c: Compiler) -> () fails { JsError } {
+pub fn comp_add_break_jump(mut c: Compiler) -> () fails { JsError } {
     comp_add_break_jump_labeled(mut c, Option.None)?
 }
 
-priv fn comp_add_continue_jump_labeled(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
+pub fn comp_add_continue_jump_labeled(mut c: Compiler, label: Option<str>) -> () fails { JsError } {
     let found = comp_find_continue_loop(c, label)
     let li: u64 = match found {
         Option.Some(i) => i,
@@ -800,19 +800,19 @@ priv fn comp_add_continue_jump_labeled(mut c: Compiler, label: Option<str>) -> (
     c.builders[l - 1].loops[li].continue_patches.push(idx)
 }
 
-priv fn comp_add_continue_jump(mut c: Compiler) -> () fails { JsError } {
+pub fn comp_add_continue_jump(mut c: Compiler) -> () fails { JsError } {
     comp_add_continue_jump_labeled(mut c, Option.None)?
 }
 
 // ---------- statements ----------
 
-priv fn compile_stmts(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+pub fn compile_stmts(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
     for stmt in stmts {
         compile_stmt(mut c, stmt)?
     }
 }
 
-priv fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>) -> () fails { JsError } {
+pub fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>) -> () fails { JsError } {
     match handler {
         Option.Some(h) => {
             let push_at = comp_emit_catch_push(mut c)?
@@ -862,7 +862,7 @@ priv fn comp_try_catch_core(mut c: Compiler, body: Vec<Stmt>, handler: Option<Ca
     }
 }
 
-priv fn comp_try_stmt(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>, finalizer: Option<Vec<Stmt>>) -> () fails { JsError } {
+pub fn comp_try_stmt(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchClause>, finalizer: Option<Vec<Stmt>>) -> () fails { JsError } {
     match finalizer {
         Option.Some(fin) => {
             let n = c.builders.len()
@@ -904,21 +904,21 @@ priv fn comp_try_stmt(mut c: Compiler, body: Vec<Stmt>, handler: Option<CatchCla
     }
 }
 
-priv fn comp_take_pending_label(mut c: Compiler) -> Option<str> {
+pub fn comp_take_pending_label(mut c: Compiler) -> Option<str> {
     let n = c.builders.len()
     let lab = c.builders[n - 1].pending_label.clone()
     c.builders[n - 1].pending_label = Option.None
     lab
 }
 
-priv fn comp_next_pat_temp(mut c: Compiler) -> str {
+pub fn comp_next_pat_temp(mut c: Compiler) -> str {
     let n = c.builders.len()
     let id = c.builders[n - 1].temp_counter
     c.builders[n - 1].temp_counter = id + 1
     "__raikou_pat_${id}"
 }
 
-priv fn comp_declare_pattern_names(mut c: Compiler, kind: str, pattern: Pattern) -> () fails { JsError } {
+pub fn comp_declare_pattern_names(mut c: Compiler, kind: str, pattern: Pattern) -> () fails { JsError } {
     match pattern.clone() {
         Pattern.Identifier(name) => {
             comp_emit(mut c, Instr.DeclareName { kind: kind.clone(), name: name.clone() })?
@@ -949,7 +949,7 @@ priv fn comp_declare_pattern_names(mut c: Compiler, kind: str, pattern: Pattern)
     }
 }
 
-priv fn comp_pattern_names(pattern: Pattern) -> Vec<str> {
+pub fn comp_pattern_names(pattern: Pattern) -> Vec<str> {
     let out = Vec.new<str>()
     match pattern {
         Pattern.Identifier(name) => out.push(name.clone()),
@@ -1002,7 +1002,7 @@ priv fn comp_pattern_names(pattern: Pattern) -> Vec<str> {
 // `kind` Some(k) declares each identifier with that kind first (used for
 // declarations, params, catch and loop heads); None assigns to existing
 // bindings/members (destructuring assignment).
-priv fn comp_bind_pattern_value(mut c: Compiler, pattern: Pattern, kind: Option<str>) -> () fails { JsError } {
+pub fn comp_bind_pattern_value(mut c: Compiler, pattern: Pattern, kind: Option<str>) -> () fails { JsError } {
     match pattern.clone() {
         Pattern.Identifier(name) => {
             match kind.clone() {
@@ -1137,9 +1137,9 @@ priv fn comp_bind_pattern_value(mut c: Compiler, pattern: Pattern, kind: Option<
     }
 }
 
-priv fn comp_pattern_has_simple_decl(pattern: Pattern, kind: str) -> () {}
+pub fn comp_pattern_has_simple_decl(pattern: Pattern, kind: str) -> () {}
 
-priv fn comp_build_args_array(mut c: Compiler, arguments: Vec<Expr>) -> () fails { JsError } {
+pub fn comp_build_args_array(mut c: Compiler, arguments: Vec<Expr>) -> () fails { JsError } {
     comp_emit(mut c, Instr.NewArray)?
     for arg in arguments {
         match arg {
@@ -1155,7 +1155,7 @@ priv fn comp_build_args_array(mut c: Compiler, arguments: Vec<Expr>) -> () fails
     }
 }
 
-priv fn comp_compile_chain(mut c: Compiler, base: Expr, steps: Vec<ChainStep>) -> () fails { JsError } {
+pub fn comp_compile_chain(mut c: Compiler, base: Expr, steps: Vec<ChainStep>) -> () fails { JsError } {
     let end_patches = Vec.new<u64>()
     compile_expr(mut c, base)?
     let i: u64 = 0
@@ -1269,7 +1269,7 @@ priv fn comp_compile_chain(mut c: Compiler, base: Expr, steps: Vec<ChainStep>) -
 // a direct let/const declaration or a hoisted function declaration. Blocks
 // with only var/expressions/perf-sensitive loop bodies need no EnterScope,
 // which avoids allocating an environment object per iteration.
-priv fn comp_stmts_need_scope(stmts: Vec<Stmt>) -> bool {
+pub fn comp_stmts_need_scope(stmts: Vec<Stmt>) -> bool {
     let i: u64 = 0
     while i < stmts.len() {
         let hit = match stmts[i] {
@@ -1290,7 +1290,7 @@ priv fn comp_stmts_need_scope(stmts: Vec<Stmt>) -> bool {
     false
 }
 
-priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
+pub fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
     match stmt {
         Stmt.Empty => (),
         Stmt.Debugger => comp_emit(mut c, Instr.Nop)?,
@@ -1733,7 +1733,7 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
     }
 }
 
-priv fn comp_bind_loop_head(mut c: Compiler, left: ForHead) -> () fails { JsError } {
+pub fn comp_bind_loop_head(mut c: Compiler, left: ForHead) -> () fails { JsError } {
     match left.clone() {
         ForHead.Variable { kind, name } => {
             comp_bind_pattern_value(mut c, Pattern.Identifier(name.clone()), Option.Some(kind.clone()))?
@@ -1754,7 +1754,7 @@ priv fn comp_bind_loop_head(mut c: Compiler, left: ForHead) -> () fails { JsErro
 }
 
 
-priv fn comp_variable_declarations(mut c: Compiler, kind: str, declarations: Vec<VarDeclarator>) -> () fails { JsError } {
+pub fn comp_variable_declarations(mut c: Compiler, kind: str, declarations: Vec<VarDeclarator>) -> () fails { JsError } {
     for d in declarations {
         match d.pattern.clone() {
             Pattern.Identifier(name) => {
@@ -1788,7 +1788,7 @@ priv fn comp_variable_declarations(mut c: Compiler, kind: str, declarations: Vec
 
 // ---------- functions and chunks ----------
 
-priv fn comp_function_chunk(mut c: Compiler, name: str, params: Vec<str>, kind: str, stmts: Vec<Stmt>) -> u64 fails { JsError } {
+pub fn comp_function_chunk(mut c: Compiler, name: str, params: Vec<str>, kind: str, stmts: Vec<Stmt>) -> u64 fails { JsError } {
     let ps = Vec.new<Param>()
     for p in params {
         ps.push(Param { pattern: Pattern.Identifier(p.clone()), rest: false })
@@ -1796,7 +1796,7 @@ priv fn comp_function_chunk(mut c: Compiler, name: str, params: Vec<str>, kind: 
     comp_function_chunk_params(mut c, name, ps, kind, stmts)?
 }
 
-priv fn comp_current_strict(c: Compiler) -> bool {
+pub fn comp_current_strict(c: Compiler) -> bool {
     let n = c.builders.len()
     if n == 0 {
         false
@@ -1805,7 +1805,7 @@ priv fn comp_current_strict(c: Compiler) -> bool {
     }
 }
 
-priv fn comp_current_kind(c: Compiler) -> str {
+pub fn comp_current_kind(c: Compiler) -> str {
     let n = c.builders.len()
     if n == 0 {
         ""
@@ -1814,7 +1814,7 @@ priv fn comp_current_kind(c: Compiler) -> str {
     }
 }
 
-priv fn comp_has_use_strict(stmts: Vec<Stmt>) -> bool {
+pub fn comp_has_use_strict(stmts: Vec<Stmt>) -> bool {
     let i: u64 = 0
     while i < stmts.len() {
         match stmts[i].clone() {
@@ -1833,7 +1833,7 @@ priv fn comp_has_use_strict(stmts: Vec<Stmt>) -> bool {
     false
 }
 
-priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param>, kind: str, stmts: Vec<Stmt>) -> u64 fails { JsError } {
+pub fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param>, kind: str, stmts: Vec<Stmt>) -> u64 fails { JsError } {
     let flen = comp_param_length(params.clone())
     let complex = comp_has_complex_params(params.clone())
     let outer_strict = comp_current_strict(c)
@@ -1938,7 +1938,7 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
     comp_finish_chunk(mut c)?
 }
 
-priv fn comp_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> u64 fails { JsError } {
+pub fn comp_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> u64 fails { JsError } {
     let ps = Vec.new<Param>()
     for p in params {
         ps.push(Param { pattern: Pattern.Identifier(p.clone()), rest: false })
@@ -1946,7 +1946,7 @@ priv fn comp_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> 
     comp_arrow_chunk_params(mut c, ps, body)?
 }
 
-priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+pub fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
     let flen = comp_param_length(params.clone())
     let outer_strict = comp_current_strict(c)
     let body_strict = match body.clone() {
@@ -2020,7 +2020,7 @@ priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: Arrow
     comp_finish_chunk(mut c)?
 }
 
-priv fn comp_async_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> u64 fails { JsError } {
+pub fn comp_async_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> u64 fails { JsError } {
     let ps = Vec.new<Param>()
     for p in params {
         ps.push(Param { pattern: Pattern.Identifier(p.clone()), rest: false })
@@ -2028,7 +2028,7 @@ priv fn comp_async_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBod
     comp_async_arrow_chunk_params(mut c, ps, body)?
 }
 
-priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+pub fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
     let flen = comp_param_length(params.clone())
     let outer_strict = comp_current_strict(c)
     let body_strict = match body.clone() {
@@ -2111,7 +2111,7 @@ priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body:
 
 // ---------- expressions ----------
 
-priv fn comp_property_key(mut c: Compiler, key: PropertyKey) -> () fails { JsError } {
+pub fn comp_property_key(mut c: Compiler, key: PropertyKey) -> () fails { JsError } {
     match key {
         PropertyKey.Identifier(name) => comp_push_string(mut c, name)?,
         PropertyKey.String(s) => comp_push_string(mut c, s)?,
@@ -2129,7 +2129,7 @@ priv fn comp_property_key(mut c: Compiler, key: PropertyKey) -> () fails { JsErr
     }
 }
 
-priv fn comp_template(mut c: Compiler, quasis: Vec<TemplateElement>, expressions: Vec<Expr>) -> () fails { JsError } {
+pub fn comp_template(mut c: Compiler, quasis: Vec<TemplateElement>, expressions: Vec<Expr>) -> () fails { JsError } {
     if quasis.is_empty() {
         fail .Unsupported { feature: "template without quasis" }
     }
@@ -2155,7 +2155,7 @@ priv fn comp_template(mut c: Compiler, quasis: Vec<TemplateElement>, expressions
     }
 }
 
-priv fn comp_binop_for_assign(op: str) -> str {
+pub fn comp_binop_for_assign(op: str) -> str {
     if op == "+=" {
         "+"
     } else if op == "-=" {
@@ -2185,7 +2185,7 @@ priv fn comp_binop_for_assign(op: str) -> str {
     }
 }
 
-priv fn comp_emit_named_function(mut c: Compiler, fname: str, chunk: u64) -> () fails { JsError } {
+pub fn comp_emit_named_function(mut c: Compiler, fname: str, chunk: u64) -> () fails { JsError } {
     let k = comp_add_constant(mut c, Constant.Function(chunk))?
     if fname != "" {
         comp_enter_scope(mut c)?
@@ -2201,11 +2201,11 @@ priv fn comp_emit_named_function(mut c: Compiler, fname: str, chunk: u64) -> () 
     ()
 }
 
-priv fn compile_expr(mut c: Compiler, expr: Expr) -> () fails { JsError } {
+pub fn compile_expr(mut c: Compiler, expr: Expr) -> () fails { JsError } {
     compile_expr_owned(mut c, expr.clone())?
 }
 
-priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsError } {
+pub fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsError } {
     match expr {
         Expr.Number(v) => {
             let k = comp_add_constant(mut c, Constant.Number(v))?
@@ -2581,7 +2581,7 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
     }
 }
 
-priv fn comp_pattern_assignment(mut c: Compiler, op: str, left: Expr, right: Expr) -> () fails { JsError } {
+pub fn comp_pattern_assignment(mut c: Compiler, op: str, left: Expr, right: Expr) -> () fails { JsError } {
     if op != "=" {
         fail .Unsupported { feature: "compound destructuring assignment" }
     }
@@ -2595,7 +2595,7 @@ priv fn comp_pattern_assignment(mut c: Compiler, op: str, left: Expr, right: Exp
     }
 }
 
-priv fn comp_assignment(mut c: Compiler, op: str, left: Expr, right: Expr) -> () fails { JsError } {
+pub fn comp_assignment(mut c: Compiler, op: str, left: Expr, right: Expr) -> () fails { JsError } {
     let is_pattern = match left.clone() {
         Expr.Array { elements: _ } => true,
         Expr.Object { properties: _ } => true,
@@ -2608,7 +2608,7 @@ priv fn comp_assignment(mut c: Compiler, op: str, left: Expr, right: Expr) -> ()
     }
 }
 
-priv fn comp_assignment_simple(mut c: Compiler, op: str, left: Expr, right: Expr) -> () fails { JsError } {
+pub fn comp_assignment_simple(mut c: Compiler, op: str, left: Expr, right: Expr) -> () fails { JsError } {
     let is_logical = op == "&&=" || op == "||=" || op == "??="
     match left {
         Expr.Identifier(name) => {

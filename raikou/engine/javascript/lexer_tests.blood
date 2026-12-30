@@ -2,7 +2,7 @@ namespace raikou.javascript
 
 // ---------- tests ----------
 
-priv fn kinds(source: str, allow_regex: bool) -> Vec<Token> fails { JsError } {
+pub fn kinds(source: str, allow_regex: bool) -> Vec<Token> fails { JsError } {
     lex_all(source, allow_regex)?
 }
 

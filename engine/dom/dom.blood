@@ -1,0 +1,965 @@
+namespace raiton.dom
+
+// DOM tree (WHATWG DOM Standard subset), instruction §3.2/§7.
+//
+// Storage model (instruction §5.1): one Vec<Node> arena per Document;
+// nodes reference each other by u64 arena index, tag and attribute
+// names are interned ids (raiton.core.Interner owned by the Document),
+// and a Document is dropped whole at end of document lifetime (§5.3).
+//
+// Tree builder consumes raiton.html tokens. It implements the HTML
+// tree-construction essentials for well-formed-ish nesting: void
+// elements never open, self-closing flags on non-void HTML elements
+// are ignored (per spec), an end tag pops the open-element stack up
+// to and including its match, unmatched end tags are ignored.
+// The full HTML adoption-agency / active-formatting-elements
+// algorithm is not implemented (KNOWN_LIMITATIONS.md).
+
+@derive(Copy)
+pub enum DomError {
+    NoSuchNode { index: u64 },
+    HasParent { index: u64 },
+    InvalidDispatch,
+    WrongNodeKind { index: u64 },
+    IndexSizeError,
+    InvalidNodeTypeError,
+    WrongDocument,
+    HierarchyRequest,
+    InvalidState,
+    InUseAttribute,
+}
+
+pub enum NodeKind {
+    Document,
+    DocumentFragment,
+    Doctype(str),
+    Element { tag: u64, ns: u64 },
+    Text { data: str },
+    Comment { data: str },
+    CDATASection { data: str },
+    ProcessingInstruction { target: str, data: str },
+    Attr { name: str, ns: str, prefix: Option<str>, local: str, value: str },
+}
+
+priv fn is_document_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Document => true,
+        _ => false,
+    }
+}
+
+priv fn is_fragment_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.DocumentFragment => true,
+        _ => false,
+    }
+}
+
+priv fn is_comment_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Comment { data: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn is_cdata_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.CDATASection { data: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn is_pi_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.ProcessingInstruction { target: _, data: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn is_attr_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => true,
+        _ => false,
+    }
+}
+
+priv fn is_container_node(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Document => true,
+        NodeKind.DocumentFragment => true,
+        NodeKind.Element { tag: _, ns: _ } => true,
+        _ => false,
+    }
+}
+
+pub struct Node {
+    kind: NodeKind,
+    owner: u64,
+    parent: Option<u64>,
+    owner_element: Option<u64>,
+    children: Vec<u64>,
+    attrs: Vec<u64>,
+    listeners: Vec<ListenerEntry>,
+    observers: Vec<RegisteredObserver>,
+}
+
+pub struct Document {
+    nodes: Vec<Node>,
+    interner: raiton.core.Interner,
+    root: u64,
+    mutation_observers: Vec<ObserverState>,
+    pending_observers: Vec<u64>,
+    xml_documents: Vec<u64>,
+    content_types: Vec<(u64, str)>,
+    doctype_public_ids: Vec<(u64, str)>,
+    doctype_system_ids: Vec<(u64, str)>,
+    document_interfaces: Vec<(u64, str)>,
+    urls: Vec<(u64, str)>,
+    base_url_copies: Vec<(u64, str)>,
+    fallback_base_urls: Vec<(u64, str)>,
+    parser_form_owners: Vec<(u64, u64)>,
+    form_reset_suppressed: bool,
+    shadow_hosts: Vec<(u64, u64)>,
+    shadow_modes: Vec<(u64, str)>,
+    shadow_slot_assignments: Vec<(u64, str)>,
+    disconnecting: bool,
+    template_contents: Vec<(u64, u64)>,
+    template_owner_docs: Vec<(u64, u64)>,
+    focused_elements: Vec<(u64, u64)>,
+    modal_dialogs: Vec<u64>,
+    open_popovers: Vec<u64>,
+    // Fullscreen element per document (doc id, element id), slice 128.
+    fullscreen_elements: Vec<(u64, u64)>,
+    custom_defined_elements: Vec<u64>,
+    // Radio checkedness state (M4d slice 119), keyed by node id.
+    radio_checked: Vec<(u64, bool)>,
+    // Pointer hover and active chains (M4d slice 122), node ids.
+    hovered_elements: Vec<u64>,
+    active_elements: Vec<u64>,
+    // Form controls changed or validated by user action (slice 135).
+    user_interacted: Vec<u64>,
+    focus_visible: bool,
+    // Explicit (prefix, localName) for createElement names; empty prefix means none.
+    element_names: Vec<(u64, str, str)>,
+}
+
+pub fn is_void_element(name: str) -> bool {
+    name == "area" || name == "base" || name == "br" || name == "col" || name == "embed" || name == "hr" || name == "img" || name == "input" || name == "link" || name == "meta" || name == "param" || name == "source" || name == "track" || name == "wbr"
+}
+
+priv fn blank_node(move kind: NodeKind, owner: u64) -> Node {
+    Node { kind: kind, owner: owner, parent: Option.None, owner_element: Option.None, children: Vec.new<u64>(), attrs: Vec.new<u64>(), listeners: Vec.new<ListenerEntry>(), observers: Vec.new<RegisteredObserver>() }
+}
+
+pub fn Document.new() -> Document {
+    let nodes = Vec.new<Node>()
+    nodes.push(blank_node(NodeKind.Document, 0))
+    Document { nodes: nodes, interner: raiton.core.Interner.new(), root: 0, mutation_observers: Vec.new<ObserverState>(), pending_observers: Vec.new<u64>(), xml_documents: Vec.new<u64>(), content_types: Vec.new<(u64, str)>(), doctype_public_ids: Vec.new<(u64, str)>(), doctype_system_ids: Vec.new<(u64, str)>(), document_interfaces: Vec.new<(u64, str)>(), urls: Vec.new<(u64, str)>(), base_url_copies: Vec.new<(u64, str)>(), fallback_base_urls: Vec.new<(u64, str)>(), parser_form_owners: Vec.new<(u64, u64)>(), form_reset_suppressed: false, shadow_hosts: Vec.new<(u64, u64)>(), shadow_modes: Vec.new<(u64, str)>(), shadow_slot_assignments: Vec.new<(u64, str)>(), disconnecting: false, template_contents: Vec.new<(u64, u64)>(), template_owner_docs: Vec.new<(u64, u64)>(), focused_elements: Vec.new<(u64, u64)>(), modal_dialogs: Vec.new<u64>(), open_popovers: Vec.new<u64>(), fullscreen_elements: Vec.new<(u64, u64)>(), custom_defined_elements: Vec.new<u64>(), radio_checked: Vec.new<(u64, bool)>(), hovered_elements: Vec.new<u64>(), active_elements: Vec.new<u64>(), user_interacted: Vec.new<u64>(), focus_visible: false, element_names: Vec.new<(u64, str, str)>() }
+}
+
+// Create a detached Document node in the same arena (DOMImplementation
+// createDocument/createHTMLDocument support, M4d slice 15). Its owner is
+// itself so `ownerDocument` is null while its descendants point at it.
+pub fn Document.create_document_node(mut d: Document) -> u64 {
+    let id = d.nodes.len()
+    d.nodes.push(blank_node(NodeKind.Document, id))
+    id
+}
+
+// Create a detached XML Document node (DOMImplementation.createDocument,
+// M4d slice 17). XML documents keep attribute name case and reject
+// createCDATASection less restrictively than HTML documents.
+pub fn Document.create_document_node_xml(mut d: Document) -> u64 {
+    let id = d.nodes.len()
+    d.nodes.push(blank_node(NodeKind.Document, id))
+    d.xml_documents.push(id)
+    id
+}
+
+// Focused element per document (0 = none), M4d slice 46/48. Stored in the
+// DOM arena so selector matching can evaluate :focus-within.
+pub fn Document.set_focused_element(mut d: Document, doc: u64, element: u64) {
+    let i: u64 = 0
+    while i < d.focused_elements.len() {
+        if d.focused_elements[i].0 == doc {
+            d.focused_elements[i].1 = element
+            return ()
+        }
+        i = i + 1
+    }
+    d.focused_elements.push((doc, element))
+}
+
+pub fn Document.set_focus_visible(mut d: Document, visible: bool) {
+    d.focus_visible = visible
+}
+
+pub fn Document.is_focus_visible(d: Document) -> bool {
+    d.focus_visible
+}
+
+pub fn Document.focused_element(d: Document, doc: u64) -> u64 {
+    let i: u64 = 0
+    while i < d.focused_elements.len() {
+        if d.focused_elements[i].0 == doc {
+            return d.focused_elements[i].1
+        }
+        i = i + 1
+    }
+    0
+}
+
+pub fn Document.mark_xml_document(mut d: Document, doc: u64) {
+    if !d.xml_documents.contains(doc) {
+        d.xml_documents.push(doc)
+    }
+}
+
+pub fn Document.is_xml_document(d: Document, doc: u64) -> bool {
+    d.xml_documents.contains(doc)
+}
+
+pub fn Document.is_html_document(d: Document, doc: u64) -> bool {
+    !d.xml_documents.contains(doc)
+}
+
+pub fn Document.set_content_type(mut d: Document, doc: u64, content_type: str) {
+    let i: u64 = 0
+    while i < d.content_types.len() {
+        if d.content_types[i].0 == doc {
+            d.content_types[i].1 = content_type.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.content_types.push((doc, content_type.clone()))
+}
+
+pub fn Document.set_doctype_ids(mut d: Document, id: u64, public_id: str, system_id: str) {
+    d.doctype_public_ids.push((id, public_id.clone()))
+    d.doctype_system_ids.push((id, system_id.clone()))
+}
+
+pub fn Document.doctype_public_id(d: Document, id: u64) -> str {
+    let i: u64 = 0
+    while i < d.doctype_public_ids.len() {
+        if d.doctype_public_ids[i].0 == id {
+            return d.doctype_public_ids[i].1.clone()
+        }
+        i = i + 1
+    }
+    ""
+}
+
+pub fn Document.doctype_system_id(d: Document, id: u64) -> str {
+    let i: u64 = 0
+    while i < d.doctype_system_ids.len() {
+        if d.doctype_system_ids[i].0 == id {
+            return d.doctype_system_ids[i].1.clone()
+        }
+        i = i + 1
+    }
+    ""
+}
+
+pub fn Document.set_document_interface(mut d: Document, doc: u64, iface: str) {
+    let i: u64 = 0
+    while i < d.document_interfaces.len() {
+        if d.document_interfaces[i].0 == doc {
+            d.document_interfaces[i].1 = iface.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    d.document_interfaces.push((doc, iface.clone()))
+}
+
+pub fn Document.document_interface(d: Document, doc: u64) -> str {
+    let i: u64 = 0
+    while i < d.document_interfaces.len() {
+        if d.document_interfaces[i].0 == doc {
+            return d.document_interfaces[i].1.clone()
+        }
+        i = i + 1
+    }
+    if d.is_xml_document(doc) {
+        return "Document"
+    }
+    "HTMLDocument"
+}
+
+pub fn Document.content_type(d: Document, doc: u64) -> str {
+    let i: u64 = 0
+    while i < d.content_types.len() {
+        if d.content_types[i].0 == doc {
+            return d.content_types[i].1.clone()
+        }
+        i = i + 1
+    }
+    if d.is_xml_document(doc) {
+        return "application/xml"
+    }
+    "text/html"
+}
+
+pub fn Document.owner_of(d: Document, id: u64) -> Option<u64> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    if is_document_node(d, id) {
+        return Option.None
+    }
+    Option.Some(d.nodes[id].owner)
+}
+
+pub fn Document.create_doctype_in(mut d: Document, doc: u64, name: str) -> u64 {
+    d.push_node(blank_node(NodeKind.Doctype(name.clone()), doc))
+}
+
+pub fn Document.node_count(d: Document) -> u64 {
+    d.nodes.len()
+}
+
+pub fn Document.root(d: Document) -> u64 {
+    d.root
+}
+
+priv fn Document.push_node(mut d: Document, move node: Node) -> u64 {
+    let id = d.nodes.len()
+    d.nodes.push(node)
+    id
+}
+
+priv fn Document.attach(mut d: Document, parent: u64, child: u64) {
+    let pnode = d.nodes[parent].clone()
+    pnode.children.push(child)
+    d.nodes[parent] = move pnode
+    let cnode = d.nodes[child].clone()
+    cnode.parent = Option.Some(parent)
+    d.nodes[child] = move cnode
+}
+
+pub const HTML_NAMESPACE: str = "http://www.w3.org/1999/xhtml"
+
+pub fn Document.create_element(mut d: Document, tag: str) -> u64 {
+    let doc = d.root
+    d.create_element_in(doc, tag)
+}
+
+pub fn Document.create_element_in(mut d: Document, doc: u64, tag: str) -> u64 {
+    let ct = d.content_type(doc)
+    let tag_text = if d.is_html_document(doc) { ascii_lower_str(tag) } else { tag }
+    let ns_text = if d.is_html_document(doc) || ct == "application/xhtml+xml" { HTML_NAMESPACE } else { "" }
+    let tag_id = d.interner.intern(tag_text.clone())
+    let ns_id = d.interner.intern(ns_text)
+    let id = d.push_node(blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc))
+    d.element_names.push((id, "", tag_text))
+    id
+}
+
+pub fn Document.create_element_ns(mut d: Document, ns_uri: str, qualified: str) -> u64 {
+    let doc = d.root
+    d.create_element_ns_in(doc, ns_uri, qualified)
+}
+
+pub fn Document.create_element_ns_in(mut d: Document, doc: u64, ns_uri: str, qualified: str) -> u64 {
+    let tag_id = d.interner.intern(qualified)
+    let ns_id = d.interner.intern(ns_uri)
+    d.push_node(blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc))
+}
+
+pub fn Document.namespace_uri(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind {
+        NodeKind.Element { tag: _, ns } => {
+            match try d.interner.get(ns) {
+                Result.Ok(s) => {
+                    if s == "" {
+                        Option.None
+                    } else {
+                        Option.Some(s)
+                    }
+                }
+                Result.Err(_) => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+pub fn Document.create_text_node(mut d: Document, data: str) -> u64 {
+    let doc = d.root
+    d.create_text_node_in(doc, data)
+}
+
+pub fn Document.create_text_node_in(mut d: Document, doc: u64, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.Text { data: data.clone() }, doc))
+}
+
+pub fn Document.create_comment(mut d: Document, data: str) -> u64 {
+    let doc = d.root
+    d.create_comment_in(doc, data)
+}
+
+pub fn Document.create_comment_in(mut d: Document, doc: u64, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.Comment { data: data.clone() }, doc))
+}
+
+pub fn Document.create_cdata_section(mut d: Document, data: str) -> u64 {
+    let doc = d.root
+    d.create_cdata_section_in(doc, data)
+}
+
+pub fn Document.create_cdata_section_in(mut d: Document, doc: u64, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.CDATASection { data: data.clone() }, doc))
+}
+
+pub fn Document.create_processing_instruction(mut d: Document, target: str, data: str) -> u64 {
+    let doc = d.root
+    d.create_processing_instruction_in(doc, target, data)
+}
+
+pub fn Document.create_processing_instruction_in(mut d: Document, doc: u64, target: str, data: str) -> u64 {
+    d.push_node(blank_node(NodeKind.ProcessingInstruction { target: target.clone(), data: data.clone() }, doc))
+}
+
+pub fn Document.create_document_fragment(mut d: Document) -> u64 {
+    let doc = d.root
+    d.create_document_fragment_in(doc)
+}
+
+pub fn Document.create_document_fragment_in(mut d: Document, doc: u64) -> u64 {
+    d.push_node(blank_node(NodeKind.DocumentFragment, doc))
+}
+
+priv fn ascii_lower_str(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn Document.remove_child(mut d: Document, parent: u64, child: u64) -> () fails { DomError } {
+    if parent >= d.nodes.len() {
+        fail .NoSuchNode { index: parent }
+    }
+    if child >= d.nodes.len() {
+        fail .NoSuchNode { index: child }
+    }
+    let clen = d.nodes[parent].children.len()
+    let idx = clen
+    let i = 0
+    while i < clen {
+        if d.nodes[parent].children[i] == child {
+            idx = i
+            break
+        }
+        i = i + 1
+    }
+    if idx == clen {
+        fail .NoSuchNode { index: child }
+    }
+    let prev_sib: Option<u64> = if idx > 0 {
+        Option.Some(d.nodes[parent].children[idx - 1])
+    } else {
+        Option.None
+    }
+    let next_sib: Option<u64> = if idx + 1 < clen {
+        Option.Some(d.nodes[parent].children[idx + 1])
+    } else {
+        Option.None
+    }
+    if idx + 1 == clen {
+        let popped: Option<u64> = try d.nodes[parent].children.pop()
+        let _ = popped
+    } else {
+        let kept = Vec.new<u64>()
+        let j = 0
+        while j < clen {
+            if j != idx {
+                kept.push(d.nodes[parent].children[j])
+            }
+            j = j + 1
+        }
+        let new_parent = d.nodes[parent].clone()
+        new_parent.children = move kept
+        d.nodes[parent] = move new_parent
+    }
+    d.nodes[child].parent = Option.None
+    add_transient_observers(mut d, child, parent)
+    if !d.form_reset_suppressed {
+        d.clear_top_layer_in_subtree(child)
+    }
+    if !d.form_reset_suppressed {
+        d.reset_form_owners_on_remove(child)
+    }
+    queue_tree_mutation_record(mut d, parent, Vec.new<u64>(), Vec.filled<u64>(1, child), prev_sib, next_sib)
+    ()
+}
+
+pub fn Document.children_of(d: Document, id: u64) -> Vec<u64> {
+    if id >= d.nodes.len() {
+        return Vec.new<u64>()
+    }
+    d.nodes[id].children.clone()
+}
+
+pub fn Document.is_element(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Element { tag: _, ns: _ } => true,
+        _ => false,
+    }
+}
+
+pub fn Document.is_text(d: Document, id: u64) -> bool {
+    if id >= d.nodes.len() {
+        return false
+    }
+    match d.nodes[id].kind {
+        NodeKind.Text { data: _ } => true,
+        _ => false,
+    }
+}
+
+pub fn Document.text_data(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind {
+        NodeKind.Text { data } => Option.Some(data.clone()),
+        _ => Option.None,
+    }
+}
+
+pub fn Document.parent_of(d: Document, id: u64) -> Option<u64> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    d.nodes[id].parent
+}
+
+pub fn Document.child_count(d: Document, id: u64) -> u64 {
+    if id >= d.nodes.len() {
+        return 0
+    }
+    d.nodes[id].children.len()
+}
+
+// Host-bridge query surface (M4d slice 2, engine/javascript/dom_bridge.blood):
+// node kind tags, character data for Text/Comment, resolved attribute
+// pairs, and doctype name. Strings and ids only; no arena exposure.
+pub fn Document.node_kind(d: Document, id: u64) -> str {
+    if id >= d.nodes.len() {
+        return ""
+    }
+    match d.nodes[id].kind {
+        NodeKind.Document => "document",
+        NodeKind.DocumentFragment => "documentfragment",
+        NodeKind.Doctype(_) => "doctype",
+        NodeKind.Element { tag: _, ns: _ } => "element",
+        NodeKind.Text { data: _ } => "text",
+        NodeKind.Comment { data: _ } => "comment",
+        NodeKind.CDATASection { data: _ } => "cdatasection",
+        NodeKind.ProcessingInstruction { target: _, data: _ } => "processinginstruction",
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => "attr",
+    }
+}
+
+pub fn Document.character_data(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.Text { data } => Option.Some(data),
+        NodeKind.Comment { data } => Option.Some(data),
+        NodeKind.CDATASection { data } => Option.Some(data),
+        NodeKind.ProcessingInstruction { target: _, data } => Option.Some(data),
+        _ => Option.None,
+    }
+}
+
+pub fn Document.processing_instruction_target(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.ProcessingInstruction { target, data: _ } => Option.Some(target),
+        _ => Option.None,
+    }
+}
+
+pub fn Document.attributes_of(d: Document, id: u64) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    if id >= d.nodes.len() {
+        return out
+    }
+    let attrs = d.nodes[id].attrs.clone()
+    let i = 0
+    while i < attrs.len() {
+        let aid = attrs[i]
+        out.push((d.attribute_node_name(aid), d.attribute_node_value(aid)))
+        i = i + 1
+    }
+    out
+}
+
+pub fn Document.doctype_name(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind.clone() {
+        NodeKind.Doctype(name) => Option.Some(name),
+        _ => Option.None,
+    }
+}
+
+pub fn Document.tag_name(d: Document, id: u64) -> Option<str> {
+    if id >= d.nodes.len() {
+        return Option.None
+    }
+    match d.nodes[id].kind {
+        NodeKind.Element { tag, ns: _ } => {
+            match try d.interner.get(tag) {
+                Result.Ok(s) => Option.Some(s),
+                Result.Err(_) => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+// (get_attribute lives in attrs.blood, M4d slice 17.)
+
+pub fn Document.document_element(d: Document) -> Option<u64> {
+    let root = d.root
+    d.document_element_of(root)
+}
+
+pub fn Document.document_element_of(d: Document, doc: u64) -> Option<u64> {
+    if doc >= d.nodes.len() {
+        return Option.None
+    }
+    let kids = d.nodes[doc].children.clone()
+    let i = 0
+    while i < kids.len() {
+        let kid = kids[i]
+        match d.nodes[kid].kind {
+            NodeKind.Element { tag: _, ns: _ } => return Option.Some(kid),
+            _ => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+// Preorder (document order) traversal including `from` itself.
+pub fn Document.preorder(d: Document, from: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    if from >= d.nodes.len() {
+        return out
+    }
+    let stack = Vec.new<u64>()
+    stack.push(from)
+    while !stack.is_empty() {
+        let popped: Option<u64> = try stack.pop()
+        match popped {
+            Option.Some(id) => {
+                out.push(id)
+                let kids = d.nodes[id].children.clone()
+                let k: u64 = kids.len()
+                while k > 0 {
+                    stack.push(kids[k - 1])
+                    k = k - 1
+                }
+            }
+            Option.None => {}
+        }
+    }
+    out
+}
+
+pub fn Document.get_elements_by_tag_name(d: Document, tag: str) -> Vec<u64> {
+    let root = d.root
+    d.get_elements_by_tag_name_from(root, tag)
+}
+
+pub fn Document.get_elements_by_tag_name_from(d: Document, root: u64, tag: str) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let doc_id = if d.node_kind(root) == "document" {
+        root
+    } else {
+        match d.owner_of(root) {
+            Option.Some(owner) => owner,
+            Option.None => d.root,
+        }
+    }
+    let html_doc = d.is_html_document(doc_id)
+    let lowered = ascii_lower_str(tag)
+    let wildcard = tag == "*"
+    let order = d.preorder(root)
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        match d.nodes[id].kind {
+            NodeKind.Element { tag: t, ns: _ } => {
+                let hit = if wildcard {
+                    true
+                } else {
+                    let tname: str = match try d.interner.get(t) {
+                        Result.Ok(s) => s,
+                        Result.Err(_) => "",
+                    }
+                    if html_doc && d.namespace_uri(id) == Option.Some(HTML_NAMESPACE) {
+                        tname == lowered
+                    } else {
+                        tname == tag
+                    }
+                }
+                if hit {
+                    out.push(id)
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn Document.get_element_by_id(d: Document, wanted: str) -> Option<u64> {
+    let root = d.root
+    d.get_element_by_id_from(root, wanted)
+}
+
+pub fn Document.get_element_by_id_from(d: Document, root: u64, wanted: str) -> Option<u64> {
+    if wanted == "" {
+        return Option.None
+    }
+    let order = d.preorder(root)
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        match d.nodes[id].kind {
+            NodeKind.Element { tag: _, ns: _ } => {
+                let attrs = d.nodes[id].attrs.clone()
+                let j = 0
+                while j < attrs.len() {
+                    let aid = attrs[j]
+                    if d.attribute_node_name(aid) == "id" && d.attribute_node_namespace(aid).is_none() && d.attribute_node_value(aid) == wanted {
+                        return Option.Some(id)
+                    }
+                    j = j + 1
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn Document.text_content(d: Document, id: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let order = d.preorder(id)
+    let i = 0
+    while i < order.len() {
+        match d.nodes[order[i]].kind {
+            NodeKind.Text { data } => out.push_str(data),
+            NodeKind.CDATASection { data } => out.push_str(data),
+            // Comments and processing instructions contribute nothing to
+            // textContent (DOM spec).
+            _ => {}
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn escape_into(mut out: std.bytes.Bytes, s: str, attr: bool) {
+    let data = std.bytes.of_str(s)
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b == 38 {
+            out.push_str("&amp;")
+        } else if !attr && b == 60 {
+            out.push_str("&lt;")
+        } else if !attr && b == 62 {
+            out.push_str("&gt;")
+        } else if attr && b == 34 {
+            out.push_str("&quot;")
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    ()
+}
+
+priv fn is_raw_text_element(name: str) -> bool {
+    // HTML fragment serialization: text children of these elements are
+    // written raw (no escaping), matching RAWTEXT tokenization.
+    name == "script" || name == "style" || name == "xmp" || name == "iframe" || name == "noembed" || name == "noframes" || name == "plaintext"
+}
+
+priv fn serialize_into(d: Document, id: u64, mut out: std.bytes.Bytes, parent_raw: bool) {
+    match d.nodes[id].kind.clone() {
+        NodeKind.Document => {
+            let kids = d.nodes[id].children.clone()
+            let i = 0
+            while i < kids.len() {
+                serialize_into(d, kids[i], mut out, false)
+                i = i + 1
+            }
+        }
+        NodeKind.DocumentFragment => {
+            let kids = d.nodes[id].children.clone()
+            let i = 0
+            while i < kids.len() {
+                serialize_into(d, kids[i], mut out, false)
+                i = i + 1
+            }
+        }
+        NodeKind.Doctype(name) => {
+            out.push_str("<!DOCTYPE ")
+            out.push_str(name)
+            let pubid = d.doctype_public_id(id)
+            let sysid = d.doctype_system_id(id)
+            if pubid.len() > 0 {
+                out.push_str(" PUBLIC \"")
+                out.push_str(pubid)
+                out.push_byte(34)
+                if sysid.len() > 0 {
+                    out.push_str(" \"")
+                    out.push_str(sysid)
+                    out.push_byte(34)
+                }
+            } else if sysid.len() > 0 {
+                out.push_str(" SYSTEM \"")
+                out.push_str(sysid)
+                out.push_byte(34)
+            }
+            out.push_byte(62)
+        }
+        NodeKind.Comment(data) => {
+            out.push_str("<!--")
+            out.push_str(data)
+            out.push_str("-->")
+        }
+        NodeKind.CDATASection { data } => {
+            out.push_str("<![CDATA[")
+            out.push_str(data)
+            out.push_str("]]>")
+        }
+        NodeKind.ProcessingInstruction { target, data } => {
+            out.push_str("<?")
+            out.push_str(target)
+            if data.len() > 0 {
+                out.push_byte(32)
+                out.push_str(data)
+            }
+            out.push_str("?>")
+        }
+        NodeKind.Text { data } => {
+            if parent_raw {
+                out.push_str(data)
+            } else {
+                escape_into(mut out, data, false)
+            }
+        }
+        NodeKind.Attr { name: _, ns: _, prefix: _, local: _, value: _ } => {}
+        NodeKind.Element { tag, ns: _ } => {
+            let tname: str = match try d.interner.get(tag) {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+            out.push_byte(60)
+            out.push_str(tname)
+            let attrs = d.nodes[id].attrs.clone()
+            let j = 0
+            while j < attrs.len() {
+                let aid = attrs[j]
+                out.push_byte(32)
+                out.push_str(d.attribute_node_name(aid))
+                out.push_str("=\"")
+                escape_into(mut out, d.attribute_node_value(aid), true)
+                out.push_byte(34)
+                j = j + 1
+            }
+            out.push_byte(62)
+            if !is_void_element(tname) {
+                let kids = d.nodes[id].children.clone()
+                match d.template_content_of(id) {
+                    Option.Some(c) => {
+                        let ck = d.children_of(c)
+                        kids = ck
+                    },
+                    Option.None => {}
+                }
+                let i = 0
+                let raw = is_raw_text_element(tname)
+                while i < kids.len() {
+                    serialize_into(d, kids[i], mut out, raw)
+                    i = i + 1
+                }
+                out.push_str("</")
+                out.push_str(tname)
+                out.push_byte(62)
+            }
+        }
+    }
+}
+
+pub fn Document.serialize(d: Document, id: u64) -> str {
+    if id >= d.nodes.len() {
+        return ""
+    }
+    let out = std.bytes.Bytes.new()
+    serialize_into(d, id, mut out, false)
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+

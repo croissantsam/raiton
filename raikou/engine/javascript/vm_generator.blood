@@ -4,11 +4,11 @@ namespace raikou.javascript
 // binding/hoisting up to GeneratorStart, then suspends its bytecode frame.
 // Each next()/return()/throw() restores that frame in a nested execute loop.
 
-const NID_GENERATOR_NEXT: u64 = 300
-const NID_GENERATOR_RETURN: u64 = 301
-const NID_GENERATOR_THROW: u64 = 302
+pub const NID_GENERATOR_NEXT: u64 = 300
+pub const NID_GENERATOR_RETURN: u64 = 301
+pub const NID_GENERATOR_THROW: u64 = 302
 
-priv struct VmGeneratorCont {
+pub struct VmGeneratorCont {
     active: bool,
     started: bool,
     chunk: u64,
@@ -25,7 +25,7 @@ priv struct VmGeneratorCont {
     delegate_iter: Value,
 }
 
-priv fn vm_generator_sync_roots(mut vm: Vm) {
+pub fn vm_generator_sync_roots(mut vm: Vm) {
     let i: u64 = 0
     while i < vm.generator_waits.len() {
         if vm.generator_waits[i].active {
@@ -51,7 +51,7 @@ priv fn vm_generator_sync_roots(mut vm: Vm) {
     }
 }
 
-priv fn vm_gen_result(mut vm: Vm, value: Value, done: bool) -> Value fails { JsError } {
+pub fn vm_gen_result(mut vm: Vm, value: Value, done: bool) -> Value fails { JsError } {
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, vm.object_proto)?
     vm.rt.set_property(o, "value", value)?
@@ -59,7 +59,7 @@ priv fn vm_gen_result(mut vm: Vm, value: Value, done: bool) -> Value fails { JsE
     o
 }
 
-priv fn vm_gen_snapshot_handlers(frame: VmFrame) -> Vec<VmHandler> {
+pub fn vm_gen_snapshot_handlers(frame: VmFrame) -> Vec<VmHandler> {
     let out = Vec.new<VmHandler>()
     let i: u64 = 0
     while i < frame.handlers.len() {
@@ -71,7 +71,7 @@ priv fn vm_gen_snapshot_handlers(frame: VmFrame) -> Vec<VmHandler> {
     out
 }
 
-priv fn vm_gen_start(mut vm: Vm) -> Option<Value> fails { JsError } {
+pub fn vm_gen_start(mut vm: Vm) -> Option<Value> fails { JsError } {
     let n = vm.frames.len()
     if n == 0 {
         fail .Unsupported { feature: "generator without frame" }
@@ -121,7 +121,7 @@ priv fn vm_gen_start(mut vm: Vm) -> Option<Value> fails { JsError } {
     Option.None
 }
 
-priv fn vm_gen_yield(mut vm: Vm, value: Value) -> () fails { JsError } {
+pub fn vm_gen_yield(mut vm: Vm, value: Value) -> () fails { JsError } {
     let n = vm.frames.len()
     if n == 0 {
         fail .Unsupported { feature: "yield without frame" }
@@ -160,7 +160,7 @@ priv fn vm_gen_yield(mut vm: Vm, value: Value) -> () fails { JsError } {
     }
 }
 
-priv fn vm_gen_complete(cid: u64, mut vm: Vm) {
+pub fn vm_gen_complete(cid: u64, mut vm: Vm) {
     if cid < vm.generator_waits.len() {
         vm.generator_waits[cid].active = false
     }
@@ -168,7 +168,7 @@ priv fn vm_gen_complete(cid: u64, mut vm: Vm) {
 
 
 
-priv fn vm_gen_current_cid(vm: Vm) -> u64 fails { JsError } {
+pub fn vm_gen_current_cid(vm: Vm) -> u64 fails { JsError } {
     let n = vm.frames.len()
     if n == 0 {
         fail .Unsupported { feature: "yield without frame" }
@@ -179,7 +179,7 @@ priv fn vm_gen_current_cid(vm: Vm) -> u64 fails { JsError } {
     }
 }
 
-priv fn vm_gen_delegate_step(mut vm: Vm, iter: Value, mode: u64, sent: Value) -> (bool, Value) fails { JsError } {
+pub fn vm_gen_delegate_step(mut vm: Vm, iter: Value, mode: u64, sent: Value) -> (bool, Value) fails { JsError } {
     let mname = if mode == 0 {
         "next"
     } else if mode == 2 {
@@ -211,7 +211,7 @@ priv fn vm_gen_delegate_step(mut vm: Vm, iter: Value, mode: u64, sent: Value) ->
     (is_done, val)
 }
 
-priv fn vm_gen_resume(mut vm: Vm, gen_obj: Value, mode: u64, sent: Value) -> Value fails { JsError } {
+pub fn vm_gen_resume(mut vm: Vm, gen_obj: Value, mode: u64, sent: Value) -> Value fails { JsError } {
     let id_key = vm.rt.alloc_string("__raikou_gen_id")?
     let idv = vm_get_property(mut vm, gen_obj, id_key)?
     let idn = vm_to_number(mut vm, idv)?
@@ -343,7 +343,7 @@ priv fn vm_gen_resume(mut vm: Vm, gen_obj: Value, mode: u64, sent: Value) -> Val
     }
 }
 
-priv fn vm_generator_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_generator_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     if !vm_is_object_like(this_val) {
         fail .TypeError
     }

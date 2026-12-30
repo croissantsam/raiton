@@ -5,12 +5,12 @@ namespace raikou.javascript
 
 // ---------- tests ----------
 
-priv fn comp_parse_compile(src: str) -> Bytecode fails { JsError } {
+pub fn comp_parse_compile(src: str) -> Bytecode fails { JsError } {
     let script = parse_script(src)?
     compile_script(script)?
 }
 
-priv fn comp_unsupported_feature(src: str) -> str {
+pub fn comp_unsupported_feature(src: str) -> str {
     match try parse_script(src) {
         Result.Ok(script) => match try compile_script(script) {
             Result.Ok(_) => "",

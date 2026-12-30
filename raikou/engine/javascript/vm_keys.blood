@@ -2,7 +2,7 @@ namespace raikou.javascript
 
 // M4d slice 104: integer string conversion fast path moved from vm.blood.
 
-priv fn vm_sci_short(n: f64) -> str {
+pub fn vm_sci_short(n: f64) -> str {
     let raw = std.text.fmt_f64_sci(n, 6)
     let data = std.bytes.of_str(raw)
     let epos: u64 = 0
@@ -36,7 +36,7 @@ priv fn vm_sci_short(n: f64) -> str {
     out
 }
 
-priv fn vm_num_str(n: f64) -> str {
+pub fn vm_num_str(n: f64) -> str {
     if std.f64.is_nan(n) {
         return "NaN"
     }

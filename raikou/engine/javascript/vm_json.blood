@@ -4,12 +4,12 @@ namespace raikou.javascript
 // optimized with fast unescaped string and small-integer parsing, plus a
 // shared output buffer for stringify (one final string allocation).
 
-priv struct JsonReader {
+pub struct JsonReader {
     bytes: Vec<u8>,
     pos: u64,
 }
 
-priv fn json_skip_ws(mut r: JsonReader) {
+pub fn json_skip_ws(mut r: JsonReader) {
     let running = true
     while running && r.pos < r.bytes.len() {
         let b = r.bytes[r.pos]
@@ -21,7 +21,7 @@ priv fn json_skip_ws(mut r: JsonReader) {
     }
 }
 
-priv fn json_parse_hex4(mut r: JsonReader) -> u64 fails { JsError } {
+pub fn json_parse_hex4(mut r: JsonReader) -> u64 fails { JsError } {
     if r.pos + 4 > r.bytes.len() {
         fail .SyntaxError { offset: r.pos }
     }
@@ -40,7 +40,7 @@ priv fn json_parse_hex4(mut r: JsonReader) -> u64 fails { JsError } {
     acc
 }
 
-priv fn json_parse_string_body(mut r: JsonReader) -> str fails { JsError } {
+pub fn json_parse_string_body(mut r: JsonReader) -> str fails { JsError } {
     if r.pos >= r.bytes.len() || r.bytes[r.pos] != 34 {
         fail .SyntaxError { offset: r.pos }
     }
@@ -129,7 +129,7 @@ priv fn json_parse_string_body(mut r: JsonReader) -> str fails { JsError } {
     fail .SyntaxError { offset: r.pos }
 }
 
-priv fn json_parse_number(mut r: JsonReader) -> Value fails { JsError } {
+pub fn json_parse_number(mut r: JsonReader) -> Value fails { JsError } {
     let start = r.pos
     let neg = false
     if r.pos < r.bytes.len() && r.bytes[r.pos] == 45 {
@@ -197,7 +197,7 @@ priv fn json_parse_number(mut r: JsonReader) -> Value fails { JsError } {
     Value.Number(vm_str_to_num(raw))
 }
 
-priv fn json_parse_value(mut vm: Vm, mut r: JsonReader, depth: u64) -> Value fails { JsError } {
+pub fn json_parse_value(mut vm: Vm, mut r: JsonReader, depth: u64) -> Value fails { JsError } {
     if depth > 256 {
         fail .ResourceLimit { kind: "stack", limit: 256 }
     }
@@ -299,7 +299,7 @@ priv fn json_parse_value(mut vm: Vm, mut r: JsonReader, depth: u64) -> Value fai
     fail .SyntaxError { offset: r.pos }
 }
 
-priv fn vm_json_parse(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_json_parse(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     if args.len() == 0 {
         fail .SyntaxError { offset: 0 }
     }
@@ -315,7 +315,7 @@ priv fn vm_json_parse(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     v
 }
 
-priv fn vm_json_in_stack(stack: Vec<Value>, v: Value) -> bool {
+pub fn vm_json_in_stack(stack: Vec<Value>, v: Value) -> bool {
     let i: u64 = 0
     while i < stack.len() {
         if vm_same_value_basic(stack[i], v) {
@@ -326,7 +326,7 @@ priv fn vm_json_in_stack(stack: Vec<Value>, v: Value) -> bool {
     false
 }
 
-priv fn vm_same_value_basic(a: Value, b: Value) -> bool {
+pub fn vm_same_value_basic(a: Value, b: Value) -> bool {
     let both_nan = match (a, b) {
         (Value.Number(x), Value.Number(y)) => std.f64.is_nan(x) && std.f64.is_nan(y),
         _ => false,
@@ -346,7 +346,7 @@ priv fn vm_same_value_basic(a: Value, b: Value) -> bool {
     }
 }
 
-priv fn json_write_quote(mut out: std.bytes.Bytes, s: str) {
+pub fn json_write_quote(mut out: std.bytes.Bytes, s: str) {
     out.push_byte(34)
     let data = std.bytes.of_str(s)
     let i: u64 = 0
@@ -390,7 +390,7 @@ priv fn json_write_quote(mut out: std.bytes.Bytes, s: str) {
     out.push_byte(34)
 }
 
-priv fn json_prepare_value(mut vm: Vm, v: Value, key: str, replacer: Value, has_replacer: bool, tojson_key: Value) -> Value fails { JsError } {
+pub fn json_prepare_value(mut vm: Vm, v: Value, key: str, replacer: Value, has_replacer: bool, tojson_key: Value) -> Value fails { JsError } {
     let cur_val = v
     let is_obj = vm_is_object_like(cur_val)
     if is_obj {
@@ -413,7 +413,7 @@ priv fn json_prepare_value(mut vm: Vm, v: Value, key: str, replacer: Value, has_
     cur_val
 }
 
-priv fn json_write_value(mut vm: Vm, mut out: std.bytes.Bytes, v: Value, indent_unit: str, cur: str, replacer: Value, has_replacer: bool, whitelist: Vec<str>, tojson_key: Value, stack: Vec<Value>) -> bool fails { JsError } {
+pub fn json_write_value(mut vm: Vm, mut out: std.bytes.Bytes, v: Value, indent_unit: str, cur: str, replacer: Value, has_replacer: bool, whitelist: Vec<str>, tojson_key: Value, stack: Vec<Value>) -> bool fails { JsError } {
     match v {
         Value.Undefined => return false,
         Value.Function(_) => return false,
@@ -536,7 +536,7 @@ priv fn json_write_value(mut vm: Vm, mut out: std.bytes.Bytes, v: Value, indent_
     }
 }
 
-priv fn vm_json_stringify(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_json_stringify(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let val = if args.len() > 0 { args[0] } else { Value.Undefined }
     let replacer = if args.len() > 1 { args[1] } else { Value.Undefined }
     let has_replacer = vm_is_callable(replacer)

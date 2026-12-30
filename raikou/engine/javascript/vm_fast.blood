@@ -4,14 +4,14 @@ namespace raikou.javascript
 // handlers in vm.blood; unsupported instructions stay `Op.Slow` and execute
 // through the original path.
 
-priv fn vm_fast_const_number(vm: Vm, ci: u64, idx: u64) -> f64 {
+pub fn vm_fast_const_number(vm: Vm, ci: u64, idx: u64) -> f64 {
     match vm.bc.chunks[ci].constants[idx] {
         Constant.Number(n) => n,
         _ => 0.0,
     }
 }
 
-priv fn vm_fast_push_const(mut vm: Vm, ci: u64, idx: u64) -> () fails { JsError } {
+pub fn vm_fast_push_const(mut vm: Vm, ci: u64, idx: u64) -> () fails { JsError } {
     let is_str = match vm.bc.chunks[ci].constants[idx] {
         Constant.String(_) => true,
         _ => false,
@@ -42,7 +42,7 @@ priv fn vm_fast_push_const(mut vm: Vm, ci: u64, idx: u64) -> () fails { JsError 
     }
 }
 
-priv fn vm_fast_binary(mut vm: Vm, id: u64, l: Value, r: Value) -> Value fails { JsError } {
+pub fn vm_fast_binary(mut vm: Vm, id: u64, l: Value, r: Value) -> Value fails { JsError } {
     match (l, r) {
         (Value.Number(a), Value.Number(b)) => {
             if id == 0 {
@@ -91,7 +91,7 @@ priv fn vm_fast_binary(mut vm: Vm, id: u64, l: Value, r: Value) -> Value fails {
 // Tight execution loop: errors propagate out of this function (handled by
 // vm_handle_error in the outer vm_execute wrapper), so the common path does
 // not build or match a Result/Option value per instruction.
-priv fn vm_execute_run(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) -> Value fails { JsError } {
+pub fn vm_execute_run(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) -> Value fails { JsError } {
     let gc_window: u64 = 0
     let running = true
     while running {

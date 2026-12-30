@@ -2,17 +2,17 @@ namespace raikou.javascript
 
 // Reflect subset (slice 142): core object traps backed by VM operations.
 
-const NID_REFLECT_GET: u64 = 4300
-const NID_REFLECT_SET: u64 = 4301
-const NID_REFLECT_HAS: u64 = 4302
-const NID_REFLECT_DELETE: u64 = 4303
-const NID_REFLECT_OWNKEYS: u64 = 4304
-const NID_REFLECT_APPLY: u64 = 4305
-const NID_REFLECT_CONSTRUCT: u64 = 4306
-const NID_REFLECT_GET_PROTO: u64 = 4307
-const NID_REFLECT_SET_PROTO: u64 = 4308
-const NID_REFLECT_DEFINE: u64 = 4309
-const NID_REFLECT_IS_EXTENSIBLE: u64 = 4310
+pub const NID_REFLECT_GET: u64 = 4300
+pub const NID_REFLECT_SET: u64 = 4301
+pub const NID_REFLECT_HAS: u64 = 4302
+pub const NID_REFLECT_DELETE: u64 = 4303
+pub const NID_REFLECT_OWNKEYS: u64 = 4304
+pub const NID_REFLECT_APPLY: u64 = 4305
+pub const NID_REFLECT_CONSTRUCT: u64 = 4306
+pub const NID_REFLECT_GET_PROTO: u64 = 4307
+pub const NID_REFLECT_SET_PROTO: u64 = 4308
+pub const NID_REFLECT_DEFINE: u64 = 4309
+pub const NID_REFLECT_IS_EXTENSIBLE: u64 = 4310
 
 pub fn vm_reflect_init(mut vm: Vm, object_proto: Value) -> Value fails { JsError } {
     let obj = vm.rt.alloc_object()?
@@ -32,7 +32,7 @@ pub fn vm_reflect_init(mut vm: Vm, object_proto: Value) -> Value fails { JsError
     obj
 }
 
-priv fn vm_reflect_obj_arg(args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_reflect_obj_arg(args: Vec<Value>) -> Value fails { JsError } {
     let target = dom_arg(args, 0)
     if !vm_is_object_like(target) {
         fail .TypeError
@@ -40,7 +40,7 @@ priv fn vm_reflect_obj_arg(args: Vec<Value>) -> Value fails { JsError } {
     target
 }
 
-priv fn vm_reflect_args_array(mut vm: Vm, a: Value) -> Vec<Value> fails { JsError } {
+pub fn vm_reflect_args_array(mut vm: Vm, a: Value) -> Vec<Value> fails { JsError } {
     let out = Vec.new<Value>()
     if vm_is_object_like(a) {
         let lenv = vm_get_property(mut vm, a, vm.rt.alloc_string("length")?)?
@@ -57,7 +57,7 @@ priv fn vm_reflect_args_array(mut vm: Vm, a: Value) -> Vec<Value> fails { JsErro
     out
 }
 
-priv fn vm_reflect_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+pub fn vm_reflect_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
     let _ = this_val
     let _ = construct_obj
     if id == NID_REFLECT_GET {
@@ -168,14 +168,14 @@ priv fn vm_reflect_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<V
     fail .Unsupported { feature: "reflect native id" }
 }
 
-priv fn matches_null(v: Value) -> bool {
+pub fn matches_null(v: Value) -> bool {
     match v {
         Value.Null => true,
         _ => false,
     }
 }
 
-priv fn is_undefined(v: Value) -> bool {
+pub fn is_undefined(v: Value) -> bool {
     match v {
         Value.Undefined => true,
         _ => false,

@@ -17,7 +17,7 @@ pub struct JitStrHelpers {
     pub index_of: u64,
 }
 
-fn jsl(mut a: JitAsm) -> u64 {
+pub fn jsl(mut a: JitAsm) -> u64 {
     jit_new_label(mut a)
 }
 

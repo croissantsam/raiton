@@ -4,7 +4,7 @@ namespace raikou.javascript
 // nested functions, enters no block/with scope, uses no direct eval, and has
 // no generator/async suspension or try handlers. The VM can recycle its env
 // object immediately when the frame returns.
-priv fn comp_chunk_leaf(code: Vec<Instr>, constants: Vec<Constant>, kind: str) -> bool {
+pub fn comp_chunk_leaf(code: Vec<Instr>, constants: Vec<Constant>, kind: str) -> bool {
     if kind == "generator" || kind == "async-function" || kind == "async-arrow" || kind == "generator-arrow" || kind == "script" || kind == "eval-body" || kind == "" {
         return false
     }

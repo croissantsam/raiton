@@ -5,32 +5,32 @@ namespace raikou.javascript
 // offset (local_count + p) * 8 from x20. x19 = shadow buffer pointer,
 // x20 = frame base, x21 = bailout sentinel, x22 = 44-bit payload mask.
 
-const JIT_FN_THRESHOLD: u64 = 24
-const JIT_LOOP_THRESHOLD: u64 = 12
-const JIT_MAX_DEOPTS: u64 = 4
+pub const JIT_FN_THRESHOLD: u64 = 24
+pub const JIT_LOOP_THRESHOLD: u64 = 12
+pub const JIT_MAX_DEOPTS: u64 = 4
 
-fn jit_slot_off(fs: JitFnState, idx: u64) -> u64 {
+pub fn jit_slot_off(fs: JitFnState, idx: u64) -> u64 {
     (fs.local_names.len() + idx) * 8
 }
 
-fn jit_guard_num(mut a: JitAsm, reg: u32, bail: u64) {
+pub fn jit_guard_num(mut a: JitAsm, reg: u32, bail: u64) {
     je_lsr_imm(mut a, 11, reg, 48)
     je_cmp_r(mut a, 11, 23)
     je_bcond(mut a, 0, bail)
 }
 
-fn jit_bail_eq21(mut a: JitAsm, reg: u32, bail: u64) {
+pub fn jit_bail_eq21(mut a: JitAsm, reg: u32, bail: u64) {
     je_cmp_r(mut a, reg, 21)
     je_bcond(mut a, 0, bail)
 }
 
-fn jit_bail_if_throw(mut a: JitAsm, reg: u32, bail: u64) {
+pub fn jit_bail_if_throw(mut a: JitAsm, reg: u32, bail: u64) {
     je_mov_imm(mut a, 10, JIT_VAL_THROW)
     je_cmp_r(mut a, reg, 10)
     je_bcond(mut a, 0, bail)
 }
 
-fn jit_emit_throw_check(mut jc: JitCompiler, fs: JitFnState, bail: u64) {
+pub fn jit_emit_throw_check(mut jc: JitCompiler, fs: JitFnState, bail: u64) {
     if fs.catch_ip != 0 {
         let ok = jit_new_label(mut jc.asm)
         je_mov_imm(mut jc.asm, 10, JIT_VAL_THROW)
@@ -45,20 +45,20 @@ fn jit_emit_throw_check(mut jc: JitCompiler, fs: JitFnState, bail: u64) {
     }
 }
 
-fn jit_guard_tagged(mut a: JitAsm, reg: u32, bail: u64) {
+pub fn jit_guard_tagged(mut a: JitAsm, reg: u32, bail: u64) {
     je_lsr_imm(mut a, 11, reg, 48)
     je_cmp_r(mut a, 11, 23)
     je_bcond(mut a, 1, bail)
 }
 
-fn jit_guard_kind(mut a: JitAsm, reg: u32, kind: u64, bail: u64) {
+pub fn jit_guard_kind(mut a: JitAsm, reg: u32, kind: u64, bail: u64) {
     je_lsr_imm(mut a, 11, reg, 44)
     je_and_r(mut a, 11, 11, 24)
     je_cmp_imm(mut a, 11, kind)
     je_bcond(mut a, 1, bail)
 }
 
-fn jit_emit_unary_minus(mut a: JitAsm, off: u64, bail: u64) {
+pub fn jit_emit_unary_minus(mut a: JitAsm, off: u64, bail: u64) {
     je_ldr(mut a, 9, 20, off)
     jit_guard_num(mut a, 9, bail)
     je_fmov_dx(mut a, 0, 9)
@@ -67,12 +67,12 @@ fn jit_emit_unary_minus(mut a: JitAsm, off: u64, bail: u64) {
     je_str(mut a, 9, 20, off)
 }
 
-fn jit_emit_truthy_call(mut a: JitAsm, helpers: JitHelpers, off: u64) {
+pub fn jit_emit_truthy_call(mut a: JitAsm, helpers: JitHelpers, off: u64) {
     je_ldr(mut a, 0, 20, off)
     je_bl(mut a, helpers.truthy)
 }
 
-fn jit_emit_binary_num(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, op: u64, bail: u64) {
+pub fn jit_emit_binary_num(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, op: u64, bail: u64) {
     je_ldr(mut a, 9, 20, off_l)
     je_ldr(mut a, 10, 20, off_r)
     jit_guard_num(mut a, 9, bail)
@@ -92,7 +92,7 @@ fn jit_emit_binary_num(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, op: 
     je_str(mut a, 9, 20, off_dst)
 }
 
-fn jit_emit_binary_libm(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, addr: u64, bail: u64) {
+pub fn jit_emit_binary_libm(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, addr: u64, bail: u64) {
     je_ldr(mut a, 9, 20, off_l)
     je_ldr(mut a, 10, 20, off_r)
     jit_guard_num(mut a, 9, bail)
@@ -104,7 +104,7 @@ fn jit_emit_binary_libm(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, add
     je_str(mut a, 9, 20, off_dst)
 }
 
-fn jit_emit_cmp(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, cond: u32, bail: u64) {
+pub fn jit_emit_cmp(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, cond: u32, bail: u64) {
     je_ldr(mut a, 9, 20, off_l)
     je_ldr(mut a, 10, 20, off_r)
     jit_guard_num(mut a, 9, bail)
@@ -121,7 +121,7 @@ fn jit_emit_cmp(mut a: JitAsm, off_l: u64, off_r: u64, off_dst: u64, cond: u32, 
 // Binary op name -> numeric class: 0 add, 1 sub, 2 mul, 3 div, 4 mod,
 // 5 pow, 6 lt, 7 le, 8 gt, 9 ge, 10 seq, 11 sne, 12 eq, 13 ne,
 // 14 and, 15 or, 16 xor, 17 shl, 18 shr, 19 ushr, 99 unsupported.
-fn jit_bin_class(op: str) -> u64 {
+pub fn jit_bin_class(op: str) -> u64 {
     if op == "+" { return 0 }
     if op == "-" { return 1 }
     if op == "*" { return 2 }
@@ -145,7 +145,7 @@ fn jit_bin_class(op: str) -> u64 {
     99
 }
 
-fn jit_cmp_cond(cls: u64) -> u32 {
+pub fn jit_cmp_cond(cls: u64) -> u32 {
     match cls {
         6 => 4,
         7 => 9,
@@ -159,7 +159,7 @@ fn jit_cmp_cond(cls: u64) -> u32 {
     }
 }
 
-fn jit_emit_binary_jump(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, cls: u64, target_label: u64) {
+pub fn jit_emit_binary_jump(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, cls: u64, target_label: u64) {
     let bail = fs.bailout
     je_ldr(mut jc.asm, 9, 20, off_l)
     je_ldr(mut jc.asm, 10, 20, off_r)
@@ -180,7 +180,7 @@ fn jit_emit_binary_jump(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: 
     je_bcond(mut jc.asm, false_cond, target_label)
 }
 
-fn jit_emit_math_key(mut jc: JitCompiler, kid: u64, id: u64, done: u64) {
+pub fn jit_emit_math_key(mut jc: JitCompiler, kid: u64, id: u64, done: u64) {
     let next = jit_new_label(mut jc.asm)
     je_cmp_imm(mut jc.asm, 1, kid)
     je_bcond(mut jc.asm, 1, next)
@@ -189,7 +189,7 @@ fn jit_emit_math_key(mut jc: JitCompiler, kid: u64, id: u64, done: u64) {
     jit_place(mut jc.asm, next)
 }
 
-fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: i64, local_src: i64) {
+pub fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: i64, local_src: i64) {
     jc.str_ops = true
     let bail = fs.bailout
     let base = depth - 2
@@ -447,7 +447,7 @@ fn jit_emit_get_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: 
     jit_place(mut jc.asm, all_done)
 }
 
-fn jit_emit_set_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: i64) {
+pub fn jit_emit_set_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: i64) {
     let bail = fs.bailout
     let base = depth - 3
     let off_obj = jit_slot_off(fs, base)
@@ -621,7 +621,7 @@ fn jit_emit_set_property(mut jc: JitCompiler, fs: JitFnState, depth: u64, ckid: 
     jit_place(mut jc.asm, all_done)
 }
 
-fn jit_emit_bitwise(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off_dst: u64, cls: u64) {
+pub fn jit_emit_bitwise(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off_dst: u64, cls: u64) {
     let bail = fs.bailout
     je_ldr(mut jc.asm, 9, 20, off_l)
     je_ldr(mut jc.asm, 10, 20, off_r)
@@ -679,7 +679,7 @@ fn jit_emit_bitwise(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64,
     je_str(mut jc.asm, 0, 20, off_dst)
 }
 
-fn jit_emit_mod_const(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_dst: u64, c: u64, r_bits: u64) {
+pub fn jit_emit_mod_const(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_dst: u64, c: u64, r_bits: u64) {
     let bail = fs.bailout
     je_ldr(mut jc.asm, 9, 20, off_l)
     jit_guard_num(mut jc.asm, 9, bail)
@@ -745,7 +745,7 @@ fn jit_emit_mod_const(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_dst: 
     je_str(mut jc.asm, 9, 20, off_dst)
 }
 
-fn jit_emit_mod(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off_dst: u64) {
+pub fn jit_emit_mod(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off_dst: u64) {
     let bail = fs.bailout
     je_ldr(mut jc.asm, 9, 20, off_l)
     je_ldr(mut jc.asm, 10, 20, off_r)
@@ -778,7 +778,7 @@ fn jit_emit_mod(mut jc: JitCompiler, fs: JitFnState, off_l: u64, off_r: u64, off
     je_str(mut jc.asm, 9, 20, off_dst)
 }
 
-fn jit_emit_binary_const(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str, n: f64, mod_c: u64) {
+pub fn jit_emit_binary_const(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str, n: f64, mod_c: u64) {
     let base = depth - 2
     let off_l = jit_slot_off(fs, base)
     let bail = fs.bailout
@@ -805,7 +805,7 @@ fn jit_emit_binary_const(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: st
     }
 }
 
-fn jit_emit_binary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str, mod_const: u64) {
+pub fn jit_emit_binary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str, mod_const: u64) {
     let base = depth - 2
     let off_l = jit_slot_off(fs, base)
     let off_r = jit_slot_off(fs, base + 1)
@@ -830,7 +830,7 @@ fn jit_emit_binary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str, mod
     }
 }
 
-fn jit_emit_unary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str) {
+pub fn jit_emit_unary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str) {
     let off = jit_slot_off(fs, depth - 1)
     let bail = fs.bailout
     if op == "-" {
@@ -870,7 +870,7 @@ fn jit_emit_unary(mut jc: JitCompiler, fs: JitFnState, depth: u64, op: str) {
     }
 }
 
-fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u64) {
+pub fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u64) {
     jc.str_ops = true
     let bail = fs.bailout
     let base = depth - argc - 2
@@ -1023,7 +1023,7 @@ fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u
     jit_place(mut jc.asm, end_lbl2)
 }
 
-fn jit_emit_call_indirect(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u64) {
+pub fn jit_emit_call_indirect(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u64) {
     let bail = fs.bailout
     let base = depth - argc - 1
     let off_dst = jit_slot_off(fs, base)
@@ -1043,7 +1043,7 @@ fn jit_emit_call_indirect(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc:
     je_str(mut jc.asm, 0, 20, off_dst)
 }
 
-fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: u64) -> bool needs { JitSys } {
+pub fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: u64) -> bool needs { JitSys } {
     let bail = fs.bailout
     let depth = fs.depth
     let ins = vm.bc.chunks[ci].code[ip].clone()

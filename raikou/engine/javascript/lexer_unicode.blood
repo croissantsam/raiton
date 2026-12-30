@@ -5,9 +5,9 @@ namespace raikou.javascript
 // Lone surrogate escapes use the dom sentinel scalar, so adjacent
 // high/low units can join back into a real scalar value.
 
-priv fn append_cp(mut out: std.bytes.Bytes, cp: u32) {
+pub fn append_cp(mut out: std.bytes.Bytes, cp: u32) {
     let code: u32 = if cp >= 55296 && cp <= 57343 {
-        raikou.dom.utf16_encode_surrogate(cp)
+        utf16_encode_surrogate(cp)
     } else {
         cp
     }
@@ -30,7 +30,7 @@ priv fn append_cp(mut out: std.bytes.Bytes, cp: u32) {
 
 // `pos` points just after the `u`. Handles \u{...} and \uHHHH, combining
 // a valid surrogate pair; lone surrogates become sentinel scalars.
-priv fn read_unicode_after_u(data: [u8], start: u64) -> (u32, u64) fails { JsError } {
+pub fn read_unicode_after_u(data: [u8], start: u64) -> (u32, u64) fails { JsError } {
     let pos = start
     if pos < data.len() && data[pos] == 123 {
         pos = pos + 1
@@ -78,10 +78,10 @@ priv fn read_unicode_after_u(data: [u8], start: u64) -> (u32, u64) fails { JsErr
                 }
             }
         }
-        return (raikou.dom.utf16_encode_surrogate(v), after)
+        return (utf16_encode_surrogate(v), after)
     }
     if v >= 56320 && v <= 57343 {
-        return (raikou.dom.utf16_encode_surrogate(v), after)
+        return (utf16_encode_surrogate(v), after)
     }
     (v, after)
 }

@@ -3,7 +3,7 @@ namespace raikou.javascript
 // Function frame creation split from oversized vm.blood (slice 66).
 // Adds a non-arrow `arguments` array-like binding alongside parameters.
 
-priv fn vm_arguments_object(mut vm: Vm, args: Vec<Value>, callee: Value, strict: bool) -> Value fails { JsError } {
+pub fn vm_arguments_object(mut vm: Vm, args: Vec<Value>, callee: Value, strict: bool) -> Value fails { JsError } {
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, vm.object_proto)?
     let i: u64 = 0
@@ -41,7 +41,7 @@ priv fn vm_arguments_object(mut vm: Vm, args: Vec<Value>, callee: Value, strict:
     o
 }
 
-priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closure_env: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
+pub fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closure_env: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
     let max_depth = vm.rt.config().max_stack_depth
     if vm.frames.len() >= max_depth {
         fail .ResourceLimit { kind: "stack", limit: max_depth }

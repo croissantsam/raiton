@@ -1,0 +1,45 @@
+namespace raikou.javascript
+
+// M4d slice 79 inline tests: linked stylesheet load events, link.sheet,
+// style sheet identity on text change, and local resource cascade order.
+
+priv fn dom_s79_eval(html: str, source: str, res_url: str, res_text: str) -> (str, Vm) fails { raiton.html.TokenizeError, JsError } {
+    let doc = raiton.dom.parse_document(html)?
+    doc.set_url(doc.root(), "file:///tmp/wpt/case.html")
+    let script = parse_script(source)?
+    let bc = compile_script(script)?
+    let vm = Vm.with_document(bc, move doc)?
+    vm.add_resource(res_url, res_text)
+    let v = vm.run()?
+    let s = vm.string_value(v)?
+    (s, vm)
+}
+
+test "dom bridge link stylesheet loads local resource and fires load" {
+    let html = "<!DOCTYPE html><html><head></head><body><div id=t class=target>t</div></body></html>"
+    let js = "var out = []; var loaded = 'no'; var link = document.createElement('link'); link.rel = 'stylesheet'; link.href = 'resources/purple.css'; link.addEventListener('load', function() { loaded = link.sheet === null ? 'null' : 'sheet'; }); document.head.append(link); out.push(link.sheet === null); out.push(getComputedStyle(document.getElementById('t')).color); return out.join('|');"
+    let (r, vm) = dom_s79_eval(html, js, "file:///tmp/wpt/resources/purple.css", ".target { color: purple; }")?
+    assert r == "true|rgb(128, 0, 128)"
+    let _ = vm.advance_time(1)?
+    assert vm.string_value(vm.global_get("loaded")?)? == "sheet"
+}
+
+test "dom bridge link cascade order follows tree order" {
+    let html = "<!DOCTYPE html><html><head></head><body><div id=t class=target>t</div></body></html>"
+    let js = "let p = document.createElement('link'); p.rel = 'stylesheet'; p.href = 'resources/purple.css'; let b = document.createElement('link'); b.rel = 'stylesheet'; b.href = 'resources/blue.css'; document.head.append(p, b); let t = document.getElementById('t'); let out = []; out.push(getComputedStyle(t).color); document.head.moveBefore(b, p); out.push(getComputedStyle(t).color); p.remove(); out.push(getComputedStyle(t).color); return out.join('|');"
+    let doc = raiton.dom.parse_document(html)?
+    doc.set_url(doc.root(), "file:///tmp/wpt/case.html")
+    let script = parse_script(js)?
+    let bc = compile_script(script)?
+    let vm = Vm.with_document(bc, move doc)?
+    vm.add_resource("file:///tmp/wpt/resources/purple.css", ".target { color: purple; }")
+    vm.add_resource("file:///tmp/wpt/resources/blue.css", ".target { color: blue; }")
+    let v = vm.run()?
+    assert vm.string_value(v)? == "rgb(0, 0, 255)|rgb(128, 0, 128)|rgb(0, 0, 255)"
+}
+
+test "dom bridge style sheet identity changes when text changes" {
+    let js = "let st = document.createElement('style'); st.appendChild(document.createTextNode('body {}')); document.head.appendChild(st); let first = st.sheet; st.appendChild(document.createTextNode('body {}')); let second = st.sheet; return [first !== second, second.cssRules.length, st.sheet === second].join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><head></head><body></body></html>", js)?
+    assert r == "true|2|true"
+}

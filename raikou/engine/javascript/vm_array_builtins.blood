@@ -3,7 +3,7 @@ namespace raikou.javascript
 // Array built-ins split out of oversized vm.blood (M4d slice 18).
 // `Array.prototype.map` follows the generic array-like algorithm.
 
-priv fn vm_array_map(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_array_map(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let cb = if args.len() > 0 { args[0] } else { Value.Undefined }
     let is_fn = match cb {
         Value.Function(_) => true,

@@ -8,20 +8,20 @@ namespace raikou.javascript
 // each function/script chunk. Nested function bodies are separate chunks.
 // Function declarations inside blocks are emitted at the start of their
 // own block by comp_hoist_block_functions so closures capture block scope.
-priv fn comp_hoist_stmts(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+pub fn comp_hoist_stmts(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
     for stmt in stmts {
         comp_hoist_stmt(mut c, stmt, true)?;
     }
 }
 
-priv fn comp_hoist_stmts_nested(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+pub fn comp_hoist_stmts_nested(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
     for stmt in stmts {
         comp_hoist_stmt(mut c, stmt, false)?;
     }
 }
 
 // Emit direct function declarations at the start of their enclosing block.
-priv fn comp_hoist_block_functions(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+pub fn comp_hoist_block_functions(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
     for stmt in stmts {
         match stmt {
             Stmt.FunctionDeclaration { name, params, body } => {
@@ -59,7 +59,7 @@ priv fn comp_hoist_block_functions(mut c: Compiler, stmts: Vec<Stmt>) -> () fail
     }
 }
 
-priv fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt, hoist_fns: bool) -> () fails { JsError } {
+pub fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt, hoist_fns: bool) -> () fails { JsError } {
     match stmt {
         Stmt.Block { body } => comp_hoist_stmts_nested(mut c, body)?,
         Stmt.Variable { kind, declarations } => {

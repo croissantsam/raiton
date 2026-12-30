@@ -1,0 +1,186 @@
+namespace raiton.paint
+
+// Box/Gaussian-approximation blur masks for text-shadow and blurred
+// box-shadow (slice 183): three separable box passes with radius
+// blur/2 (CSS standard deviation) on float masks, then source-over blend.
+
+priv fn blur_box_pass(m: Vec<f64>, w: i64, h: i64, r: i64, horiz: bool) -> Vec<f64> {
+    let out = Vec.filled<f64>((w * h).to_u64(), 0.0)
+    let denom = (2 * r + 1).to_f64()
+    if horiz {
+        let y: i64 = 0
+        while y < h {
+            let mut_sum: f64 = 0.0
+            let mut_k: i64 = 0
+            while mut_k < r && mut_k < w {
+                mut_sum = mut_sum + m[(y * w + mut_k).to_u64()]
+                mut_k = mut_k + 1
+            }
+            let mut_i: i64 = 0
+            while mut_i < w {
+                let add = mut_i + r
+                if add < w {
+                    mut_sum = mut_sum + m[(y * w + add).to_u64()]
+                }
+                let rem = mut_i - r - 1
+                if rem >= 0 {
+                    mut_sum = mut_sum - m[(y * w + rem).to_u64()]
+                }
+                out[(y * w + mut_i).to_u64()] = mut_sum / denom
+                mut_i = mut_i + 1
+            }
+            y = y + 1
+        }
+    } else {
+        let x: i64 = 0
+        while x < w {
+            let mut_sum: f64 = 0.0
+            let mut_k: i64 = 0
+            while mut_k < r && mut_k < h {
+                mut_sum = mut_sum + m[(mut_k * w + x).to_u64()]
+                mut_k = mut_k + 1
+            }
+            let mut_i: i64 = 0
+            while mut_i < h {
+                let add = mut_i + r
+                if add < h {
+                    mut_sum = mut_sum + m[(add * w + x).to_u64()]
+                }
+                let rem = mut_i - r - 1
+                if rem >= 0 {
+                    mut_sum = mut_sum - m[(rem * w + x).to_u64()]
+                }
+                out[(mut_i * w + x).to_u64()] = mut_sum / denom
+                mut_i = mut_i + 1
+            }
+            x = x + 1
+        }
+    }
+    out
+}
+
+priv fn blur_mask(m: Vec<f64>, w: i64, h: i64, r: i64) -> Vec<f64> {
+    let p1 = blur_box_pass(m, w, h, r, true)
+    let p2 = blur_box_pass(p1, w, h, r, false)
+    let p3 = blur_box_pass(p2, w, h, r, true)
+    blur_box_pass(p3, w, h, r, false)
+}
+
+priv fn blend_mask_layer(mut img: RasterImage, ox: i64, oy: i64, w: i64, h: i64, mask: Vec<f64>, color: u32, alpha_scale: i64) {
+    let base_a = (color & 255).to_i64()
+    let rgb_part = (color >> 8) << 8
+    if base_a == 0 {
+        return
+    }
+    let y: i64 = 0
+    while y < h {
+        let x: i64 = 0
+        while x < w {
+            let mv = mask[(y * w + x).to_u64()]
+            if mv > 0.001 {
+                let mut_av = mv * 255.0
+                if mut_av > 255.0 { mut_av = 255.0 }
+                let mut_ai = (mut_av + 0.5).to_i64()
+                if mut_ai > 0 {
+                    let a = base_a * mut_ai / 255
+                    let c = rgb_part | a.to_u32()
+                    blend_pixel(mut img, ox + x, oy + y, c, alpha_scale)
+                }
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+pub fn draw_shadow_blur(mut img: RasterImage, rect: raiton.layout.Rect, hole: raiton.layout.Rect, blur: i64, color_text: str, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+    if blur <= 0 {
+        return
+    }
+    let color = parse_color(color_text)
+    if (color & 255) == 0 {
+        return
+    }
+    let mut_r = blur / 2
+    if mut_r < 1 { mut_r = 1 }
+    let ext = blur * 2 + 2
+    let bx0 = max_i64(max_i64(max_i64(rect.x, hole.x) - ext, clip_x), 0)
+    let by0 = max_i64(max_i64(max_i64(rect.y, hole.y) - ext, clip_y), 0)
+    let r_x1 = rect.x + rect.width
+    let r_y1 = rect.y + rect.height
+    let h_x1 = hole.x + hole.width
+    let h_y1 = hole.y + hole.height
+    let hi_x = if r_x1 > h_x1 { r_x1 } else { h_x1 }
+    let hi_y = if r_y1 > h_y1 { r_y1 } else { h_y1 }
+    let bx1 = min_i64(min_i64(hi_x + ext, clip_x + clip_w), img.width.to_i64())
+    let by1 = min_i64(min_i64(hi_y + ext, clip_y + clip_h), img.height.to_i64())
+    let bw = bx1 - bx0
+    let bh = by1 - by0
+    if bw <= 0 || bh <= 0 {
+        return
+    }
+    if bw > 2048 || bh > 2048 {
+        return
+    }
+    let mask = Vec.filled<f64>((bw * bh).to_u64(), 0.0)
+    let y: i64 = 0
+    while y < bh {
+        let py = by0 + y
+        let x: i64 = 0
+        while x < bw {
+            let px = bx0 + x
+            let in_rect = px >= rect.x && px < r_x1 && py >= rect.y && py < r_y1
+            let in_hole = px >= hole.x && px < h_x1 && py >= hole.y && py < h_y1
+            if in_rect && !in_hole {
+                mask[(y * bw + x).to_u64()] = 1.0
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    let blurred = blur_mask(mask, bw, bh, mut_r)
+    blend_mask_layer(mut img, bx0, by0, bw, bh, blurred, color, alpha_scale)
+}
+
+pub fn draw_text_blurred(mut img: RasterImage, rect: raiton.layout.Rect, text: str, color_text: str, font_size: i64, letter_spacing: i64, bold: bool, ahem: bool, blur: i64, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+    if blur <= 0 {
+        draw_text(mut img, rect, text, color_text, font_size, letter_spacing, bold, ahem, clip_x, clip_y, clip_w, clip_h, alpha_scale)
+        return
+    }
+    let color = parse_color(color_text)
+    if (color & 255) == 0 {
+        return
+    }
+    let mut_r = blur / 2
+    if mut_r < 1 { mut_r = 1 }
+    let ext = blur * 2 + 2
+    let nbytes = std.bytes.of_str(text).len().to_i64()
+    let est_w = if rect.width > 0 { rect.width } else { font_size * nbytes }
+    let bx0 = max_i64(rect.x - ext, clip_x)
+    let by0 = max_i64(rect.y - ext, clip_y)
+    let bx1 = min_i64(min_i64(rect.x + est_w + ext, clip_x + clip_w), img.width.to_i64())
+    let by1 = min_i64(min_i64(rect.y + font_size + ext, clip_y + clip_h), img.height.to_i64())
+    let bw = bx1 - bx0
+    let bh = by1 - by0
+    if bw <= 0 || bh <= 0 {
+        return
+    }
+    if bw > 2048 || bh > 2048 {
+        return
+    }
+    let tmp = RasterImage.new(bw.to_u64(), bh.to_u64())
+    let srect = raiton.layout.Rect { x: rect.x - bx0, y: rect.y - by0, width: rect.width, height: rect.height }
+    draw_text(mut tmp, srect, text, "white", font_size, letter_spacing, bold, ahem, 0, 0, bw, bh, 255)
+    let mask = Vec.filled<f64>((bw * bh).to_u64(), 0.0)
+    let mut_i: i64 = 0
+    let total = bw * bh
+    while mut_i < total {
+        let av = tmp.pixels[(mut_i * 4 + 3).to_u64()].to_i64()
+        if av > 0 {
+            mask[mut_i.to_u64()] = av.to_f64() / 255.0
+        }
+        mut_i = mut_i + 1
+    }
+    let blurred = blur_mask(mask, bw, bh, mut_r)
+    blend_mask_layer(mut img, bx0, by0, bw, bh, blurred, color, alpha_scale)
+}

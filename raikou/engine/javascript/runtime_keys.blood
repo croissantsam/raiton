@@ -6,7 +6,7 @@ namespace raikou.javascript
 // enumeration APIs. Bridge code reads and writes those slots directly
 // through Runtime.get_property / Runtime.define_property.
 
-priv fn rt_is_internal_key(key: str) -> bool {
+pub fn rt_is_internal_key(key: str) -> bool {
     let bytes = std.bytes.of_str(key)
     if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
         return true

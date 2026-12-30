@@ -1,0 +1,41 @@
+namespace raiton.selectors
+
+// Interaction pseudo-class matching (:hover, :active, :focus,
+// :focus-visible, :focus-within), split from match.blood (slice 135).
+
+priv fn match_focus_pseudo(d: raiton.dom.Document, el: u64, name: str) -> Option<bool> {
+    if name == "hover" {
+        return Option.Some(d.is_hovered(el))
+    }
+    if name == "active" {
+        return Option.Some(d.is_active(el))
+    }
+    if name == "focus" {
+        let doc = match d.owner_of(el) {
+            Option.Some(o) => o,
+            Option.None => d.root(),
+        }
+        return Option.Some(d.focused_element(doc) == el)
+    }
+    if name == "focus-visible" {
+        let doc = match d.owner_of(el) {
+            Option.Some(o) => o,
+            Option.None => d.root(),
+        }
+        if d.focused_element(doc) != el {
+            return Option.Some(false)
+        }
+        if d.is_focus_visible() {
+            return Option.Some(true)
+        }
+        return Option.Some(focus_is_texty_control(d, el))
+    }
+    if name == "focus-within" {
+        let doc = match d.owner_of(el) {
+            Option.Some(o) => o,
+            Option.None => d.root(),
+        }
+        return Option.Some(focus_is_within(d, el, d.focused_element(doc)))
+    }
+    Option.None
+}

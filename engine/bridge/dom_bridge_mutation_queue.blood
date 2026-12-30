@@ -1,0 +1,212 @@
+namespace raikou.javascript
+
+// M4d mutation-observer microtask ordering (slice 8): queue and interleave
+// the spec "notify mutation observers" microtask with JS microtasks.
+// DOM spec 4.3: mutations (and observe) append the observer to pending
+// mutation observers and, when the flag is false, set the flag and queue
+// one microtask "notify mutation observers". At that microtask, the flag
+// is cleared, the pending observer set is snapshotted and emptied, then
+// each observer's records are drained and its callback is invoked.
+//
+// The VM microtask queue stores only real JS jobs. A queued mutation
+// observer microtask is tracked on the hidden observer registry with the
+// number of real microtasks that were ahead of it when it was queued.
+// The checkpoint runs those ahead jobs, then the mutation observers, then
+// the jobs that were queued after it, which gives the spec ordering. A
+// mutation inside a callback can queue a new mutation observer microtask
+// at the current tail of the real queue.
+
+priv const MQ_KEY_QUEUED: str = "__raikou_mo_queued"
+priv const MQ_KEY_AHEAD: str = "__raikou_mo_ahead"
+
+priv fn dom_mq_current_registry(mut vm: Vm) -> Option<Value> fails { JsError } {
+    if !vm.rt.has_own_property(vm.global, MO_REGISTRY_KEY)? {
+        return Option.None
+    }
+    Option.Some(vm.rt.get_property(vm.global, MO_REGISTRY_KEY)?)
+}
+
+priv fn dom_mq_put(mut vm: Vm, key: str, v: Value) -> () fails { JsError } {
+    match dom_mq_current_registry(mut vm)? {
+        Option.None => (),
+        Option.Some(reg) => {
+            if vm.rt.has_own_property(reg, key)? {
+                vm.rt.set_property(reg, key, v)?
+            } else {
+                vm_define_hidden_prop(mut vm, reg, key, v)?
+            }
+        }
+    }
+}
+
+priv fn dom_mq_queued(mut vm: Vm) -> bool fails { JsError } {
+    match dom_mq_current_registry(mut vm)? {
+        Option.None => false,
+        Option.Some(reg) => {
+            if !vm.rt.has_own_property(reg, MQ_KEY_QUEUED)? {
+                return false
+            }
+            match vm.rt.get_property(reg, MQ_KEY_QUEUED)? {
+                Value.Boolean(b) => b,
+                _ => false,
+            }
+        }
+    }
+}
+
+priv fn dom_mq_ahead(mut vm: Vm) -> u64 fails { JsError } {
+    match dom_mq_current_registry(mut vm)? {
+        Option.None => 0,
+        Option.Some(reg) => {
+            if !vm.rt.has_own_property(reg, MQ_KEY_AHEAD)? {
+                return 0
+            }
+            match vm.rt.get_property(reg, MQ_KEY_AHEAD)? {
+                Value.Number(n) => n.to_u64(),
+                _ => 0,
+            }
+        }
+    }
+}
+
+priv fn dom_mq_due(mut vm: Vm) -> bool fails { JsError } {
+    if !dom_mq_queued(mut vm)? {
+        return false
+    }
+    dom_mq_ahead(mut vm)? == 0
+}
+
+priv fn dom_mq_note_real_pop(mut vm: Vm) -> () fails { JsError } {
+    if !dom_mq_queued(mut vm)? {
+        return ()
+    }
+    let ahead = dom_mq_ahead(mut vm)?
+    if ahead > 0 {
+        dom_mq_put(mut vm, MQ_KEY_AHEAD, Value.Number((ahead - 1).to_f64()))?
+    }
+}
+
+priv fn dom_has_pending_observers(mut vm: Vm) -> bool {
+    match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let mut_d = d
+            let v = mut_d.has_pending_observers()
+            dom_doc_put(mut vm, move mut_d)
+            v
+        }
+        Option.None => false,
+    }
+}
+
+// Queue the spec mutation observer microtask when one is not already queued.
+// Only call this after a bridge operation that may append a pending observer.
+priv fn dom_schedule_mutation_microtask(mut vm: Vm) -> () fails { JsError } {
+    if !dom_has_pending_observers(mut vm) {
+        return ()
+    }
+    if dom_mq_queued(mut vm)? {
+        return ()
+    }
+    match dom_mq_current_registry(mut vm)? {
+        Option.None => return (),
+        Option.Some(_) => {}
+    }
+    dom_mq_put(mut vm, MQ_KEY_QUEUED, Value.Boolean(true))?
+    dom_mq_put(mut vm, MQ_KEY_AHEAD, Value.Number(vm.microtasks.len().to_f64()))?
+}
+
+priv fn dom_done_mutate(mut vm: Vm) -> () fails { JsError } {
+    dom_style_epoch_bump(mut vm)?
+    dom_refresh_collections(mut vm)?
+    dom_refresh_attributes(mut vm)?
+    dom_schedule_mutation_microtask(mut vm)?
+}
+
+priv fn dom_refresh_and_schedule(mut vm: Vm) -> () fails { JsError } {
+    dom_style_epoch_bump(mut vm)?
+    dom_refresh_collections(mut vm)?
+    dom_refresh_attributes(mut vm)?
+    dom_schedule_mutation_microtask(mut vm)?
+}
+
+// Notify mutation observers: clear the queued flag, snapshot and empty the
+// pending observer set (creation order), then for each observer drain its
+// records (and remove transient registrations) and invoke its callback when
+// records are non-empty. Mutations during callbacks queue a fresh microtask.
+priv fn vm_notify_mutation_observers(mut vm: Vm) -> u64 fails { JsError } {
+    dom_mq_put(mut vm, MQ_KEY_QUEUED, Value.Boolean(false))?
+    let pending = Vec.new<(u64, Vec<raiton.dom.MutationRecord>)>()
+    let steps: u64 = 0
+    while true {
+        match dom_take_pending(mut vm) {
+            Option.None => break,
+            Option.Some(pair) => {
+                pending.push(pair)
+                steps = steps + 1
+                if steps > MAX_JOB_QUEUE {
+                    fail .ResourceLimit { kind: "microtasks", limit: MAX_MICROTASKS_PER_CHECKPOINT }
+                }
+            }
+        }
+    }
+    let delivered: u64 = 0
+    let i: u64 = 0
+    while i < pending.len() {
+        let oid = pending[i].0
+        let records = pending[i].1.clone()
+        if !records.is_empty() {
+            match dom_mq_current_registry(mut vm)? {
+                Option.Some(reg) => {
+                    let key = dom_u64_str(oid)
+                    if vm.rt.has_own_property(reg, key)? {
+                        let wrapper = vm.rt.get_property(reg, key)?
+                        let cb = dom_mo_callback(mut vm, wrapper)?
+                        if vm_is_callable(cb) {
+                            let rec_arr = dom_mo_records_array(mut vm, records)?
+                            let cargs = Vec.new<Value>()
+                            cargs.push(rec_arr)
+                            cargs.push(wrapper)
+                            let cb_res: Result<Value, JsError> = try vm_call_sync(mut vm, cb, wrapper, cargs)
+                            match cb_res {
+                                Result.Ok(_) => {}
+                                Result.Err(_) => {
+                                    let report_win = match vm.rt.get_property(cb, "__raikou_realm_window")? {
+                                        Value.Undefined => vm.global,
+                                        Value.Null => vm.global,
+                                        other => other,
+                                    }
+                                    let handler = vm.rt.get_property(report_win, "onerror")?
+                                    if vm_is_callable(handler) {
+                                        let hargs = Vec.new<Value>()
+                                        let h_res: Result<Value, JsError> = try vm_call_sync(mut vm, handler, report_win, hargs)
+                                        let _ = h_res
+                                    }
+                                }
+                            }
+                            delivered = delivered + 1
+                            if delivered >= MAX_MICROTASKS_PER_CHECKPOINT {
+                                fail .ResourceLimit { kind: "microtasks", limit: MAX_MICROTASKS_PER_CHECKPOINT }
+                            }
+                        }
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    delivered
+}
+
+// Hidden runner hook: run a microtask checkpoint between parser-inserted
+// script stages so parser-time MutationObserver records deliver in order.
+pub fn dom_run_microtask_checkpoint(mut vm: Vm) -> () fails { JsError } {
+    let _ = vm_checkpoint(mut vm)?
+    ()
+}
+
+// Hidden test-harness hook: run a VM GC with synced roots for TestUtils.gc().
+pub fn dom_run_gc_checkpoint(mut vm: Vm) -> () {
+    let _ = vm.collect()
+    ()
+}

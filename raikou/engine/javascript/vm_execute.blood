@@ -5,7 +5,7 @@ namespace raikou.javascript
 // The tight loop lives in vm_execute_run (vm_fast.blood); this wrapper owns
 // GC-scope cleanup and in-VM try/catch error handling.
 
-priv fn vm_execute_cleanup(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) {
+pub fn vm_execute_cleanup(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase: u64) {
     if gc_nested {
         vm.rt.gc_scope_reset(gc_tbase, gc_hbase)
     } else {
@@ -13,7 +13,7 @@ priv fn vm_execute_cleanup(mut vm: Vm, gc_nested: bool, gc_tbase: u64, gc_hbase:
     }
 }
 
-priv fn vm_execute(mut vm: Vm) -> Value fails { JsError } {
+pub fn vm_execute(mut vm: Vm) -> Value fails { JsError } {
     let gc_nested = vm.sync_floor != 0
     let gc_hbase = if gc_nested { vm.rt.gc_host_mark() } else { 0 }
     let gc_tbase = if gc_nested { vm.rt.gc_temp_mark() } else { 0 }

@@ -1,0 +1,274 @@
+namespace raikou.javascript
+
+// CSSStyleDeclaration value helpers, color/value serialization and
+// inline declaration-list parsing (split from dom_bridge_style.blood,
+// slice 133).
+
+priv fn dom_style_lower(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_style_trim(s: str) -> str {
+    let bs = std.bytes.of_str(s)
+    let a: u64 = 0
+    let b: u64 = bs.len()
+    while a < b && (bs[a] == 32 || bs[a] == 9 || bs[a] == 10 || bs[a] == 13 || bs[a] == 12) {
+        a = a + 1
+    }
+    while b > a && (bs[b - 1] == 32 || bs[b - 1] == 9 || bs[b - 1] == 10 || bs[b - 1] == 13 || bs[b - 1] == 12) {
+        b = b - 1
+    }
+    let out = std.bytes.Bytes.new()
+    let i = a
+    while i < b {
+        out.push_byte(bs[i])
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_css_camel_to_kebab(key: str) -> str {
+    if key.starts_with("--") || key == "cssText" {
+        return key.clone()
+    }
+    if key == "cssFloat" {
+        return "float"
+    }
+    let bs = std.bytes.of_str(key)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 65 && b <= 90 {
+            if out_len_positive(out) {
+                out.push_byte(45)
+            }
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Bytes has no length query in this std subset; check by attempting a
+// zero-length prefix through a string-free helper below.
+priv fn out_len_positive(out: std.bytes.Bytes) -> bool {
+    match try out.to_str() {
+        Result.Ok(s) => s.len() > 0,
+        Result.Err(_) => false,
+    }
+}
+
+priv fn dom_css_style_known(prop: str) -> bool {
+    if prop.starts_with("--") {
+        return true
+    }
+    let low = dom_style_lower(prop)
+    if low == "text-decoration" {
+        return true
+    }
+    let props = raiton.style.supported_properties()
+    let i: u64 = 0
+    while i < props.len() {
+        if props[i] == low {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn dom_css_hex_val(b: u8) -> u64 {
+    if b >= 48 && b <= 57 {
+        return (b - 48).to_u64()
+    }
+    if b >= 65 && b <= 70 {
+        return (b - 55).to_u64()
+    }
+    if b >= 97 && b <= 102 {
+        return (b - 87).to_u64()
+    }
+    0
+}
+
+priv fn dom_css_dec_str(v: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_u64(v)
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "0",
+    }
+}
+
+priv fn dom_css_rgb(r: u64, g: u64, b: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("rgb(")
+    out.push_str(dom_css_dec_str(r))
+    out.push_str(", ")
+    out.push_str(dom_css_dec_str(g))
+    out.push_str(", ")
+    out.push_str(dom_css_dec_str(b))
+    out.push_str(")")
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn dom_css_rgb_tokens(inner: str) -> Vec<str> {
+    let bs = std.bytes.of_str(inner)
+    let out = Vec.new<str>()
+    let cur = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if (b >= 48 && b <= 57) || b == 46 {
+            cur.push_byte(b)
+        } else if cur_len_positive(cur) {
+            match try cur.to_str() {
+                Result.Ok(t) => out.push(t),
+                Result.Err(_) => {}
+            }
+            cur = std.bytes.Bytes.new()
+        }
+        i = i + 1
+    }
+    if cur_len_positive(cur) {
+        match try cur.to_str() {
+            Result.Ok(t) => out.push(t),
+            Result.Err(_) => {}
+        }
+    }
+    out
+}
+
+priv fn cur_len_positive(cur: std.bytes.Bytes) -> bool {
+    match try cur.to_str() {
+        Result.Ok(s) => s.len() > 0,
+        Result.Err(_) => false,
+    }
+}
+
+priv fn dom_style_index_byte(s: str, want: u8) -> Option<u64> {
+    let bs = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < bs.len() {
+        if bs[i] == want {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn dom_style_color_serialize(raw: str) -> str {
+    let s = dom_style_trim(raw)
+    let low = dom_style_lower(s)
+    match dom_style_named_color(low) {
+        Option.Some(c) => return dom_css_rgb(c.0, c.1, c.2),
+        Option.None => {}
+    }
+    if low == "canvas" { return "rgb(255, 255, 255)" }
+    if low == "canvastext" { return "rgb(0, 0, 0)" }
+    if low == "transparent" { return "rgba(0, 0, 0, 0)" }
+    if low.starts_with("rgb(") || low.starts_with("rgba(") {
+        let open = match dom_style_index_byte(s, 40) {
+            Option.Some(i) => i,
+            Option.None => 0,
+        }
+        let close = match dom_style_index_byte(s, 41) {
+            Option.Some(i) => i,
+            Option.None => s.len(),
+        }
+        if close > open {
+            let inner = dom_str_slice(s, open + 1, close)
+            let toks = dom_css_rgb_tokens(inner)
+            if toks.len() >= 4 && low.starts_with("rgba(") {
+                let out = std.bytes.Bytes.new()
+                out.push_str("rgba(")
+                out.push_str(toks[0].clone())
+                out.push_str(", ")
+                out.push_str(toks[1].clone())
+                out.push_str(", ")
+                out.push_str(toks[2].clone())
+                out.push_str(", ")
+                out.push_str(toks[3].clone())
+                out.push_str(")")
+                match try out.to_str() {
+                    Result.Ok(v) => return v,
+                    Result.Err(_) => {}
+                }
+            }
+            if toks.len() >= 3 {
+                let r = dom_style_u64(toks[0].clone())
+                let g = dom_style_u64(toks[1].clone())
+                let b = dom_style_u64(toks[2].clone())
+                return dom_css_rgb(r, g, b)
+            }
+        }
+    }
+    if s.starts_with("#") {
+        let bs = std.bytes.of_str(s)
+        if bs.len() == 7 {
+            let r = dom_css_hex_val(bs[1]) * 16 + dom_css_hex_val(bs[2])
+            let g = dom_css_hex_val(bs[3]) * 16 + dom_css_hex_val(bs[4])
+            let b = dom_css_hex_val(bs[5]) * 16 + dom_css_hex_val(bs[6])
+            return dom_css_rgb(r, g, b)
+        }
+        if bs.len() == 4 {
+            let r = dom_css_hex_val(bs[1]) * 17
+            let g = dom_css_hex_val(bs[2]) * 17
+            let b = dom_css_hex_val(bs[3]) * 17
+            return dom_css_rgb(r, g, b)
+        }
+    }
+    raw.clone()
+}
+
+priv fn dom_style_u64(tok: str) -> u64 {
+    let bs = std.bytes.of_str(tok)
+    let v: u64 = 0
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 48 && b <= 57 {
+            v = v * 10 + (b - 48).to_u64()
+        } else if b == 46 {
+            i = bs.len()
+        }
+        i = i + 1
+    }
+    v
+}
+
+priv fn dom_style_serialize_value(prop: str, raw: str) -> str {
+    let p = dom_style_lower(prop)
+    if p == "color" || p.ends_with("color") {
+        return dom_style_color_serialize(raw)
+    }
+    raw.clone()
+}
+

@@ -1,0 +1,164 @@
+namespace raikou.javascript
+
+// ProcessingInstruction pseudo-attribute bridge (M4d slice 24).
+// Attributes are parsed from PI data by raiton.dom.pi_attributes.blood;
+// mutating methods validate XML Name / XML Char, replace the data through
+// the characterData path, and collapse live ranges whose boundary points
+// are inside the PI data.
+
+priv fn dom_pi_attribute_list(mut vm: Vm, id: u64) -> Vec<(str, str)> {
+    match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let list = d.pi_attribute_list(id)
+            dom_doc_put(mut vm, move d)
+            list
+        }
+        Option.None => Vec.new<(str, str)>(),
+    }
+}
+
+priv fn dom_pi_has_attribute(mut vm: Vm, id: u64, name: str) -> bool {
+    match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let has = d.pi_has_attribute(id, name)
+            dom_doc_put(mut vm, move d)
+            has
+        }
+        Option.None => false,
+    }
+}
+
+priv fn dom_pi_get_attribute(mut vm: Vm, id: u64, name: str) -> Option<str> {
+    match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let v = d.pi_get_attribute(id, name)
+            dom_doc_put(mut vm, move d)
+            v
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn dom_pi_op_set(mut vm: Vm, id: u64, name: str, value: str) -> () fails { JsError } {
+    let outcome: Result<(), raiton.dom.DomError> = match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.pi_set_attribute(id, name, value)
+            dom_doc_put(mut vm, move mut_d)
+            r
+        }
+        Option.None => Result.Ok(()),
+    }
+    match outcome {
+        Result.Ok(_) => {
+            dom_range_collapse_node(mut vm, id)?
+            dom_done_mutate(mut vm)?
+        }
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn dom_pi_op_remove(mut vm: Vm, id: u64, name: str) -> () fails { JsError } {
+    let outcome: Result<(), raiton.dom.DomError> = match dom_doc_take(mut vm) {
+        Option.Some(d) => {
+            let mut_d = d
+            let r: Result<(), raiton.dom.DomError> = try mut_d.pi_remove_attribute(id, name)
+            dom_doc_put(mut vm, move mut_d)
+            r
+        }
+        Option.None => Result.Ok(()),
+    }
+    match outcome {
+        Result.Ok(_) => {
+            dom_range_collapse_node(mut vm, id)?
+            dom_done_mutate(mut vm)?
+        }
+        Result.Err(e) => {
+            let ex = dom_exception_for(mut vm, e)?
+            fail .Thrown { value: ex }
+        }
+    }
+}
+
+priv fn dom_pi_validate_name(mut vm: Vm, name: str) -> () fails { JsError } {
+    if !raiton.dom.pi_xml_name_valid(name) {
+        dom_invalid_char_error(mut vm, "Invalid attribute name.")?
+    }
+}
+
+priv fn dom_pi_method(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, id, "processinginstruction", "Illegal invocation.")?
+    if name == "getAttribute" {
+        dom_require_argc(mut vm, args, 1)?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        match dom_pi_get_attribute(mut vm, id, aname) {
+            Option.Some(v) => return Option.Some(vm.rt.alloc_string(v)?),
+            Option.None => return Option.Some(Value.Null),
+        }
+    }
+    if name == "setAttribute" {
+        dom_require_argc(mut vm, args, 2)?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        dom_pi_validate_name(mut vm, aname)?
+        let aval = dom_arg_str(mut vm, args, 1)?
+        if !raiton.dom.pi_xml_char_valid(aval) {
+            dom_invalid_char_error(mut vm, "Invalid attribute value.")?
+        }
+        dom_pi_op_set(mut vm, id, aname, aval)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "removeAttribute" {
+        dom_require_argc(mut vm, args, 1)?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        dom_pi_validate_name(mut vm, aname)?
+        if dom_pi_has_attribute(mut vm, id, aname) {
+            dom_pi_op_remove(mut vm, id, aname)?
+        }
+        return Option.Some(Value.Undefined)
+    }
+    if name == "hasAttribute" {
+        dom_require_argc(mut vm, args, 1)?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        dom_pi_validate_name(mut vm, aname)?
+        return Option.Some(Value.Boolean(dom_pi_has_attribute(mut vm, id, aname)))
+    }
+    if name == "toggleAttribute" {
+        dom_require_argc(mut vm, args, 1)?
+        let aname = dom_arg_str(mut vm, args, 0)?
+        dom_pi_validate_name(mut vm, aname)?
+        let has_force = args.len() >= 2 && !matches_undefined(dom_arg(args, 1))
+        let force = if has_force { vm_truthy(vm, dom_arg(args, 1))? } else { false }
+        let has = dom_pi_has_attribute(mut vm, id, aname)
+        if has {
+            if has_force && force {
+                return Option.Some(Value.Boolean(true))
+            }
+            dom_pi_op_remove(mut vm, id, aname)?
+            return Option.Some(Value.Boolean(false))
+        }
+        if has_force && !force {
+            return Option.Some(Value.Boolean(false))
+        }
+        dom_pi_op_set(mut vm, id, aname, "")?
+        return Option.Some(Value.Boolean(true))
+    }
+    if name == "hasAttributes" {
+        return Option.Some(Value.Boolean(!dom_pi_attribute_list(mut vm, id).is_empty()))
+    }
+    if name == "getAttributeNames" {
+        let list = dom_pi_attribute_list(mut vm, id)
+        let arr = vm_new_array(mut vm)?
+        let i: u64 = 0
+        while i < list.len() {
+            let s = vm.rt.alloc_string(list[i].0.clone())?
+            vm.rt.array_set(arr, i, s)?
+            i = i + 1
+        }
+        return Option.Some(arr)
+    }
+    Option.None
+}

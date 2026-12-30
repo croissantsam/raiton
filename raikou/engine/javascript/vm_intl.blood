@@ -3,12 +3,12 @@ namespace raikou.javascript
 // Intl basics (slice 143): NumberFormat and DateTimeFormat subset, UTC
 // only timezone, simple en/de-style decimal formatting.
 
-const NID_INTL_NF_CTOR: u64 = 4400
-const NID_INTL_DTF_CTOR: u64 = 4401
-const NID_INTL_NF_FORMAT: u64 = 4402
-const NID_INTL_DTF_FORMAT: u64 = 4403
+pub const NID_INTL_NF_CTOR: u64 = 4400
+pub const NID_INTL_DTF_CTOR: u64 = 4401
+pub const NID_INTL_NF_FORMAT: u64 = 4402
+pub const NID_INTL_DTF_FORMAT: u64 = 4403
 
-priv fn vm_intl_prop(mut vm: Vm, obj: Value, name: str, fallback: Value) -> Value fails { JsError } {
+pub fn vm_intl_prop(mut vm: Vm, obj: Value, name: str, fallback: Value) -> Value fails { JsError } {
     if !vm_is_object_like(obj) {
         return fallback
     }
@@ -19,7 +19,7 @@ priv fn vm_intl_prop(mut vm: Vm, obj: Value, name: str, fallback: Value) -> Valu
     }
 }
 
-priv fn vm_intl_num_opt(mut vm: Vm, obj: Value, name: str, fallback: i64) -> i64 fails { JsError } {
+pub fn vm_intl_num_opt(mut vm: Vm, obj: Value, name: str, fallback: i64) -> i64 fails { JsError } {
     match vm_intl_prop(mut vm, obj, name, Value.Undefined)? {
         Value.Number(n) => n.to_i64(),
         _ => fallback,
@@ -35,7 +35,7 @@ pub fn vm_intl_init(mut vm: Vm, object_proto: Value) -> Value fails { JsError } 
     obj
 }
 
-priv fn vm_intl_nf_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_intl_nf_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(obj, vm.object_proto)?
     let loc = if args.len() > 0 { vm_to_key(vm, args[0])? } else { "en-US" }
@@ -46,7 +46,7 @@ priv fn vm_intl_nf_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError }
     obj
 }
 
-priv fn vm_intl_dtf_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_intl_dtf_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(obj, vm.object_proto)?
     let loc = if args.len() > 0 { vm_to_key(vm, args[0])? } else { "en-US" }
@@ -57,7 +57,7 @@ priv fn vm_intl_dtf_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError 
     obj
 }
 
-priv fn vm_intl_group(s: str, sep: str) -> str {
+pub fn vm_intl_group(s: str, sep: str) -> str {
     let n = s.len()
     if n <= 3 {
         return s.clone()
@@ -74,7 +74,7 @@ priv fn vm_intl_group(s: str, sep: str) -> str {
     std.text.join(out, "")
 }
 
-priv fn vm_intl_format_number(n: f64, loc: str, grouping: bool, min_frac: i64, max_frac: i64) -> str {
+pub fn vm_intl_format_number(n: f64, loc: str, grouping: bool, min_frac: i64, max_frac: i64) -> str {
     let comma_loc = loc.starts_with("de") || loc.starts_with("fr") || loc.starts_with("es") || loc.starts_with("it") || loc.starts_with("pt") || loc.starts_with("ru") || loc.starts_with("pl") || loc.starts_with("sv") || loc.starts_with("nl")
     let dec = if comma_loc { "," } else { "." }
     let grp = if comma_loc { "." } else { "," }
@@ -112,14 +112,14 @@ priv fn vm_intl_format_number(n: f64, loc: str, grouping: bool, min_frac: i64, m
     std.text.join(parts, "")
 }
 
-priv fn vm_intl_dtf_field(mut vm: Vm, opts: Value, name: str, fallback: str) -> str fails { JsError } {
+pub fn vm_intl_dtf_field(mut vm: Vm, opts: Value, name: str, fallback: str) -> str fails { JsError } {
     match vm_intl_prop(mut vm, opts, name, Value.Undefined)? {
         Value.String(_) => vm_to_key(vm, vm_intl_prop(mut vm, opts, name, Value.Undefined)?)?,
         _ => fallback,
     }
 }
 
-priv fn vm_intl_dtf_format(mut vm: Vm, obj: Value, arg: Value) -> Value fails { JsError } {
+pub fn vm_intl_dtf_format(mut vm: Vm, obj: Value, arg: Value) -> Value fails { JsError } {
     let ms = if vm_is_object_like(arg) && vm.rt.has_own_property(arg, "__raikou_date_ms")? {
         match vm.rt.get_property(arg, "__raikou_date_ms")? {
             Value.Number(n) => n,
@@ -163,7 +163,7 @@ priv fn vm_intl_dtf_format(mut vm: Vm, obj: Value, arg: Value) -> Value fails { 
     vm.rt.alloc_string(std.text.join(parts, ""))?
 }
 
-priv fn vm_intl_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+pub fn vm_intl_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
     let _ = construct_obj
     if id == NID_INTL_NF_CTOR {
         return vm_intl_nf_ctor(mut vm, args)?

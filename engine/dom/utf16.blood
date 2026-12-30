@@ -1,0 +1,225 @@
+namespace raiton.dom
+
+// UTF-16 code-unit helpers for DOM strings (M4d slice 25, surrogate
+// pairing extended in slice 63). Blood strings are UTF-8; DOM
+// CharacterData lengths and offsets count UTF-16 code units. Lone
+// surrogate halves are stored as private-use sentinel scalars in
+// U+E100..U+E8FF so splitting and joining pairs works without invalid
+// UTF-8. See KNOWN_LIMITATIONS.md for the sentinel mapping limit.
+
+priv fn utf16_step(b: u8) -> u64 {
+    if b < 128 {
+        1
+    } else if b < 224 {
+        2
+    } else if b < 240 {
+        3
+    } else {
+        4
+    }
+}
+
+// Encode a UTF-16 surrogate code unit as a valid scalar sentinel.
+pub fn utf16_encode_surrogate(unit: u32) -> u32 {
+    if unit >= 55296 && unit <= 56319 {
+        0xE100 + (unit - 55296)
+    } else if unit >= 56320 && unit <= 57343 {
+        0xE500 + (unit - 56320)
+    } else {
+        unit
+    }
+}
+
+priv fn utf16_is_high_sentinel(cp: u32) -> bool {
+    cp >= 0xE100 && cp <= 0xE4FF
+}
+
+priv fn utf16_is_low_sentinel(cp: u32) -> bool {
+    cp >= 0xE500 && cp <= 0xE8FF
+}
+
+priv fn utf16_decode_at(data: [u8], at: u64) -> (u32, u64) {
+    if at >= data.len() {
+        return (0, 1)
+    }
+    let b0 = data[at]
+    if b0 < 128 {
+        return (b0.to_u32(), 1)
+    }
+    if b0 < 224 && at + 1 < data.len() {
+        let b1 = data[at + 1]
+        return (((b0.to_u32() - 192) * 64) + (b1.to_u32() - 128), 2)
+    }
+    if b0 < 240 && at + 2 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        return (((b0.to_u32() - 224) * 4096) + ((b1.to_u32() - 128) * 64) + (b2.to_u32() - 128), 3)
+    }
+    if at + 3 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        let b3 = data[at + 3]
+        return (((b0.to_u32() - 240) * 262144) + ((b1.to_u32() - 128) * 4096) + ((b2.to_u32() - 128) * 64) + (b3.to_u32() - 128), 4)
+    }
+    (65533, 1)
+}
+
+priv fn utf16_emit_cp(mut out: std.bytes.Bytes, cp: u32) {
+    if cp <= 127 {
+        out.push_byte(cp.to_u8())
+    } else if cp <= 2047 {
+        out.push_byte((192 + cp / 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else if cp <= 65535 {
+        out.push_byte((224 + cp / 4096).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    } else {
+        out.push_byte((240 + cp / 262144).to_u8())
+        out.push_byte((128 + (cp / 4096) % 64).to_u8())
+        out.push_byte((128 + (cp / 64) % 64).to_u8())
+        out.push_byte((128 + cp % 64).to_u8())
+    }
+}
+
+// Join adjacent high/low surrogate sentinels into real scalar values.
+pub fn utf16_normalize(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < data.len() {
+        let first = utf16_decode_at(data, i)
+        if utf16_is_high_sentinel(first.0) && i + first.1 < data.len() {
+            let second = utf16_decode_at(data, i + first.1)
+            if utf16_is_low_sentinel(second.0) {
+                let hi: u32 = first.0 - 0xE100
+                let lo: u32 = second.0 - 0xE500
+                let scalar: u32 = 65536 + hi * 1024 + lo
+                utf16_emit_cp(mut out, scalar)
+                i = i + first.1 + second.1
+                continue
+            }
+        }
+        utf16_emit_cp(mut out, first.0)
+        i = i + first.1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn utf16_len_of_bytes(data: [u8]) -> u64 {
+    let i: u64 = 0
+    let units: u64 = 0
+    while i < data.len() {
+        let step = utf16_step(data[i])
+        if data[i] >= 240 {
+            units = units + 2
+        } else {
+            units = units + 1
+        }
+        i = i + step
+    }
+    units
+}
+
+pub fn utf16_len_of_str(s: str) -> u64 {
+    utf16_len_of_bytes(std.bytes.of_str(s))
+}
+
+priv fn utf16_push_replacement(mut out: std.bytes.Bytes) {
+    out.push_byte(239)
+    out.push_byte(191)
+    out.push_byte(189)
+}
+
+// Slice `s` by UTF-16 code-unit offsets. A boundary inside a 4-byte
+// character emits the corresponding lone-surrogate sentinel.
+pub fn slice_utf16(s: str, from_units: u64, to_units: u64) -> str {
+    let data = std.bytes.of_str(s)
+    let total = utf16_len_of_bytes(data)
+    let a = if from_units > total { total } else { from_units }
+    let b = if to_units > total { total } else { to_units }
+    if b <= a {
+        return ""
+    }
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    let u: u64 = 0
+    while i < data.len() {
+        let step = utf16_step(data[i])
+        let end = if i + step > data.len() { data.len() } else { i + step }
+        let units: u64 = if step == 4 { 2 } else { 1 }
+        let u_end = u + units
+        if u_end <= a {
+            i = end
+            u = u_end
+            continue
+        }
+        if u >= b {
+            break
+        }
+        if a <= u && u_end <= b {
+            let k = i
+            while k < end {
+                out.push_byte(data[k])
+                k = k + 1
+            }
+        } else if step == 4 {
+            let cp = utf16_decode_at(data, i).0
+            let base: u32 = cp - 65536
+            let hi: u32 = 55296 + base / 1024
+            let lo: u32 = 56320 + base % 1024
+            let inc_start = if u < a { a } else { u }
+            let inc_end = if u_end < b { u_end } else { b }
+            let kk = inc_start
+            while kk < inc_end {
+                let unit_cp: u32 = if kk == u { hi } else { lo }
+                utf16_emit_cp(mut out, utf16_encode_surrogate(unit_cp))
+                kk = kk + 1
+            }
+        } else {
+            utf16_push_replacement(mut out)
+        }
+        i = end
+        u = u_end
+    }
+    match try out.to_str() {
+        Result.Ok(v) => utf16_normalize(v),
+        Result.Err(_) => "",
+    }
+}
+
+// Replace `count` UTF-16 code units at `offset` with `replacement`.
+pub fn utf16_splice(s: str, offset: u64, count: u64, replacement: str) -> str {
+    let total = utf16_len_of_str(s)
+    let start = if offset > total { total } else { offset }
+    let end_raw = start + count
+    let end = if end_raw > total { total } else { end_raw }
+    let out = std.bytes.Bytes.new()
+    out.push_str(slice_utf16(s, 0, start))
+    out.push_str(replacement)
+    out.push_str(slice_utf16(s, end, total))
+    match try out.to_str() {
+        Result.Ok(v) => utf16_normalize(v),
+        Result.Err(_) => "",
+    }
+}
+
+test "utf16 length and slicing count code units" {
+    let s = "資料"
+    assert utf16_len_of_str(s) == 2
+    assert slice_utf16(s, 1, 2) == "料"
+    let emoji = "🌠 test"
+    assert utf16_len_of_str(emoji) == 7
+    assert slice_utf16(emoji, 2, 7) == " test"
+    let high = slice_utf16(emoji, 0, 1)
+    let low = slice_utf16(emoji, 1, 2)
+    assert utf16_len_of_str(high) == 1
+    assert utf16_len_of_str(low) == 1
+    assert utf16_splice(emoji, 1, 0, "") == emoji
+    let broken = utf16_splice(emoji, 1, 1, "")
+    assert utf16_len_of_str(broken) == 6
+    assert utf16_splice(broken, 1, 0, low) == emoji
+}

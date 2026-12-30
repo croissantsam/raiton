@@ -16,10 +16,18 @@ test "slice 102 destructured parameter defaults" {
 
 test "slice 102 async methods in object literals and classes" {
     let lit = "var result = 'pending'; let o = { v: 5, async double() { return this.v * 2; } }; o.double().then(function(v) { result = String(v); }); return 0;"
-    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", lit)?
+    let script = parse_script(lit)?
+    let bc = compile_script(script)?
+    let vm = Vm.default(bc)?
+    let _ = vm.run()?
+    let _ = vm.run_microtask_checkpoint()?
     assert vm.string_value(vm.global_get("result")?)? == "10"
     let cls = "var result = 'pending'; class A { constructor() { this.v = 3; } async twice() { return this.v * 2; } static async tag() { return 's'; } } let a = new A(); a.twice().then(function(v) { return A.tag().then(function(t) { result = v + ':' + t; }); }); return 0;"
-    let vm2 = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", cls)?
+    let script2 = parse_script(cls)?
+    let bc2 = compile_script(script2)?
+    let vm2 = Vm.default(bc2)?
+    let _ = vm2.run()?
+    let _ = vm2.run_microtask_checkpoint()?
     assert vm2.string_value(vm2.global_get("result")?)? == "6:s"
     let keys = "let o = { async: 1, get: 2, async m() { return 3; } }; return Object.keys(o).join(',') + ':' + o.async + ':' + o.get + ':' + typeof o.m;"
     assert vm_eval_str(keys)? == "async,get,m:1:2:function"

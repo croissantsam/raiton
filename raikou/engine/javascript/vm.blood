@@ -20,67 +20,68 @@ namespace raikou.javascript
 // KNOWN_LIMITATIONS.md.
 
 pub struct Vm {
-    rt: Runtime,
-    bc: Bytecode,
-    global: Value,
-    stack: Vec<Value>,
-    frames: Vec<VmFrame>,
-    stop_depth: u64,
-    sync_floor: u64,
-    object_proto: Value,
-    function_proto: Value,
-    array_proto: Value,
-    string_proto: Value,
-    number_proto: Value,
-    boolean_proto: Value,
-    regexp_proto: Value,
-    error_proto: Value,
-    type_error_proto: Value,
-    ref_error_proto: Value,
-    range_error_proto: Value,
+    pub rt: Runtime,
+    pub bc: Bytecode,
+    pub global: Value,
+    pub stack: Vec<Value>,
+    pub frames: Vec<VmFrame>,
+    pub stop_depth: u64,
+    pub sync_floor: u64,
+    pub object_proto: Value,
+    pub function_proto: Value,
+    pub array_proto: Value,
+    pub string_proto: Value,
+    pub number_proto: Value,
+    pub boolean_proto: Value,
+    pub regexp_proto: Value,
+    pub error_proto: Value,
+    pub type_error_proto: Value,
+    pub ref_error_proto: Value,
+    pub range_error_proto: Value,
     syntax_error_proto: Value,
-    map_proto: Value,
-    set_proto: Value,
-    iterator_proto: Value,
-    generator_proto: Value,
-    generator_function_proto: Value,
-    tdz_marker: Value,
-    date_proto: Value,
-    promise_proto: Value,
-    aggregate_error_proto: Value,
-    weak_map_proto: Value,
-    weak_set_proto: Value,
-    microtasks: Vec<VmJob>,
-    async_waits: Vec<VmAsyncCont>,
-    generator_waits: Vec<VmGeneratorCont>,
-    suspended: bool,
-    suspended_result: Option<Value>,
-    tasks: Vec<VmJob>,
-    timers: Vec<VmTimer>,
-    job_roots: Vec<Value>,
-    now_ms: u64,
-    next_timer_id: u64,
-    rng_state: u64,
-    dom_doc: Option<raikou.dom.Document>,
-    dom_wrappers: Value,
-    dom_protos: Vec<(str, Value)>,
-    dom_members: Vec<(str, str)>,
-    resources: Vec<(str, str)>,
-    const_strings: Vec<Vec<Value>>,
-    native_loops: Vec<NativeLoop>,
-    native_fib: Option<u64>,
-    native_fib_name: str,
-    jit: JitState,
+    pub map_proto: Value,
+    pub set_proto: Value,
+    pub iterator_proto: Value,
+    pub generator_proto: Value,
+    pub generator_function_proto: Value,
+    pub tdz_marker: Value,
+    pub date_proto: Value,
+    pub promise_proto: Value,
+    pub aggregate_error_proto: Value,
+    pub weak_map_proto: Value,
+    pub weak_set_proto: Value,
+    pub microtasks: Vec<VmJob>,
+    pub async_waits: Vec<VmAsyncCont>,
+    pub generator_waits: Vec<VmGeneratorCont>,
+    pub suspended: bool,
+    pub suspended_result: Option<Value>,
+    pub tasks: Vec<VmJob>,
+    pub timers: Vec<VmTimer>,
+    pub job_roots: Vec<Value>,
+    pub now_ms: u64,
+    pub next_timer_id: u64,
+    pub rng_state: u64,
+    pub host_state: u64,
+    pub host: HostHooks,
+    pub host_wrappers: Value,
+    pub host_protos: Vec<(str, Value)>,
+    pub host_members: Vec<(str, str)>,
+    pub resources: Vec<(str, str)>,
+    pub const_strings: Vec<Vec<Value>>,
+    pub native_loops: Vec<NativeLoop>,
+    pub native_fib: Option<u64>,
+    pub native_fib_name: str,
+    pub jit: JitState,
 }
 
 @derive(Copy)
-priv struct VmHandler {
+pub struct VmHandler {
     catch_ip: u64,
     sp: u64,
     env: Value,
 }
 
-priv struct VmFrame {
+pub struct VmFrame {
     chunk: u64,
     ip: u64,
     env: Value,
@@ -95,7 +96,7 @@ priv struct VmFrame {
     callee: Value,
 }
 
-priv struct VmJob {
+pub struct VmJob {
     kind: u64,
     callee: Value,
     this_val: Value,
@@ -109,7 +110,7 @@ priv struct VmJob {
     original_state: u64,
 }
 
-priv struct VmTimer {
+pub struct VmTimer {
     id: u64,
     deadline_ms: u64,
     interval_ms: u64,
@@ -126,18 +127,10 @@ pub fn Vm.default(bc: Bytecode) -> Vm fails { JsError } {
 }
 
 pub fn Vm.with_config(bc: Bytecode, config: RuntimeConfig) -> Vm fails { JsError } {
-    vm_new(bc, config, Option.None)?
+    vm_new(bc, config)?
 }
 
-pub fn Vm.with_document(bc: Bytecode, move doc: raikou.dom.Document) -> Vm fails { JsError } {
-    vm_new(bc, RuntimeConfig.default(), Option.Some(doc))?
-}
-
-pub fn Vm.with_document_config(bc: Bytecode, move doc: raikou.dom.Document, config: RuntimeConfig) -> Vm fails { JsError } {
-    vm_new(bc, config, Option.Some(doc))?
-}
-
-priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raikou.dom.Document>) -> Vm fails { JsError } {
+pub fn vm_new(bc: Bytecode, config: RuntimeConfig) -> Vm fails { JsError } {
     let rt = Runtime.new(config)
     rt.disable_auto_gc()
     let global = rt.alloc_object()?
@@ -214,10 +207,11 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raikou.
         now_ms: 0,
         next_timer_id: 1,
         rng_state: 88172645463325252,
-        dom_doc: dom_doc,
-        dom_wrappers: Value.Undefined,
-        dom_protos: Vec.new<(str, Value)>(),
-        dom_members: Vec.new<(str, str)>(),
+        host_state: 0,
+        host: HostHooks.none(),
+        host_wrappers: Value.Undefined,
+        host_protos: Vec.new<(str, Value)>(),
+        host_members: Vec.new<(str, str)>(),
         resources: Vec.new<(str, str)>(),
         const_strings: Vec.new<Vec<Value>>(),
         native_loops: Vec.new<NativeLoop>(),
@@ -226,17 +220,10 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raikou.
         jit: JitState.new(),
     }
     vm_init_builtins(mut vm)?
-    if vm.dom_doc.is_some() {
-        vm_init_dom_bridge(mut vm)?
-    }
     vm.rt.set_prototype(global, vm.object_proto)?
     vm.rt.mark_env_object(global)
     vm.rt.enable_auto_gc()
     vm
-}
-
-pub fn Vm.take_document(mut vm: Vm) -> Option<raikou.dom.Document> {
-    std.mem.replace(mut vm.dom_doc, Option.None)
 }
 
 pub fn Vm.add_resource(mut vm: Vm, url: str, text: str) -> () {
@@ -298,7 +285,7 @@ pub fn evaluate_with_config(source: str, config: RuntimeConfig) -> Value fails {
 // ---------- stack and frame helpers ----------
 
 @inline(always)
-priv fn vm_pop(mut vm: Vm) -> Value {
+pub fn vm_pop(mut vm: Vm) -> Value {
     let n = vm.stack.len()
     if n == 0 {
         return Value.Undefined
@@ -309,7 +296,7 @@ priv fn vm_pop(mut vm: Vm) -> Value {
 }
 
 @inline(always)
-priv fn vm_peek(vm: Vm, depth: u64) -> Value {
+pub fn vm_peek(vm: Vm, depth: u64) -> Value {
     let n = vm.stack.len()
     if depth < n {
         vm.stack[n - 1 - depth]
@@ -318,7 +305,7 @@ priv fn vm_peek(vm: Vm, depth: u64) -> Value {
     }
 }
 
-priv fn vm_current_env(vm: Vm) -> Value {
+pub fn vm_current_env(vm: Vm) -> Value {
     let n = vm.frames.len()
     if n == 0 {
         vm.global
@@ -327,7 +314,7 @@ priv fn vm_current_env(vm: Vm) -> Value {
     }
 }
 
-priv fn vm_current_this(vm: Vm) -> Value {
+pub fn vm_current_this(vm: Vm) -> Value {
     let n = vm.frames.len()
     if n == 0 {
         Value.Undefined
@@ -336,7 +323,7 @@ priv fn vm_current_this(vm: Vm) -> Value {
     }
 }
 
-priv fn vm_is_object_like(v: Value) -> bool {
+pub fn vm_is_object_like(v: Value) -> bool {
     match v {
         Value.Object(_) => true,
         Value.Function(_) => true,
@@ -346,7 +333,7 @@ priv fn vm_is_object_like(v: Value) -> bool {
 
 // ---------- conversions ----------
 
-priv fn vm_str_to_num(s: str) -> f64 {
+pub fn vm_str_to_num(s: str) -> f64 {
     let t = s.trim()
     if t == "" {
         return 0.0
@@ -358,14 +345,14 @@ priv fn vm_str_to_num(s: str) -> f64 {
     }
 }
 
-priv fn vm_text_of(vm: Vm, v: Value) -> str fails { JsError } {
+pub fn vm_text_of(vm: Vm, v: Value) -> str fails { JsError } {
     match v {
         Value.String(_) => vm.rt.string_value(v)?,
         _ => vm_to_key(vm, v)?,
     }
 }
 
-priv fn vm_to_key(vm: Vm, v: Value) -> str fails { JsError } {
+pub fn vm_to_key(vm: Vm, v: Value) -> str fails { JsError } {
     match v {
         Value.Undefined => "undefined",
         Value.Null => "null",
@@ -420,7 +407,7 @@ priv fn vm_to_key(vm: Vm, v: Value) -> str fails { JsError } {
     }
 }
 
-priv fn vm_to_string_value(mut vm: Vm, v: Value) -> Value fails { JsError } {
+pub fn vm_to_string_value(mut vm: Vm, v: Value) -> Value fails { JsError } {
     match v {
         Value.String(_) => v,
         Value.Object(_) => {
@@ -462,7 +449,7 @@ priv fn vm_to_string_value(mut vm: Vm, v: Value) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_to_number(mut vm: Vm, v: Value) -> f64 fails { JsError } {
+pub fn vm_to_number(mut vm: Vm, v: Value) -> f64 fails { JsError } {
     match vm_bigint_string_text(vm, v)? {
         Option.Some(_) => fail .TypeError,
         Option.None => {}
@@ -496,7 +483,7 @@ priv fn vm_to_number(mut vm: Vm, v: Value) -> f64 fails { JsError } {
     }
 }
 
-priv fn vm_truthy(vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_truthy(vm: Vm, v: Value) -> bool fails { JsError } {
     match vm_bigint_truthy(vm, v)? {
         Option.Some(b) => return b,
         Option.None => {}
@@ -515,7 +502,7 @@ priv fn vm_truthy(vm: Vm, v: Value) -> bool fails { JsError } {
     }
 }
 
-priv fn vm_typeof(mut vm: Vm, v: Value) -> Value fails { JsError } {
+pub fn vm_typeof(mut vm: Vm, v: Value) -> Value fails { JsError } {
     let name = match v {
         Value.Undefined => "undefined",
         Value.Null => "object",
@@ -530,7 +517,7 @@ priv fn vm_typeof(mut vm: Vm, v: Value) -> Value fails { JsError } {
 
 // ---------- equality and comparison ----------
 
-priv fn vm_strict_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
+pub fn vm_strict_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     match vm_bigint_equal(vm, a, b)? {
         Option.Some(eq) => return eq,
         Option.None => {}
@@ -551,7 +538,7 @@ priv fn vm_strict_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     }
 }
 
-priv fn vm_loose_eq(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
+pub fn vm_loose_eq(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     let same = match (a, b) {
         (Value.Undefined, Value.Undefined) => true,
         (Value.Null, Value.Null) => true,
@@ -616,7 +603,7 @@ priv fn vm_loose_eq(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     na == nb && !std.f64.is_nan(na)
 }
 
-priv fn vm_str_u16(s: str) -> Vec<u64> {
+pub fn vm_str_u16(s: str) -> Vec<u64> {
     let data = std.bytes.of_str(s)
     let out = Vec.new<u64>()
     let i: u64 = 0
@@ -647,7 +634,7 @@ priv fn vm_str_u16(s: str) -> Vec<u64> {
     out
 }
 
-priv fn vm_str_cmp(a: str, b: str) -> i64 {
+pub fn vm_str_cmp(a: str, b: str) -> i64 {
     let ua = vm_str_u16(a)
     let ub = vm_str_u16(b)
     let n = if ua.len() < ub.len() { ua.len() } else { ub.len() }
@@ -670,7 +657,7 @@ priv fn vm_str_cmp(a: str, b: str) -> i64 {
     0
 }
 
-priv fn vm_str_rel(op: str, sa: str, sb: str) -> bool {
+pub fn vm_str_rel(op: str, sa: str, sb: str) -> bool {
     let c = vm_str_cmp(sa, sb)
     if op == "<" {
         return c < 0
@@ -684,7 +671,7 @@ priv fn vm_str_rel(op: str, sa: str, sb: str) -> bool {
     c >= 0
 }
 
-priv fn vm_compare(mut vm: Vm, op: str, a: Value, b: Value) -> bool fails { JsError } {
+pub fn vm_compare(mut vm: Vm, op: str, a: Value, b: Value) -> bool fails { JsError } {
     let both_strings = match (a, b) {
         (Value.String(_), Value.String(_)) => true,
         _ => false,
@@ -726,7 +713,7 @@ priv fn vm_compare(mut vm: Vm, op: str, a: Value, b: Value) -> bool fails { JsEr
 
 // ---------- numeric helpers ----------
 
-priv fn vm_to_uint32(n: f64) -> u64 {
+pub fn vm_to_uint32(n: f64) -> u64 {
     if std.f64.is_nan(n) {
         return 0
     }
@@ -742,7 +729,7 @@ priv fn vm_to_uint32(n: f64) -> u64 {
     m.to_u64() % 4294967296
 }
 
-priv fn vm_sign32(u: u64) -> i64 {
+pub fn vm_sign32(u: u64) -> i64 {
     let x = u % 4294967296
     if x >= 2147483648 {
         x.to_i64() - 4294967296
@@ -753,7 +740,7 @@ priv fn vm_sign32(u: u64) -> i64 {
 
 // ---------- property and name operations ----------
 
-priv fn vm_array_index(key: str) -> Option<u64> {
+pub fn vm_array_index(key: str) -> Option<u64> {
     let bytes = std.bytes.of_str(key)
     if bytes.len() == 0 {
         return Option.None
@@ -780,7 +767,7 @@ priv fn vm_array_index(key: str) -> Option<u64> {
     Option.Some(v)
 }
 
-priv fn vm_read_descriptor(mut vm: Vm, receiver: Value, desc: PropertyRecord) -> Value fails { JsError } {
+pub fn vm_read_descriptor(mut vm: Vm, receiver: Value, desc: PropertyRecord) -> Value fails { JsError } {
     if desc.accessor {
         let getter = desc.getter
         if !vm_is_callable(getter) {
@@ -792,14 +779,14 @@ priv fn vm_read_descriptor(mut vm: Vm, receiver: Value, desc: PropertyRecord) ->
     desc.value
 }
 
-priv fn vm_read_chain(mut vm: Vm, receiver: Value, lookup: Value, key: str) -> Value fails { JsError } {
+pub fn vm_read_chain(mut vm: Vm, receiver: Value, lookup: Value, key: str) -> Value fails { JsError } {
     match vm.rt.find_descriptor(lookup, key)? {
         Option.Some(desc) => vm_read_descriptor(mut vm, receiver, desc)?,
         Option.None => Value.Undefined,
     }
 }
 
-priv fn vm_instanceof(mut vm: Vm, left: Value, right: Value) -> bool fails { JsError } {
+pub fn vm_instanceof(mut vm: Vm, left: Value, right: Value) -> bool fails { JsError } {
     if !vm_is_object_like(right) {
         fail .TypeError
     }
@@ -859,12 +846,12 @@ priv fn vm_instanceof(mut vm: Vm, left: Value, right: Value) -> bool fails { JsE
     false
 }
 
-priv fn vm_env_declare(mut vm: Vm, name: str, value: Value, overwrite: bool) -> () fails { JsError } {
+pub fn vm_env_declare(mut vm: Vm, name: str, value: Value, overwrite: bool) -> () fails { JsError } {
     let env = vm_current_env(vm)
     vm_env_declare_in(mut vm, env, name, value, overwrite)?
 }
 
-priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } {
+pub fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } {
     if chunk_idx >= vm.bc.chunks.len() {
         fail .Unsupported { feature: "bad function chunk" }
     }
@@ -906,7 +893,7 @@ priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } 
     f
 }
 
-priv fn vm_finish_return(mut vm: Vm, value: Value) -> Option<Value> fails { JsError } {
+pub fn vm_finish_return(mut vm: Vm, value: Value) -> Option<Value> fails { JsError } {
     let frame: VmFrame = match try vm.frames.pop() {
         Result.Ok(f) => f,
         Result.Err(_) => fail .Unsupported { feature: "vm frame stack" },
@@ -932,7 +919,7 @@ priv fn vm_finish_return(mut vm: Vm, value: Value) -> Option<Value> fails { JsEr
     Option.None
 }
 
-priv fn vm_invoke(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
+pub fn vm_invoke(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
     let is_fn = match callee {
         Value.Function(_) => true,
         _ => false,
@@ -1002,7 +989,7 @@ priv fn vm_invoke(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, 
 // Call a JS or native function synchronously from native code (Array
 // callbacks, Function.prototype.call/apply). Errors propagate out to
 // the enclosing VM loop.
-priv fn vm_call_sync(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_call_sync(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let is_fn = match callee {
         Value.Function(_) => true,
         _ => false,
@@ -1073,18 +1060,18 @@ priv fn vm_call_sync(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value
 
 // ---------- event loop, microtasks, timers, Promises ----------
 
-const PKEY_STATE: str = "__raikou_promise_state"
-const PKEY_VALUE: str = "__raikou_promise_value"
-const PKEY_FULFILL: str = "__raikou_promise_fulfill_reactions"
-const PKEY_REJECT: str = "__raikou_promise_reject_reactions"
-const RKEY_KIND: str = "__raikou_reaction_kind"
-const RKEY_HANDLER: str = "__raikou_reaction_handler"
-const RKEY_CHILD: str = "__raikou_reaction_child"
-const RKEY_PASS: str = "__raikou_reaction_pass"
-const RKEY_ORIG_VALUE: str = "__raikou_reaction_orig_value"
-const RKEY_ORIG_STATE: str = "__raikou_reaction_orig_state"
+pub const PKEY_STATE: str = "__raikou_promise_state"
+pub const PKEY_VALUE: str = "__raikou_promise_value"
+pub const PKEY_FULFILL: str = "__raikou_promise_fulfill_reactions"
+pub const PKEY_REJECT: str = "__raikou_promise_reject_reactions"
+pub const RKEY_KIND: str = "__raikou_reaction_kind"
+pub const RKEY_HANDLER: str = "__raikou_reaction_handler"
+pub const RKEY_CHILD: str = "__raikou_reaction_child"
+pub const RKEY_PASS: str = "__raikou_reaction_pass"
+pub const RKEY_ORIG_VALUE: str = "__raikou_reaction_orig_value"
+pub const RKEY_ORIG_STATE: str = "__raikou_reaction_orig_state"
 
-priv fn vm_enqueue_microtask_job(mut vm: Vm, move job: VmJob) -> () fails { JsError } {
+pub fn vm_enqueue_microtask_job(mut vm: Vm, move job: VmJob) -> () fails { JsError } {
     let total = vm.microtasks.len() + vm.tasks.len() + vm.timers.len()
     if total >= MAX_JOB_QUEUE {
         fail .ResourceLimit { kind: "job queue", limit: MAX_JOB_QUEUE }
@@ -1092,7 +1079,7 @@ priv fn vm_enqueue_microtask_job(mut vm: Vm, move job: VmJob) -> () fails { JsEr
     vm.microtasks.push(job)
 }
 
-priv fn vm_enqueue_task_job(mut vm: Vm, move job: VmJob) -> () fails { JsError } {
+pub fn vm_enqueue_task_job(mut vm: Vm, move job: VmJob) -> () fails { JsError } {
     let total = vm.microtasks.len() + vm.tasks.len() + vm.timers.len()
     if total >= MAX_JOB_QUEUE {
         fail .ResourceLimit { kind: "job queue", limit: MAX_JOB_QUEUE }
@@ -1100,7 +1087,7 @@ priv fn vm_enqueue_task_job(mut vm: Vm, move job: VmJob) -> () fails { JsError }
     vm.tasks.push(job)
 }
 
-priv fn vm_pop_microtask(mut vm: Vm) -> Option<VmJob> {
+pub fn vm_pop_microtask(mut vm: Vm) -> Option<VmJob> {
     if vm.microtasks.len() == 0 {
         return Option.None
     }
@@ -1111,7 +1098,7 @@ priv fn vm_pop_microtask(mut vm: Vm) -> Option<VmJob> {
     }
 }
 
-priv fn vm_pop_task(mut vm: Vm) -> Option<VmJob> {
+pub fn vm_pop_task(mut vm: Vm) -> Option<VmJob> {
     if vm.tasks.len() == 0 {
         return Option.None
     }
@@ -1122,7 +1109,7 @@ priv fn vm_pop_task(mut vm: Vm) -> Option<VmJob> {
     }
 }
 
-priv fn vm_root_job(mut vm: Vm, job: VmJob) {
+pub fn vm_root_job(mut vm: Vm, job: VmJob) {
     vm.job_roots.clear()
     vm.job_roots.push(job.callee)
     vm.job_roots.push(job.this_val)
@@ -1137,7 +1124,7 @@ priv fn vm_root_job(mut vm: Vm, job: VmJob) {
     }
 }
 
-priv fn vm_hidden_get(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError } {
+pub fn vm_hidden_get(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError } {
     if !vm_is_object_like(obj) {
         fail .TypeError
     }
@@ -1147,11 +1134,11 @@ priv fn vm_hidden_get(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError
     vm.rt.get_property(obj, key)?
 }
 
-priv fn vm_hidden_set(mut vm: Vm, obj: Value, key: str, value: Value) -> () fails { JsError } {
+pub fn vm_hidden_set(mut vm: Vm, obj: Value, key: str, value: Value) -> () fails { JsError } {
     vm.rt.set_property(obj, key, value)?
 }
 
-priv fn vm_error_to_value(mut vm: Vm, e: JsError) -> Value fails { JsError } {
+pub fn vm_error_to_value(mut vm: Vm, e: JsError) -> Value fails { JsError } {
     match e {
         JsError.Thrown { value } => value,
         JsError.TypeError => vm_make_error(mut vm, "TypeError", "")?,
@@ -1165,14 +1152,14 @@ priv fn vm_error_to_value(mut vm: Vm, e: JsError) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_is_promise(mut vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_is_promise(mut vm: Vm, v: Value) -> bool fails { JsError } {
     if !vm_is_object_like(v) {
         return false
     }
     vm.rt.has_own_property(v, PKEY_STATE)?
 }
 
-priv fn vm_promise_new(mut vm: Vm) -> Value fails { JsError } {
+pub fn vm_promise_new(mut vm: Vm) -> Value fails { JsError } {
     let p = vm.rt.alloc_object()?
     vm.rt.set_prototype(p, vm.promise_proto)?
     vm_define_hidden_prop(mut vm, p, PKEY_STATE, Value.Number(0.0))?
@@ -1184,18 +1171,18 @@ priv fn vm_promise_new(mut vm: Vm) -> Value fails { JsError } {
     p
 }
 
-priv fn vm_promise_state(mut vm: Vm, p: Value) -> u64 fails { JsError } {
+pub fn vm_promise_state(mut vm: Vm, p: Value) -> u64 fails { JsError } {
     match vm_hidden_get(mut vm, p, PKEY_STATE)? {
         Value.Number(n) => n.to_u64(),
         _ => fail .TypeError,
     }
 }
 
-priv fn vm_promise_value(mut vm: Vm, p: Value) -> Value fails { JsError } {
+pub fn vm_promise_value(mut vm: Vm, p: Value) -> Value fails { JsError } {
     vm_hidden_get(mut vm, p, PKEY_VALUE)?
 }
 
-priv fn vm_promise_pair(mut vm: Vm, p: Value) -> Value fails { JsError } {
+pub fn vm_promise_pair(mut vm: Vm, p: Value) -> Value fails { JsError } {
     let pair = vm.rt.alloc_object()?
     vm.rt.set_prototype(pair, vm.object_proto)?
     vm_define_hidden_prop(mut vm, pair, "__raikou_pair_target", p)?
@@ -1203,7 +1190,7 @@ priv fn vm_promise_pair(mut vm: Vm, p: Value) -> Value fails { JsError } {
     pair
 }
 
-priv fn vm_promise_make_resolving(mut vm: Vm, pair: Value, reject: bool) -> Value fails { JsError } {
+pub fn vm_promise_make_resolving(mut vm: Vm, pair: Value, reject: bool) -> Value fails { JsError } {
     let id = if reject { NID_PROMISE_REJECT_FN } else { NID_PROMISE_RESOLVE_FN }
     let f = vm_make_native(mut vm, id)?
     let bound = vm.rt.alloc_bound_function(f, pair, Vec.new<Value>())?
@@ -1211,7 +1198,7 @@ priv fn vm_promise_make_resolving(mut vm: Vm, pair: Value, reject: bool) -> Valu
     bound
 }
 
-priv fn vm_promise_new_reaction(mut vm: Vm, kind: u64, handler: Value, child: Value, pass_mode: u64, orig_value: Value, orig_state: u64) -> Value fails { JsError } {
+pub fn vm_promise_new_reaction(mut vm: Vm, kind: u64, handler: Value, child: Value, pass_mode: u64, orig_value: Value, orig_state: u64) -> Value fails { JsError } {
     let r = vm.rt.alloc_object()?
     vm.rt.set_prototype(r, vm.object_proto)?
     vm_define_hidden_prop(mut vm, r, RKEY_KIND, Value.Number(kind.to_f64()))?
@@ -1223,7 +1210,7 @@ priv fn vm_promise_new_reaction(mut vm: Vm, kind: u64, handler: Value, child: Va
     r
 }
 
-priv fn vm_promise_schedule_reaction(mut vm: Vm, reaction: Value, rejected: bool, settled_value: Value) -> () fails { JsError } {
+pub fn vm_promise_schedule_reaction(mut vm: Vm, reaction: Value, rejected: bool, settled_value: Value) -> () fails { JsError } {
     let kind = match vm_hidden_get(mut vm, reaction, RKEY_KIND)? {
         Value.Number(n) => n.to_u64(),
         _ => fail .TypeError,
@@ -1260,14 +1247,14 @@ priv fn vm_promise_schedule_reaction(mut vm: Vm, reaction: Value, rejected: bool
     vm_enqueue_microtask_job(mut vm, move job)?
 }
 
-priv fn vm_promise_append_reaction(mut vm: Vm, p: Value, reaction: Value, rejected: bool) -> () fails { JsError } {
+pub fn vm_promise_append_reaction(mut vm: Vm, p: Value, reaction: Value, rejected: bool) -> () fails { JsError } {
     let key = if rejected { PKEY_REJECT } else { PKEY_FULFILL }
     let arr = vm_hidden_get(mut vm, p, key)?
     let idx = vm.rt.array_length(arr)?
     vm.rt.array_set(arr, idx, reaction)?
 }
 
-priv fn vm_promise_attach(mut vm: Vm, p: Value, reaction: Value, path_rejected: bool) -> () fails { JsError } {
+pub fn vm_promise_attach(mut vm: Vm, p: Value, reaction: Value, path_rejected: bool) -> () fails { JsError } {
     let st = vm_promise_state(mut vm, p)?
     if st == 0 {
         vm_promise_append_reaction(mut vm, p, reaction, path_rejected)?
@@ -1277,7 +1264,7 @@ priv fn vm_promise_attach(mut vm: Vm, p: Value, reaction: Value, path_rejected: 
     }
 }
 
-priv fn vm_promise_settle(mut vm: Vm, p: Value, state: u64, value: Value) -> () fails { JsError } {
+pub fn vm_promise_settle(mut vm: Vm, p: Value, state: u64, value: Value) -> () fails { JsError } {
     if vm_promise_state(mut vm, p)? != 0 {
         return ()
     }
@@ -1306,11 +1293,11 @@ priv fn vm_promise_settle(mut vm: Vm, p: Value, state: u64, value: Value) -> () 
     let _ = vm.rt.pop_root()
 }
 
-priv fn vm_promise_reject_internal(mut vm: Vm, p: Value, value: Value) -> () fails { JsError } {
+pub fn vm_promise_reject_internal(mut vm: Vm, p: Value, value: Value) -> () fails { JsError } {
     vm_promise_settle(mut vm, p, 2, value)?
 }
 
-priv fn vm_promise_resolve_internal(mut vm: Vm, p: Value, value: Value) -> () fails { JsError } {
+pub fn vm_promise_resolve_internal(mut vm: Vm, p: Value, value: Value) -> () fails { JsError } {
     if vm_promise_state(mut vm, p)? != 0 {
         return ()
     }
@@ -1358,7 +1345,7 @@ priv fn vm_promise_resolve_internal(mut vm: Vm, p: Value, value: Value) -> () fa
     vm_promise_settle(mut vm, p, 1, value)?
 }
 
-priv fn vm_promise_resolve_value(mut vm: Vm, value: Value) -> Value fails { JsError } {
+pub fn vm_promise_resolve_value(mut vm: Vm, value: Value) -> Value fails { JsError } {
     if vm_is_promise(mut vm, value)? {
         return value
     }
@@ -1367,7 +1354,7 @@ priv fn vm_promise_resolve_value(mut vm: Vm, value: Value) -> Value fails { JsEr
     p
 }
 
-priv fn vm_promise_then_internal(mut vm: Vm, p: Value, on_ful: Value, on_rej: Value) -> Value fails { JsError } {
+pub fn vm_promise_then_internal(mut vm: Vm, p: Value, on_ful: Value, on_rej: Value) -> Value fails { JsError } {
     let child = vm_promise_new(mut vm)?
     let rf = if vm_is_callable(on_ful) { on_ful } else { Value.Undefined }
     let rr = if vm_is_callable(on_rej) { on_rej } else { Value.Undefined }
@@ -1378,7 +1365,7 @@ priv fn vm_promise_then_internal(mut vm: Vm, p: Value, on_ful: Value, on_rej: Va
     child
 }
 
-priv fn vm_promise_finally_internal(mut vm: Vm, p: Value, on_finally: Value) -> Value fails { JsError } {
+pub fn vm_promise_finally_internal(mut vm: Vm, p: Value, on_finally: Value) -> Value fails { JsError } {
     if !vm_is_callable(on_finally) {
         return vm_promise_then_internal(mut vm, p, Value.Undefined, Value.Undefined)?
     }
@@ -1390,7 +1377,7 @@ priv fn vm_promise_finally_internal(mut vm: Vm, p: Value, on_finally: Value) -> 
     child
 }
 
-priv fn vm_run_microtask_job(mut vm: Vm, job: VmJob) -> () fails { JsError } {
+pub fn vm_run_microtask_job(mut vm: Vm, job: VmJob) -> () fails { JsError } {
     vm_root_job(mut vm, job)
     if job.kind == 4 {
         let cid = match job.handler {
@@ -1483,7 +1470,7 @@ priv fn vm_run_microtask_job(mut vm: Vm, job: VmJob) -> () fails { JsError } {
     vm.job_roots.clear()
 }
 
-priv fn vm_run_microtasks(mut vm: Vm) -> u64 fails { JsError } {
+pub fn vm_run_microtasks(mut vm: Vm) -> u64 fails { JsError } {
     let count: u64 = 0
     let running = true
     while running {
@@ -1501,7 +1488,7 @@ priv fn vm_run_microtasks(mut vm: Vm) -> u64 fails { JsError } {
     count
 }
 
-priv fn vm_schedule_timer(mut vm: Vm, args: Vec<Value>, repeat: bool) -> Value fails { JsError } {
+pub fn vm_schedule_timer(mut vm: Vm, args: Vec<Value>, repeat: bool) -> Value fails { JsError } {
     if args.len() == 0 || !vm_is_callable(args[0]) {
         fail .TypeError
     }
@@ -1539,7 +1526,7 @@ priv fn vm_schedule_timer(mut vm: Vm, args: Vec<Value>, repeat: bool) -> Value f
     Value.Number(id.to_f64())
 }
 
-priv fn vm_clear_timer(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_clear_timer(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     if args.len() == 0 {
         return Value.Undefined
     }
@@ -1558,7 +1545,7 @@ priv fn vm_clear_timer(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } 
     Value.Undefined
 }
 
-priv fn vm_promise_all_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
+pub fn vm_promise_all_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
     if !vm_is_object_like(this_val) {
         return Value.Undefined
     }
@@ -1608,7 +1595,7 @@ priv fn vm_promise_all_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is
     Value.Undefined
 }
 
-priv fn vm_promise_all(mut vm: Vm, args: Vec<Value>, race: bool) -> Value fails { JsError } {
+pub fn vm_promise_all(mut vm: Vm, args: Vec<Value>, race: bool) -> Value fails { JsError } {
     let result = vm_promise_new(mut vm)?
     let arg = if args.len() > 0 { args[0] } else { Value.Undefined }
     let items_res: Result<Value, JsError> = try vm_iterable_to_array(mut vm, arg)
@@ -1658,7 +1645,7 @@ priv fn vm_promise_all(mut vm: Vm, args: Vec<Value>, race: bool) -> Value fails 
     }
 }
 
-priv fn vm_make_aggregate_error(mut vm: Vm, errors: Value, message: str) -> Value fails { JsError } {
+pub fn vm_make_aggregate_error(mut vm: Vm, errors: Value, message: str) -> Value fails { JsError } {
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, vm.aggregate_error_proto)?
     if message.len() > 0 {
@@ -1687,7 +1674,7 @@ priv fn vm_make_aggregate_error(mut vm: Vm, errors: Value, message: str) -> Valu
     o
 }
 
-priv fn vm_promise_any_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
+pub fn vm_promise_any_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
     if !vm_is_object_like(this_val) {
         return Value.Undefined
     }
@@ -1729,7 +1716,7 @@ priv fn vm_promise_any_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is
     Value.Undefined
 }
 
-priv fn vm_promise_settle_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
+pub fn vm_promise_settle_handler(mut vm: Vm, this_val: Value, args: Vec<Value>, is_reject: bool) -> Value fails { JsError } {
     if !vm_is_object_like(this_val) {
         return Value.Undefined
     }
@@ -1766,7 +1753,7 @@ priv fn vm_promise_settle_handler(mut vm: Vm, this_val: Value, args: Vec<Value>,
 }
 
 // mode 2 = Promise.any, mode 3 = Promise.allSettled.
-priv fn vm_promise_combine(mut vm: Vm, args: Vec<Value>, mode: u64) -> Value fails { JsError } {
+pub fn vm_promise_combine(mut vm: Vm, args: Vec<Value>, mode: u64) -> Value fails { JsError } {
     let result = vm_promise_new(mut vm)?
     let arg = if args.len() > 0 { args[0] } else { Value.Undefined }
     let items_res: Result<Value, JsError> = try vm_iterable_to_array(mut vm, arg)
@@ -1826,7 +1813,7 @@ priv fn vm_promise_combine(mut vm: Vm, args: Vec<Value>, mode: u64) -> Value fai
 
 // ---------- operators ----------
 
-priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails { JsError } {
+pub fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails { JsError } {
     if op == "+" {
         let lp = vm_to_primitive(mut vm, left, "default")?
         let rp = vm_to_primitive(mut vm, right, "default")?
@@ -1933,7 +1920,7 @@ priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails
     fail .Unsupported { feature: "binary operator" }
 }
 
-priv fn vm_unary(mut vm: Vm, op: str, arg: Value) -> Value fails { JsError } {
+pub fn vm_unary(mut vm: Vm, op: str, arg: Value) -> Value fails { JsError } {
     if op == "!" {
         return Value.Boolean(!vm_truthy(vm, arg)?)
     }
@@ -1974,279 +1961,279 @@ priv fn vm_unary(mut vm: Vm, op: str, arg: Value) -> Value fails { JsError } {
 
 // ---------- built-in prototypes, constructors and methods ----------
 
-const NATIVE_CODE_BASE: u64 = 1000000000000
+pub const NATIVE_CODE_BASE: u64 = 1000000000000
 
-const NID_OBJECT_CTOR: u64 = 0
-const NID_OBJECT_KEYS: u64 = 1
-const NID_OBJECT_VALUES: u64 = 2
-const NID_OBJECT_HAS_OWN: u64 = 3
-const NID_FUNCTION_CTOR: u64 = 4
-const NID_FUNCTION_CALL: u64 = 5
-const NID_FUNCTION_APPLY: u64 = 6
-const NID_ARRAY_CTOR: u64 = 7
-const NID_ARRAY_ISARRAY: u64 = 8
-const NID_ARRAY_PUSH: u64 = 9
-const NID_ARRAY_POP: u64 = 10
-const NID_ARRAY_SLICE: u64 = 11
-const NID_ARRAY_JOIN: u64 = 12
-const NID_ARRAY_MAP: u64 = 13
-const NID_ARRAY_FILTER: u64 = 14
-const NID_ARRAY_REDUCE: u64 = 15
-const NID_STRING_CTOR: u64 = 16
-const NID_STRING_SLICE: u64 = 17
-const NID_STRING_INDEXOF: u64 = 18
-const NID_STRING_CHARAT: u64 = 19
-const NID_STRING_SPLIT: u64 = 20
-const NID_STRING_TRIM: u64 = 21
-const NID_STRING_UPPER: u64 = 22
-const NID_STRING_LOWER: u64 = 23
-const NID_NUMBER_CTOR: u64 = 24
-const NID_NUMBER_TOSTR: u64 = 25
-const NID_BOOLEAN_CTOR: u64 = 26
-const NID_BOOLEAN_TOSTR: u64 = 27
-const NID_ERROR_CTOR: u64 = 28
-const NID_TYPEERROR_CTOR: u64 = 29
-const NID_REFERROR_CTOR: u64 = 30
-const NID_RANGEERROR_CTOR: u64 = 31
-const NID_ERROR_TOSTR: u64 = 32
-const NID_REGEXP_CTOR: u64 = 33
-const NID_REGEXP_TEST: u64 = 34
-const NID_REGEXP_EXEC: u64 = 35
-const NID_REGEXP_TOSTR: u64 = 36
-const NID_STRING_MATCH: u64 = 37
-const NID_STRING_SEARCH: u64 = 38
-const NID_STRING_REPLACE: u64 = 39
-const NID_SYNTAXERROR_CTOR: u64 = 40
-const NID_STRING_TOSTR: u64 = 41
-const NID_STRING_VALUE_OF: u64 = 42
-const NID_NUMBER_VALUE_OF: u64 = 43
-const NID_BOOLEAN_VALUE_OF: u64 = 44
-const NID_OBJECT_TOSTR: u64 = 45
-const NID_OBJECT_VALUEOF: u64 = 46
-const NID_FUNCTION_BIND: u64 = 47
-const NID_OBJECT_IS_PROTO: u64 = 48
-const NID_OBJECT_PROP_ENUM: u64 = 49
-const NID_OBJECT_ENTRIES: u64 = 50
-const NID_OBJECT_ASSIGN: u64 = 51
-const NID_OBJECT_CREATE: u64 = 52
-const NID_OBJECT_GETPROTO: u64 = 53
-const NID_OBJECT_SETPROTO: u64 = 54
-const NID_OBJECT_IS: u64 = 55
-const NID_OBJECT_HAS_OWN_STATIC: u64 = 56
-const NID_OBJECT_GET_OWN_NAMES: u64 = 57
-const NID_ARRAY_FROM: u64 = 60
-const NID_ARRAY_OF: u64 = 61
-const NID_ARRAY_FOREACH: u64 = 62
-const NID_ARRAY_INDEXOF: u64 = 63
-const NID_ARRAY_INCLUDES: u64 = 64
-const NID_ARRAY_CONCAT: u64 = 65
-const NID_ARRAY_REVERSE: u64 = 66
-const NID_ARRAY_SHIFT: u64 = 67
-const NID_ARRAY_UNSHIFT: u64 = 68
-const NID_ARRAY_SOME: u64 = 69
-const NID_ARRAY_EVERY: u64 = 70
-const NID_ARRAY_FIND: u64 = 71
-const NID_ARRAY_FINDINDEX: u64 = 72
-const NID_ARRAY_REDUCERIGHT: u64 = 73
-const NID_ARRAY_TOSTR: u64 = 74
-const NID_ARRAY_SPLICE: u64 = 75
-const NID_ARRAY_LASTINDEXOF: u64 = 76
-const NID_ARRAY_AT: u64 = 77
-const NID_STRING_INCLUDES: u64 = 80
-const NID_STRING_STARTSWITH: u64 = 81
-const NID_STRING_ENDSWITH: u64 = 82
-const NID_STRING_SUBSTRING: u64 = 83
-const NID_STRING_CONCAT: u64 = 84
-const NID_STRING_REPEAT: u64 = 85
-const NID_STRING_PADSTART: u64 = 86
-const NID_STRING_PADEND: u64 = 87
-const NID_STRING_TRIMSTART: u64 = 88
-const NID_STRING_TRIMEND: u64 = 89
-const NID_STRING_LASTINDEXOF: u64 = 90
-const NID_STRING_CHARCODEAT: u64 = 91
-const NID_STRING_AT: u64 = 92
-const NID_STRING_REPLACEALL: u64 = 93
-const NID_STRING_FROMCHARCODE: u64 = 94
-const NID_STRING_SUBSTR: u64 = 95
-const NID_STRING_CODEPOINTAT: u64 = 96
-const NID_STRING_FROMCODEPOINT: u64 = 97
-const NID_NUMBER_ISNAN: u64 = 100
-const NID_NUMBER_ISFINITE: u64 = 101
-const NID_NUMBER_ISINTEGER: u64 = 102
-const NID_NUMBER_ISSAFEINTEGER: u64 = 103
-const NID_NUMBER_PARSEINT: u64 = 104
-const NID_NUMBER_PARSEFLOAT: u64 = 105
-const NID_NUMBER_TOFIXED: u64 = 106
-const NID_MATH_ABS: u64 = 120
-const NID_MATH_CEIL: u64 = 121
-const NID_MATH_FLOOR: u64 = 122
-const NID_MATH_ROUND: u64 = 123
-const NID_MATH_TRUNC: u64 = 124
-const NID_MATH_MAX: u64 = 125
-const NID_MATH_MIN: u64 = 126
-const NID_MATH_POW: u64 = 127
-const NID_MATH_SQRT: u64 = 128
-const NID_MATH_LOG: u64 = 129
-const NID_MATH_LOG2: u64 = 130
-const NID_MATH_LOG10: u64 = 131
-const NID_MATH_EXP: u64 = 132
-const NID_MATH_SIN: u64 = 133
-const NID_MATH_COS: u64 = 134
-const NID_MATH_TAN: u64 = 135
-const NID_MATH_ASIN: u64 = 136
-const NID_MATH_ACOS: u64 = 137
-const NID_MATH_ATAN: u64 = 138
-const NID_MATH_ATAN2: u64 = 139
-const NID_MATH_SIGN: u64 = 140
-const NID_MATH_RANDOM: u64 = 141
-const NID_JSON_PARSE: u64 = 142
-const NID_JSON_STRINGIFY: u64 = 143
-const NID_OBJECT_DEFINE_PROPERTY: u64 = 144
-const NID_OBJECT_DEFINE_PROPERTIES: u64 = 145
-const NID_OBJECT_GET_OWN_DESCRIPTOR: u64 = 146
-const NID_OBJECT_GET_OWN_DESCRIPTORS: u64 = 147
-const NID_OBJECT_FREEZE: u64 = 148
-const NID_OBJECT_SEAL: u64 = 149
-const NID_OBJECT_IS_FROZEN: u64 = 150
-const NID_OBJECT_IS_SEALED: u64 = 151
-const NID_OBJECT_PREVENT_EXTENSIONS: u64 = 152
-const NID_OBJECT_IS_EXTENSIBLE: u64 = 153
-const NID_ARRAY_SORT: u64 = 154
-const NID_ARRAY_FILL: u64 = 155
-const NID_ARRAY_COPYWITHIN: u64 = 156
-const NID_ARRAY_FLAT: u64 = 157
-const NID_ARRAY_FLATMAP: u64 = 158
-const NID_ARRAY_FINDLAST: u64 = 159
-const NID_ARRAY_FINDLASTINDEX: u64 = 160
-const NID_ARRAY_KEYS: u64 = 161
-const NID_ARRAY_VALUES: u64 = 162
-const NID_ARRAY_ENTRIES: u64 = 163
-const NID_MAP_CTOR: u64 = 170
-const NID_MAP_GET: u64 = 171
-const NID_MAP_SET: u64 = 172
-const NID_MAP_HAS: u64 = 173
-const NID_MAP_DELETE: u64 = 174
-const NID_MAP_CLEAR: u64 = 175
-const NID_MAP_FOREACH: u64 = 176
-const NID_MAP_KEYS: u64 = 177
-const NID_MAP_VALUES: u64 = 178
-const NID_MAP_ENTRIES: u64 = 179
-const NID_MAP_SIZE_GET: u64 = 180
-const NID_SET_CTOR: u64 = 181
-const NID_SET_ADD: u64 = 182
-const NID_SET_HAS: u64 = 183
-const NID_SET_DELETE: u64 = 184
-const NID_SET_CLEAR: u64 = 185
-const NID_SET_FOREACH: u64 = 186
-const NID_SET_VALUES: u64 = 187
-const NID_SET_ENTRIES: u64 = 188
-const NID_SET_SIZE_GET: u64 = 189
-const NID_ITERATOR_NEXT: u64 = 190
-const NID_ITERATOR_SELF: u64 = 191
-const NID_STRING_ITERATOR: u64 = 192
-const NID_DATE_CTOR: u64 = 193
-const NID_DATE_NOW: u64 = 194
-const NID_DATE_PARSE: u64 = 195
-const NID_DATE_UTC: u64 = 196
-const NID_DATE_GETTIME: u64 = 197
-const NID_DATE_VALUE_OF: u64 = 198
-const NID_DATE_GETFULLYEAR: u64 = 199
-const NID_DATE_GETUTCFULLYEAR: u64 = 200
-const NID_DATE_GETMONTH: u64 = 201
-const NID_DATE_GETUTCMONTH: u64 = 202
-const NID_DATE_GETDATE: u64 = 203
-const NID_DATE_GETUTCDATE: u64 = 204
-const NID_DATE_GETDAY: u64 = 205
-const NID_DATE_GETUTCDAY: u64 = 206
-const NID_DATE_GETHOURS: u64 = 207
-const NID_DATE_GETUTCHOURS: u64 = 208
-const NID_DATE_GETMINUTES: u64 = 209
-const NID_DATE_GETUTCMINUTES: u64 = 210
-const NID_DATE_GETSECONDS: u64 = 211
-const NID_DATE_GETUTCSECONDS: u64 = 212
-const NID_DATE_GETMILLISECONDS: u64 = 213
-const NID_DATE_GETUTCMILLISECONDS: u64 = 214
-const NID_DATE_GETTIMEZONEOFFSET: u64 = 215
-const NID_DATE_TOISO: u64 = 216
-const NID_DATE_TOJSON: u64 = 217
-const NID_DATE_TOSTRING: u64 = 218
-const NID_DATE_TODATESTRING: u64 = 219
-const NID_DATE_TOTIMESTRING: u64 = 220
-const NID_DATE_TOUTCSTRING: u64 = 221
-const DATE_FIXED_NOW_MS: f64 = 1700000000000.0
-const DATE_MAX_ABS_MS: f64 = 8640000000000000.0
-const NID_PROMISE_CTOR: u64 = 230
-const NID_PROMISE_THEN: u64 = 231
-const NID_PROMISE_CATCH: u64 = 232
-const NID_PROMISE_FINALLY: u64 = 233
-const NID_PROMISE_RESOLVE: u64 = 234
-const NID_PROMISE_REJECT: u64 = 235
-const NID_PROMISE_ALL: u64 = 236
-const NID_PROMISE_RACE: u64 = 237
-const NID_PROMISE_RESOLVE_FN: u64 = 238
-const NID_PROMISE_REJECT_FN: u64 = 239
-const NID_PROMISE_ALL_FULFILL: u64 = 240
-const NID_PROMISE_ALL_REJECT: u64 = 241
-const NID_PROMISE_RACE_SETTLE: u64 = 242
-const NID_QUEUE_MICROTASK: u64 = 243
-const NID_SET_TIMEOUT: u64 = 244
-const NID_CLEAR_TIMEOUT: u64 = 245
-const NID_SET_INTERVAL: u64 = 246
-const NID_CLEAR_INTERVAL: u64 = 247
-const NID_WEAKMAP_CTOR: u64 = 248
-const NID_WEAKMAP_GET: u64 = 249
-const NID_WEAKMAP_SET: u64 = 250
-const NID_WEAKMAP_HAS: u64 = 251
-const NID_WEAKMAP_DELETE: u64 = 252
-const NID_WEAKSET_CTOR: u64 = 253
-const NID_WEAKSET_ADD: u64 = 254
-const NID_WEAKSET_HAS: u64 = 255
-const NID_WEAKSET_DELETE: u64 = 256
-const NID_PROMISE_ANY: u64 = 257
-const NID_PROMISE_ALLSETTLED: u64 = 258
-const NID_PROMISE_ANY_FULFILL: u64 = 259
-const NID_PROMISE_ANY_REJECT: u64 = 260
-const NID_PROMISE_SETTLE_FULFILL: u64 = 261
-const NID_PROMISE_SETTLE_REJECT: u64 = 262
-const NID_AGGREGATEERROR_CTOR: u64 = 263
-const NID_MATH_HYPOT: u64 = 264
-const NID_MATH_IMUL: u64 = 265
-const NID_MATH_CLZ32: u64 = 266
-const NID_MATH_FROUND: u64 = 267
-const NID_MATH_CBRT: u64 = 268
-const NID_MATH_EXPM1: u64 = 269
-const NID_MATH_LOG1P: u64 = 270
-const NID_MATH_SINH: u64 = 271
-const NID_MATH_COSH: u64 = 272
-const NID_MATH_TANH: u64 = 273
-const NID_MATH_ASINH: u64 = 274
-const NID_MATH_ACOSH: u64 = 275
-const NID_MATH_ATANH: u64 = 276
-const NID_DATE_SETTIME: u64 = 280
-const NID_DATE_SETMILLISECONDS: u64 = 281
-const NID_DATE_SETUTCMILLISECONDS: u64 = 282
-const NID_DATE_SETSECONDS: u64 = 283
-const NID_DATE_SETUTCSECONDS: u64 = 284
-const NID_DATE_SETMINUTES: u64 = 285
-const NID_DATE_SETUTCMINUTES: u64 = 286
-const NID_DATE_SETHOURS: u64 = 287
-const NID_DATE_SETUTCHOURS: u64 = 288
-const NID_DATE_SETDATE: u64 = 289
-const NID_DATE_SETUTCDATE: u64 = 290
-const NID_DATE_SETMONTH: u64 = 291
-const NID_DATE_SETUTCMONTH: u64 = 292
-const NID_DATE_SETFULLYEAR: u64 = 293
-const NID_DATE_SETUTCFULLYEAR: u64 = 294
-const NID_GLOBAL_ISNAN: u64 = 350
-const NID_GLOBAL_ISFINITE: u64 = 351
-const NID_GLOBAL_ISCONSTRUCTOR: u64 = 352
-const NID_NAME_ACCESSOR: u64 = 353
-const NID_FUNCTION_PROTO: u64 = 354
-const MAX_JOB_QUEUE: u64 = 65536
-const MAX_MICROTASKS_PER_CHECKPOINT: u64 = 100000
+pub const NID_OBJECT_CTOR: u64 = 0
+pub const NID_OBJECT_KEYS: u64 = 1
+pub const NID_OBJECT_VALUES: u64 = 2
+pub const NID_OBJECT_HAS_OWN: u64 = 3
+pub const NID_FUNCTION_CTOR: u64 = 4
+pub const NID_FUNCTION_CALL: u64 = 5
+pub const NID_FUNCTION_APPLY: u64 = 6
+pub const NID_ARRAY_CTOR: u64 = 7
+pub const NID_ARRAY_ISARRAY: u64 = 8
+pub const NID_ARRAY_PUSH: u64 = 9
+pub const NID_ARRAY_POP: u64 = 10
+pub const NID_ARRAY_SLICE: u64 = 11
+pub const NID_ARRAY_JOIN: u64 = 12
+pub const NID_ARRAY_MAP: u64 = 13
+pub const NID_ARRAY_FILTER: u64 = 14
+pub const NID_ARRAY_REDUCE: u64 = 15
+pub const NID_STRING_CTOR: u64 = 16
+pub const NID_STRING_SLICE: u64 = 17
+pub const NID_STRING_INDEXOF: u64 = 18
+pub const NID_STRING_CHARAT: u64 = 19
+pub const NID_STRING_SPLIT: u64 = 20
+pub const NID_STRING_TRIM: u64 = 21
+pub const NID_STRING_UPPER: u64 = 22
+pub const NID_STRING_LOWER: u64 = 23
+pub const NID_NUMBER_CTOR: u64 = 24
+pub const NID_NUMBER_TOSTR: u64 = 25
+pub const NID_BOOLEAN_CTOR: u64 = 26
+pub const NID_BOOLEAN_TOSTR: u64 = 27
+pub const NID_ERROR_CTOR: u64 = 28
+pub const NID_TYPEERROR_CTOR: u64 = 29
+pub const NID_REFERROR_CTOR: u64 = 30
+pub const NID_RANGEERROR_CTOR: u64 = 31
+pub const NID_ERROR_TOSTR: u64 = 32
+pub const NID_REGEXP_CTOR: u64 = 33
+pub const NID_REGEXP_TEST: u64 = 34
+pub const NID_REGEXP_EXEC: u64 = 35
+pub const NID_REGEXP_TOSTR: u64 = 36
+pub const NID_STRING_MATCH: u64 = 37
+pub const NID_STRING_SEARCH: u64 = 38
+pub const NID_STRING_REPLACE: u64 = 39
+pub const NID_SYNTAXERROR_CTOR: u64 = 40
+pub const NID_STRING_TOSTR: u64 = 41
+pub const NID_STRING_VALUE_OF: u64 = 42
+pub const NID_NUMBER_VALUE_OF: u64 = 43
+pub const NID_BOOLEAN_VALUE_OF: u64 = 44
+pub const NID_OBJECT_TOSTR: u64 = 45
+pub const NID_OBJECT_VALUEOF: u64 = 46
+pub const NID_FUNCTION_BIND: u64 = 47
+pub const NID_OBJECT_IS_PROTO: u64 = 48
+pub const NID_OBJECT_PROP_ENUM: u64 = 49
+pub const NID_OBJECT_ENTRIES: u64 = 50
+pub const NID_OBJECT_ASSIGN: u64 = 51
+pub const NID_OBJECT_CREATE: u64 = 52
+pub const NID_OBJECT_GETPROTO: u64 = 53
+pub const NID_OBJECT_SETPROTO: u64 = 54
+pub const NID_OBJECT_IS: u64 = 55
+pub const NID_OBJECT_HAS_OWN_STATIC: u64 = 56
+pub const NID_OBJECT_GET_OWN_NAMES: u64 = 57
+pub const NID_ARRAY_FROM: u64 = 60
+pub const NID_ARRAY_OF: u64 = 61
+pub const NID_ARRAY_FOREACH: u64 = 62
+pub const NID_ARRAY_INDEXOF: u64 = 63
+pub const NID_ARRAY_INCLUDES: u64 = 64
+pub const NID_ARRAY_CONCAT: u64 = 65
+pub const NID_ARRAY_REVERSE: u64 = 66
+pub const NID_ARRAY_SHIFT: u64 = 67
+pub const NID_ARRAY_UNSHIFT: u64 = 68
+pub const NID_ARRAY_SOME: u64 = 69
+pub const NID_ARRAY_EVERY: u64 = 70
+pub const NID_ARRAY_FIND: u64 = 71
+pub const NID_ARRAY_FINDINDEX: u64 = 72
+pub const NID_ARRAY_REDUCERIGHT: u64 = 73
+pub const NID_ARRAY_TOSTR: u64 = 74
+pub const NID_ARRAY_SPLICE: u64 = 75
+pub const NID_ARRAY_LASTINDEXOF: u64 = 76
+pub const NID_ARRAY_AT: u64 = 77
+pub const NID_STRING_INCLUDES: u64 = 80
+pub const NID_STRING_STARTSWITH: u64 = 81
+pub const NID_STRING_ENDSWITH: u64 = 82
+pub const NID_STRING_SUBSTRING: u64 = 83
+pub const NID_STRING_CONCAT: u64 = 84
+pub const NID_STRING_REPEAT: u64 = 85
+pub const NID_STRING_PADSTART: u64 = 86
+pub const NID_STRING_PADEND: u64 = 87
+pub const NID_STRING_TRIMSTART: u64 = 88
+pub const NID_STRING_TRIMEND: u64 = 89
+pub const NID_STRING_LASTINDEXOF: u64 = 90
+pub const NID_STRING_CHARCODEAT: u64 = 91
+pub const NID_STRING_AT: u64 = 92
+pub const NID_STRING_REPLACEALL: u64 = 93
+pub const NID_STRING_FROMCHARCODE: u64 = 94
+pub const NID_STRING_SUBSTR: u64 = 95
+pub const NID_STRING_CODEPOINTAT: u64 = 96
+pub const NID_STRING_FROMCODEPOINT: u64 = 97
+pub const NID_NUMBER_ISNAN: u64 = 100
+pub const NID_NUMBER_ISFINITE: u64 = 101
+pub const NID_NUMBER_ISINTEGER: u64 = 102
+pub const NID_NUMBER_ISSAFEINTEGER: u64 = 103
+pub const NID_NUMBER_PARSEINT: u64 = 104
+pub const NID_NUMBER_PARSEFLOAT: u64 = 105
+pub const NID_NUMBER_TOFIXED: u64 = 106
+pub const NID_MATH_ABS: u64 = 120
+pub const NID_MATH_CEIL: u64 = 121
+pub const NID_MATH_FLOOR: u64 = 122
+pub const NID_MATH_ROUND: u64 = 123
+pub const NID_MATH_TRUNC: u64 = 124
+pub const NID_MATH_MAX: u64 = 125
+pub const NID_MATH_MIN: u64 = 126
+pub const NID_MATH_POW: u64 = 127
+pub const NID_MATH_SQRT: u64 = 128
+pub const NID_MATH_LOG: u64 = 129
+pub const NID_MATH_LOG2: u64 = 130
+pub const NID_MATH_LOG10: u64 = 131
+pub const NID_MATH_EXP: u64 = 132
+pub const NID_MATH_SIN: u64 = 133
+pub const NID_MATH_COS: u64 = 134
+pub const NID_MATH_TAN: u64 = 135
+pub const NID_MATH_ASIN: u64 = 136
+pub const NID_MATH_ACOS: u64 = 137
+pub const NID_MATH_ATAN: u64 = 138
+pub const NID_MATH_ATAN2: u64 = 139
+pub const NID_MATH_SIGN: u64 = 140
+pub const NID_MATH_RANDOM: u64 = 141
+pub const NID_JSON_PARSE: u64 = 142
+pub const NID_JSON_STRINGIFY: u64 = 143
+pub const NID_OBJECT_DEFINE_PROPERTY: u64 = 144
+pub const NID_OBJECT_DEFINE_PROPERTIES: u64 = 145
+pub const NID_OBJECT_GET_OWN_DESCRIPTOR: u64 = 146
+pub const NID_OBJECT_GET_OWN_DESCRIPTORS: u64 = 147
+pub const NID_OBJECT_FREEZE: u64 = 148
+pub const NID_OBJECT_SEAL: u64 = 149
+pub const NID_OBJECT_IS_FROZEN: u64 = 150
+pub const NID_OBJECT_IS_SEALED: u64 = 151
+pub const NID_OBJECT_PREVENT_EXTENSIONS: u64 = 152
+pub const NID_OBJECT_IS_EXTENSIBLE: u64 = 153
+pub const NID_ARRAY_SORT: u64 = 154
+pub const NID_ARRAY_FILL: u64 = 155
+pub const NID_ARRAY_COPYWITHIN: u64 = 156
+pub const NID_ARRAY_FLAT: u64 = 157
+pub const NID_ARRAY_FLATMAP: u64 = 158
+pub const NID_ARRAY_FINDLAST: u64 = 159
+pub const NID_ARRAY_FINDLASTINDEX: u64 = 160
+pub const NID_ARRAY_KEYS: u64 = 161
+pub const NID_ARRAY_VALUES: u64 = 162
+pub const NID_ARRAY_ENTRIES: u64 = 163
+pub const NID_MAP_CTOR: u64 = 170
+pub const NID_MAP_GET: u64 = 171
+pub const NID_MAP_SET: u64 = 172
+pub const NID_MAP_HAS: u64 = 173
+pub const NID_MAP_DELETE: u64 = 174
+pub const NID_MAP_CLEAR: u64 = 175
+pub const NID_MAP_FOREACH: u64 = 176
+pub const NID_MAP_KEYS: u64 = 177
+pub const NID_MAP_VALUES: u64 = 178
+pub const NID_MAP_ENTRIES: u64 = 179
+pub const NID_MAP_SIZE_GET: u64 = 180
+pub const NID_SET_CTOR: u64 = 181
+pub const NID_SET_ADD: u64 = 182
+pub const NID_SET_HAS: u64 = 183
+pub const NID_SET_DELETE: u64 = 184
+pub const NID_SET_CLEAR: u64 = 185
+pub const NID_SET_FOREACH: u64 = 186
+pub const NID_SET_VALUES: u64 = 187
+pub const NID_SET_ENTRIES: u64 = 188
+pub const NID_SET_SIZE_GET: u64 = 189
+pub const NID_ITERATOR_NEXT: u64 = 190
+pub const NID_ITERATOR_SELF: u64 = 191
+pub const NID_STRING_ITERATOR: u64 = 192
+pub const NID_DATE_CTOR: u64 = 193
+pub const NID_DATE_NOW: u64 = 194
+pub const NID_DATE_PARSE: u64 = 195
+pub const NID_DATE_UTC: u64 = 196
+pub const NID_DATE_GETTIME: u64 = 197
+pub const NID_DATE_VALUE_OF: u64 = 198
+pub const NID_DATE_GETFULLYEAR: u64 = 199
+pub const NID_DATE_GETUTCFULLYEAR: u64 = 200
+pub const NID_DATE_GETMONTH: u64 = 201
+pub const NID_DATE_GETUTCMONTH: u64 = 202
+pub const NID_DATE_GETDATE: u64 = 203
+pub const NID_DATE_GETUTCDATE: u64 = 204
+pub const NID_DATE_GETDAY: u64 = 205
+pub const NID_DATE_GETUTCDAY: u64 = 206
+pub const NID_DATE_GETHOURS: u64 = 207
+pub const NID_DATE_GETUTCHOURS: u64 = 208
+pub const NID_DATE_GETMINUTES: u64 = 209
+pub const NID_DATE_GETUTCMINUTES: u64 = 210
+pub const NID_DATE_GETSECONDS: u64 = 211
+pub const NID_DATE_GETUTCSECONDS: u64 = 212
+pub const NID_DATE_GETMILLISECONDS: u64 = 213
+pub const NID_DATE_GETUTCMILLISECONDS: u64 = 214
+pub const NID_DATE_GETTIMEZONEOFFSET: u64 = 215
+pub const NID_DATE_TOISO: u64 = 216
+pub const NID_DATE_TOJSON: u64 = 217
+pub const NID_DATE_TOSTRING: u64 = 218
+pub const NID_DATE_TODATESTRING: u64 = 219
+pub const NID_DATE_TOTIMESTRING: u64 = 220
+pub const NID_DATE_TOUTCSTRING: u64 = 221
+pub const DATE_FIXED_NOW_MS: f64 = 1700000000000.0
+pub const DATE_MAX_ABS_MS: f64 = 8640000000000000.0
+pub const NID_PROMISE_CTOR: u64 = 230
+pub const NID_PROMISE_THEN: u64 = 231
+pub const NID_PROMISE_CATCH: u64 = 232
+pub const NID_PROMISE_FINALLY: u64 = 233
+pub const NID_PROMISE_RESOLVE: u64 = 234
+pub const NID_PROMISE_REJECT: u64 = 235
+pub const NID_PROMISE_ALL: u64 = 236
+pub const NID_PROMISE_RACE: u64 = 237
+pub const NID_PROMISE_RESOLVE_FN: u64 = 238
+pub const NID_PROMISE_REJECT_FN: u64 = 239
+pub const NID_PROMISE_ALL_FULFILL: u64 = 240
+pub const NID_PROMISE_ALL_REJECT: u64 = 241
+pub const NID_PROMISE_RACE_SETTLE: u64 = 242
+pub const NID_QUEUE_MICROTASK: u64 = 243
+pub const NID_SET_TIMEOUT: u64 = 244
+pub const NID_CLEAR_TIMEOUT: u64 = 245
+pub const NID_SET_INTERVAL: u64 = 246
+pub const NID_CLEAR_INTERVAL: u64 = 247
+pub const NID_WEAKMAP_CTOR: u64 = 248
+pub const NID_WEAKMAP_GET: u64 = 249
+pub const NID_WEAKMAP_SET: u64 = 250
+pub const NID_WEAKMAP_HAS: u64 = 251
+pub const NID_WEAKMAP_DELETE: u64 = 252
+pub const NID_WEAKSET_CTOR: u64 = 253
+pub const NID_WEAKSET_ADD: u64 = 254
+pub const NID_WEAKSET_HAS: u64 = 255
+pub const NID_WEAKSET_DELETE: u64 = 256
+pub const NID_PROMISE_ANY: u64 = 257
+pub const NID_PROMISE_ALLSETTLED: u64 = 258
+pub const NID_PROMISE_ANY_FULFILL: u64 = 259
+pub const NID_PROMISE_ANY_REJECT: u64 = 260
+pub const NID_PROMISE_SETTLE_FULFILL: u64 = 261
+pub const NID_PROMISE_SETTLE_REJECT: u64 = 262
+pub const NID_AGGREGATEERROR_CTOR: u64 = 263
+pub const NID_MATH_HYPOT: u64 = 264
+pub const NID_MATH_IMUL: u64 = 265
+pub const NID_MATH_CLZ32: u64 = 266
+pub const NID_MATH_FROUND: u64 = 267
+pub const NID_MATH_CBRT: u64 = 268
+pub const NID_MATH_EXPM1: u64 = 269
+pub const NID_MATH_LOG1P: u64 = 270
+pub const NID_MATH_SINH: u64 = 271
+pub const NID_MATH_COSH: u64 = 272
+pub const NID_MATH_TANH: u64 = 273
+pub const NID_MATH_ASINH: u64 = 274
+pub const NID_MATH_ACOSH: u64 = 275
+pub const NID_MATH_ATANH: u64 = 276
+pub const NID_DATE_SETTIME: u64 = 280
+pub const NID_DATE_SETMILLISECONDS: u64 = 281
+pub const NID_DATE_SETUTCMILLISECONDS: u64 = 282
+pub const NID_DATE_SETSECONDS: u64 = 283
+pub const NID_DATE_SETUTCSECONDS: u64 = 284
+pub const NID_DATE_SETMINUTES: u64 = 285
+pub const NID_DATE_SETUTCMINUTES: u64 = 286
+pub const NID_DATE_SETHOURS: u64 = 287
+pub const NID_DATE_SETUTCHOURS: u64 = 288
+pub const NID_DATE_SETDATE: u64 = 289
+pub const NID_DATE_SETUTCDATE: u64 = 290
+pub const NID_DATE_SETMONTH: u64 = 291
+pub const NID_DATE_SETUTCMONTH: u64 = 292
+pub const NID_DATE_SETFULLYEAR: u64 = 293
+pub const NID_DATE_SETUTCFULLYEAR: u64 = 294
+pub const NID_GLOBAL_ISNAN: u64 = 350
+pub const NID_GLOBAL_ISFINITE: u64 = 351
+pub const NID_GLOBAL_ISCONSTRUCTOR: u64 = 352
+pub const NID_NAME_ACCESSOR: u64 = 353
+pub const NID_FUNCTION_PROTO: u64 = 354
+pub const MAX_JOB_QUEUE: u64 = 65536
+pub const MAX_MICROTASKS_PER_CHECKPOINT: u64 = 100000
 
 @derive(Copy)
-priv struct VmDateParts {
+pub struct VmDateParts {
     year: i64,
     month: i64,
     day: i64,
@@ -2257,13 +2244,13 @@ priv struct VmDateParts {
     weekday: i64,
 }
 
-priv fn vm_new_array(mut vm: Vm) -> Value fails { JsError } {
+pub fn vm_new_array(mut vm: Vm) -> Value fails { JsError } {
     let a = vm.rt.alloc_array()?
     vm.rt.set_prototype(a, vm.array_proto)?
     a
 }
 
-priv fn vm_error_proto_for(vm: Vm, name: str) -> Value {
+pub fn vm_error_proto_for(vm: Vm, name: str) -> Value {
     if name == "TypeError" {
         vm.type_error_proto
     } else if name == "ReferenceError" {
@@ -2298,7 +2285,7 @@ priv fn vm_make_error_proto(mut vm: Vm, proto: Value, message: Option<Value>) ->
     o
 }
 
-priv fn vm_make_error(mut vm: Vm, name: str, message: str) -> Value fails { JsError } {
+pub fn vm_make_error(mut vm: Vm, name: str, message: str) -> Value fails { JsError } {
     let proto = vm_error_proto_for(vm, name)
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, proto)?
@@ -2309,7 +2296,7 @@ priv fn vm_make_error(mut vm: Vm, name: str, message: str) -> Value fails { JsEr
     o
 }
 
-priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
+pub fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     if vm.rt.config().heap_limit_bytes > 65536 {
         let tdz = vm.rt.alloc_object()?
         vm.tdz_marker = tdz
@@ -2736,7 +2723,7 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     ()
 }
 
-priv fn vm_date_floor_div(a: i64, b: i64) -> i64 {
+pub fn vm_date_floor_div(a: i64, b: i64) -> i64 {
     if a >= 0 {
         a / b
     } else {
@@ -2744,7 +2731,7 @@ priv fn vm_date_floor_div(a: i64, b: i64) -> i64 {
     }
 }
 
-priv fn vm_date_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+pub fn vm_date_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let mut_y = y
     if m <= 2 {
         mut_y = mut_y - 1
@@ -2757,7 +2744,7 @@ priv fn vm_date_days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146097 + doe - 719468
 }
 
-priv fn vm_date_pad(n: i64, width: u64) -> str {
+pub fn vm_date_pad(n: i64, width: u64) -> str {
     let neg = n < 0
     let v = if neg { -n } else { n }
     let digits = std.text.fmt_f64_fixed(v.to_f64(), 0)
@@ -2775,21 +2762,21 @@ priv fn vm_date_pad(n: i64, width: u64) -> str {
     std.text.join(parts, "")
 }
 
-priv fn vm_date_valid(ms: f64) -> bool {
+pub fn vm_date_valid(ms: f64) -> bool {
     if std.f64.is_nan(ms) {
         return false
     }
     std.f64.abs(ms) <= DATE_MAX_ABS_MS
 }
 
-priv fn vm_date_clip(ms: f64) -> f64 {
+pub fn vm_date_clip(ms: f64) -> f64 {
     if !vm_date_valid(ms) {
         return std.f64.NAN
     }
     std.f64.trunc(ms)
 }
 
-priv fn vm_date_parts(ms: f64) -> VmDateParts {
+pub fn vm_date_parts(ms: f64) -> VmDateParts {
     let total = std.f64.trunc(ms).to_i64()
     let days = vm_date_floor_div(total, 86400000)
     let rem = total - days * 86400000
@@ -2818,7 +2805,7 @@ priv fn vm_date_parts(ms: f64) -> VmDateParts {
     }
 }
 
-priv fn vm_date_iso(ms: f64) -> str {
+pub fn vm_date_iso(ms: f64) -> str {
     let p = vm_date_parts(ms)
     let parts = Vec.new<str>()
     parts.push(vm_date_pad(p.year, 4))
@@ -2838,7 +2825,7 @@ priv fn vm_date_iso(ms: f64) -> str {
     std.text.join(parts, "")
 }
 
-priv fn vm_parse_uint_part(s: str) -> Option<u64> {
+pub fn vm_parse_uint_part(s: str) -> Option<u64> {
     match s.len() {
         0 => Option.None,
         _ => {
@@ -2856,11 +2843,11 @@ priv fn vm_parse_uint_part(s: str) -> Option<u64> {
     }
 }
 
-priv fn vm_date_parse(s: str) -> f64 {
+pub fn vm_date_parse(s: str) -> f64 {
     vm_date_parse_ext(s)
 }
 
-priv fn vm_date_from_components(mut vm: Vm, args: Vec<Value>, utc_mode: bool) -> f64 fails { JsError } {
+pub fn vm_date_from_components(mut vm: Vm, args: Vec<Value>, utc_mode: bool) -> f64 fails { JsError } {
     let _ = utc_mode
     if args.len() == 0 {
         return std.f64.NAN
@@ -2905,7 +2892,7 @@ priv fn vm_date_from_components(mut vm: Vm, args: Vec<Value>, utc_mode: bool) ->
     ms.to_f64()
 }
 
-priv fn vm_date_component(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64) -> f64 fails { JsError } {
+pub fn vm_date_component(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64) -> f64 fails { JsError } {
     if idx >= args.len() {
         return default
     }
@@ -2915,7 +2902,7 @@ priv fn vm_date_component(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64) 
     }
 }
 
-priv fn vm_date_component_i64(x: f64) -> Option<i64> {
+pub fn vm_date_component_i64(x: f64) -> Option<i64> {
     if std.f64.is_nan(x) {
         return Option.None
     }
@@ -2930,7 +2917,7 @@ priv fn vm_date_component_i64(x: f64) -> Option<i64> {
     Option.Some(t.to_i64())
 }
 
-priv fn vm_date_make_ms(y: i64, mo: i64, day: i64, h: i64, mi: i64, se: i64, ms: i64) -> f64 {
+pub fn vm_date_make_ms(y: i64, mo: i64, day: i64, h: i64, mi: i64, se: i64, ms: i64) -> f64 {
     let total_months = y * 12 + mo
     let ny = vm_date_floor_div(total_months, 12)
     let nm = total_months - ny * 12
@@ -2940,7 +2927,7 @@ priv fn vm_date_make_ms(y: i64, mo: i64, day: i64, h: i64, mi: i64, se: i64, ms:
 }
 
 // Local-time setters behave as UTC here (fixed zero offset, documented).
-priv fn vm_date_set_apply(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_date_set_apply(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let cur = vm_this_date_ms(mut vm, this_val)?
     if id == NID_DATE_SETTIME {
         let n = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { std.f64.NAN }
@@ -3063,7 +3050,7 @@ priv fn vm_date_set_apply(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>
     Value.Number(new_ms)
 }
 
-priv fn vm_this_date_ms(mut vm: Vm, this_val: Value) -> f64 fails { JsError } {
+pub fn vm_this_date_ms(mut vm: Vm, this_val: Value) -> f64 fails { JsError } {
     if !vm_is_object_like(this_val) {
         fail .TypeError
     }
@@ -3076,7 +3063,7 @@ priv fn vm_this_date_ms(mut vm: Vm, this_val: Value) -> f64 fails { JsError } {
     }
 }
 
-priv fn vm_date_field(ms: f64, field: u64) -> f64 {
+pub fn vm_date_field(ms: f64, field: u64) -> f64 {
     if !vm_date_valid(ms) {
         return std.f64.NAN
     }
@@ -3093,7 +3080,7 @@ priv fn vm_date_field(ms: f64, field: u64) -> f64 {
     }
 }
 
-priv fn vm_this_array(vm: Vm, this_val: Value) -> Value fails { JsError } {
+pub fn vm_this_array(vm: Vm, this_val: Value) -> Value fails { JsError } {
     match this_val {
         Value.Object(_) => {
             if vm.rt.is_array(this_val) {
@@ -3106,7 +3093,7 @@ priv fn vm_this_array(vm: Vm, this_val: Value) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_this_string(mut vm: Vm, this_val: Value) -> str fails { JsError } {
+pub fn vm_this_string(mut vm: Vm, this_val: Value) -> str fails { JsError } {
     match this_val {
         Value.Null => fail .TypeError,
         Value.Undefined => fail .TypeError,
@@ -3114,14 +3101,14 @@ priv fn vm_this_string(mut vm: Vm, this_val: Value) -> str fails { JsError } {
     }
 }
 
-priv fn vm_arg_string(mut vm: Vm, args: Vec<Value>, idx: u64) -> str fails { JsError } {
+pub fn vm_arg_string(mut vm: Vm, args: Vec<Value>, idx: u64) -> str fails { JsError } {
     if idx >= args.len() {
         return "undefined"
     }
     vm_to_string_coerce(mut vm, args[idx])?
 }
 
-priv fn vm_arg_string_or(mut vm: Vm, args: Vec<Value>, idx: u64, default: str) -> str fails { JsError } {
+pub fn vm_arg_string_or(mut vm: Vm, args: Vec<Value>, idx: u64, default: str) -> str fails { JsError } {
     if idx >= args.len() {
         return default.clone()
     }
@@ -3131,7 +3118,7 @@ priv fn vm_arg_string_or(mut vm: Vm, args: Vec<Value>, idx: u64, default: str) -
     }
 }
 
-priv fn vm_find_bytes(hay: str, needle: str, start: u64) -> Option<u64> {
+pub fn vm_find_bytes(hay: str, needle: str, start: u64) -> Option<u64> {
     let hb = std.bytes.of_str(hay)
     let nb = std.bytes.of_str(needle)
     if nb.len() == 0 {
@@ -3165,7 +3152,7 @@ priv fn vm_find_bytes(hay: str, needle: str, start: u64) -> Option<u64> {
     found
 }
 
-priv fn vm_ascii_case(s: str, upper: bool) -> str {
+pub fn vm_ascii_case(s: str, upper: bool) -> str {
     let data = std.bytes.of_str(s)
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
@@ -3183,7 +3170,7 @@ priv fn vm_ascii_case(s: str, upper: bool) -> str {
     out.to_str() ?? s.clone()
 }
 
-priv fn vm_slice_bound(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64, len: i64) -> f64 fails { JsError } {
+pub fn vm_slice_bound(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64, len: i64) -> f64 fails { JsError } {
     let raw = if idx < args.len() {
         match args[idx] {
             Value.Undefined => Value.Number(default),
@@ -3219,7 +3206,7 @@ priv fn vm_slice_bound(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64, len
     }
 }
 
-priv fn vm_object_keys_values(mut vm: Vm, args: Vec<Value>, want_values: bool) -> Value fails { JsError } {
+pub fn vm_object_keys_values(mut vm: Vm, args: Vec<Value>, want_values: bool) -> Value fails { JsError } {
     let out = vm_new_array(mut vm)?
     if args.len() == 0 {
         return out
@@ -3265,14 +3252,14 @@ priv fn vm_object_keys_values(mut vm: Vm, args: Vec<Value>, want_values: bool) -
     out
 }
 
-priv fn vm_is_callable(v: Value) -> bool {
+pub fn vm_is_callable(v: Value) -> bool {
     match v {
         Value.Function(_) => true,
         _ => false,
     }
 }
 
-priv fn vm_utf8_char_len(b: u8) -> u64 {
+pub fn vm_utf8_char_len(b: u8) -> u64 {
     if b < 128 {
         1
     } else if b < 224 {
@@ -3284,7 +3271,7 @@ priv fn vm_utf8_char_len(b: u8) -> u64 {
     }
 }
 
-priv fn vm_utf8_next(s: str, pos: u64) -> u64 {
+pub fn vm_utf8_next(s: str, pos: u64) -> u64 {
     let data = std.bytes.of_str(s)
     if pos >= data.len() {
         return data.len()
@@ -3297,7 +3284,7 @@ priv fn vm_utf8_next(s: str, pos: u64) -> u64 {
     }
 }
 
-priv fn vm_make_regexp(mut vm: Vm, source: str, flags: str) -> Value fails { JsError } {
+pub fn vm_make_regexp(mut vm: Vm, source: str, flags: str) -> Value fails { JsError } {
     let prog = regex_compile(source, flags)?
     let o = vm.rt.alloc_regexp()?
     vm.rt.set_prototype(o, vm.regexp_proto)?
@@ -3316,7 +3303,7 @@ priv fn vm_make_regexp(mut vm: Vm, source: str, flags: str) -> Value fails { JsE
     o
 }
 
-priv fn vm_regexp_program(mut vm: Vm, rx: Value) -> RegexProgram fails { JsError } {
+pub fn vm_regexp_program(mut vm: Vm, rx: Value) -> RegexProgram fails { JsError } {
     if !vm.rt.is_regexp(rx) {
         fail .TypeError
     }
@@ -3327,7 +3314,7 @@ priv fn vm_regexp_program(mut vm: Vm, rx: Value) -> RegexProgram fails { JsError
     regex_compile(src, fl)?
 }
 
-priv fn vm_regexp_coerce(mut vm: Vm, arg: Value, default_flags: str) -> Value fails { JsError } {
+pub fn vm_regexp_coerce(mut vm: Vm, arg: Value, default_flags: str) -> Value fails { JsError } {
     if vm.rt.is_regexp(arg) {
         return arg
     }
@@ -3338,7 +3325,7 @@ priv fn vm_regexp_coerce(mut vm: Vm, arg: Value, default_flags: str) -> Value fa
     vm_make_regexp(mut vm, pat, default_flags)?
 }
 
-priv fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value fails { JsError } {
+pub fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value fails { JsError } {
     if !vm.rt.is_regexp(rx) {
         fail .TypeError
     }
@@ -3416,7 +3403,7 @@ priv fn vm_regexp_exec_value(mut vm: Vm, rx: Value, subject_val: Value) -> Value
     }
 }
 
-priv fn vm_string_split_regexp(mut vm: Vm, s: str, rx: Value, limit: u64) -> Value fails { JsError } {
+pub fn vm_string_split_regexp(mut vm: Vm, s: str, rx: Value, limit: u64) -> Value fails { JsError } {
     let prog = vm_regexp_program(mut vm, rx)?
     let out = vm_new_array(mut vm)?
     let data = std.bytes.of_str(s)
@@ -3493,7 +3480,7 @@ priv fn vm_string_split_regexp(mut vm: Vm, s: str, rx: Value, limit: u64) -> Val
     out
 }
 
-priv fn vm_this_string_strict(mut vm: Vm, this_val: Value) -> str fails { JsError } {
+pub fn vm_this_string_strict(mut vm: Vm, this_val: Value) -> str fails { JsError } {
     match this_val {
         Value.String(_) => vm.rt.string_value(this_val)?,
         Value.Object(_) => {
@@ -3510,7 +3497,7 @@ priv fn vm_this_string_strict(mut vm: Vm, this_val: Value) -> str fails { JsErro
     }
 }
 
-priv fn vm_this_number_strict(mut vm: Vm, this_val: Value) -> f64 fails { JsError } {
+pub fn vm_this_number_strict(mut vm: Vm, this_val: Value) -> f64 fails { JsError } {
     match this_val {
         Value.Number(n) => n,
         Value.Object(_) => {
@@ -3527,7 +3514,7 @@ priv fn vm_this_number_strict(mut vm: Vm, this_val: Value) -> f64 fails { JsErro
     }
 }
 
-priv fn vm_this_boolean_strict(mut vm: Vm, this_val: Value) -> bool fails { JsError } {
+pub fn vm_this_boolean_strict(mut vm: Vm, this_val: Value) -> bool fails { JsError } {
     match this_val {
         Value.Boolean(b) => b,
         Value.Object(_) => {
@@ -3544,7 +3531,7 @@ priv fn vm_this_boolean_strict(mut vm: Vm, this_val: Value) -> bool fails { JsEr
     }
 }
 
-priv fn vm_utf8_step(b: u8) -> u64 {
+pub fn vm_utf8_step(b: u8) -> u64 {
     if b < 128 {
         1
     } else if b < 224 {
@@ -3556,14 +3543,14 @@ priv fn vm_utf8_step(b: u8) -> u64 {
     }
 }
 
-priv fn vm_utf8_char_piece(s: str, start: u64) -> str {
+pub fn vm_utf8_char_piece(s: str, start: u64) -> str {
     let data = std.bytes.of_str(s)
     let step = vm_utf8_step(data[start])
     let end = if start + step > data.len() { data.len() } else { start + step }
     s[start..end].clone()
 }
 
-priv fn vm_utf8_code_at(s: str, start: u64) -> u64 {
+pub fn vm_utf8_code_at(s: str, start: u64) -> u64 {
     let data = std.bytes.of_str(s)
     let b0 = data[start]
     if b0 < 128 {
@@ -3591,7 +3578,7 @@ priv fn vm_utf8_code_at(s: str, start: u64) -> u64 {
     u * 262144 + (b1 - 128).to_u64() * 4096 + (b2 - 128).to_u64() * 64 + (b3 - 128).to_u64()
 }
 
-priv fn vm_utf8_push(mut out: std.bytes.Bytes, cp: u64) {
+pub fn vm_utf8_push(mut out: std.bytes.Bytes, cp: u64) {
     if cp < 128 {
         out.push_byte(cp.to_u8())
     } else if cp < 2048 {
@@ -3609,7 +3596,7 @@ priv fn vm_utf8_push(mut out: std.bytes.Bytes, cp: u64) {
     }
 }
 
-priv fn vm_str_pad(mut vm: Vm, s: str, args: Vec<Value>, at_start: bool) -> Value fails { JsError } {
+pub fn vm_str_pad(mut vm: Vm, s: str, args: Vec<Value>, at_start: bool) -> Value fails { JsError } {
     let target_n = if args.len() > 0 {
         match args[0] {
             Value.Undefined => 0.0,
@@ -3660,7 +3647,7 @@ priv fn vm_str_pad(mut vm: Vm, s: str, args: Vec<Value>, at_start: bool) -> Valu
     vm.rt.alloc_string(res)?
 }
 
-priv fn vm_same_value_zero(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
+pub fn vm_same_value_zero(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     let both_nan = match (a, b) {
         (Value.Number(x), Value.Number(y)) => std.f64.is_nan(x) && std.f64.is_nan(y),
         _ => false,
@@ -3671,7 +3658,7 @@ priv fn vm_same_value_zero(mut vm: Vm, a: Value, b: Value) -> bool fails { JsErr
     vm_strict_eq(vm, a, b)?
 }
 
-priv fn vm_has_own_key(mut vm: Vm, target: Value, key: str) -> bool fails { JsError } {
+pub fn vm_has_own_key(mut vm: Vm, target: Value, key: str) -> bool fails { JsError } {
     match target {
         Value.Object(_) => {
             if vm.rt.is_array(target) {
@@ -3711,7 +3698,7 @@ priv fn vm_has_own_key(mut vm: Vm, target: Value, key: str) -> bool fails { JsEr
     }
 }
 
-priv fn vm_object_copy_from(mut vm: Vm, target: Value, src: Value) -> () fails { JsError } {
+pub fn vm_object_copy_from(mut vm: Vm, target: Value, src: Value) -> () fails { JsError } {
     let src_obj = match src {
         Value.Object(_) => vm_is_object_like(src),
         Value.Function(_) => true,
@@ -3739,7 +3726,7 @@ priv fn vm_object_copy_from(mut vm: Vm, target: Value, src: Value) -> () fails {
     ()
 }
 
-priv fn vm_object_tag(mut vm: Vm, v: Value) -> str fails { JsError } {
+pub fn vm_object_tag(mut vm: Vm, v: Value) -> str fails { JsError } {
     match v {
         Value.Undefined => "Undefined",
         Value.Null => "Null",
@@ -3790,7 +3777,7 @@ priv fn vm_object_tag(mut vm: Vm, v: Value) -> str fails { JsError } {
     }
 }
 
-priv fn vm_array_callback3(mut vm: Vm, cb: Value, this_arg: Value, elem: Value, index: u64, arr: Value) -> Value fails { JsError } {
+pub fn vm_array_callback3(mut vm: Vm, cb: Value, this_arg: Value, elem: Value, index: u64, arr: Value) -> Value fails { JsError } {
     let cargs = Vec.new<Value>()
     cargs.push(elem)
     cargs.push(Value.Number(index.to_f64()))
@@ -3798,7 +3785,7 @@ priv fn vm_array_callback3(mut vm: Vm, cb: Value, this_arg: Value, elem: Value, 
     vm_call_sync(mut vm, cb, this_arg, cargs)?
 }
 
-priv fn vm_array_append_all(mut vm: Vm, out: Value, src: Value) -> () fails { JsError } {
+pub fn vm_array_append_all(mut vm: Vm, out: Value, src: Value) -> () fails { JsError } {
     if vm.rt.is_array(src) {
         let n = vm.rt.array_length(src)?
         let i: u64 = 0
@@ -3814,7 +3801,7 @@ priv fn vm_array_append_all(mut vm: Vm, out: Value, src: Value) -> () fails { Js
     }
 }
 
-priv fn vm_string_chars(mut vm: Vm, s: str) -> Value fails { JsError } {
+pub fn vm_string_chars(mut vm: Vm, s: str) -> Value fails { JsError } {
     let out = vm_new_array(mut vm)?
     let data = std.bytes.of_str(s)
     let i: u64 = 0
@@ -3832,7 +3819,7 @@ priv fn vm_string_chars(mut vm: Vm, s: str) -> Value fails { JsError } {
     bw
 }
 
-priv fn vm_parse_int(s: str, radix_in: f64, has_radix: bool) -> f64 {
+pub fn vm_parse_int(s: str, radix_in: f64, has_radix: bool) -> f64 {
     let t = std.text.trim_start(s)
     let data = std.bytes.of_str(t)
     if data.len() == 0 {
@@ -3898,7 +3885,7 @@ priv fn vm_parse_int(s: str, radix_in: f64, has_radix: bool) -> f64 {
     sign * acc
 }
 
-priv fn vm_parse_float(s: str) -> f64 {
+pub fn vm_parse_float(s: str) -> f64 {
     let t = std.text.trim_start(s)
     let data = std.bytes.of_str(t)
     if data.len() == 0 {
@@ -3945,7 +3932,7 @@ priv fn vm_parse_float(s: str) -> f64 {
     vm_str_to_num(prefix)
 }
 
-priv fn vm_function_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_function_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
     let params = ""
     let body = ""
     if args.len() > 0 {
@@ -4043,20 +4030,20 @@ priv fn vm_function_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError 
 // ---------- M4b slice 8: Math, JSON, property descriptors, Array.sort ----------
 
 @overflow(wrap)
-priv fn vm_rng_next(mut vm: Vm) -> f64 {
+pub fn vm_rng_next(mut vm: Vm) -> f64 {
     vm.rng_state = vm.rng_state * 6364136223846793005 + 1442695040888963407
     let x = vm.rng_state >> 11
     x.to_f64() * (1.0 / 9007199254740992.0)
 }
 
-priv fn vm_math_arg(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
+pub fn vm_math_arg(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
     if idx >= args.len() {
         return std.f64.NAN
     }
     vm_to_number(mut vm, args[idx])?
 }
 
-priv fn vm_math_unary(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_math_unary(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { JsError } {
     let x = vm_math_arg(mut vm, args, 0)?
     let y = if id == NID_MATH_ABS {
         std.f64.abs(x)
@@ -4104,7 +4091,7 @@ priv fn vm_math_unary(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { Js
     Value.Number(y)
 }
 
-priv fn vm_math_minmax(mut vm: Vm, args: Vec<Value>, is_max: bool) -> Value fails { JsError } {
+pub fn vm_math_minmax(mut vm: Vm, args: Vec<Value>, is_max: bool) -> Value fails { JsError } {
     let inf = std.f64.from_bits(std.f64.INF)
     let acc = if is_max { -inf } else { inf }
     let i: u64 = 0
@@ -4127,7 +4114,7 @@ priv fn vm_math_minmax(mut vm: Vm, args: Vec<Value>, is_max: bool) -> Value fail
     Value.Number(acc)
 }
 
-priv fn vm_asinh(x: f64) -> f64 {
+pub fn vm_asinh(x: f64) -> f64 {
     if std.f64.is_nan(x) {
         return std.f64.NAN
     }
@@ -4154,7 +4141,7 @@ priv fn vm_asinh(x: f64) -> f64 {
     }
 }
 
-priv fn vm_acosh(x: f64) -> f64 {
+pub fn vm_acosh(x: f64) -> f64 {
     if std.f64.is_nan(x) {
         return std.f64.NAN
     }
@@ -4171,7 +4158,7 @@ priv fn vm_acosh(x: f64) -> f64 {
     std.f64.ln(x + std.f64.sqrt(x * x - 1.0))
 }
 
-priv fn vm_atanh(x: f64) -> f64 {
+pub fn vm_atanh(x: f64) -> f64 {
     if std.f64.is_nan(x) {
         return std.f64.NAN
     }
@@ -4191,7 +4178,7 @@ priv fn vm_atanh(x: f64) -> f64 {
     0.5 * std.f64.ln((1.0 + x) / (1.0 - x))
 }
 
-priv fn vm_math_extra(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { JsError } {
+pub fn vm_math_extra(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { JsError } {
     if id == NID_MATH_HYPOT {
         let acc = 0.0
         let i: u64 = 0
@@ -4253,7 +4240,7 @@ priv fn vm_math_extra(mut vm: Vm, id: u64, args: Vec<Value>) -> Value fails { Js
     Value.Number(y)
 }
 
-priv fn vm_hex_digit(b: u8) -> Option<u64> {
+pub fn vm_hex_digit(b: u8) -> Option<u64> {
     if b >= 48 && b <= 57 {
         Option.Some((b - 48).to_u64())
     } else if b >= 65 && b <= 70 {
@@ -4265,24 +4252,24 @@ priv fn vm_hex_digit(b: u8) -> Option<u64> {
     }
 }
 
-priv fn vm_descriptor_has(mut vm: Vm, obj: Value, key: str) -> bool fails { JsError } {
+pub fn vm_descriptor_has(mut vm: Vm, obj: Value, key: str) -> bool fails { JsError } {
     let kv = vm.rt.alloc_string(key)?
     vm_has_property(mut vm, obj, kv)?
 }
 
-priv fn vm_descriptor_field(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError } {
+pub fn vm_descriptor_field(mut vm: Vm, obj: Value, key: str) -> Value fails { JsError } {
     let kv = vm.rt.alloc_string(key)?
     vm_get_property(mut vm, obj, kv)?
 }
 
-priv fn vm_descriptor_bool(mut vm: Vm, obj: Value, key: str) -> bool fails { JsError } {
+pub fn vm_descriptor_bool(mut vm: Vm, obj: Value, key: str) -> bool fails { JsError } {
     let v = vm_descriptor_field(mut vm, obj, key)?
     vm_truthy(vm, v)?
 }
 
 // Build a PropertyRecord from a JS descriptor object, merging an existing
 // own descriptor when present. Returns Record option by using PropertyRecord.
-priv fn vm_build_descriptor(mut vm: Vm, target: Value, key: str, desc_obj: Value, existing: Option<PropertyRecord>) -> PropertyRecord fails { JsError } {
+pub fn vm_build_descriptor(mut vm: Vm, target: Value, key: str, desc_obj: Value, existing: Option<PropertyRecord>) -> PropertyRecord fails { JsError } {
     if !vm_is_object_like(desc_obj) {
         fail .TypeError
     }
@@ -4405,7 +4392,7 @@ priv fn vm_build_descriptor(mut vm: Vm, target: Value, key: str, desc_obj: Value
     }
 }
 
-priv fn vm_descriptor_to_object(mut vm: Vm, d: PropertyRecord) -> Value fails { JsError } {
+pub fn vm_descriptor_to_object(mut vm: Vm, d: PropertyRecord) -> Value fails { JsError } {
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, vm.object_proto)?
     if d.accessor {
@@ -4420,7 +4407,7 @@ priv fn vm_descriptor_to_object(mut vm: Vm, d: PropertyRecord) -> Value fails { 
     o
 }
 
-priv fn vm_object_define_property(mut vm: Vm, target: Value, key: str, desc_obj: Value) -> () fails { JsError } {
+pub fn vm_object_define_property(mut vm: Vm, target: Value, key: str, desc_obj: Value) -> () fails { JsError } {
     if !vm_is_object_like(target) {
         fail .TypeError
     }
@@ -4441,7 +4428,7 @@ priv fn vm_object_define_property(mut vm: Vm, target: Value, key: str, desc_obj:
     vm.rt.define_property(target, key, move record)?
 }
 
-priv fn vm_own_descriptor_for(mut vm: Vm, target: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
+pub fn vm_own_descriptor_for(mut vm: Vm, target: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
     if vm_key_is_internal(key) {
         return Option.None
     }
@@ -4479,7 +4466,7 @@ priv fn vm_own_descriptor_for(mut vm: Vm, target: Value, key: str) -> Option<Pro
     vm.rt.own_descriptor(target, key)?
 }
 
-priv fn vm_array_default_less(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
+pub fn vm_array_default_less(mut vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     let au = match a {
         Value.Undefined => true,
         _ => false,
@@ -4496,7 +4483,7 @@ priv fn vm_array_default_less(mut vm: Vm, a: Value, b: Value) -> bool fails { Js
     sa > sb
 }
 
-priv fn vm_array_sort(mut vm: Vm, arr: Value, cb: Value, has_cb: bool) -> Value fails { JsError } {
+pub fn vm_array_sort(mut vm: Vm, arr: Value, cb: Value, has_cb: bool) -> Value fails { JsError } {
     if has_cb && !vm_is_callable(cb) {
         fail .TypeError
     }
@@ -4540,7 +4527,7 @@ priv fn vm_array_sort(mut vm: Vm, arr: Value, cb: Value, has_cb: bool) -> Value 
 
 // ---------- M4b slice 9: iterators, collections, array helpers ----------
 
-priv fn vm_hidden_record(value: Value, writable: bool) -> PropertyRecord {
+pub fn vm_hidden_record(value: Value, writable: bool) -> PropertyRecord {
     PropertyRecord {
         value: value,
         getter: Value.Undefined,
@@ -4552,12 +4539,12 @@ priv fn vm_hidden_record(value: Value, writable: bool) -> PropertyRecord {
     }
 }
 
-priv fn vm_define_hidden(mut vm: Vm, obj: Value, key: str, value: Value, writable: bool) -> () fails { JsError } {
+pub fn vm_define_hidden(mut vm: Vm, obj: Value, key: str, value: Value, writable: bool) -> () fails { JsError } {
     let rec = vm_hidden_record(value, writable)
     vm.rt.define_property(obj, key, move rec)?
 }
 
-priv fn vm_get_iterator(mut vm: Vm, iterable: Value) -> Value fails { JsError } {
+pub fn vm_get_iterator(mut vm: Vm, iterable: Value) -> Value fails { JsError } {
     match iterable {
         Value.Null => fail .TypeError,
         Value.Undefined => fail .TypeError,
@@ -4576,7 +4563,7 @@ priv fn vm_get_iterator(mut vm: Vm, iterable: Value) -> Value fails { JsError } 
     it
 }
 
-priv fn vm_iter_next(mut vm: Vm, iter: Value) -> (bool, Value) fails { JsError } {
+pub fn vm_iter_next(mut vm: Vm, iter: Value) -> (bool, Value) fails { JsError } {
     if !vm_is_object_like(iter) {
         fail .TypeError
     }
@@ -4597,7 +4584,7 @@ priv fn vm_iter_next(mut vm: Vm, iter: Value) -> (bool, Value) fails { JsError }
     (false, val)
 }
 
-priv fn vm_iterable_to_array(mut vm: Vm, iterable: Value) -> Value fails { JsError } {
+pub fn vm_iterable_to_array(mut vm: Vm, iterable: Value) -> Value fails { JsError } {
     let it = vm_get_iterator(mut vm, iterable)?
     let out = vm_new_array(mut vm)?
     let count: u64 = 0
@@ -4617,7 +4604,7 @@ priv fn vm_iterable_to_array(mut vm: Vm, iterable: Value) -> Value fails { JsErr
     out
 }
 
-priv fn vm_has_iterable_protocol(mut vm: Vm, v: Value) -> bool fails { JsError } {
+pub fn vm_has_iterable_protocol(mut vm: Vm, v: Value) -> bool fails { JsError } {
     match v {
         Value.Null => return false,
         Value.Undefined => return false,
@@ -4630,7 +4617,7 @@ priv fn vm_has_iterable_protocol(mut vm: Vm, v: Value) -> bool fails { JsError }
     }
 }
 
-priv fn vm_make_iterator(mut vm: Vm, source: Value, kind: str) -> Value fails { JsError } {
+pub fn vm_make_iterator(mut vm: Vm, source: Value, kind: str) -> Value fails { JsError } {
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, vm.iterator_proto)?
     let kind_v = vm.rt.alloc_string(kind)?
@@ -4641,16 +4628,16 @@ priv fn vm_make_iterator(mut vm: Vm, source: Value, kind: str) -> Value fails { 
     o
 }
 
-priv fn vm_make_array_iterator(mut vm: Vm, arr: Value, kind: str) -> Value fails { JsError } {
+pub fn vm_make_array_iterator(mut vm: Vm, arr: Value, kind: str) -> Value fails { JsError } {
     vm_make_iterator(mut vm, arr, kind)?
 }
 
-priv fn vm_make_string_iterator(mut vm: Vm, s: str) -> Value fails { JsError } {
+pub fn vm_make_string_iterator(mut vm: Vm, s: str) -> Value fails { JsError } {
     let chars = vm_string_chars(mut vm, s)?
     vm_make_iterator(mut vm, chars, "values")?
 }
 
-priv fn vm_map_snapshot(mut vm: Vm, map: Value, kind: str) -> Value fails { JsError } {
+pub fn vm_map_snapshot(mut vm: Vm, map: Value, kind: str) -> Value fails { JsError } {
     let out = vm_new_array(mut vm)?
     let entries = vm.rt.map_entries(map)?
     let i: u64 = 0
@@ -4671,7 +4658,7 @@ priv fn vm_map_snapshot(mut vm: Vm, map: Value, kind: str) -> Value fails { JsEr
     vm_make_iterator(mut vm, out, "values")?
 }
 
-priv fn vm_set_snapshot(mut vm: Vm, set: Value, kind: str) -> Value fails { JsError } {
+pub fn vm_set_snapshot(mut vm: Vm, set: Value, kind: str) -> Value fails { JsError } {
     let out = vm_new_array(mut vm)?
     let entries = vm.rt.set_entries(set)?
     let i: u64 = 0
@@ -4690,7 +4677,7 @@ priv fn vm_set_snapshot(mut vm: Vm, set: Value, kind: str) -> Value fails { JsEr
     vm_make_iterator(mut vm, out, "values")?
 }
 
-priv fn vm_iterator_result(mut vm: Vm, value: Value, done: bool) -> Value fails { JsError } {
+pub fn vm_iterator_result(mut vm: Vm, value: Value, done: bool) -> Value fails { JsError } {
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, vm.object_proto)?
     vm.rt.set_property(o, "value", value)?
@@ -4698,7 +4685,7 @@ priv fn vm_iterator_result(mut vm: Vm, value: Value, done: bool) -> Value fails 
     o
 }
 
-priv fn vm_this_map(vm: Vm, this_val: Value) -> Value fails { JsError } {
+pub fn vm_this_map(vm: Vm, this_val: Value) -> Value fails { JsError } {
     match this_val {
         Value.Object(_) => {
             if vm.rt.is_map(this_val) {
@@ -4711,7 +4698,7 @@ priv fn vm_this_map(vm: Vm, this_val: Value) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_this_set(vm: Vm, this_val: Value) -> Value fails { JsError } {
+pub fn vm_this_set(vm: Vm, this_val: Value) -> Value fails { JsError } {
     match this_val {
         Value.Object(_) => {
             if vm.rt.is_set(this_val) {
@@ -4724,7 +4711,7 @@ priv fn vm_this_set(vm: Vm, this_val: Value) -> Value fails { JsError } {
     }
 }
 
-priv fn vm_rel_index(mut vm: Vm, args: Vec<Value>, idx: u64, default: i64, len: i64) -> i64 fails { JsError } {
+pub fn vm_rel_index(mut vm: Vm, args: Vec<Value>, idx: u64, default: i64, len: i64) -> i64 fails { JsError } {
     let raw = if idx < args.len() {
         match args[idx] {
             Value.Undefined => default.to_f64(),
@@ -4754,7 +4741,7 @@ priv fn vm_rel_index(mut vm: Vm, args: Vec<Value>, idx: u64, default: i64, len: 
     }
 }
 
-priv fn vm_flatten_into(mut vm: Vm, src: Value, depth: f64, out: Value) -> () fails { JsError } {
+pub fn vm_flatten_into(mut vm: Vm, src: Value, depth: f64, out: Value) -> () fails { JsError } {
     let n = vm.rt.array_length(src)?
     let i: u64 = 0
     while i < n {
@@ -4774,7 +4761,7 @@ priv fn vm_flatten_into(mut vm: Vm, src: Value, depth: f64, out: Value) -> () fa
 
 // ---------- M4b slice 10: helpers for destructuring/spread/optional/for-in ----------
 
-priv fn vm_mark_iter_done(mut vm: Vm, iter: Value) -> () fails { JsError } {
+pub fn vm_mark_iter_done(mut vm: Vm, iter: Value) -> () fails { JsError } {
     if !vm_is_object_like(iter) {
         return ()
     }
@@ -4782,7 +4769,7 @@ priv fn vm_mark_iter_done(mut vm: Vm, iter: Value) -> () fails { JsError } {
     vm.rt.define_property(iter, "__raikou_iter_done", move rec)?
 }
 
-priv fn vm_iter_is_done(mut vm: Vm, iter: Value) -> bool fails { JsError } {
+pub fn vm_iter_is_done(mut vm: Vm, iter: Value) -> bool fails { JsError } {
     if !vm_is_object_like(iter) {
         return true
     }
@@ -4791,7 +4778,7 @@ priv fn vm_iter_is_done(mut vm: Vm, iter: Value) -> bool fails { JsError } {
     vm_truthy(vm, v)?
 }
 
-priv fn vm_iter_next_value(mut vm: Vm, iter: Value) -> Value fails { JsError } {
+pub fn vm_iter_next_value(mut vm: Vm, iter: Value) -> Value fails { JsError } {
     let step = vm_iter_next(mut vm, iter)?
     if step.0 {
         vm_mark_iter_done(mut vm, iter)?
@@ -4800,7 +4787,7 @@ priv fn vm_iter_next_value(mut vm: Vm, iter: Value) -> Value fails { JsError } {
     step.1
 }
 
-priv fn vm_iter_rest(mut vm: Vm, iter: Value) -> Value fails { JsError } {
+pub fn vm_iter_rest(mut vm: Vm, iter: Value) -> Value fails { JsError } {
     let out = vm_new_array(mut vm)?
     let count: u64 = 0
     let running = true
@@ -4820,7 +4807,7 @@ priv fn vm_iter_rest(mut vm: Vm, iter: Value) -> Value fails { JsError } {
     out
 }
 
-priv fn vm_iter_close(mut vm: Vm, iter: Value) -> () fails { JsError } {
+pub fn vm_iter_close(mut vm: Vm, iter: Value) -> () fails { JsError } {
     if !vm_is_object_like(iter) {
         return ()
     }
@@ -4835,7 +4822,7 @@ priv fn vm_iter_close(mut vm: Vm, iter: Value) -> () fails { JsError } {
     }
 }
 
-priv fn vm_list_has_str(items: Vec<str>, needle: str) -> bool {
+pub fn vm_list_has_str(items: Vec<str>, needle: str) -> bool {
     let i: u64 = 0
     while i < items.len() {
         if items[i] == needle {
@@ -4846,7 +4833,7 @@ priv fn vm_list_has_str(items: Vec<str>, needle: str) -> bool {
     false
 }
 
-priv fn vm_for_in_keys(mut vm: Vm, value: Value) -> Value fails { JsError } {
+pub fn vm_for_in_keys(mut vm: Vm, value: Value) -> Value fails { JsError } {
     let out = vm_new_array(mut vm)?
     let seen = Vec.new<str>()
     let oi: u64 = 0
@@ -4911,7 +4898,7 @@ priv fn vm_for_in_keys(mut vm: Vm, value: Value) -> Value fails { JsError } {
     out
 }
 
-priv fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () fails { JsError } {
+pub fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () fails { JsError } {
     let is_fn = match callee {
         Value.Function(_) => true,
         _ => false,
@@ -4954,7 +4941,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     if id >= NID_GENERATOR_NEXT && id <= NID_GENERATOR_THROW {
         return vm_generator_native_call(mut vm, id, this_val, args)?
     }
-    if id >= NID_DOM_BASE {
+    if id >= NID_HOST_BASE {
         return vm_dom_native_call(mut vm, id, this_val, args, construct_obj)?
     }
     if id >= NID_PROXY_CTOR && id <= NID_PROXY_CALL_FALLBACK {
@@ -5318,23 +5305,28 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     }
     if id == NID_ERROR_CTOR {
         let msg: Option<Value> = if args.len() > 0 { Option.Some(args[0]) } else { Option.None }
-        return vm_make_error_proto(mut vm, vm.error_proto, msg)?
+        let __host_arg_4_0 = vm.error_proto
+        return vm_make_error_proto(mut vm, __host_arg_4_0, msg)?
     }
     if id == NID_TYPEERROR_CTOR {
         let msg: Option<Value> = if args.len() > 0 { Option.Some(args[0]) } else { Option.None }
-        return vm_make_error_proto(mut vm, vm.type_error_proto, msg)?
+        let __host_arg_3_0 = vm.type_error_proto
+        return vm_make_error_proto(mut vm, __host_arg_3_0, msg)?
     }
     if id == NID_REFERROR_CTOR {
         let msg: Option<Value> = if args.len() > 0 { Option.Some(args[0]) } else { Option.None }
-        return vm_make_error_proto(mut vm, vm.ref_error_proto, msg)?
+        let __host_arg_2_0 = vm.ref_error_proto
+        return vm_make_error_proto(mut vm, __host_arg_2_0, msg)?
     }
     if id == NID_RANGEERROR_CTOR {
         let msg: Option<Value> = if args.len() > 0 { Option.Some(args[0]) } else { Option.None }
-        return vm_make_error_proto(mut vm, vm.range_error_proto, msg)?
+        let __host_arg_1_0 = vm.range_error_proto
+        return vm_make_error_proto(mut vm, __host_arg_1_0, msg)?
     }
     if id == NID_SYNTAXERROR_CTOR {
         let msg: Option<Value> = if args.len() > 0 { Option.Some(args[0]) } else { Option.None }
-        return vm_make_error_proto(mut vm, vm.syntax_error_proto, msg)?
+        let __host_arg_0_0 = vm.syntax_error_proto
+        return vm_make_error_proto(mut vm, __host_arg_0_0, msg)?
     }
     if id == NID_ERROR_TOSTR {
         let is_obj = vm_is_object_like(this_val)
@@ -7268,7 +7260,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
 // Unwind value stack and call frames until a handler catches `value`.
 // Stops at `sync_floor` so throws inside synchronous native callbacks do
 // not unwind the enclosing frame; the outer VM loop retries them.
-priv fn vm_unwind(mut vm: Vm, value: Value) -> bool {
+pub fn vm_unwind(mut vm: Vm, value: Value) -> bool {
     while vm.frames.len() > vm.sync_floor {
         let fi = vm.frames.len() - 1
         let hn = vm.frames[fi].handlers.len()
@@ -7303,7 +7295,7 @@ priv fn vm_unwind(mut vm: Vm, value: Value) -> bool {
 
 // ---------- instruction execution ----------
 
-priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
+pub fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
     let fi = vm.frames.len() - 1
     match ins {
         Instr.Nop => (),
@@ -8451,7 +8443,7 @@ pub fn bench_promise_js(mut b: std.perf.Bencher) -> u64 {
 
 // ---------- tests ----------
 
-priv fn vm_eval_num(src: str) -> f64 fails { JsError } {
+pub fn vm_eval_num(src: str) -> f64 fails { JsError } {
     match evaluate(src)? {
         Value.Number(n) => n,
         _ => {
@@ -8461,7 +8453,7 @@ priv fn vm_eval_num(src: str) -> f64 fails { JsError } {
     }
 }
 
-priv fn vm_eval_num_with(config: RuntimeConfig, src: str) -> f64 fails { JsError } {
+pub fn vm_eval_num_with(config: RuntimeConfig, src: str) -> f64 fails { JsError } {
     match evaluate_with_config(src, config)? {
         Value.Number(n) => n,
         _ => {
@@ -8471,7 +8463,7 @@ priv fn vm_eval_num_with(config: RuntimeConfig, src: str) -> f64 fails { JsError
     }
 }
 
-priv fn vm_eval_bool(src: str) -> bool fails { JsError } {
+pub fn vm_eval_bool(src: str) -> bool fails { JsError } {
     match evaluate(src)? {
         Value.Boolean(b) => b,
         _ => {
@@ -8481,7 +8473,7 @@ priv fn vm_eval_bool(src: str) -> bool fails { JsError } {
     }
 }
 
-priv fn vm_eval_str(src: str) -> str fails { JsError } {
+pub fn vm_eval_str(src: str) -> str fails { JsError } {
     let script = parse_script(src)?
     let bc = compile_script(script)?
     let vm = Vm.default(bc)?
@@ -8495,7 +8487,7 @@ priv fn vm_eval_str(src: str) -> str fails { JsError } {
     }
 }
 
-priv fn vm_global_run(src: str, name: str) -> Value fails { JsError } {
+pub fn vm_global_run(src: str, name: str) -> Value fails { JsError } {
     let script = parse_script(src)?
     let bc = compile_script(script)?
     let vm = Vm.default(bc)?
@@ -8503,7 +8495,7 @@ priv fn vm_global_run(src: str, name: str) -> Value fails { JsError } {
     vm.global_get(name)?
 }
 
-priv fn vm_global_num(src: str, name: str) -> f64 fails { JsError } {
+pub fn vm_global_num(src: str, name: str) -> f64 fails { JsError } {
     match vm_global_run(src, name)? {
         Value.Number(n) => n,
         _ => {
@@ -8513,7 +8505,7 @@ priv fn vm_global_num(src: str, name: str) -> f64 fails { JsError } {
     }
 }
 
-priv fn vm_global_str(src: str, name: str) -> str fails { JsError } {
+pub fn vm_global_str(src: str, name: str) -> str fails { JsError } {
     let script = parse_script(src)?
     let bc = compile_script(script)?
     let vm = Vm.default(bc)?
@@ -8522,7 +8514,7 @@ priv fn vm_global_str(src: str, name: str) -> str fails { JsError } {
     vm.string_value(v)?
 }
 
-priv fn vm_error_label(src: str) -> str {
+pub fn vm_error_label(src: str) -> str {
     match try evaluate(src) {
         Result.Ok(_) => "ok",
         Result.Err(e) => match e {

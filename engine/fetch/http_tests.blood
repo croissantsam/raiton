@@ -1,0 +1,102 @@
+namespace raiton.fetch
+
+test "chunked body decoder handles sizes and trailers" {
+    let body = std.bytes.of_str("5\r\nhello\r\n6;ext=1\r\n world\r\n0\r\n\r\n")
+    let out = decode_chunked(body) ?? Vec.new<u8>()
+    let txt: Option<str> = try std.text.from_utf8_slice(out.view_of())
+    assert (txt ?? "") == "hello world"
+    assert decode_chunked(std.bytes.of_str("zz\r\n")).is_none()
+    assert decode_chunked(std.bytes.of_str("5\r\nabc")).is_none()
+}
+
+test "response parser reads status headers and content length" {
+    let raw = std.bytes.of_str("HTTP/1.1 201 Created\r\nContent-Type: text/plain\r\nX-Test: a:b\r\nContent-Length: 5\r\n\r\nhelloEXTRA")
+    let resp = parse_response(raw, "http://example.test/x") ?? Response { status: 0, status_text: "", headers: Vec.new<Header>(), body: Vec.new<u8>(), url: "", redirected: false }
+    assert resp.status == 201
+    assert resp.status_text == "Created"
+    assert (header_get(resp.headers, "content-type") ?? "") == "text/plain"
+    assert (header_get(resp.headers, "x-test") ?? "") == "a:b"
+    let body_txt: Option<str> = try std.text.from_utf8_slice(resp.body.view_of())
+    assert (body_txt ?? "") == "hello"
+    assert parse_response(std.bytes.of_str("NOT HTTP\r\n\r\n"), "http://x/").is_none()
+}
+
+test "request serializer writes method path host and body" {
+    let parsed: Option<raiton.url.Url> = try raiton.url.parse("http://example.test:8080/a?b=1")
+    let u = parsed ?? raiton.url.Url { scheme: "http", username: "", password: Option.None, host: Option.None, port: Option.None, path: raiton.url.PathKind.Opaque(""), query: Option.None, fragment: Option.None }
+    let headers = headers_to_vec(["Content-Type", "text/plain", "X-Bad", "a\r\nb"])
+    let wire = serialize_request("POST", u, headers, std.bytes.of_str("hi"))
+    let txt_opt: Option<str> = try std.text.from_utf8_slice(wire.view_of())
+    let txt = txt_opt ?? ""
+    assert txt.starts_with("POST /a?b=1 HTTP/1.1\r\n")
+    assert txt.contains("Host: example.test:8080\r\n")
+    assert txt.contains("content-type: text/plain\r\n")
+    assert !txt.contains("X-Bad")
+    assert txt.contains("Content-Length: 2\r\n")
+    assert txt.ends_with("\r\n\r\nhi")
+}
+
+priv fn serve_echo(listener: std.os.Fd) -> () needs { std.sys.Net } fails { std.sys.IoError } {
+    let client = std.sys.Net.accept(listener)?
+    defer std.sys.Net.close_quiet(move client)
+    let rx = std.bytes.Bytes.with_capacity(4096)
+    while std.sys.Net.recv_upto(client, mut rx, 4096)? > 0 {
+        let txt_opt: Option<str> = try std.text.from_utf8_slice(rx.view_of())
+        if (txt_opt ?? "").contains("\r\n\r\n") {
+            break
+        }
+    }
+    let req_opt: Option<str> = try std.text.from_utf8_slice(rx.view_of())
+    let req = req_opt ?? ""
+    if req.starts_with("GET /redirect ") {
+        std.sys.Net.send(client, std.bytes.of_str("HTTP/1.1 302 Found\r\nLocation: /final\r\nContent-Length: 0\r\n\r\n"))?
+    } else if req.starts_with("GET /final ") {
+        std.sys.Net.send(client, std.bytes.of_str("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n"))?
+    } else {
+        std.sys.Net.send(client, std.bytes.of_str("HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\nnope"))?
+    }
+    ()
+}
+
+priv fn serve_ephemeral() -> () needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError } {
+    let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    std.sys.write_text("/tmp/raikou_fetch_socket_test_port", "${port}")?
+    let _ = try serve_echo(listener)
+    let _ = try serve_echo(listener)
+}
+
+priv fn run_socket_roundtrip() -> bool needs { std.sys.Net, std.sys.Dns, std.sys.Fs, std.tasks.Tasks } fails { std.sys.IoError } {
+    let path = "/tmp/raikou_fetch_socket_test_port"
+    std.sys.write_text(path, "")?
+    let ok = false
+    scope {
+        let srv = fork { serve_ephemeral()? }
+        let port_text = ""
+        let tries: u64 = 0
+        while port_text == "" && tries < 5000000 {
+            let read_opt: Option<str> = try std.sys.Fs.read_text(path)
+            port_text = read_opt ?? ""
+            tries = tries + 1
+        }
+        let port = std.text.trim(port_text)
+        let resp: Response = try {
+            http_request("GET", "http://127.0.0.1:${port}/redirect", Vec.new<Header>(), Vec.new<u8>())?
+        } catch {
+            std.sys.IoError { .. } | FetchError.InvalidUrl | FetchError.UnsupportedScheme | FetchError.TooManyRedirects | FetchError.Network => Response { status: 0, status_text: "", headers: Vec.new<Header>(), body: Vec.new<u8>(), url: "", redirected: false },
+        }
+        let _ = srv.join()?
+        let txt: Option<str> = try std.text.from_utf8_slice(resp.body.view_of())
+        ok = (txt ?? "") == "hello world" && resp.status == 200 && resp.redirected && resp.url.ends_with("/final")
+    }
+    std.sys.write_text(path, "")?
+    ok
+}
+
+test "http client follows redirects and decodes chunked over a real socket" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let ok = run_socket_roundtrip() ?? false
+        assert ok
+    }
+}
