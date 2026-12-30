@@ -6,12 +6,12 @@ Ratios and times are cumulative per step: each step adds the listed whole direct
 
 | Step | Added directories | New source files | New cases | Skipped (flags) | Cumulative cases | Node pass ratio | Raiton pass ratio | Node time (s) | Raiton time (s) |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Step 0: core arithmetic | test/language/expressions/addition<br>test/language/expressions/subtraction<br>test/language/expressions/multiplication<br>test/language/expressions/division<br>test/language/expressions/modulus<br>test/language/expressions/strict-equals<br>test/language/expressions/less-than | 287 | 567 | 0 | 567 | 100.00% | 99.65% | 12.65 | 2.08 |
-| Step 1: statements and control flow | test/language/statements/if<br>test/language/statements/for<br>test/language/statements/while<br>test/language/statements/do-while<br>test/language/statements/try<br>test/language/statements/switch | 843 | 1635 | 0 | 2202 | 99.14% | 94.73% | 37.62 | 4.99 |
-| Step 2: function basics | test/language/statements/function<br>test/language/expressions/function<br>test/language/expressions/call | 817 | 1456 | 0 | 3658 | 98.69% | 94.75% | 33.47 | 4.71 |
-| Step 3: object and array basics | test/language/expressions/object<br>test/language/expressions/array | 1238 | 1954 | 224 | 5612 | 99.14% | 96.22% | 45.31 | 6.42 |
-| Step 4: operators beyond arithmetic | test/language/expressions/bitwise-and<br>test/language/expressions/bitwise-or<br>test/language/expressions/bitwise-xor<br>test/language/expressions/bitwise-not<br>test/language/expressions/left-shift<br>test/language/expressions/right-shift<br>test/language/expressions/unsigned-right-shift<br>test/language/expressions/logical-and<br>test/language/expressions/logical-or<br>test/language/expressions/logical-not<br>test/language/expressions/coalesce<br>test/language/expressions/comma<br>test/language/expressions/delete<br>test/language/expressions/in<br>test/language/expressions/instanceof<br>test/language/expressions/typeof<br>test/language/expressions/void | 491 | 928 | 1 | 6540 | 99.01% | 96.54% | 21.22 | 3.93 |
-| Step 5: string methods | test/built-ins/String/prototype/charAt<br>test/built-ins/String/prototype/charCodeAt<br>test/built-ins/String/prototype/indexOf<br>test/built-ins/String/prototype/slice<br>test/built-ins/String/prototype/substring<br>test/built-ins/String/prototype/toUpperCase<br>test/built-ins/String/prototype/toLowerCase<br>test/built-ins/String/prototype/trim<br>test/built-ins/String/prototype/split<br>test/built-ins/String/prototype/concat | 513 | 1026 | 0 | 7566 | 99.04% | 96.83% | 23.56 | 3.37 |
+| Step 0: core arithmetic | test/language/expressions/addition<br>test/language/expressions/subtraction<br>test/language/expressions/multiplication<br>test/language/expressions/division<br>test/language/expressions/modulus<br>test/language/expressions/strict-equals<br>test/language/expressions/less-than | 287 | 567 | 0 | 567 | 100.00% | 100.00% | 12.41 | 2.11 |
+| Step 1: statements and control flow | test/language/statements/if<br>test/language/statements/for<br>test/language/statements/while<br>test/language/statements/do-while<br>test/language/statements/try<br>test/language/statements/switch | 843 | 1635 | 0 | 2202 | 99.14% | 98.91% | 35.88 | 4.99 |
+| Step 2: function basics | test/language/statements/function<br>test/language/expressions/function<br>test/language/expressions/call | 817 | 1456 | 0 | 3658 | 98.69% | 97.48% | 31.80 | 4.39 |
+| Step 3: object and array basics | test/language/expressions/object<br>test/language/expressions/array | 1238 | 1954 | 224 | 5612 | 99.14% | 98.25% | 43.80 | 6.95 |
+| Step 4: operators beyond arithmetic | test/language/expressions/bitwise-and<br>test/language/expressions/bitwise-or<br>test/language/expressions/bitwise-xor<br>test/language/expressions/bitwise-not<br>test/language/expressions/left-shift<br>test/language/expressions/right-shift<br>test/language/expressions/unsigned-right-shift<br>test/language/expressions/logical-and<br>test/language/expressions/logical-or<br>test/language/expressions/logical-not<br>test/language/expressions/coalesce<br>test/language/expressions/comma<br>test/language/expressions/delete<br>test/language/expressions/in<br>test/language/expressions/instanceof<br>test/language/expressions/typeof<br>test/language/expressions/void | 491 | 928 | 1 | 6540 | 99.01% | 98.32% | 23.17 | 4.37 |
+| Step 5: string methods | test/built-ins/String/prototype/charAt<br>test/built-ins/String/prototype/charCodeAt<br>test/built-ins/String/prototype/indexOf<br>test/built-ins/String/prototype/slice<br>test/built-ins/String/prototype/substring<br>test/built-ins/String/prototype/toUpperCase<br>test/built-ins/String/prototype/toLowerCase<br>test/built-ins/String/prototype/trim<br>test/built-ins/String/prototype/split<br>test/built-ins/String/prototype/concat | 513 | 1026 | 0 | 7566 | 99.04% | 98.39% | 25.97 | 3.77 |
 
 ## Selection and harness
 
@@ -26,8 +26,8 @@ Ratios and times are cumulative per step: each step adds the listed whole direct
 
 ## Cumulative failure reasons
 
-| Engine | Total cases | Passed | Pass ratio | missing expected runtime error | parse failure | runtime failure |
-|---|---:|---:|---:|---:|---:|---:|
-| Node.js (V8) | 7566 | 7493 | 99.04% | 0 | 6 | 67 |
-| Raiton | 7566 | 7326 | 96.83% | 6 | 2 | 232 |
+| Engine | Total cases | Passed | Pass ratio | parse failure | runtime failure |
+|---|---:|---:|---:|---:|---:|
+| Node.js (V8) | 7566 | 7493 | 99.04% | 6 | 67 |
+| Raiton | 7566 | 7444 | 98.39% | 2 | 120 |
 
