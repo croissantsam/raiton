@@ -210,5 +210,8 @@ pub fn view_box_rect(spec: str, sw: i64, sh: i64) -> (i64, i64, i64, i64) {
 
 pub fn view_box_size(spec: str, sw: i64, sh: i64) -> (i64, i64, i64, i64) {
     let r = view_box_rect(spec, sw, sh)
-    (r.0, r.1, if r.2 < 0 { 0 } else { r.2 }, if r.3 < 0 { 0 } else { r.3 })
+    if r.2 <= 0 || r.3 <= 0 {
+        return (0, 0, sw, sh)
+    }
+    (r.0, r.1, r.2, r.3)
 }
