@@ -386,6 +386,7 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
         ri = ri + 1
     }
     let cell_boxes = Vec.new<Vec<u64>>()
+    let cell_nat = Vec.new<Vec<i64>>()
     let span_reqs = Vec.new<(i64, i64, i64)>()
     ri = 0
     while ri < rows.len() {
@@ -404,6 +405,7 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
         let spans = spans_by_row[ri]
         let rspans = rspans_by_row[ri]
         let cell_ids = Vec.new<u64>()
+        let nat_heights = Vec.new<i64>()
         let mut_row_h: i64 = 0
         ci = 0
         while ci < cells.len() {
@@ -428,6 +430,7 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
             }
             let cid = layout_block_element(mut b, doc, styles, cell, mut_x, mut_row_y, cw, false)
             let ch = b.boxes[cid].rect.height
+            nat_heights.push(ch)
             if mut_rs <= 1 {
                 if ch > mut_row_h { mut_row_h = ch }
             } else {
@@ -460,6 +463,7 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
             ci = ci + 1
         }
         cell_boxes.push(cell_ids)
+        cell_nat.push(nat_heights)
         row_ids.push(row_box)
         ri = ri + 1
     }
@@ -516,9 +520,10 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
             if mut_rs < 1 { mut_rs = 1 }
             if ri + mut_rs > row_count { mut_rs = row_count - ri }
             let cid = cell_ids[ci]
+            let mut_final_h = row_h[ri]
             if mut_rs <= 1 {
                 let rr = b.boxes[cid].rect
-                b.set_rect(cid, Rect { x: rr.x, y: rr.y, width: rr.width, height: row_h[ri] })
+                b.set_rect(cid, Rect { x: rr.x, y: rr.y, width: rr.width, height: mut_final_h })
             } else {
                 let h = sy * (mut_rs - 1).to_i64()
                 let si: u64 = 0
@@ -528,8 +533,12 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
                     si = si + 1
                 }
                 let rr = b.boxes[cid].rect
+                mut_final_h = h
                 b.set_rect(cid, Rect { x: rr.x, y: row_y[ri], width: rr.width, height: h })
             }
+            let natural = cell_nat[ri][ci]
+            let off = table_cell_valign_offset(styles, cells[ci], mut_final_h - natural)
+            table_shift_children_y(mut b, cid, off)
             ci = ci + 1
         }
         ri = ri + 1
@@ -596,6 +605,40 @@ priv fn table_shift_y(mut b: Builder, id: u64, dy: i64) {
     while i < kids.len() {
         table_shift_y(mut b, kids[i], dy)
         i = i + 1
+    }
+}
+
+priv fn table_shift_x(mut b: Builder, id: u64, dx: i64) {
+    if dx == 0 { return }
+    let rr = b.boxes[id].rect
+    b.set_rect(id, Rect { x: rr.x + dx, y: rr.y, width: rr.width, height: rr.height })
+    let kids = b.boxes[id].children.clone()
+    let i: u64 = 0
+    while i < kids.len() {
+        table_shift_x(mut b, kids[i], dx)
+        i = i + 1
+    }
+}
+
+priv fn table_shift_children_y(mut b: Builder, id: u64, dy: i64) {
+    if dy == 0 { return }
+    let kids = b.boxes[id].children.clone()
+    let i: u64 = 0
+    while i < kids.len() {
+        table_shift_y(mut b, kids[i], dy)
+        i = i + 1
+    }
+}
+
+priv fn table_cell_valign_offset(styles: raiton.style.ComputedStyles, cell: u64, free: i64) -> i64 {
+    if free <= 0 { return 0 }
+    let va = lower_text(trim_ws_text(style_text(styles, cell, "vertical-align")))
+    if va == "middle" || va == "center" {
+        free / 2
+    } else if va == "bottom" {
+        free
+    } else {
+        0
     }
 }
 

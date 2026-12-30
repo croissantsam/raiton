@@ -44,7 +44,7 @@ test "display list order background border text" {
 test "transparent background emits no fill" {
     let pair = paint_pair("<html><body><p id=b>hi</p></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0}", 200)
     let list = build_display_list(pair.1, pair.0, pair.2)
-    let i = 0
+    let i: u64 = 0
     while i < list.len() {
         match list.items[i].clone() {
             PaintItem.Fill { color, .. } => assert color != "transparent",
@@ -365,4 +365,23 @@ test "canvas base prepends white viewport fill" {
         }
         _ => assert false,
     }
+}
+
+test "table border-collapse paints shared borders once" {
+    let bd = "border-top-width:1px;border-top-style:solid;border-top-color:red;border-right-width:1px;border-right-style:solid;border-right-color:red;border-bottom-width:1px;border-bottom-style:solid;border-bottom-color:red;border-left-width:1px;border-left-style:solid;border-left-color:red"
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-collapse:collapse;border-spacing:0} td{padding:0;width:10px;height:10px;${bd}}"
+    let pair = paint_pair("<html><body><table id=t><tr><td id=a></td><td id=b></td></tr></table></body></html>", css, 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < list.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { color, .. } => {
+                if color == "red" { n = n + 1 }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    assert n == 7
 }

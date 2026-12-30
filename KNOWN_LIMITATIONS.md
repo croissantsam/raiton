@@ -110,17 +110,23 @@ Missing, documented simplifications:
   absolute/fixed laid out static), fragmentation, or multi-column.
   Flex containers are still treated as blocks (children laid out in
   normal flow). Table and grid layout are implemented subsets (slice
-  186/187): tables support basic auto column widths, specified widths,
-  colspan/rowspan, border-spacing in the separate model,
-  border-collapse spacing removal, captions (top/bottom), table width
-  distribution and row stretching; remaining gaps are border-width
-  merging for collapsed borders, vertical-align, percentage column
-  redistribution details and full HTML table fixup. Grids support
+  186-188): tables support basic auto column widths, specified widths,
+  colspan/rowspan, border-spacing in the separate model, border-collapse
+  spacing removal, collapsed-border painting (shared borders drawn once
+  at the wider adjacent width; corners/table border conflict resolution
+  and percentage column redistribution are simplified), cell
+  vertical-align top/middle/bottom, captions (top/bottom), table width
+  distribution and row stretching; remaining gaps are colspan-aware
+  collapsed border neighbours, full HTML table fixup. Grids support
   grid-template-columns/rows in px/percent/fr/repeat()/auto, gaps,
   explicit grid-column/grid-row lines and spans, auto row-major
-  placement avoiding occupied cells; remaining gaps are named lines,
-  grid-template-areas, negative lines, dense packing, alignment/
-  justification and subgrid.
+  placement avoiding occupied cells, quoted grid-template-areas with
+  named `grid-area` items and spans, justify-content/align-content
+  (center/end/space-between/space-around/space-evenly), and
+  justify-items/align-items (center/end; stretch is limited to the
+  default auto block sizing); remaining gaps are named lines, negative
+  lines, dense packing, per-item justify-self/align-self overrides and
+  subgrid.
 - Percent heights are treated as auto. Inline margins/padding/
   borders do not affect inline layout. Invalid length keywords
   fall back to 0 at used-value time instead of declaration drop.
@@ -165,20 +171,28 @@ Missing, documented simplifications:
 
 ## Canvas (`engine/canvas`)
 
-- Basic Canvas 2D surface only (`Canvas2D`): fillRect/clearRect/strokeRect,
-  beginPath/moveTo/lineTo/arc/closePath, fill/stroke, lineWidth, globalAlpha,
-  solid/basic-gradient fillStyle/strokeStyle, drawImage with an image,
-  getImageData/putImageData on rectangles, and a PNG data-URI encoder.
-  Not implemented: transforms, save/restore, clipping, shadows, patterns,
-  dash/cap/join, text, Bézier curves, Path2D, arcTo/ellipse/roundRect,
-  animation frames, offscreen/worker canvas, WebGL, general CSS color
-  spaces or advanced gradient stops.
+- Canvas 2D subset (`Canvas2D`): fillRect/clearRect/strokeRect,
+  beginPath/moveTo/lineTo/arc/closePath/rect, fill/stroke, lineWidth,
+  globalAlpha, solid/basic-gradient fillStyle/strokeStyle, drawImage with an
+  image, getImageData/putImageData on rectangles, PNG data-URI encoder,
+  transforms (translate/scale/rotate/setTransform/transform/resetTransform;
+  path points rounded to integer pixels, stroke width not scaled), one
+  bounding-box clip rectangle (`clip`/`clipPath` use the path bbox), Path2D,
+  quadratic/bezier curves (flattened), lineCap (butt/round/square),
+  lineJoin (approximate miter/bevel/round), simple offset/blur-copy shadows
+  for fills and fillText, globalCompositeOperation stored but source-over
+  only, and deterministic 5x7 bitmap fillText/strokeText/measureText with
+  `font` px size only. Not implemented: save/restore state stack, exact clip
+  paths, patterns, setLineDash, arcTo/ellipse/roundRect, real font loading/
+  shaping/baseline metrics, blend modes, shadow on general strokes, transformed
+  drawImage, animation frames, offscreen/worker canvas, WebGL, general CSS
+  color spaces or advanced gradient stops.
 - There is **no page JavaScript execution** in the static paint pipeline.
   `canvas_render_element` is a documented static adapter that tokenizes
   inline script/`on*` attribute text and replays simple numeric expressions
   and canvas calls; it is not a JS engine and does not run loops, functions,
   DOM queries or timing. `drawImage` uses the first image data URI found in
-  the script context. WPT `html/canvas/` was not rerun after slice 187 and
+  the script context. WPT `html/canvas/` was not rerun after slice 188 and
   still scores 0/110 in the rubric.
 
 ## WebIDL (`engine/webidl`)

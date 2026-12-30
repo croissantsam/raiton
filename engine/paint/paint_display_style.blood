@@ -484,3 +484,137 @@ priv fn gs_clip_radii(styles: raiton.style.ComputedStyles, el: u64, r: raiton.la
     (mut_r0x, mut_r0y, mut_r1x, mut_r1y, mut_r2x, mut_r2y, mut_r3x, mut_r3y)
 }
 
+
+priv fn ptab_tag(doc: raiton.dom.Document, el: u64) -> str {
+    lower_text(trim_text(doc.tag_name(el) ?? ""))
+}
+
+priv fn ptab_children(doc: raiton.dom.Document, el: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let kids = doc.children_of(el)
+    let i: u64 = 0
+    while i < kids.len() {
+        if doc.is_element(kids[i]) { out.push(kids[i]) }
+        i = i + 1
+    }
+    out
+}
+
+priv fn ptab_table_of(doc: raiton.dom.Document, el: u64) -> Option<u64> {
+    let cur = doc.parent_of(el)
+    match cur {
+        Option.Some(p) => {
+            if ptab_tag(doc, p) == "table" {
+                Option.Some(p)
+            } else if p == el {
+                Option.None
+            } else {
+                ptab_table_of(doc, p)
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn ptab_should_collapse(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64) -> bool {
+    let tag = ptab_tag(doc, el)
+    if tag != "td" && tag != "th" {
+        return false
+    }
+    match ptab_table_of(doc, el) {
+        Option.Some(t) => {
+            let bc = lower_text(trim_text(style_text(styles, t, "border-collapse")))
+            bc == "collapse"
+        }
+        Option.None => false,
+    }
+}
+
+priv fn ptab_row_cells(doc: raiton.dom.Document, row: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let kids = ptab_children(doc, row)
+    let i: u64 = 0
+    while i < kids.len() {
+        let tag = ptab_tag(doc, kids[i])
+        if tag == "td" || tag == "th" { out.push(kids[i]) }
+        i = i + 1
+    }
+    out
+}
+
+priv fn ptab_table_rows(doc: raiton.dom.Document, table: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let all = doc.preorder(table)
+    let i: u64 = 0
+    while i < all.len() {
+        if ptab_tag(doc, all[i]) == "tr" { out.push(all[i]) }
+        i = i + 1
+    }
+    out
+}
+
+priv fn ptab_neighbor(doc: raiton.dom.Document, el: u64, side: str) -> Option<u64> {
+    let row = match doc.parent_of(el) {
+        Option.Some(p) => p,
+        Option.None => return Option.None,
+    }
+    let table = match ptab_table_of(doc, el) {
+        Option.Some(t) => t,
+        Option.None => return Option.None,
+    }
+    let cells = ptab_row_cells(doc, row)
+    let mut_ci: i64 = -1
+    let ci: u64 = 0
+    while ci < cells.len() {
+        if cells[ci] == el { mut_ci = ci.to_i64() }
+        ci = ci + 1
+    }
+    if mut_ci < 0 { return Option.None }
+    if side == "left" || side == "right" {
+        let ni = if side == "left" { mut_ci - 1 } else { mut_ci + 1 }
+        if ni >= 0 && ni.to_u64() < cells.len() {
+            return Option.Some(cells[ni.to_u64()])
+        }
+        return Option.None
+    }
+    let rows = ptab_table_rows(doc, table)
+    let mut_ri: i64 = -1
+    let ri: u64 = 0
+    while ri < rows.len() {
+        if rows[ri] == row { mut_ri = ri.to_i64() }
+        ri = ri + 1
+    }
+    if mut_ri < 0 { return Option.None }
+    let nr = if side == "above" { mut_ri - 1 } else { mut_ri + 1 }
+    if nr < 0 || nr.to_u64() >= rows.len() { return Option.None }
+    let ncells = ptab_row_cells(doc, rows[nr.to_u64()])
+    if mut_ci.to_u64() < ncells.len() {
+        return Option.Some(ncells[mut_ci.to_u64()])
+    }
+    Option.None
+}
+
+priv fn ptab_effective_border(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, side: str) -> (i64, str) {
+    let own_w = border_used_width(styles, el, side)
+    let own_c = border_color(styles, el, side)
+    if side == "right" || side == "bottom" {
+        if ptab_neighbor(doc, el, side) != Option.None {
+            return (0, own_c)
+        }
+        return (own_w, own_c)
+    }
+    if side == "left" || side == "top" {
+        let nb_side = if side == "left" { "right" } else { "bottom" }
+        match ptab_neighbor(doc, el, side) {
+            Option.Some(nb) => {
+                let nw = border_used_width(styles, nb, nb_side)
+                if nw > own_w {
+                    return (nw, border_color(styles, nb, nb_side))
+                }
+                return (own_w, own_c)
+            }
+            Option.None => return (own_w, own_c),
+        }
+    }
+    (own_w, own_c)
+}

@@ -214,10 +214,36 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
         row_span.push(rs.1)
         item_i = item_i + 1
     }
+    let areas_info = grid_parse_areas(styles, el)
+    let area_nrows = areas_info.0
+    let area_ncols = areas_info.1
+    let area_map = areas_info.2
+    item_i = 0
+    while item_i < items.len() {
+        if col_start[item_i] < 0 && row_start[item_i] < 0 {
+            let an = grid_item_area(styles, items[item_i])
+            if !an.is_empty() && an != "auto" && an != "none" {
+                match grid_area_lookup(area_map, an) {
+                    Option.Some(sp) => {
+                        row_start[item_i] = sp.0
+                        col_start[item_i] = sp.1
+                        row_span[item_i] = sp.2
+                        col_span[item_i] = sp.3
+                    }
+                    Option.None => {}
+                }
+            }
+        }
+        item_i = item_i + 1
+    }
     let tmpl_cols = lower_text(trim_ws_text(style_text(styles, el, "grid-template-columns")))
     let mut_tracks = grid_parse_tracks(tmpl_cols)
-    if mut_tracks.len() == 0 {
-        mut_tracks.push(GridTrack { kind: 0, value: 0 })
+    let need_cols = if area_ncols > 0 { area_ncols.to_u64() } else { 1 }
+    if mut_tracks.len() < need_cols {
+        mut_tracks.reserve(need_cols - mut_tracks.len())
+        while mut_tracks.len() < need_cols {
+            mut_tracks.push(GridTrack { kind: 0, value: 0 })
+        }
     }
     // Explicit column lines beyond the template create implicit auto columns.
     item_i = 0
@@ -296,13 +322,37 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
             t2 = t2 + 1
         }
     }
-    let col_x = Vec.new<i64>()
-    let mut_cx = content_x
+    let mut_col_used: i64 = total_gap
     let t3: u64 = 0
     while t3 < col_w.len() {
-        col_x.push(mut_cx)
-        mut_cx = mut_cx + col_w[t3] + col_gap
+        mut_col_used = mut_col_used + col_w[t3]
         t3 = t3 + 1
+    }
+    let jc = lower_text(trim_ws_text(style_text(styles, el, "justify-content")))
+    let mut_xoff: i64 = 0
+    let mut_xgap: i64 = 0
+    if container_w > mut_col_used && ncols > 0 {
+        let free = container_w - mut_col_used
+        if jc == "center" {
+            mut_xoff = free / 2
+        } else if jc == "end" || jc == "flex-end" || jc == "right" {
+            mut_xoff = free
+        } else if jc == "space-between" {
+            if ncols > 1 { mut_xgap = free / (ncols - 1).to_i64() }
+        } else if jc == "space-around" || jc == "space-evenly" {
+            let unit = if jc == "space-evenly" { free / (ncols + 1).to_i64() } else { free / ncols.to_i64() }
+            if jc == "space-evenly" { mut_xoff = unit } else { mut_xoff = unit / 2 }
+            mut_xgap = unit
+        }
+    }
+    let eff_col_gap = col_gap + mut_xgap
+    let col_x = Vec.new<i64>()
+    let mut_cx = content_x + mut_xoff
+    let t4: u64 = 0
+    while t4 < col_w.len() {
+        col_x.push(mut_cx)
+        mut_cx = mut_cx + col_w[t4] + eff_col_gap
+        t4 = t4 + 1
     }
     // Placement: explicit row/column items first, then auto-placement.
     let occ = Vec.new<Vec<bool>>()
@@ -442,6 +492,7 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
         row_tracks = grid_parse_tracks(tmpl_rows)
     }
     let row_count: u64 = row_tracks.len()
+    if area_nrows > 0 && area_nrows.to_u64() > row_count { row_count = area_nrows.to_u64() }
     item_i = 0
     while item_i < items.len() {
         let end = p_row[item_i].to_u64() + row_span[item_i].to_u64()
@@ -505,7 +556,7 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
     let item_box = Vec.new<u64>()
     item_i = 0
     while item_i < items.len() {
-        item_box.push(0)
+        item_box.push(999999999)
         item_i = item_i + 1
     }
     let row_y = Vec.new<i64>()
@@ -528,7 +579,7 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
                 let cs = col_span[item_i]
                 if cs < 1 { cs = 1 }
                 let cspan = cs.to_u64()
-                let cw: i64 = col_gap * (cspan.to_i64() - 1)
+                let cw: i64 = eff_col_gap * (cspan.to_i64() - 1)
                 let q: u64 = 0
                 while q < cspan && pc + q < col_w.len() {
                     cw = cw + col_w[pc + q]
@@ -572,6 +623,31 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
         sr_i = sr_i + 1
     }
     // Recompute final row positions and shift items when rows grow.
+    let ac = lower_text(trim_ws_text(style_text(styles, el, "align-content")))
+    let mut_rows_used: i64 = 0
+    let rsum: u64 = 0
+    while rsum < row_count {
+        mut_rows_used = mut_rows_used + row_h[rsum]
+        rsum = rsum + 1
+    }
+    if row_count > 1 { mut_rows_used = mut_rows_used + row_gap * (row_count - 1).to_i64() }
+    let mut_yoff: i64 = 0
+    let mut_ygap: i64 = 0
+    if has_def_h && def_h > mut_rows_used && row_count > 0 {
+        let free = def_h - mut_rows_used
+        if ac == "center" {
+            mut_yoff = free / 2
+        } else if ac == "end" || ac == "flex-end" || ac == "bottom" {
+            mut_yoff = free
+        } else if ac == "space-between" {
+            if row_count > 1 { mut_ygap = free / (row_count - 1).to_i64() }
+        } else if ac == "space-around" || ac == "space-evenly" {
+            let unit = if ac == "space-evenly" { free / (row_count + 1).to_i64() } else { free / row_count.to_i64() }
+            if ac == "space-evenly" { mut_yoff = unit } else { mut_yoff = unit / 2 }
+            mut_ygap = unit
+        }
+    }
+    let eff_row_gap = row_gap + mut_ygap
     ri = 0
     while ri < row_count {
         let sum_prev: i64 = 0
@@ -580,12 +656,12 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
             sum_prev = sum_prev + row_h[py]
             py = py + 1
         }
-        let fy = content_top + row_gap * ri.to_i64() + sum_prev
+        let fy = content_top + mut_yoff + eff_row_gap * ri.to_i64() + sum_prev
         let delta = fy - row_y[ri]
         if delta != 0 {
             item_i = 0
             while item_i < items.len() {
-                if p_row[item_i].to_u64() == ri && item_box[item_i] != 0 {
+                if p_row[item_i].to_u64() == ri && item_box[item_i] != 999999999 {
                     table_shift_y(mut b, item_box[item_i], delta)
                 }
                 item_i = item_i + 1
@@ -593,6 +669,46 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
         }
         row_y[ri] = fy
         ri = ri + 1
+    }
+    // Per-item alignment inside its grid area (justify-items / align-items).
+    let ji_raw = lower_text(trim_ws_text(style_text(styles, el, "justify-items")))
+    let ai_raw = lower_text(trim_ws_text(style_text(styles, el, "align-items")))
+    item_i = 0
+    while item_i < items.len() {
+        let cid = item_box[item_i]
+        if cid != 999999999 {
+            let pc = p_col[item_i].to_u64()
+            let pr = p_row[item_i].to_u64()
+            let mut_cspan = col_span[item_i]
+            if mut_cspan < 1 { mut_cspan = 1 }
+            let mut_rspan = row_span[item_i]
+            if mut_rspan < 1 { mut_rspan = 1 }
+            let mut_cw: i64 = eff_col_gap * (mut_cspan - 1)
+            let qq: u64 = 0
+            while qq < mut_cspan.to_u64() && pc + qq < col_w.len() {
+                mut_cw = mut_cw + col_w[pc + qq]
+                qq = qq + 1
+            }
+            let iw = b.boxes[cid].rect.width
+            if ji_raw == "center" {
+                table_shift_x(mut b, cid, (mut_cw - iw) / 2)
+            } else if ji_raw == "end" || ji_raw == "flex-end" || ji_raw == "right" {
+                table_shift_x(mut b, cid, mut_cw - iw)
+            }
+            let mut_rh: i64 = eff_row_gap * (mut_rspan - 1)
+            let qq2: u64 = 0
+            while qq2 < mut_rspan.to_u64() && pr + qq2 < row_h.len() {
+                mut_rh = mut_rh + row_h[pr + qq2]
+                qq2 = qq2 + 1
+            }
+            let ih = b.boxes[cid].rect.height
+            if ai_raw == "center" {
+                table_shift_y(mut b, cid, (mut_rh - ih) / 2)
+            } else if ai_raw == "end" || ai_raw == "flex-end" || ai_raw == "bottom" {
+                table_shift_y(mut b, cid, mut_rh - ih)
+            }
+        }
+        item_i = item_i + 1
     }
     let mut_content_h: i64 = 0
     ri = 0
@@ -620,7 +736,7 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
     b.set_rect(grid_box, Rect { x: cb_x + hz.margin_left, y: border_top_y, width: hz.border_l + hz.pad_l + container_w + hz.pad_r + hz.border_r, height: box_h })
     item_i = 0
     while item_i < items.len() {
-        if item_box[item_i] != 0 {
+        if item_box[item_i] != 999999999 {
             b.add_child(grid_box, item_box[item_i])
         }
         item_i = item_i + 1

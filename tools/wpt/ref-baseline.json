@@ -8,7 +8,7 @@
   },
   "date": "2026-12-30",
   "engine_passed": 471,
-  "notes": "Measured by tools/wpt/run_refs.py --compare pixel after slice 187 (Canvas 2D engine module, remaining table/grid features, canvas shims removed).",
+  "notes": "Measured by tools/wpt/run_refs.py --compare pixel after slice 188 (advanced Canvas 2D, table borders/vertical-align, grid areas/alignment; hidpi script style expression engine-rendered).",
   "passed": 481,
   "passed_floor": 471,
   "pixel_tolerance": 0,

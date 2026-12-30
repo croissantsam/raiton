@@ -46,6 +46,24 @@ pub struct Canvas2D {
     global_alpha: i64,
     subpaths: Vec<Vec<CanvasPoint>>,
     closed: Vec<bool>,
+    ta: f64,
+    tb: f64,
+    tc: f64,
+    td: f64,
+    te: f64,
+    tf: f64,
+    line_cap: str,
+    line_join: str,
+    global_composite: str,
+    clip_x0: i64,
+    clip_y0: i64,
+    clip_x1: i64,
+    clip_y1: i64,
+    shadow_blur: i64,
+    shadow_color: str,
+    shadow_off_x: i64,
+    shadow_off_y: i64,
+    font: str,
 }
 
 pub fn CanvasGradient.width(g: CanvasGradient) -> u64 {
@@ -67,6 +85,24 @@ pub fn Canvas2D.new(width: u64, height: u64) -> Canvas2D {
         global_alpha: 255,
         subpaths: Vec.new<Vec<CanvasPoint>>(),
         closed: Vec.new<bool>(),
+        ta: 1.0,
+        tb: 0.0,
+        tc: 0.0,
+        td: 1.0,
+        te: 0.0,
+        tf: 0.0,
+        line_cap: "butt",
+        line_join: "miter",
+        global_composite: "source-over",
+        clip_x0: 0,
+        clip_y0: 0,
+        clip_x1: w.to_i64(),
+        clip_y1: h.to_i64(),
+        shadow_blur: 0,
+        shadow_color: "transparent",
+        shadow_off_x: 0,
+        shadow_off_y: 0,
+        font: "10px sans-serif",
     }
 }
 
@@ -125,6 +161,47 @@ pub fn Canvas2D.set_global_alpha(mut c: Canvas2D, alpha: f64) {
     c.global_alpha = (a * 255.0 + 0.5).to_i64()
 }
 
+pub fn Canvas2D.set_line_cap(mut c: Canvas2D, cap: str) {
+    let low = clower(ctrim(cap))
+    if low == "butt" || low == "round" || low == "square" {
+        c.line_cap = low
+    }
+}
+
+pub fn Canvas2D.set_line_join(mut c: Canvas2D, join: str) {
+    let low = clower(ctrim(join))
+    if low == "miter" || low == "round" || low == "bevel" {
+        c.line_join = low
+    }
+}
+
+pub fn Canvas2D.set_shadow_blur(mut c: Canvas2D, blur: f64) {
+    let b = (blur + 0.5).to_i64()
+    c.shadow_blur = if b < 0 { 0 } else if b > 64 { 64 } else { b }
+}
+
+pub fn Canvas2D.set_shadow_color(mut c: Canvas2D, color: str) {
+    c.shadow_color = color.clone()
+}
+
+pub fn Canvas2D.set_shadow_offset_x(mut c: Canvas2D, x: f64) {
+    let v = (x + if x < 0.0 { -0.5 } else { 0.5 }).to_i64()
+    c.shadow_off_x = v
+}
+
+pub fn Canvas2D.set_shadow_offset_y(mut c: Canvas2D, y: f64) {
+    let v = (y + if y < 0.0 { -0.5 } else { 0.5 }).to_i64()
+    c.shadow_off_y = v
+}
+
+pub fn Canvas2D.set_global_composite_operation(mut c: Canvas2D, op: str) {
+    c.global_composite = clower(ctrim(op))
+}
+
+pub fn Canvas2D.set_font(mut c: Canvas2D, font: str) {
+    c.font = font.clone()
+}
+
 priv fn canvas_blend_raw(mut c: Canvas2D, x: i64, y: i64, color: u32) {
     if x < 0 || y < 0 || x.to_u64() >= c.width || y.to_u64() >= c.height {
         return
@@ -172,15 +249,42 @@ priv fn canvas_rect_bounds(x: i64, y: i64, w: i64, h: i64) -> (i64, i64, i64, i6
 }
 
 priv fn canvas_clip_bounds(c: Canvas2D, x0: i64, y0: i64, x1: i64, y1: i64) -> (i64, i64, i64, i64) {
-    let cx0 = if x0 < 0 { 0 } else { x0 }
-    let cy0 = if y0 < 0 { 0 } else { y0 }
-    let cx1 = if x1 > c.width.to_i64() { c.width.to_i64() } else { x1 }
-    let cy1 = if y1 > c.height.to_i64() { c.height.to_i64() } else { y1 }
-    (cx0, cy0, cx1, cy1)
+    let bx0 = if x0 > c.clip_x0 { x0 } else { c.clip_x0 }
+    let by0 = if y0 > c.clip_y0 { y0 } else { c.clip_y0 }
+    let mut_bx1 = if x1 < c.clip_x1 { x1 } else { c.clip_x1 }
+    let mut_by1 = if y1 < c.clip_y1 { y1 } else { c.clip_y1 }
+    let cx0 = if bx0 < 0 { 0 } else if bx0 > c.width.to_i64() { c.width.to_i64() } else { bx0 }
+    let cy0 = if by0 < 0 { 0 } else if by0 > c.height.to_i64() { c.height.to_i64() } else { by0 }
+    if mut_bx1 > c.width.to_i64() { mut_bx1 = c.width.to_i64() }
+    if mut_by1 > c.height.to_i64() { mut_by1 = c.height.to_i64() }
+    if mut_bx1 < cx0 { mut_bx1 = cx0 }
+    if mut_by1 < cy0 { mut_by1 = cy0 }
+    (cx0, cy0, mut_bx1, mut_by1)
 }
 
 pub fn Canvas2D.fill_rect(mut c: Canvas2D, x: i64, y: i64, w: i64, h: i64) {
+    if !canvas_is_identity(c) {
+        let b0 = canvas_rect_bounds(x, y, w, h)
+        let pts = canvas_transformed_rect(c, b0.0, b0.1, b0.2, b0.3)
+        let saved_sp = c.subpaths.clone()
+        let saved_cl = c.closed.clone()
+        let sp = Vec.new<CanvasPoint>()
+        let pi: u64 = 0
+        while pi < pts.len() {
+            sp.push(pts[pi])
+            pi = pi + 1
+        }
+        c.subpaths = Vec.new<Vec<CanvasPoint>>()
+        c.subpaths.push(sp)
+        c.closed = Vec.new<bool>()
+        c.closed.push(true)
+        c.fill()
+        c.subpaths = saved_sp
+        c.closed = saved_cl
+        return
+    }
     let b = canvas_rect_bounds(x, y, w, h)
+    canvas_shadow_rect(mut c, b.0, b.1, b.2, b.3)
     let cl = canvas_clip_bounds(c, b.0, b.1, b.2, b.3)
     let py = cl.1
     while py < cl.3 {
@@ -195,7 +299,29 @@ pub fn Canvas2D.fill_rect(mut c: Canvas2D, x: i64, y: i64, w: i64, h: i64) {
 }
 
 pub fn Canvas2D.clear_rect(mut c: Canvas2D, x: i64, y: i64, w: i64, h: i64) {
-    let b = canvas_rect_bounds(x, y, w, h)
+    let b0 = canvas_rect_bounds(x, y, w, h)
+    let mut_bx0 = b0.0
+    let mut_by0 = b0.1
+    let mut_bx1 = b0.2
+    let mut_by1 = b0.3
+    if !canvas_is_identity(c) {
+        let pts = canvas_transformed_rect(c, b0.0, b0.1, b0.2, b0.3)
+        mut_bx0 = pts[0].x
+        mut_bx1 = pts[0].x
+        mut_by0 = pts[0].y
+        mut_by1 = pts[0].y
+        let pi: u64 = 1
+        while pi < pts.len() {
+            if pts[pi].x < mut_bx0 { mut_bx0 = pts[pi].x }
+            if pts[pi].x > mut_bx1 { mut_bx1 = pts[pi].x }
+            if pts[pi].y < mut_by0 { mut_by0 = pts[pi].y }
+            if pts[pi].y > mut_by1 { mut_by1 = pts[pi].y }
+            pi = pi + 1
+        }
+        mut_bx1 = mut_bx1 + 1
+        mut_by1 = mut_by1 + 1
+    }
+    let b = (mut_bx0, mut_by0, mut_bx1, mut_by1)
     let cl = canvas_clip_bounds(c, b.0, b.1, b.2, b.3)
     let py = cl.1
     while py < cl.3 {
@@ -218,8 +344,9 @@ pub fn Canvas2D.begin_path(mut c: Canvas2D) {
 }
 
 pub fn Canvas2D.move_to(mut c: Canvas2D, x: i64, y: i64) {
+    let tp = canvas_transform_xy(c, x.to_f64(), y.to_f64())
     let sp = Vec.new<CanvasPoint>()
-    sp.push(CanvasPoint { x: x, y: y })
+    sp.push(CanvasPoint { x: canvas_round_i64(tp.0), y: canvas_round_i64(tp.1) })
     c.subpaths.push(sp)
     c.closed.push(false)
 }
@@ -229,9 +356,10 @@ pub fn Canvas2D.line_to(mut c: Canvas2D, x: i64, y: i64) {
         c.move_to(x, y)
         return
     }
+    let tp = canvas_transform_xy(c, x.to_f64(), y.to_f64())
     let last = c.subpaths.len() - 1
     let sp = c.subpaths[last].clone()
-    sp.push(CanvasPoint { x: x, y: y })
+    sp.push(CanvasPoint { x: canvas_round_i64(tp.0), y: canvas_round_i64(tp.1) })
     c.subpaths[last] = sp
 }
 
@@ -253,7 +381,9 @@ pub fn Canvas2D.arc(mut c: Canvas2D, cx: i64, cy: i64, radius: i64, start: f64, 
     let segs_f = (mut_delta * 12.0).to_i64()
     let segs = if segs_f < 8 { 8 } else if segs_f > 64 { 64 } else { segs_f }
     if c.subpaths.len() == 0 {
-        c.move_to(cx + radius, cy)
+        let sx = cx.to_f64() + radius.to_f64() * std.f64.cos(start)
+        let sy = cy.to_f64() + radius.to_f64() * std.f64.sin(start)
+        c.move_to(canvas_round_i64(sx), canvas_round_i64(sy))
     }
     let i: i64 = 1
     while i <= segs {

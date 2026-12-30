@@ -219,3 +219,81 @@ test "grid template rows fr distribute definite container height" {
     let rg = rect_for(t, d, "g")
     assert rg.height == 100
 }
+
+test "table vertical-align middle and bottom shift cell children" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-spacing:0} td{padding:0;vertical-align:top} #a{height:40px} #b{vertical-align:middle} #c{vertical-align:bottom} #a1,#b1,#c1{height:20px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a><div id=a1></div></td><td id=b><div id=b1></div></td><td id=c><div id=c1></div></td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.height == 40
+    let ra1 = rect_for(t, d, "a1")
+    assert ra1.y == 0
+    let rb1 = rect_for(t, d, "b1")
+    assert rb1.y == 10
+    let rc1 = rect_for(t, d, "c1")
+    assert rc1.y == 20
+}
+
+test "grid-template-areas places named items and spans" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:200px;grid-template-columns:100px 100px;grid-template-rows:30px 40px;grid-template-areas:'head head' 'nav main'} #h{grid-area:head;height:10px} #n{grid-area:nav;height:20px} #m{grid-area:main;height:20px}"
+    let pair = layout_pair("<html><body><div id=g><div id=h></div><div id=n></div><div id=m></div></div></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rg = rect_for(t, d, "g")
+    assert rg.width == 200 && rg.height == 70
+    let rh = rect_for(t, d, "h")
+    assert rh.x == 0 && rh.y == 0 && rh.width == 200
+    let rn = rect_for(t, d, "n")
+    assert rn.x == 0 && rn.y == 30 && rn.width == 100
+    let rm = rect_for(t, d, "m")
+    assert rm.x == 100 && rm.y == 30 && rm.width == 100
+}
+
+test "grid justify-content aligns fixed columns" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #one{display:grid;width:200px;grid-template-columns:40px 40px;gap:10px;justify-content:center} #two{display:grid;width:200px;grid-template-columns:40px 40px;gap:10px;justify-content:end} #three{display:grid;width:200px;grid-template-columns:40px 40px;gap:10px;justify-content:space-between} #a{height:10px} #b{height:10px} #c{height:10px} #d{height:10px} #e{height:10px} #f{height:10px}"
+    let pair = layout_pair("<html><body><div id=one><div id=a></div><div id=b></div></div><div id=two><div id=c></div><div id=d></div></div><div id=three><div id=e></div><div id=f></div></div></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 55 && ra.width == 40
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 105
+    let rc = rect_for(t, d, "c")
+    assert rc.x == 110
+    let rd = rect_for(t, d, "d")
+    assert rd.x == 160
+    let re = rect_for(t, d, "e")
+    assert re.x == 0
+    let rf = rect_for(t, d, "f")
+    assert rf.x == 160
+}
+
+test "grid align-content aligns rows inside definite height" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #one{display:grid;width:100px;height:100px;grid-template-columns:100px;grid-template-rows:20px 20px;gap:10px;align-content:center} #two{display:grid;width:100px;height:100px;grid-template-columns:100px;grid-template-rows:20px 20px;gap:10px;align-content:space-between} #a{height:10px} #b{height:10px} #c{height:10px} #d{height:10px}"
+    let pair = layout_pair("<html><body><div id=one><div id=a></div><div id=b></div></div><div id=two><div id=c></div><div id=d></div></div></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.y == 25
+    let rb = rect_for(t, d, "b")
+    assert rb.y == 55
+    let rtwo = rect_for(t, d, "two")
+    let rc = rect_for(t, d, "c")
+    assert rc.y == rtwo.y
+    let rd = rect_for(t, d, "d")
+    assert rd.y == rtwo.y + 80
+}
+
+test "grid justify-items and align-items place items inside cells" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #one{display:grid;width:200px;height:60px;grid-template-columns:100px 100px;grid-template-rows:60px;justify-items:center;align-items:center} #two{display:grid;width:200px;height:60px;grid-template-columns:100px 100px;grid-template-rows:60px;justify-items:end;align-items:end} #a{width:40px;height:20px} #b{width:40px;height:20px}"
+    let pair = layout_pair("<html><body><div id=one><div id=a></div></div><div id=two><div id=b></div></div></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    let rg = rect_for(t, d, "one")
+    assert ra.x == rg.x + 30 && ra.y == rg.y + 20 && ra.width == 40 && ra.height == 20
+    let rb = rect_for(t, d, "b")
+    let rg2 = rect_for(t, d, "two")
+    assert rb.x == rg2.x + 60 && rb.y == rg2.y + 40
+}

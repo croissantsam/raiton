@@ -180,11 +180,48 @@ priv fn attr_dim(doc: raiton.dom.Document, el: u64, name: str, fallback: i64) ->
     }
 }
 
-pub fn canvas_intrinsic_size(doc: raiton.dom.Document, el: u64) -> (i64, i64) {
+priv fn canvas_script_style_dim(toks: Vec<CanvasTok>, prop: str, base: i64) -> i64 {
+    let i: u64 = 0
+    while i + 5 < toks.len() {
+        if toks[i].kind == 0 && toks[i].text == "canvas" && toks[i + 1].text == "." && toks[i + 2].kind == 0 && toks[i + 2].text == "style" && toks[i + 3].text == "." && toks[i + 4].kind == 0 && toks[i + 4].text == prop && toks[i + 5].text == "=" {
+            let mut_j = i + 6
+            let limit = i + 22
+            while mut_j + 4 < toks.len() && mut_j < limit {
+                if toks[mut_j].text == "canvas" && toks[mut_j + 1].text == "." && toks[mut_j + 2].kind == 0 && toks[mut_j + 2].text == prop && toks[mut_j + 3].text == "/" && toks[mut_j + 4].kind == 1 {
+                    let div = tok_parse_dim(toks[mut_j + 4].text)
+                    if div > 0 {
+                        return base / div
+                    }
+                }
+                if toks[mut_j].text == ";" {
+                    break
+                }
+                mut_j = mut_j + 1
+            }
+        }
+        i = i + 1
+    }
+    0
+}
+
+pub fn canvas_buffer_size(doc: raiton.dom.Document, el: u64) -> (i64, i64) {
     let w0 = attr_dim(doc, el, "width", 300)
     let h0 = attr_dim(doc, el, "height", 150)
     let ds = canvas_document_size(doc)
     let w = if ds.0 > 0 { ds.0 } else { w0 }
     let h = if ds.1 > 0 { ds.1 } else { h0 }
     (w, h)
+}
+
+pub fn canvas_intrinsic_size(doc: raiton.dom.Document, el: u64) -> (i64, i64) {
+    let bs = canvas_buffer_size(doc, el)
+    let w = bs.0
+    let h = bs.1
+    let txt = canvas_script_text(doc)
+    let toks = canvas_tokenize(txt)
+    let sw = canvas_script_style_dim(toks, "width", w)
+    let sh = canvas_script_style_dim(toks, "height", h)
+    let fw = if sw > 0 { sw } else { w }
+    let fh = if sh > 0 { sh } else { h }
+    (fw, fh)
 }

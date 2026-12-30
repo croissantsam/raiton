@@ -43,4 +43,4 @@ Slice 184 inserts generated `::before`/`::after` pseudo children into layout flo
 
 Slice 186 adds basic table and grid layout (`layout_table.blood`, `layout_grid.blood`) with 8 tests in `layout_table_grid_tests.blood`.
 
-Slice 187 extends table layout with border-spacing, border-collapse spacing removal, rowspan and captions, and grid layout with grid-template-rows, explicit placement and auto-placement occupancy; `layout_table_grid_tests.blood` now has 16 tests.
+Slice 187 extends table layout with border-spacing, border-collapse spacing removal, rowspan and captions, and grid layout with grid-template-rows, explicit placement and auto-placement occupancy; `layout_table_grid_tests.blood` now has 21 tests. Slice 188 adds collapsed-border shared-border painting, cell vertical-align (top/middle/bottom), grid-template-areas/grid-area, justify-content/align-content and justify-items/align-items alignment, plus `layout_grid_areas.blood`; table/grid tests total 21.

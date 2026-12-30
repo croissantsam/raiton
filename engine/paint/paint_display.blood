@@ -123,10 +123,32 @@ priv fn mask_gradient_raw(styles: raiton.style.ComputedStyles, el: u64) -> str {
 }
 
 priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, box: raiton.layout.Box, mut items: Vec<PaintItem>, skip_outset: bool) {
-    let bt = border_used_width(styles, el, "top")
-    let br = border_used_width(styles, el, "right")
-    let bb = border_used_width(styles, el, "bottom")
-    let bl = border_used_width(styles, el, "left")
+    let mut_bt = border_used_width(styles, el, "top")
+    let mut_br = border_used_width(styles, el, "right")
+    let mut_bb = border_used_width(styles, el, "bottom")
+    let mut_bl = border_used_width(styles, el, "left")
+    let mut_bcol_t = border_color(styles, el, "top")
+    let mut_bcol_b = border_color(styles, el, "bottom")
+    let mut_bcol_l = border_color(styles, el, "left")
+    let mut_bcol_r = border_color(styles, el, "right")
+    if ptab_should_collapse(styles, doc, el) {
+        let et = ptab_effective_border(styles, doc, el, "top")
+        let er = ptab_effective_border(styles, doc, el, "right")
+        let eb = ptab_effective_border(styles, doc, el, "bottom")
+        let el2 = ptab_effective_border(styles, doc, el, "left")
+        mut_bt = et.0
+        mut_br = er.0
+        mut_bb = eb.0
+        mut_bl = el2.0
+        mut_bcol_t = et.1
+        mut_bcol_r = er.1
+        mut_bcol_b = eb.1
+        mut_bcol_l = el2.1
+    }
+    let bt = mut_bt
+    let br = mut_br
+    let bb = mut_bb
+    let bl = mut_bl
     let r = box.rect
     let pr_raw = lower_text(trim_text(style_text(styles, el, "padding-right")))
     let pt_raw = lower_text(trim_text(style_text(styles, el, "padding-top")))
@@ -434,10 +456,10 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         }
     }
     raiton.paint.push_inset_shadows(mut items, styles, el, r, bt, br, bb, bl)
-    let bcol_t = border_color(styles, el, "top")
-    let bcol_b = border_color(styles, el, "bottom")
-    let bcol_l = border_color(styles, el, "left")
-    let bcol_r = border_color(styles, el, "right")
+    let bcol_t = mut_bcol_t
+    let bcol_b = mut_bcol_b
+    let bcol_l = mut_bcol_l
+    let bcol_r = mut_bcol_r
     let b_same = bcol_t == bcol_b && bcol_t == bcol_l && bcol_t == bcol_r
     let bcol_low = lower_text(trim_text(bcol_t))
     let bcol_trans = bcol_low == "transparent" || bcol_low.starts_with("rgba(0, 0, 0, 0") || bcol_low.starts_with("rgba(0,0,0,0")
