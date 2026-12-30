@@ -264,6 +264,8 @@ priv struct LoopCtx {
     is_loop: bool,
     catch_unlabeled_break: bool,
     close_name: Option<str>,
+    eval_v: Option<str>,
+    eval_h: Option<str>,
 }
 
 priv struct FinalizerCtx {
@@ -289,6 +291,9 @@ priv struct Builder {
     pending_label: Option<str>,
     bytes: u64,
     strict: bool,
+    eval_completion: bool,
+    eval_cur_v: str,
+    eval_cur_h: str,
 }
 
 priv struct Compiler {
@@ -392,6 +397,9 @@ priv fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: st
         pending_label: Option.None,
         bytes: 0,
         strict: false,
+        eval_completion: false,
+        eval_cur_v: "",
+        eval_cur_h: "",
     })
 }
 
@@ -498,6 +506,8 @@ priv fn comp_push_loop_full(mut c: Compiler, break_depth: u64, continue_depth: u
         is_loop: is_loop,
         catch_unlabeled_break: catch_unlabeled_break,
         close_name: close_name.clone(),
+        eval_v: Option.None,
+        eval_h: Option.None,
     })
 }
 
@@ -584,7 +594,11 @@ priv fn comp_emit_finalizers(mut c: Compiler, target_depth: u64) -> (u64, u64) f
                 }
                 c.builders[k - 1].scope_depth = path_scope
                 c.builders[k - 1].catch_depth = path_catch
-                compile_stmts(mut c, ctx.body)?
+                if c.builders[k - 1].eval_completion {
+                    comp_cptn_finalizer_body(mut c, ctx.body)?
+                } else {
+                    compile_stmts(mut c, ctx.body)?
+                }
                 path_scope = ctx.scope_depth
                 path_catch = ctx.catch_depth
                 popped.push(ctx)
@@ -1468,7 +1482,13 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
             compile_expr(mut c, argument)?
             comp_emit(mut c, Instr.Throw)?
         }
-        Stmt.Try { body, handler, finalizer } => comp_try_stmt(mut c, body, handler, finalizer)?,
+        Stmt.Try { body, handler, finalizer } => {
+            if c.builders[c.builders.len() - 1].eval_completion {
+                fail .Unsupported { feature: "try in eval completion" }
+            } else {
+                comp_try_stmt(mut c, body, handler, finalizer)?
+            }
+        },
         Stmt.Switch { discriminant, cases } => {
             let label = comp_take_pending_label(mut c)
             let pn = c.builders.len()
@@ -1797,8 +1817,13 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
         }
         pi = pi + 1
     }
+    let is_eval_body = name == "__raiton_eval_body__"
     comp_push_builder(mut c, name, raw, kind)
     let bn = c.builders.len()
+    if is_eval_body {
+        c.builders[bn - 1].kind = "eval-body"
+        c.builders[bn - 1].eval_completion = true
+    }
     c.builders[bn - 1].length = flen
     c.builders[bn - 1].complex_params = complex
     if outer_strict || comp_has_use_strict(stmts) {
@@ -1833,7 +1858,11 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
     if is_gen_fn {
         comp_emit(mut c, Instr.GeneratorStart)?
     }
-    compile_stmts(mut c, stmts)?
+    if is_eval_body {
+        comp_cptn_body(mut c, stmts)?
+    } else {
+        compile_stmts(mut c, stmts)?
+    }
     if is_async_fn {
         comp_emit_catch_pop(mut c)?
         comp_emit(mut c, Instr.PushUndefined)?
@@ -1844,6 +1873,8 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
         comp_patch_catch(mut c, mut_push, catch_pos)?
         comp_emit(mut c, Instr.PromiseReject)?
         comp_emit(mut c, Instr.Return)?
+    } else if is_eval_body {
+        // comp_cptn_body already emitted the completion result and Return.
     } else {
         comp_emit(mut c, Instr.PushUndefined)?
         comp_emit(mut c, Instr.Return)?

@@ -7425,7 +7425,13 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         }
         Instr.DeclareFunction { name, chunk } => {
             let f = vm_make_function(mut vm, chunk)?
-            vm_env_declare(mut vm, name, f, true)?
+            let ckind = vm.bc.chunks[vm.frames[fi].chunk].kind.clone()
+            if ckind == "eval-body" {
+                let venv = vm.frames[fi].var_env
+                vm_env_declare_in(mut vm, venv, name, f, true)?
+            } else {
+                vm_env_declare(mut vm, name, f, true)?
+            }
         }
         Instr.ToNumber => {
             let v = vm_pop(mut vm)
