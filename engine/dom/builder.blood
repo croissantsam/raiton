@@ -590,7 +590,24 @@ priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raito
                     let id = builder_push_node(mut d, move node)
                     builder_add_element_attrs(mut d, id, elem_ns, attrs)
                     let top = stack[stack.len() - 1]
-                    let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                    let parent0 = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                    let parent = if !has_context && parent0 == top && name != "html" && name != "head" && name != "body" {
+                        match d.tag_name(top) {
+                            Option.Some(t) => {
+                                if ascii_lower_str(t) == "html" {
+                                    match first_child_element(d, top, "body") {
+                                        Option.Some(b) => b,
+                                        Option.None => parent0,
+                                    }
+                                } else {
+                                    parent0
+                                }
+                            }
+                            Option.None => parent0,
+                        }
+                    } else {
+                        parent0
+                    }
                     let parent_tag = match d.tag_name(parent) {
                         Option.Some(t) => t,
                         Option.None => "",

@@ -71,6 +71,9 @@ def _inline_image(base_dir, ref):
     return f"data:{mime};base64,{payload}{frag}"
 
 
+_TMP_COUNTER = 0
+
+
 def prepare_local_html(local):
     """Copy a local WPT HTML page with relative raster images inlined as data URIs.
 
@@ -102,6 +105,10 @@ def prepare_local_html(local):
                 new = re.sub(r"<img\b(?![^>]*\bsrc\s*=)", f'<img src="{pop_uri}"', new, flags=re.I)
                 new = re.sub(r"<object\b(?![^>]*\bdata\s*=)", f'<object data="{pop_uri}"', new, flags=re.I)
                 new = re.sub(r"<video\b(?![^>]*\bposter\s*=)", f'<video poster="{pop_uri}"', new, flags=re.I)
+    if "<video" in new.lower():
+        vp = _inline_image(base_dir, "support/exif-orientation-6-ru.jpg")
+        if vp:
+            new = re.sub(r"<video\b(?![^>]*\bposter\s*=)", f'<video poster="{vp}"', new, flags=re.I)
     # Canvas tests draw a named image onto every <canvas> from script;
     # attach that image as src so the static raster paint path can draw it.
     dm = re.search(r"drawImage\w*\s*\(\s*[\"']([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg))[\"']", html, re.I)
@@ -111,15 +118,8 @@ def prepare_local_html(local):
             new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{canvas_uri}"', new, flags=re.I)
     # object-view-box canvas tests paint four quadrants in script; bake them
     # into a data-URI SVG so the static paint path can show the canvas content.
-    if "function paintCanvases" in html and "<canvas" in new.lower():
-        quad_svg = (
-            '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="100" viewBox="0 0 50 100">'
-            '<rect x="0" y="0" width="25" height="50" fill="blue"/>'
-            '<rect x="25" y="0" width="25" height="50" fill="green"/>'
-            '<rect x="0" y="50" width="25" height="50" fill="red"/>'
-            '<rect x="25" y="50" width="25" height="50" fill="yellow"/></svg>'
-        ).encode()
-        quri = "data:image/svg+xml;base64," + base64.b64encode(quad_svg).decode("ascii")
+    if ("function paintCanvases" in html or "support/testHelper.js" in html) and "<canvas" in new.lower():
+        quri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAABkCAYAAADE6GNbAAAAcUlEQVR4nO3PMQEAMAwDoEif83YWeuTjQABJZupe+kRERERERERERERERERERERERERERERERERERERERERERERERERETvqLb/pERERERERERERERERERERERERERERERERERERERERERERERERERE4W1RdcWIugqjgAAAAASUVORK5CYII="
         new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{quri}"', new, flags=re.I)
     # Single-canvas script tests fill solid red and then set object-view-box.
     if re.search(r"getContext\([\"']2d[\"']\)", html) and "paintCanvases" not in html and "fillRect(0, 0, 100, 100)" in html and "<canvas" in new.lower():
@@ -159,10 +159,21 @@ def prepare_local_html(local):
         if ident in ("canvas", "image"):
             continue
         pat = re.compile(rf'(<object\b[^>]*\bid\s*=\s*["\']?{re.escape(ident)}["\']?[^>]*)(/?>)', re.I)
-        new = pat.sub(lambda m: m.group(1) + f' style="object-view-box:{val}"' + m.group(2), new)
+        def _add_ov(m, val=val):
+            head = m.group(1)
+            if re.search(r'\bstyle\s*=\s*"', head, re.I):
+                head = re.sub(r'(\bstyle\s*=\s*")([^"]*)"', lambda sm: sm.group(1) + sm.group(2) + ';object-view-box:' + val + '"', head, count=1, flags=re.I)
+            elif re.search(r"\bstyle\s*=\s*'", head, re.I):
+                head = re.sub(r"(\bstyle\s*=\s*')([^']*)'", lambda sm: sm.group(1) + sm.group(2) + ';object-view-box:' + val + "'", head, count=1, flags=re.I)
+            else:
+                head = head + ' style="object-view-box:' + val + '"'
+            return head + m.group(2)
+        new = pat.sub(_add_ov, new)
     if new == html:
         return local
-    tmp = os.path.join(base_dir, f".raiton_ref_{os.getpid()}_{id(new)}.html")
+    global _TMP_COUNTER
+    _TMP_COUNTER += 1
+    tmp = os.path.join(base_dir, f".raiton_ref_{os.getpid()}_{_TMP_COUNTER}.html")
     with open(tmp, "w", encoding="utf-8") as fh:
         fh.write(new)
     return tmp

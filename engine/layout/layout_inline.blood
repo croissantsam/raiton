@@ -276,7 +276,7 @@ priv fn build_line_level(mut b: Builder, doc: raiton.dom.Document, styles: raito
                         b.set_rect(id, Rect { x: bx + d.4, y: by + d.5, width: d.2, height: d.3 })
                         id
                     } else {
-                        layout_block_element(mut b, doc, styles, el_id, bx, by, d.2, false)
+                        layout_block_element(mut b, doc, styles, el_id, line_x + piece.x, by, d.2, false)
                     }
                     out.push(bid)
                     i = j
