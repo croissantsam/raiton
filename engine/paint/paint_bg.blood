@@ -183,21 +183,22 @@ priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, 
     let w = bg_len(t0, ow)
     let t1 = if toks.len() > 1 { toks[1].clone() } else { "auto" }
     let h = bg_len(t1, oh)
+    let has_vb = vw > 0 && vh > 0
     if w == -999999999 && h == -999999999 {
-        let base_w = if aw > 0 { aw } else if has_ratio { sw } else { ow }
-        let base_h = if ah > 0 { ah } else if has_ratio { sh } else { oh }
+        let base_w = if has_vb { sw } else if aw > 0 { aw } else if has_ratio { sw } else { ow }
+        let base_h = if has_vb { sh } else if ah > 0 { ah } else if has_ratio { sh } else { oh }
         return (base_w, base_h)
     }
     if w == -999999999 {
-        let rw = if vw > 0 { vw } else { aw }
-        let rh = if vh > 0 { vh } else { ah }
-        let base_w = if aw > 0 { aw } else if has_ratio && rw > 0 { h * rw / rh } else { ow }
+        let rw = if aw > 0 && ah > 0 { aw } else if has_vb { vw } else { aw }
+        let rh = if aw > 0 && ah > 0 { ah } else if has_vb { vh } else { ah }
+        let base_w = if has_vb && rw > 0 { h * rw / rh } else if aw > 0 { aw } else if has_ratio && rw > 0 { h * rw / rh } else { ow }
         return (base_w, h)
     }
     if h == -999999999 {
-        let rw = if vw > 0 { vw } else { aw }
-        let rh = if vh > 0 { vh } else { ah }
-        let base_h = if ah > 0 { ah } else if has_ratio && rw > 0 { w * rh / rw } else { oh }
+        let rw = if aw > 0 && ah > 0 { aw } else if has_vb { vw } else { aw }
+        let rh = if aw > 0 && ah > 0 { ah } else if has_vb { vh } else { ah }
+        let base_h = if has_vb && rw > 0 { w * rh / rw } else if ah > 0 { ah } else if has_ratio && rw > 0 { w * rh / rw } else { oh }
         return (w, base_h)
     }
     (w, h)
