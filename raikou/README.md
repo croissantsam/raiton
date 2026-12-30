@@ -1,14 +1,15 @@
 # Raikou
 
-Raikou is the standalone JavaScript engine extracted from the raiiii browser
-project. It contains the ECMAScript runtime (lexer, parser, bytecode compiler,
-stack VM, GC, event loop, Promises, RegExp, built-ins) and the ARM64 JavaScript
-JIT, together with the DOM/CSS/layout support needed by the DOM bridge and its
-tests.
+Raikou is the standalone JavaScript engine used by Raiton, the raiiii web
+engine. It contains the ECMAScript language implementation: lexer, parser,
+bytecode compiler, stack VM, GC heap, event loop, Promises, RegExp, built-ins
+and the ARM64 JavaScript JIT. It has no DOM, HTML, CSS, layout, paint, canvas,
+image, URL, fetch, WebIDL or selector code.
 
-The engine lived in `engine/javascript` of the raiiii package. Raikou is now
-a Blood workspace package with its own binary, tests, benchmarks,
-documentation and CI. raiiii depends on this folder as a workspace dependency.
+The engine lived in `engine/javascript` of the raiiii package. Raikou is a
+Blood workspace package with its own binary, tests, benchmarks, documentation
+and CI. raiiii depends on this folder as a workspace dependency and plugs its
+web engine (DOM, layout, paint) onto Raikou through the host hook interface.
 
 ## Build
 
@@ -20,7 +21,6 @@ blood toolchain install 0.0.23
 blood build
 ./raikou info
 ./raikou js script.js
-./raikou js script.js page.html
 ```
 
 `raikou info` reports the host CPU and the path used:
@@ -34,7 +34,7 @@ blood build
 
 ```sh
 blood check
-blood test engine/javascript   # 367 engine tests
+blood test engine/javascript
 blood test                     # all tests in the package
 node benchmarks/javascript/run.js --reps 5
 ```
@@ -46,30 +46,35 @@ differs or a script is unsupported. See `engine/javascript/PERFORMANCE.md` and
 
 ## Layout and dependencies
 
-- `main.blood`: `raikou js` and `raikou info` CLI.
-- `engine/javascript`: JavaScript engine, JIT and DOM bridge.
-- `engine/dom`, `engine/html`, `engine/css`, `engine/style`,
-  `engine/selectors`, `engine/url`, `engine/webidl`, `engine/fetch`:
-  supporting web-platform modules used by the DOM bridge.
-- `engine/layout`, `engine/paint`, `engine/canvas`, `engine/images`,
-  `engine/core`: dependencies of layout/paint and the DOM bridge geometry APIs.
+- `main.blood`: `raikou js` and `raikou info` CLI (JavaScript only).
+- `engine/javascript`: JavaScript language engine, VM, heap, JIT, built-ins
+  and the host hook interface (`HostHooks` in `host_hooks.blood`: host object
+  creation/dispatch, host property checks and external global lookup).
 - `benchmarks/javascript`: 25 benchmarks, scripts and runner.
 - `workspace.blood`, `package.blood`: package manifest, FFI symbols and pinned
   toolchain.
 
+The DOM/HTML/CSS/layout/paint bridge, and all web-platform modules it uses
+(`dom`, `html`, `css`, `style`, `selectors`, `url`, `webidl`, `fetch`,
+`layout`, `paint`, `canvas`, `images`, `core`), live in the parent raiiii
+repository. raiiii stores its Document in Raikou's opaque `host_state`, sets
+`Vm.host = HostHooks`, and initializes the DOM bindings from
+`engine/bridge/dom_bridge_host.blood`.
+
 Compared with raiiii, Raikou has no dependency on the browser entry point,
-compositor, networking, storage, SVG, WebGL/WebGPU, workers or WPT tooling.
-All namespaces use the `raikou` root, internal hidden property names use the
-`__raikou_*` prefix, and scripts report their checksum in `__raikou_result`.
+DOM, layout, paint, compositor, networking, storage, SVG, WebGL/WebGPU,
+workers or WPT tooling. All namespaces use the `raikou` root, internal hidden
+property names use the `__raikou_*` prefix, and scripts report their checksum
+in `__raikou_result`.
 
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs on `ubuntu-latest` (x86-64) and on the public
-ARM64 runner `ubuntu-24.04-arm`. Both jobs install Blood 0.0.23, run checks,
-the 367 engine tests, build `raikou`, print `raikou info` to state which
-execution path is active, and run the benchmark checksum verification against
-Node. The x86-64 job does not claim a JIT win: it asserts the interpreter path
-because the x86-64 JIT backend does not exist yet.
+ARM64 runner `ubuntu-24.04-arm`. Both jobs install Blood 0.0.23, run checks and
+engine tests, build `raikou`, print `raikou info` to state which execution path
+is active, and run the benchmark checksum verification against Node. The
+x86-64 job does not claim a JIT win: it asserts the interpreter path because
+the x86-64 JIT backend does not exist yet.
 
 ## Remote repository
 

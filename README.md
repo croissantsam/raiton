@@ -9,14 +9,20 @@ and `AGENTS.md`: specification-first, contract-first, WPT-validated,
 benchmark-measured. Nothing is documented as implemented unless tests
 prove it (see `KNOWN_LIMITATIONS.md`).
 
-## JavaScript engine (Raikou)
+## Web engine Raiton and JavaScript engine Raikou
 
-The JavaScript engine and its DOM bridge now live in `raikou/` as a Blood
-workspace package named Raikou (entry `raikou.main`, binary `raikou`). This
-browser repository depends on it through `workspace.blood` and `package.blood`.
-The `raiton js` command below remains the browser CLI and WPT harness entry
-point; the standalone engine binary is built from `raikou/` and reports its
-active ARM64 JIT or interpreter path with `raikou info`.
+Raiton is the web engine in this repository: browser CLI (`raiton`), DOM, HTML,
+CSS, style, selectors, URL, WebIDL, fetch, layout, paint, canvas, images and the
+DOM bridge that plugs them into JavaScript. The `raiton js` command remains the
+browser CLI and WPT harness entry point.
+
+Raikou is the JavaScript engine dependency in `raikou/` (language, VM, heap,
+JIT and built-ins; entry `raikou.main`, binary `raikou`). It contains no web
+engine modules. Raiton connects to it through the host hook interface in
+`raikou/engine/javascript/host_hooks.blood`; the DOM bridge lives in
+`engine/bridge/` in this repository and sets `Vm.host` and the opaque host
+document state. The standalone engine binary is built from `raikou/` and
+reports its active ARM64 JIT or interpreter path with `raikou info`.
 
 ## Status
 
