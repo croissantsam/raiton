@@ -20,6 +20,18 @@ priv fn container_items(doc: raiton.dom.Document, styles: raiton.style.ComputedS
         } else if doc.is_element(child) {
             let disp = display_of(styles, child)
             if disp == "none" || layout_is_absolute(styles, child) {
+            } else if float_side(styles, child) != "" {
+                if !run.is_empty() {
+                    items.push(Item.InlineRun(move run))
+                    run = Vec.new<u64>()
+                }
+                items.push(Item.Block(child))
+            } else if is_clear_break(doc, styles, child) {
+                if !run.is_empty() {
+                    items.push(Item.InlineRun(move run))
+                    run = Vec.new<u64>()
+                }
+                items.push(Item.Block(child))
             } else if disp == "contents" {
                 let sub = container_items(doc, styles, child)
                 let k = 0

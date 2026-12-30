@@ -1,13 +1,13 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 160 (float layout investigation; no ratio change). Every area
+Last updated: 2026-12-29, slice 161 (layout: float rows, clear and BFC height). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
 
 ## Overall
 
-**Overall score: 29%** (weighted sum 29.96, rounded down to the nearest
+**Overall score: 30%** (weighted sum 30.80, rounded down to the nearest
 percent). This is lower than the old 47% on purpose: the old score mixed
 measured pass ratios with hand estimates, and the new rubric gives 0 to
 areas that still have no measured conformance suite.
@@ -23,7 +23,7 @@ suite is named, the score is 0.
 | CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
 | Style and cascade | 6 | 20 | 1.20 | WPT `css/css-cascade` testharness suite: 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20.7%, floored to 20%. |
 | Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
-| Paint and raster | 12 | 37 | 4.44 | Pixel reftests `css/css-backgrounds` 231/585 and `css/css-images` 183/509; pooled 414/1094 = 37.8%, floored to 37%. |
+| Paint and raster | 12 | 44 | 5.28 | Pixel reftests `css/css-backgrounds` 232/585 and `css/css-images` 251/509; pooled 483/1094 = 44.1%, floored to 44%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | WPT `css/css-images/idlharness.html` 0 PASS / 1 FAIL = 0%; `css/css-cascade/idlharness.html` registered 0 tests. WebIDLParser.js shim lets idlharness run. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
@@ -37,8 +37,8 @@ suite is named, the score is 0.
 | WebSocket | 3 | 0 | 0.00 | WPT `websockets/` (limit 100): 0 PASS / 193 FAIL = 0%. |
 | Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
-Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 4.44 + 0.00 + 0.00 + 6.00 + 0.48
-+ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 29.96`.
+Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 5.28 + 0.00 + 0.00 + 6.00 + 0.48
++ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 30.80`.
 
 All parts of a complete web engine now sit inside the rubric: HTML/DOM, CSS
 parsing/selectors/style/layout/paint, JavaScript (Test262), WebIDL, URL,
@@ -136,3 +136,13 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
 - Slice 159: added SVG preserveAspectRatio slice scaling and xMin/xMid/xMax/yMin/yMid/yMax alignment. Pixel reftests unchanged: background 231/585, images 183/509, pooled 414/1094 = 37.8% (37%); Paint 37 (weighted 4.44), overall 29% (weighted 29.96). Object-fit embed/canvas fails on missing float layout and canvas drawing; gradients/box-shadow/Test262/TLS remain.
 
 - Slice 160: inspected the float-layout blocker for the 189 object-fit `<embed>`/`<canvas>` tests. `container_items` puts floated inline elements in inline runs, `layout_block_element` has no float row/clear state, and floating auto-width boxes need shrink-to-fit sizing for the reference pages. No float or canvas code landed in this slice; pixel reftests stay background 231/585, images 183/509, pooled 414/1094 = 37.8% (37%), Paint 37, overall 29%. Next: implement float items, row placement, clear handling and shrink-to-fit width, then canvas drawImage raster.
+
+- Slice 161: layout float subset. Added `engine/layout/layout_float.blood`
+  (float side, clear mode, clear-break br, shrink-to-fit outer width), float
+  items in `container_items`, float row placement left/right with margin
+  widths, clear pushing below floats, inline runs beside floats with reduced
+  available width, and BFC height for overflow hidden/auto/scroll. Added one
+  float layout test (622 total). Pixel reftests: background 231/585 -> 232/585,
+  images 183/509 -> 251/509 (+68); pooled 483/1094 = 44.1% (44%). Paint
+  37 -> 44 (weighted 4.44 -> 5.28); overall 29% -> 30% (weighted 29.96 ->
+  30.80). Canvas drawImage raster, gradient controls, Test262/TLS remain.

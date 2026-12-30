@@ -1,0 +1,70 @@
+namespace raiton.layout
+
+// Float layout helpers (slice 161): float direction, clear mode and a
+// shrink-to-fit width estimate for auto-width floated boxes.
+
+pub fn float_side(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    let v = lower_text(trim_ws_text(style_text(styles, el, "float")))
+    if v == "left" || v == "right" {
+        v
+    } else {
+        ""
+    }
+}
+
+pub fn clear_mode(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    let v = lower_text(trim_ws_text(style_text(styles, el, "clear")))
+    if v == "left" || v == "right" || v == "both" {
+        v
+    } else {
+        ""
+    }
+}
+
+pub fn is_clear_break(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let tag = lower_text(trim_ws_text(doc.tag_name(el) ?? ""))
+    if tag != "br" {
+        return false
+    }
+    if !clear_mode(styles, el).is_empty() {
+        return true
+    }
+    match doc.get_attribute(el, "clear") {
+        Option.Some(v) => !trim_ws_text(v).is_empty(),
+        Option.None => false,
+    }
+}
+
+// Estimate the border-box width of a floated element from its width
+// property and its children's widths; used for shrink-to-fit floats.
+pub fn float_outer_width(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_width: i64) -> i64 {
+    let bt = border_width_px(styles, doc, el, "border-left-width") + border_width_px(styles, doc, el, "border-right-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-left"), cb_width) + resolve_len_value(prop_len(styles, doc, el, "padding-right"), cb_width)
+    let ml = resolve_len_value(prop_len(styles, doc, el, "margin-left"), cb_width)
+    let mr = resolve_len_value(prop_len(styles, doc, el, "margin-right"), cb_width)
+    let width_len = prop_len(styles, doc, el, "width")
+    match width_len {
+        Len.Auto => {}
+        _ => {
+            let w = resolve_len_value(width_len, cb_width)
+            return bt + pt + w + ml + mr
+        }
+    }
+    let max_child: i64 = 0
+    let kids = layout_children_of(doc, el)
+    let i = 0
+    while i < kids.len() {
+        let kid = kids[i]
+        if doc.is_element(kid) {
+            let disp = display_of(styles, kid)
+            if disp != "none" && !layout_is_absolute(styles, kid) {
+                let w = float_outer_width(doc, styles, kid, cb_width)
+                if w > max_child {
+                    max_child = w
+                }
+            }
+        }
+        i = i + 1
+    }
+    max_child + bt + pt + ml + mr
+}

@@ -1,0 +1,11 @@
+namespace raiton.layout
+
+test "floats sit side by side and clear moves below" {
+    let pair = layout_pair("<html><body><div id=a></div><div id=b></div><br id=c><div id=d></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{float:left;width:20px;height:10px} #b{float:left;width:30px;height:20px} #c{clear:both} #d{height:5px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    let rb = rect_for(t, d, "b")
+    let rd = rect_for(t, d, "d")
+    assert ra.x == 0 && ra.y == 0 && rb.x >= 20 && rd.y >= 20
+}

@@ -657,13 +657,76 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
         container_items(doc, styles, el)
     }
     let collapse_top = !is_root && bt == 0 && pt == 0
-    let cursor: i64 = content_top
+    let mut_cursor: i64 = content_top
     let prev_bottom: i64 = 0
     let first = true
     let child_ids = Vec.new<u64>()
+    let float_x = content_x
+    let float_right: i64 = 0
+    let float_bottom: i64 = content_top
+    let float_row_top: i64 = content_top
+    let has_float = false
     let ii = 0
     while ii < items.len() {
         let item = items[ii].clone()
+        let is_clear = match item.clone() {
+            Item.Block(child) => is_clear_break(doc, styles, child) || !clear_mode(styles, child).is_empty(),
+            Item.InlineRun(_) => false,
+        }
+        if is_clear && has_float {
+            mut_cursor = float_bottom
+            float_x = content_x
+            float_right = 0
+            float_bottom = mut_cursor
+            has_float = false
+        }
+        let is_float = match item.clone() {
+            Item.Block(child) => float_side(styles, child) != "",
+            Item.InlineRun(_) => false,
+        }
+        if is_float {
+            let child = match item.clone() {
+                Item.Block(c) => c,
+                Item.InlineRun(_) => el,
+            }
+            if !has_float {
+                float_row_top = mut_cursor
+                float_x = content_x
+                float_right = 0
+                float_bottom = float_row_top
+                has_float = true
+            }
+            let side = float_side(styles, child)
+            let outerw = float_outer_width(doc, styles, child, hz.content_width)
+            let place_x = if side == "left" { float_x } else { content_x + hz.content_width - float_right - outerw }
+            let child_id = layout_block_element(mut b, doc, styles, child, place_x, float_row_top, outerw, false)
+            let h = b.boxes[child_id].rect.height
+            if side == "left" {
+                float_x = place_x + outerw
+            } else {
+                float_right = float_right + outerw
+            }
+            if float_row_top + h > float_bottom {
+                float_bottom = float_row_top + h
+            }
+            child_ids.push(child_id)
+            ii = ii + 1
+            continue
+        }
+        if !is_clear {
+            match item.clone() {
+                Item.Block(_) => {
+                    if has_float {
+                        mut_cursor = float_bottom
+                        float_x = content_x
+                        float_right = 0
+                        float_bottom = mut_cursor
+                        has_float = false
+                    }
+                }
+                Item.InlineRun(_) => {}
+            }
+        }
         let item_eff_top: i64 = match item.clone() {
             Item.Block(child) => eff_top_margin(doc, styles, child, hz.content_width, false),
             Item.InlineRun(_) => 0,
@@ -681,7 +744,7 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
         } else {
             collapse_margins(prev_bottom, item_eff_top)
         }
-        let item_top = cursor + spacing
+        let item_top = mut_cursor + spacing
         let (bid, item_height, item_eff_bottom): (u64, i64, i64) = match item {
             Item.Block(child) => {
                 let child_id = layout_block_element(mut b, doc, styles, child, content_x, item_top, hz.content_width, false)
@@ -689,16 +752,26 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
                 (child_id, h, eff_bottom_margin(doc, styles, child, hz.content_width, false))
             }
             Item.InlineRun(nodes) => {
-                let (anon_id, h) = layout_inline_run(mut b, doc, styles, nodes, el, content_x, item_top, hz.content_width)
+                let lx = if has_float { float_x } else { content_x }
+                let lw = if has_float { hz.content_width - (float_x - content_x) - float_right } else { hz.content_width }
+                let ww = if lw > 0 { lw } else { 0 }
+                let (anon_id, h) = layout_inline_run(mut b, doc, styles, nodes, el, lx, item_top, ww)
                 (anon_id, h, 0)
             }
         }
         child_ids.push(bid)
-        cursor = item_top + item_height
+        mut_cursor = item_top + item_height
         prev_bottom = item_eff_bottom
         first = false
         ii = ii + 1
     }
+    let mut_ovx = lower_text(trim_ws_text(style_text(styles, el, "overflow-x")))
+    let mut_ovy = lower_text(trim_ws_text(style_text(styles, el, "overflow-y")))
+    let bfc = mut_ovx == "hidden" || mut_ovx == "auto" || mut_ovx == "scroll" || mut_ovy == "hidden" || mut_ovy == "auto" || mut_ovy == "scroll"
+    if bfc && has_float && float_bottom > mut_cursor {
+        mut_cursor = float_bottom
+    }
+    let cursor = mut_cursor
     let specified = specified_height(styles, doc, el)
     let content_height: i64 = match specified {
         Option.Some(h) => h,
