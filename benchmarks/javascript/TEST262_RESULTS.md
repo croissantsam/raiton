@@ -4,13 +4,13 @@ Run with: `sh test262/run.sh`
 
 | Engine | Passed | Total | Pass ratio | Time (s) |
 |---|---:|---:|---:|---:|
-| Node.js (V8) | 567 | 567 | 100.00% | 22.45 |
-| Raiton | 267 | 567 | 47.09% | 3.58 |
+| Node.js (V8) | 567 | 567 | 100.00% | 21.80 |
+| Raiton | 267 | 567 | 47.09% | 3.32 |
 
 ## Selection and harness
 
 - Test262 checkout: `test262/suite` at commit `3bdf15a6e251c469fea90cc613486b84272785a7`.
-- Node.js: v24.15.0; Raiton binary: `../../../../../tmp/raiton-wt/raiton`.
+- Node.js: v24.15.0; Raiton binary: `raiton`.
 - Subset directories (explicit): `test/language/expressions/addition`, `test/language/expressions/subtraction`, `test/language/expressions/multiplication`, `test/language/expressions/division`, `test/language/expressions/modulus`, `test/language/expressions/strict-equals`, `test/language/expressions/less-than`.
 - Why this subset: core arithmetic, modulus and comparison expressions exercise the interpreter numeric/string fast paths and give a fast, repeatable conformance signal on one machine.
 - Harness includes loaded for every case: `harness/assert.js`, `harness/sta.js`, plus each test's frontmatter `includes` (for example `propertyHelper.js`, `compareArray.js`).
