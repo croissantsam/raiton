@@ -352,11 +352,69 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         pos: style_text(styles, el, "background-position"),
         repeat: style_text(styles, el, "background-repeat"),
         origin: bg_origin,
-        clip: bg_clip,
+        clip: bg_clip.clone(),
+        attachment: style_text(styles, el, "background-attachment"),
+        viewport_w: 800,
+        viewport_h: 600,
     }
     let bg_layout = raiton.paint.layout_background(bg_style, box.rect, bt, br, bb, bl, pt, pr, pb, pl)
+    let tag_low = lower_text(trim_text(box.tag))
+    let mut_canvas_clip = tag_low == "html"
+    if tag_low == "body" {
+        match doc.document_element() {
+            Option.Some(root_el) => {
+                let rc = lower_text(trim_text(style_text(styles, root_el, "background-color")))
+                let ri = lower_text(trim_text(style_text(styles, root_el, "background-image")))
+                if (rc.is_empty() || rc == "transparent") && (ri.is_empty() || ri == "none") {
+                    mut_canvas_clip = true
+                }
+            }
+            Option.None => {}
+        }
+    }
+    let bg_low_raw = lower_text(trim_text(bg_raw))
+    let solid_canvas_color = (bg_low_raw.is_empty() || bg_low_raw == "none") && !lower_text(trim_text(bg)).is_empty() && lower_text(trim_text(bg)) != "transparent" && !lower_text(trim_text(bg)).starts_with("url(") && !bg_low_raw.contains("gradient")
+    let contain_self = lower_text(trim_text(style_text(styles, el, "contain")))
+    let mut_contained = contain_self.contains("paint")
+    if tag_low == "body" {
+        match doc.document_element() {
+            Option.Some(root_el) => {
+                let root_contain = lower_text(trim_text(style_text(styles, root_el, "contain")))
+                if root_contain.contains("paint") {
+                    mut_contained = true
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if solid_canvas_color && !mut_contained && box.rect.height > 0 && (tag_low == "html" || (tag_low == "body" && mut_canvas_clip)) {
+        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: 0, y: 0, width: 800, height: 600 }, color: bg.clone() })
+    }
+    let border_area = lower_text(trim_text(bg_clip)) == "border-area" && !mut_canvas_clip
+    let mut_clips = Vec.new<raiton.layout.Rect>()
+    if border_area {
+        if bt > 0 {
+            mut_clips.push(raiton.layout.Rect { x: r.x, y: r.y, width: r.width, height: bt })
+        }
+        if bb > 0 {
+            mut_clips.push(raiton.layout.Rect { x: r.x, y: r.y + r.height - bb, width: r.width, height: bb })
+        }
+        if bl > 0 && r.height - bt - bb > 0 {
+            mut_clips.push(raiton.layout.Rect { x: r.x, y: r.y + bt, width: bl, height: r.height - bt - bb })
+        }
+        if br > 0 && r.height - bt - bb > 0 {
+            mut_clips.push(raiton.layout.Rect { x: r.x + r.width - br, y: r.y + bt, width: br, height: r.height - bt - bb })
+        }
+    } else {
+        mut_clips.push(bg_layout.clip)
+    }
+    raiton.paint.push_outset_shadows(mut items, styles, el, r)
     if bg != "" && lower_text(trim_text(bg)) != "transparent" {
-        items.push(PaintItem.Fill { rect: bg_layout.clip, color: bg })
+        let ci: u64 = 0
+        while ci < mut_clips.len() {
+            items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+            ci = ci + 1
+        }
     }
     let gradient_used = false
     let gspec = match raiton.paint.parse_linear_gradient(bg_raw) {
@@ -368,18 +426,21 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     }
     match gspec {
         Option.Some(g) => {
-            let gc = bg_layout.clip
-            items.push(PaintItem.PushClip { rect: gc })
-            if bg_layout.tiles.is_empty() {
-                items.push(PaintItem.Gradient { rect: bg_layout.origin, angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
-            } else {
-                let gti: u64 = 0
-                while gti < bg_layout.tiles.len() {
-                    items.push(PaintItem.Gradient { rect: bg_layout.tiles[gti], angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
-                    gti = gti + 1
+            let ci: u64 = 0
+            while ci < mut_clips.len() {
+                items.push(PaintItem.PushClip { rect: mut_clips[ci] })
+                if bg_layout.tiles.is_empty() {
+                    items.push(PaintItem.Gradient { rect: bg_layout.origin, angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
+                } else {
+                    let gti: u64 = 0
+                    while gti < bg_layout.tiles.len() {
+                        items.push(PaintItem.Gradient { rect: bg_layout.tiles[gti], angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
+                        gti = gti + 1
+                    }
                 }
+                items.push(PaintItem.PopClip)
+                ci = ci + 1
             }
-            items.push(PaintItem.PopClip)
             gradient_used = true
         }
         Option.None => {}
@@ -387,18 +448,23 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     if !gradient_used {
         let bg_image = css_url(bg_raw)
         if bg_image != "" && !bg_layout.tiles.is_empty() {
-            items.push(PaintItem.PushClip { rect: bg_layout.clip })
-            let ti: u64 = 0
-            while ti < bg_layout.tiles.len() {
-                let tr = bg_layout.tiles[ti]
-                let bg_orient_raw = lower_text(trim_text(style_text(styles, el, "image-orientation")))
-                let bg_orient = if bg_orient_raw == "none" && !bg_image.contains("#raiton-cross-origin") { "none" } else { "from-image" }
-                items.push(PaintItem.Image { rect: tr, src: bg_image.clone(), fit: "fill", pos: "0 0", orient: bg_orient, view: "" })
-                ti = ti + 1
+            let ci: u64 = 0
+            while ci < mut_clips.len() {
+                items.push(PaintItem.PushClip { rect: mut_clips[ci] })
+                let ti: u64 = 0
+                while ti < bg_layout.tiles.len() {
+                    let tr = bg_layout.tiles[ti]
+                    let bg_orient_raw = lower_text(trim_text(style_text(styles, el, "image-orientation")))
+                    let bg_orient = if bg_orient_raw == "none" && !bg_image.contains("#raiton-cross-origin") { "none" } else { "from-image" }
+                    items.push(PaintItem.Image { rect: tr, src: bg_image.clone(), fit: "fill", pos: "0 0", orient: bg_orient, view: "" })
+                    ti = ti + 1
+                }
+                items.push(PaintItem.PopClip)
+                ci = ci + 1
             }
-            items.push(PaintItem.PopClip)
         }
     }
+    raiton.paint.push_inset_shadows(mut items, styles, el, r, bt, br, bb, bl)
     if bt > 0 {
         items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y, width: r.width, height: bt }, color: border_color(styles, el, "top") })
     }

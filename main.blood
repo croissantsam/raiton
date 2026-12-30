@@ -686,7 +686,12 @@ pub fn main() fails { std.sys.IoError } {
                                 std.sys.Stdio.write_out(rendered)?
                             } else if cmd == "raster" {
                                 let rw = if root_rect.width > 0 { root_rect.width.to_u64() } else { 0 }
-                                let rh = if root_rect.height > 0 { root_rect.height.to_u64() } else { 0 }
+                                let mut_rh = root_rect.height
+                                let mb = tree.max_bottom()
+                                if mb > mut_rh { mut_rh = mb }
+                                let pfb = raiton.paint.max_fill_bottom(list)
+                                if pfb > mut_rh { mut_rh = pfb }
+                                let rh = if mut_rh > 0 { mut_rh.to_u64() } else { 1 }
                                 let img = raiton.paint.rasterize(list, rw, rh)
                                 let rendered = img.to_ppm()
                                 rendered.push("\n")

@@ -40,6 +40,23 @@ pub fn build_display_list(tree: raiton.layout.LayoutTree, doc: raiton.dom.Docume
     DisplayList { items: items }
 }
 
+pub fn max_fill_bottom(list: DisplayList) -> i64 {
+    let mut_m: i64 = 0
+    let i: u64 = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { rect, color } => {
+                let _ = color
+                let b = rect.y + rect.height
+                if b > mut_m { mut_m = b }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    mut_m
+}
+
 pub fn serialize_debug(list: DisplayList) -> str {
     let out = std.bytes.Bytes.new()
     let i = 0

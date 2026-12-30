@@ -11,6 +11,9 @@ pub struct BackgroundStyle {
     repeat: str,
     origin: str,
     clip: str,
+    attachment: str,
+    viewport_w: i64,
+    viewport_h: i64,
 }
 
 pub struct BackgroundLayout {
@@ -67,13 +70,13 @@ priv fn bg_inset(r: raiton.layout.Rect, t: i64, rr: i64, b: i64, l: i64) -> rait
 
 priv fn bg_box(name: str, raw: str, border: raiton.layout.Rect, pad: raiton.layout.Rect, content: raiton.layout.Rect) -> raiton.layout.Rect {
     let v = bg_lower(bg_trim(raw))
-    if v == "border-box" && name == "clip" {
+    if v == "border-box" {
         return border
     }
     if v == "content-box" {
         return content
     }
-    if v == "padding-box" || v == "border-box" {
+    if v == "padding-box" {
         return pad
     }
     if name == "clip" {
@@ -277,7 +280,7 @@ priv fn bg_eval_minmax(s: str, free: i64) -> i64 {
 
 priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -> (i64, i64) {
     let low = bg_lower(bg_trim(raw))
-    let toks = bg_tokens(low.clone())
+    let toks = bg_tokens(low)
     let freex = ow - iw
     let freey = oh - ih
     if toks.len() == 0 {
@@ -319,7 +322,11 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
 pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i64, br: i64, bb: i64, bl: i64, pt: i64, pr: i64, pb: i64, pl: i64) -> BackgroundLayout {
     let pad = bg_inset(border, bt, br, bb, bl)
     let content = bg_inset(pad, pt, pr, pb, pl)
-    let origin = bg_box("origin", st.origin, border, pad, content)
+    let mut_origin = bg_box("origin", st.origin, border, pad, content)
+    if bg_lower(bg_trim(st.attachment)) == "fixed" {
+        mut_origin = raiton.layout.Rect { x: 0, y: 0, width: st.viewport_w, height: st.viewport_h }
+    }
+    let origin = mut_origin
     let clip = bg_box("clip", st.clip, border, pad, content)
     let tiles = Vec.new<raiton.layout.Rect>()
     let sw0: i64 = match raiton.images.decode_data_uri(st.image) {
