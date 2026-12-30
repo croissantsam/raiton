@@ -587,6 +587,53 @@ priv fn specified_height(styles: raiton.style.ComputedStyles, doc: raiton.dom.Do
     }
 }
 
+priv fn text_suffix(s: str, start: u64) -> str {
+    let b = std.bytes.of_str(s)
+    if start >= b.len() {
+        return ""
+    }
+    match try std.text.from_utf8_slice(b.slice(start, b.len()).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Aspect-ratio height for a definite width and auto height.
+priv fn aspect_height_px(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, content_width: i64) -> Option<i64> {
+    let raw = lower_text(trim_ws_text(style_text(styles, el, "aspect-ratio")))
+    if raw.is_empty() || raw == "auto" {
+        return Option.None
+    }
+    let raw2 = if raw.starts_with("auto ") {
+        trim_ws_text(text_suffix(raw, 5))
+    } else {
+        raw
+    }
+    let width_text = lower_text(trim_ws_text(style_text(styles, el, "width")))
+    if width_text.is_empty() || width_text == "auto" {
+        return Option.None
+    }
+    let slash = raw2.find("/") ?? raw2.len()
+    let wnum = number_value(trim_ws_text(text_prefix(raw2.clone(), slash)))
+    let hnum = if slash < raw2.len() {
+        number_value(trim_ws_text(text_suffix(raw2.clone(), slash + 1)))
+    } else {
+        wnum
+    }
+    if wnum <= 0.0 || hnum <= 0.0 {
+        return Option.None
+    }
+    let h = (content_width.to_f64() * hnum / wnum).to_i64()
+    if h < 0 { Option.Some(0) } else { Option.Some(h) }
+}
+
+priv fn used_height_px(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, content_width: i64) -> Option<i64> {
+    match specified_height(styles, doc, el) {
+        Option.Some(h) => Option.Some(h),
+        Option.None => aspect_height_px(styles, doc, el, content_width),
+    }
+}
+
 priv fn min_height_px(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, cb_width: i64) -> i64 {
     match prop_len(styles, doc, el, "min-height") {
         Len.Length(v) => v,
@@ -680,7 +727,7 @@ priv fn eff_top_margin(doc: raiton.dom.Document, styles: raiton.style.ComputedSt
         container_items(doc, styles, el)
     }
     if items.is_empty() {
-        let self_collapses = match specified_height(styles, doc, el) {
+        let self_collapses = match used_height_px(styles, doc, el, cb_width) {
             Option.Some(_) => false,
             Option.None => min_height_px(styles, doc, el, cb_width) == 0,
         }
@@ -700,7 +747,7 @@ priv fn eff_bottom_margin(doc: raiton.dom.Document, styles: raiton.style.Compute
     if is_root {
         return mb
     }
-    if specified_height(styles, doc, el).is_some() {
+    if used_height_px(styles, doc, el, cb_width).is_some() {
         return mb
     }
     if border_width_px(styles, doc, el, "border-bottom-width") > 0 {

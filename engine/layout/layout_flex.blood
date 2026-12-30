@@ -41,7 +41,7 @@ pub fn layout_flex_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
     let wrap = flex_style(styles, el, "flex-wrap") == "wrap" || flex_style(styles, el, "flex-wrap") == "wrap-reverse"
     let justify = flex_style(styles, el, "justify-content")
     let align = flex_style(styles, el, "align-content")
-    let specified = specified_height(styles, doc, el)
+    let specified = used_height_px(styles, doc, el, hz.content_width)
     let container_w = hz.content_width
     let container_h = match specified {
         Option.Some(h) => h,

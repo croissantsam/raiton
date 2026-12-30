@@ -100,11 +100,14 @@ Missing, documented simplifications:
 
 ## Layout (`engine/layout`)
 
-- Text metrics are a stub: char width = font-size/2, line-height
-  normal = 1.25×font-size, absolute-size keywords from the CSS2.1
-  suggestion table. No font loading/shaping/kerning/bidi.
-- No floats, positioning (relative offsets ignored; absolute/fixed
-  laid out static), clearance, fragmentation, or multi-column.
+- Text metrics are a stub: char width = font-size/2 (Ahem family uses
+  square 1em advances), line-height normal = 1.25×font-size,
+  absolute-size keywords from the CSS2.1 suggestion table. No font
+  loading/shaping/kerning/bidi.
+- Floats are a subset: left/right placement side by side, clear, and
+  top/bottom float margins affect placement; no float avoidance in
+  inline line boxes. No relative positioning offsets (ignored;
+  absolute/fixed laid out static), fragmentation, or multi-column.
   Table-internal display values are laid out as plain blocks.
   Flex/grid containers are treated as blocks (children laid out in
   normal flow) — their items do NOT get flex/grid layout yet.
@@ -121,9 +124,12 @@ Missing, documented simplifications:
   `raiton raster` P3 PPM output) with source-over blending, clip stacks,
   opacity groups, nearest-neighbour image scaling, CSS color parsing
   (named/hex/rgb/rgba) and deterministic block-glyph text fallback.
-  Text paint applies `font-weight: bold` and `letter-spacing`, but there is
-still no font loading/shaping/kerning/bidi; only two-stop `linear-gradient()`
-is supported (no radial/repeating/multi-stop gradients); no blend modes, GPU/
+  Text paint applies `font-weight: bold`, `letter-spacing`, an Ahem
+  font approximation (1em square cells) and a `text-shadow` subset
+  (outset offset copies; blur radius ignored; color must be the last
+  token and a single token), but there is still no font
+  loading/shaping/kerning/bidi. CSS gradients support multi-stop
+  linear/radial/conic with stop positions; no blend modes, GPU/
   compositor backend, or retained-mode damage re-rasterization.
 - Images: `<img src>` and CSS `background-image: url(...)` emit image
   items; `<img>` honours `object-fit` (`fill`, `contain`, `cover`,
@@ -2288,3 +2294,26 @@ Slice 151: SVG image decoding supports only filled `<rect>` elements with named/
 
 Slice 152: SVG decoder adds circle, ellipse, line, polyline and polygon fill/stroke; path, transform and SVG linear/radial gradient fills remain unsupported.
 - CSS `object-view-box` now supports static img/svg/object/canvas/video fit fill/contain/cover/none, px object-position, empty/negative view-box fallback and zoom canvas; full script-driven relayout still unsupported. CSS `image-orientation` supports from-image/none and opaque cross-origin override for server-substituted URLs; page-script CORS/blob/data tests remain unsupported because the static paint pipeline does not execute page scripts. SVG background sizing fixes cover intrinsic-ratio and zero-ratio viewBoxes.
+
+Slice 182 (2026-12-30) limits: `text-shadow` parsing accepts offset
+pairs followed by a single color token (rgb()/rgba() with spaces and
+color-first syntax are not parsed; blur-radius is ignored; shadows are
+painted in source order). Ahem font metrics approximate every glyph as
+a filled 1em×1em cell with 1em advance; real font outlines, kerning,
+antialiasing and subpixel coverage remain absent. SVG image decoding
+still supports only `<rect>`/`<circle>`/`<ellipse>`/`<line>`/`<polyline>`/`<polygon>`
+(no `<path>`, transforms, text, gradients, foreignObject or CSS
+stylesheets inside SVG); it adds `style="fill/stroke/stroke-width"`
+attributes, `rgb()` colors, and SVG viewport sizing that honors
+`preserveAspectRatio: none` versus the default xMidYMid meet for
+viewBox SVGs (no `slice`, xMin/xMax alignment, or explicit
+viewBox-less scaling controls). `object-fit: fill` applies the SVG
+meet rule with centered viewBox placement plus edge-offset
+object-position; remaining image reftest losses are
+`object-fit-change-svg-001o`, `object-view-box-auto-size-relayout`
+(scripted relayout) and `object-view-box-svg-img-no-size`; background
+losses are `clip-text-dynamic-2` and `background-size-cover-svg`.
+Script/animation-blocked reftests remain as recorded in
+`docs/WPT_SCRIPT_GAP.md`.
+
+Slice 183 (2026-12-30) limits: the named-color table, `hsl()`/`hwb()` parsing, full `text-shadow` color/blur parsing, blurred box-shadow and blurred text paint use a three-pass separable box blur with radius `blur/2` (Gaussian approximation, no spread on text-shadow, no exact Gaussian kernel). Gradient interpolation implements RGB and HSL/HWB (`shorter`/`longer`/`increasing`/`decreasing`); `color-mix()`, oklab/oklch/lch/xyz/display-p3 interpolation spaces and `calc()` multiplication/division in stop positions remain unsupported (so color-mix/longer-hue-lch/oklab/display-p3 gradient tests fail). Single-token `background: linear-gradient(...)` shorthand is deliberately still routed through the old guarded path (only active for `calc(Infinity)`), so many shorthand gradient tests stay unparsed; use `background-image` in tests for now. `mask-image` is not implemented: the new `aspect-ratio` support makes `radial-gradient-line-height-relative-units-003/004` render their unmasked red box and fail. `::before`/`::after` pseudo-elements have computed style only and are not laid out or painted, so `clip-text-out-of-flow-child` now fails (its `blueviolet` background is parsed but the pseudo-element box is absent). The default canvas stays transparent instead of white, which keeps the 8 `gradient-single-stop-*` reference tests failing on padded screenshots; a white canvas base was tested and reverted because it caused 34 background and 47 image regressions. `aspect-ratio` handles definite widths only (not transferred width from height or replaced-element intrinsic ratios).

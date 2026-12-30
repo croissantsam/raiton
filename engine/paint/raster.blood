@@ -265,7 +265,8 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     let ih = rect.height
     let is_svg = src.contains("svg")
     let sm: (i64, i64, i64, i64) = if is_svg { raiton.images.svg_metrics(src) } else { (0, 0, 0, 0) }
-    if fit == "fill" && is_svg && !raiton.images.svg_par_none(src) {
+    let mut_fill_meet = false
+    if fit == "fill" && is_svg && sm.2 > 0 && sm.3 > 0 && !raiton.images.svg_par_none(src) {
         if rect.width * sh >= rect.height * sw {
             ih = rect.height
             iw = sw * rect.height / sh
@@ -273,14 +274,19 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
             iw = rect.width
             ih = sh * rect.width / sw
         }
+        mut_fill_meet = true
     } else if fit == "contain" || fit == "scale-down" {
         if fit == "scale-down" && is_svg && sm.0 <= 0 && sm.1 <= 0 && sm.2 > 0 && sm.3 > 0 {
-            if rect.width * sm.3 <= rect.height * sm.2 {
-                iw = rect.width
-                ih = sm.3 * rect.width / sm.2
-            } else {
-                ih = rect.height
-                iw = sm.2 * rect.height / sm.3
+            iw = sw
+            ih = sh
+            if iw > rect.width || ih > rect.height {
+                if rect.width * sh <= rect.height * sw {
+                    iw = rect.width
+                    ih = sh * rect.width / sw
+                } else {
+                    ih = rect.height
+                    iw = sw * rect.height / sh
+                }
             }
         } else if fit == "scale-down" && vw <= rect.width && vh <= rect.height {
             iw = vw
@@ -316,7 +322,12 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     if iw <= 0 || ih <= 0 {
         return
     }
-    let off = object_position_px(pos, rect.width - iw, rect.height - ih)
+    let off = if mut_fill_meet {
+        let boff = object_position_px(pos, 0, 0)
+        (boff.0 + (rect.width - iw) / 2, boff.1 + (rect.height - ih) / 2)
+    } else {
+        object_position_px(pos, rect.width - iw, rect.height - ih)
+    }
     let ix = rect.x + off.0
     let iy = rect.y + off.1
     let left = max_i64(rect.x, clip_x)
@@ -463,11 +474,18 @@ pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
                 let ri = RoundClip { x: inner.x, y: inner.y, w: inner.width, h: inner.height, x0: q0x, y0: q0y, x1: q1x, y1: q1y, x2: q2x, y2: q2y, x3: q3x, y3: q3y }
                 draw_ring(mut img, rect, inner, color, ro, ri, clip_x, clip_y, clip_w, clip_h, alpha_cur)
             }
-            PaintItem.Gradient { rect, angle, stops, radial, repeat, conic } => {
-                draw_gradient(mut img, rect, angle, stops, radial, repeat, conic, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)
+            PaintItem.Gradient { rect, angle, stops, radial, repeat, conic, cx, cy, closest, space_hsl, hue_mode } => {
+                draw_gradient(mut img, rect, angle, stops, radial, repeat, conic, cx, cy, closest, space_hsl, hue_mode, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)
             }
-            PaintItem.Text { rect, text, color, font_size, letter_spacing, bold, ahem } => {
-                draw_text(mut img, rect, text, color, font_size, letter_spacing, bold, ahem, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+            PaintItem.Text { rect, text, color, font_size, letter_spacing, bold, ahem, blur } => {
+                if blur > 0 {
+                    draw_text_blurred(mut img, rect, text, color, font_size, letter_spacing, bold, ahem, blur, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+                } else {
+                    draw_text(mut img, rect, text, color, font_size, letter_spacing, bold, ahem, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+                }
+            }
+            PaintItem.ShadowBlur { rect, hole, blur, color } => {
+                draw_shadow_blur(mut img, rect, hole, blur, color, clip_x, clip_y, clip_w, clip_h, alpha_cur)
             }
             PaintItem.Image { rect, src, fit, pos, orient, view } => {
                 draw_image(mut img, rect, src, fit, pos, orient, view, mut cache, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)

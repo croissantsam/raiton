@@ -43,7 +43,7 @@ priv fn inline_box_dims(doc: raiton.dom.Document, styles: raiton.style.ComputedS
         match prop_len(styles, doc, el, "height") { Len.Length(v) => mut_ch = v, _ => {} }
     } else if disp == "inline-block" {
         match prop_len(styles, doc, el, "width") { Len.Length(v) => mut_cw = v, _ => {} }
-        match specified_height(styles, doc, el) { Option.Some(v) => mut_ch = v, Option.None => {} }
+        match used_height_px(styles, doc, el, mut_cw) { Option.Some(v) => mut_ch = v, Option.None => {} }
     }
     let ml = resolve_len_value(prop_len(styles, doc, el, "margin-left"), 100000)
     let mr = resolve_len_value(prop_len(styles, doc, el, "margin-right"), 100000)

@@ -159,7 +159,6 @@ priv fn j_idct(coef: Vec<i32>, basis: Vec<f64>) -> Vec<u8> {
             let sum: f64 = 0.0
             let v: u64 = 0
             while v < 8 {
-                let cv = coef[v * 8 + 0].to_f64()
                 let u: u64 = 0
                 while u < 8 {
                     let c = coef[v * 8 + u].to_f64()
@@ -638,7 +637,7 @@ pub fn decode_jpeg(data: Vec<u8>) -> Option<Image> {
                             cf.push(comps[cp].blocks[boff + ci2])
                             ci2 = ci2 + 1
                         }
-                        let blk = j_idct(cf, basis.clone())
+                        let blk = j_idct(cf, basis)
                         let yy: u64 = 0
                         while yy < 8 {
                             let xx: u64 = 0
@@ -769,7 +768,7 @@ priv fn j_assemble(comps: Vec<Jcomp>, mut_width: u64, mut_height: u64, mut_maxh:
                     cf.push(comps[cp].blocks[boff + ci2])
                     ci2 = ci2 + 1
                 }
-                let blk = j_idct(cf, basis.clone())
+                let blk = j_idct(cf, basis)
                 let yy: u64 = 0
                 while yy < 8 {
                     let xx: u64 = 0

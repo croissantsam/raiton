@@ -137,7 +137,7 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
         mut_cursor = float_bottom
     }
     let cursor = mut_cursor
-    let specified = specified_height(styles, doc, el)
+    let specified = used_height_px(styles, doc, el, hz.content_width)
     let content_height: i64 = match specified {
         Option.Some(h) => h,
         Option.None => {
@@ -149,7 +149,7 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
                     Item.InlineRun(_) => false,
                 },
             }
-            let collapse_bottom = !is_root && bb == 0 && pb == 0 && specified_height(styles, doc, el).is_none() && last_is_block
+            let collapse_bottom = !is_root && bb == 0 && pb == 0 && used_height_px(styles, doc, el, hz.content_width).is_none() && last_is_block
             if !collapse_bottom && !items.is_empty() {
                 ch = ch + prev_bottom
             }

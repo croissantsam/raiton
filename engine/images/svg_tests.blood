@@ -23,6 +23,26 @@ test "data uri decoder accepts base64 svg" {
     }
 }
 
+test "svg style fill and preserveAspectRatio none queries" {
+    let style_svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2\" height=\"2\"><rect width=\"2\" height=\"2\" style=\"fill: blue\"/></svg>"
+    match decode_svg(style_svg) {
+        Option.Some(img) => assert img.pixel(0, 0) == raiton.paint.rgba(0, 0, 255, 255),
+        Option.None => assert false,
+    }
+    let none_uri = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI0IiBoZWlnaHQ9IjIiIHByZXNlcnZlQXNwZWN0UmF0aW89Im5vbmUiPjxyZWN0IHdpZHRoPSI0IiBoZWlnaHQ9IjIiIGZpbGw9ImxpbWUiLz48L3N2Zz4=#frag"
+    assert svg_par_none(none_uri)
+    let meet_uri = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyIiBoZWlnaHQ9IjIiPjxyZWN0IHdpZHRoPSIyIiBoZWlnaHQ9IjIiIHN0eWxlPSJmaWxsOiBibHVlIi8+PC9zdmc+"
+    assert !svg_par_none(meet_uri)
+}
+
+test "svg uri size fills omitted width from requested width" {
+    let uri = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIGhlaWdodD0iMTAiPjxyZWN0IHdpZHRoPSIxMDAlIiBoZWlnaHQ9IjEwMCUiIGZpbGw9InJlZCIvPjwvc3ZnPg=="
+    match decode_svg_uri_size(uri, 6, 4) {
+        Option.Some(img) => assert img.width() == 6 && img.height() == 10,
+        Option.None => assert false,
+    }
+}
+
 test "svg decoder draws circle line and polygon" {
     let s = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\" fill=\"white\"/><circle cx=\"5\" cy=\"5\" r=\"3\" fill=\"red\"/><line x1=\"0\" y1=\"0\" x2=\"9\" y2=\"0\" stroke=\"blue\"/><polygon points=\"0,9 4,9 2,6\" fill=\"lime\"/></svg>"
     match decode_svg(s) {

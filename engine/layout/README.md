@@ -26,3 +26,5 @@ rects: stacking, collapsing, centering, wrapping, display:none, inline
 fragments, display:contents, content-visibility, absolute fill, shadow
 children) plus seeded property test (sane rects + determinism over random
 documents).
+
+Slice 183 adds `aspect-ratio` height resolution for definite widths (block, absolute, flex and inline-block), plus the style property definition.

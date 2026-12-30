@@ -138,7 +138,7 @@ priv fn layout_abs_box(mut b: Builder, doc: raiton.dom.Document, styles: raiton.
     let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_w)
     let mt = v_margin_px(styles, doc, el, "margin-top", cb_w)
     let mb = v_margin_px(styles, doc, el, "margin-bottom", cb_w)
-    let content_h: i64 = match specified_height(styles, doc, el) {
+    let content_h: i64 = match used_height_px(styles, doc, el, hz.content_width) {
         Option.Some(h) => h,
         Option.None => {
             if top_set && bottom_set {

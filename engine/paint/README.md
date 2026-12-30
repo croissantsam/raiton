@@ -33,3 +33,13 @@ CLI: `raiton paint` (SVG), `raiton paint-list` (debug), `raiton raster`
 Slice 144 adds multi-stop and radial gradients plus `object-position` alignment across the display list, rasterizer and SVG output.
 
 Slice 148 adds `reftest.blood` pixel comparison (`compare_images`, `PixelDiff`).
+
+Slice 182 splits `paint_display.blood` into `paint_display_imagefn.blood`
+(image-set/cross-fade/image helpers) and `paint_display_style.blood`
+(style/URL/color/radius helpers), and moves gradient/object-position
+sampling into `raster_gradient.blood`. Adds Ahem square glyph cells,
+`text-shadow` offset/color items, SVG viewBox meet/stretch viewport
+handling for background tiles and replaced elements, and float margins
+in layout.
+
+Slice 183 adds `raster_named.blood` (148 CSS named colors), `raster_color_func.blood` (`hsl()`/`hwb()`), `paint_text_shadow.blood` (full color/blur parser), and `raster_blur.blood` (box-blur text/shadow masks). Gradients gain conic/radial centers, closest-side, stop-based repeating span, calc stop positions, and HSL/HWB hue interpolation; blurred box-shadow uses `PaintItem.ShadowBlur`.

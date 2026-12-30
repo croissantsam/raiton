@@ -884,8 +884,9 @@ pub fn svg_par_none(uri: str) -> bool {
         return false
     }
     let data = std.bytes.of_str(s_trim(uri))
-    let hi: u64 = prefix.len()
-    let hash_at = if hi < data.len() { hi } else { data.len() }
+    let mut_hi: u64 = prefix.len()
+    while mut_hi < data.len() && data[mut_hi] != 35 { mut_hi = mut_hi + 1 }
+    let hash_at = if mut_hi < data.len() { mut_hi } else { data.len() }
     let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
         Result.Ok(v) => v,
         Result.Err(_) => return false,

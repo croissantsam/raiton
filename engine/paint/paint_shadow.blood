@@ -232,7 +232,15 @@ pub fn push_outset_shadows(mut items: Vec<PaintItem>, styles: raiton.style.Compu
         let i = li - 1
         match parse_shadow_layer(layers[i].clone(), em, current) {
             Option.Some(s) => {
-                if !s.inset && s.blur == 0 {
+                if !s.inset && s.blur > 0 {
+                    let x = r.x + s.dx - s.spread
+                    let y = r.y + s.dy - s.spread
+                    let w = r.width + s.spread * 2
+                    let h = r.height + s.spread * 2
+                    if w > 0 && h > 0 {
+                        items.push(PaintItem.ShadowBlur { rect: raiton.layout.Rect { x: x, y: y, width: w, height: h }, hole: raiton.layout.Rect { x: r.x, y: r.y, width: 0, height: 0 }, blur: s.blur, color: s.color })
+                    }
+                } else if !s.inset && s.blur == 0 {
                     let x = r.x + s.dx - s.spread
                     let y = r.y + s.dy - s.spread
                     let w = r.width + s.spread * 2
@@ -293,7 +301,19 @@ pub fn push_inset_shadows(mut items: Vec<PaintItem>, styles: raiton.style.Comput
         let i = li - 1
         match parse_shadow_layer(layers[i].clone(), em, current) {
             Option.Some(s) => {
-                if s.inset && s.blur == 0 {
+                if s.inset && s.blur > 0 {
+                    let px = r.x + bl
+                    let py = r.y + bt
+                    let pw = r.width - bl - br
+                    let ph = r.height - bt - bb
+                    if pw > 0 && ph > 0 {
+                        let hx = px + s.dx + s.spread
+                        let hy = py + s.dy + s.spread
+                        let hw = pw - s.spread * 2
+                        let hh = ph - s.spread * 2
+                        items.push(PaintItem.ShadowBlur { rect: raiton.layout.Rect { x: px, y: py, width: pw, height: ph }, hole: raiton.layout.Rect { x: hx, y: hy, width: hw, height: hh }, blur: s.blur, color: s.color })
+                    }
+                } else if s.inset && s.blur == 0 {
                     let px = r.x + bl
                     let py = r.y + bt
                     let pw = r.width - bl - br

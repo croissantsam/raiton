@@ -475,9 +475,7 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
     let palette = Vec.new<u8>()
     let trns = Vec.new<u8>()
     let idat = Vec.new<u8>()
-    let mut_odata = Vec.new<u8>()
-    let mut_ori: u64 = 1
-    let saw_idat = false
+    let _saw_idat = false
     let pos: u64 = 8
     while pos + 12 <= data.len() {
         let len = read_be32(data, pos)
@@ -524,37 +522,8 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
                 trns.push(data[pos + 8 + ti])
                 ti = ti + 1
             }
-        } else if tag_at(data, pos + 4, "zTXt") {
-            if !saw_idat && len > 4 {
-                let kw = "Raw profile type exif"
-                let mut_klen: u64 = 0
-                while mut_klen < len && mut_klen < kw.len() {
-                    if data[pos + 8 + mut_klen] != std.bytes.of_str(kw)[mut_klen] { break }
-                    mut_klen = mut_klen + 1
-                }
-                if mut_klen == kw.len() && pos + 8 + mut_klen < data.len() && data[pos + 8 + mut_klen] == 0 && mut_klen + 2 < len {
-                    let comp = Vec.new<u8>()
-                    let ci = mut_klen + 2
-                    while ci < len {
-                        comp.push(data[pos + 8 + ci])
-                        ci = ci + 1
-                    }
-                    let prof = decode_png_zlib(comp)?
-                    mut_ori = png_legacy_exif_orientation(prof)
-                }
-            }
-        } else if tag_at(data, pos + 4, "eXIf") {
-            if !saw_idat && len >= 8 {
-                let mut_ed = Vec.new<u8>()
-                let ei: u64 = 0
-                while ei < len {
-                    mut_ed.push(data[pos + 8 + ei])
-                    ei = ei + 1
-                }
-                mut_ori = png_exif_orientation(mut_ed)
-            }
         } else if tag_at(data, pos + 4, "IDAT") {
-            saw_idat = true
+            _saw_idat = true
             let di: u64 = 0
             let start = pos + 8
             while di < len {

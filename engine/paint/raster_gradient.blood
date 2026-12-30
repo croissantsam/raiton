@@ -307,12 +307,103 @@ priv fn stop_pos_token(stop: str) -> Option<str> {
     }
 }
 
+priv fn g_calc_term(tok: str, length_px: i64) -> Option<i64> {
+    let t = g_lower_paint(tok.trim())
+    if t.is_empty() { return Option.None }
+    let b = std.bytes.of_str(t)
+    let pct = b.len() > 0 && b[b.len() - 1] == 37
+    let px = b.len() >= 2 && b[b.len() - 1] == 120 && b[b.len() - 2] == 112
+    let deg = b.len() >= 3 && b[b.len() - 1] == 103 && b[b.len() - 2] == 101 && b[b.len() - 3] == 100
+    let limit = if pct { b.len() - 1 } else if px { b.len() - 2 } else if deg { b.len() - 3 } else { b.len() }
+    let mut_i: u64 = 0
+    let mut_sign: i64 = 1
+    if mut_i < limit && (b[mut_i] == 43 || b[mut_i] == 45) {
+        if b[mut_i] == 45 { mut_sign = -1 }
+        mut_i = mut_i + 1
+    }
+    let mut_v: i64 = 0
+    let mut_saw = false
+    while mut_i < limit && b[mut_i] >= 48 && b[mut_i] <= 57 {
+        mut_v = mut_v * 10 + (b[mut_i] - 48).to_i64()
+        mut_saw = true
+        mut_i = mut_i + 1
+    }
+    if mut_i < limit && b[mut_i] == 46 {
+        mut_i = mut_i + 1
+        while mut_i < limit && b[mut_i] >= 48 && b[mut_i] <= 57 {
+            mut_i = mut_i + 1
+        }
+    }
+    if !mut_saw || mut_i != limit { return Option.None }
+    let v = mut_sign * mut_v
+    if pct { return Option.Some(v * 10) }
+    if deg { return Option.Some(v * 1000 / 360) }
+    if px {
+        if length_px > 0 { return Option.Some(v * 1000 / length_px) }
+        return Option.None
+    }
+    Option.Some(v)
+}
+
+priv fn g_calc_pos(t: str, length_px: i64) -> Option<i64> {
+    let b = std.bytes.of_str(t)
+    if b.len() < 7 || !t.starts_with("calc(") || !t.ends_with(")") {
+        return Option.None
+    }
+    let inner = match try std.text.from_utf8_slice(b.slice(5, b.len() - 1).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return Option.None,
+    }
+    let ib = std.bytes.of_str(inner)
+    let mut_total: i64 = 0
+    let mut_sign: i64 = 1
+    let mut_saw = false
+    let mut_i: u64 = 0
+    while mut_i < ib.len() {
+        while mut_i < ib.len() && (ib[mut_i] == 32 || ib[mut_i] == 9) { mut_i = mut_i + 1 }
+        let st = mut_i
+        while mut_i < ib.len() && !(ib[mut_i] == 32 || ib[mut_i] == 9) { mut_i = mut_i + 1 }
+        if mut_i <= st { continue }
+        let tok = match try std.text.from_utf8_slice(ib.slice(st, mut_i).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => return Option.None,
+        }
+        if tok == "+" {
+            mut_sign = 1
+        } else if tok == "-" {
+            mut_sign = -1
+        } else {
+            let bt = std.bytes.of_str(tok)
+            let mut_bad = false
+            let mut_k: u64 = 0
+            while mut_k < bt.len() {
+                if bt[mut_k] == 42 || bt[mut_k] == 47 || bt[mut_k] == 40 || bt[mut_k] == 41 { mut_bad = true }
+                mut_k = mut_k + 1
+            }
+            if mut_bad { return Option.None }
+            match g_calc_term(tok, length_px) {
+                Option.Some(tv) => {
+                    mut_total = mut_total + mut_sign * tv
+                    mut_saw = true
+                    mut_sign = 1
+                }
+                Option.None => return Option.None,
+            }
+        }
+    }
+    if mut_saw { Option.Some(mut_total) } else { Option.None }
+}
+
 priv fn stop_pos_pm(tok: str, length_px: i64) -> Option<i64> {
     let t = g_lower_paint(tok.trim())
     if t == "0" {
         return Option.Some(0)
     }
     if t.starts_with("calc(") {
+        match g_calc_pos(t, length_px) {
+            Option.Some(v) => return Option.Some(v),
+            Option.None => {}
+        }
         if t.contains("infinity") || t.contains("/ 0") || t.contains("/0") {
             return Option.Some(1000000)
         }
@@ -354,7 +445,32 @@ priv fn stop_pos_pm(tok: str, length_px: i64) -> Option<i64> {
     Option.None
 }
 
-priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64, rc: RoundClip) {
+priv fn gr_rgb_to_hsl(r: i64, g: i64, b: i64) -> (i64, i64, i64) {
+    let mx = max_i64(max_i64(r, g), b)
+    let mn = min_i64(min_i64(r, g), b)
+    let d = mx - mn
+    let l = (mx + mn) * 100000 / 510
+    if d == 0 {
+        return (0, 0, l)
+    }
+    let denom0 = mx + mn - 255
+    let denom_abs = if denom0 < 0 { -denom0 } else { denom0 }
+    let denom = 255 - denom_abs
+    let s = if denom > 0 { d * 100000 / denom } else { 0 }
+    let mut_h: i64 = 0
+    if mx == r {
+        mut_h = 60000 * (g - b) / d
+    } else if mx == g {
+        mut_h = 120000 + 60000 * (b - r) / d
+    } else {
+        mut_h = 240000 + 60000 * (r - g) / d
+    }
+    mut_h = mut_h % 360000
+    if mut_h < 0 { mut_h = mut_h + 360000 }
+    (mut_h, s, l)
+}
+
+priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool, cx: i64, cy: i64, closest: bool, space_hsl: bool, hue_mode: i64, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64, rc: RoundClip) {
     if rect.width <= 0 || rect.height <= 0 || stops.len() < 1 {
         return
     }
@@ -409,6 +525,16 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
         }
         qi = qi + 1
     }
+    let cxf: f64 = if cx >= 500000000 {
+        (rect.x + (cx - 1000000000)).to_f64()
+    } else {
+        rect.x.to_f64() + rect.width.to_f64() * cx.to_f64() / 1000.0
+    }
+    let cyf: f64 = if cy >= 500000000 {
+        (rect.y + (cy - 1000000000)).to_f64()
+    } else {
+        rect.y.to_f64() + rect.height.to_f64() * cy.to_f64() / 1000.0
+    }
     let dir = gradient_dir(angle)
     let dx = dir.0
     let dy = dir.1
@@ -430,19 +556,18 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
         let x = left
         while x < right {
             let t = if conic {
-                let cx = rect.x.to_f64() + rect.width.to_f64() / 2.0
-                let cy = rect.y.to_f64() + rect.height.to_f64() / 2.0
-                let vx = x.to_f64() + 0.5 - cx
-                let vy = y.to_f64() + 0.5 - cy
+                let vx = x.to_f64() + 0.5 - cxf
+                let vy = y.to_f64() + 0.5 - cyf
                 let ang = std.f64.atan2(vx, -vy) * 180.0 / 3.141592653589793
                 let rel = ang - angle.to_f64()
                 let norm = rel - std.f64.floor(rel / 360.0) * 360.0
                 std.f64.trunc(norm * 1000.0 / 360.0).to_i64()
             } else if radial {
-                let nx = ((x - rect.x) * 2 - rect.width).to_f64() / rect.width.to_f64()
-                let ny = ((y - rect.y) * 2 - rect.height).to_f64() / rect.height.to_f64()
-                let d = std.f64.sqrt(nx * nx + ny * ny) / 1.41421356237
-                let raw = std.f64.trunc(d * 1000.0).to_i64()
+                let nx = (x.to_f64() - cxf) * 2.0 / rect.width.to_f64()
+                let ny = (y.to_f64() - cyf) * 2.0 / rect.height.to_f64()
+                let mut_d = std.f64.sqrt(nx * nx + ny * ny)
+                if !closest { mut_d = mut_d / 1.41421356237 }
+                let raw = std.f64.trunc(mut_d * 1000.0).to_i64()
                 if raw < 0 { 0 } else if raw > 1000 { 1000 } else { raw }
             } else if span <= 0 {
                 0
@@ -451,11 +576,19 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
                 if raw < 0 { 0 } else if raw > 1000 { 1000 } else { raw }
             }
             if repeat {
-                t = t - (t / 1000) * 1000
+                let p_lo = pos[0]
+                let span0 = pos[n - 1] - p_lo
+                if span0 > 0 {
+                    let t0 = t - p_lo
+                    let q = t0 / span0
+                    let mut_r = t0 - q * span0
+                    if mut_r < 0 { mut_r = mut_r + span0 }
+                    t = p_lo + mut_r
+                }
             }
             let mut_si: u64 = 0
             let mut_local: i64 = 0
-            if t <= pos[0] {
+            if t < pos[0] {
                 mut_si = 0
                 mut_local = 0
             } else if t >= pos[n - 1] {
@@ -497,9 +630,36 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
             let pr = pr0 + (pr1 - pr0) * mut_local / 1000
             let pg = pg0 + (pg1 - pg0) * mut_local / 1000
             let pb = pb0 + (pb1 - pb0) * mut_local / 1000
-            let rr = if aa > 0 { pr / aa } else { 0 }
-            let gg = if aa > 0 { pg / aa } else { 0 }
-            let bb = if aa > 0 { pb / aa } else { 0 }
+            let mut_rr = if aa > 0 { pr / aa } else { 0 }
+            let mut_gg = if aa > 0 { pg / aa } else { 0 }
+            let mut_bb = if aa > 0 { pb / aa } else { 0 }
+            if space_hsl {
+                let h0 = gr_rgb_to_hsl(r0, g0, b0)
+                let h1 = gr_rgb_to_hsl(r1, g1, b1)
+                let mut_h1 = h1.0
+                let delta = h1.0 - h0.0
+                if hue_mode == 0 {
+                    if delta > 180000 { mut_h1 = h1.0 - 360000 }
+                    else if delta < -180000 { mut_h1 = h1.0 + 360000 }
+                } else if hue_mode == 1 {
+                    if delta > 0 && delta < 180000 { mut_h1 = h1.0 - 360000 }
+                    else if delta <= 0 && delta > -180000 { mut_h1 = h1.0 + 360000 }
+                } else if hue_mode == 2 {
+                    if h1.0 < h0.0 { mut_h1 = h1.0 + 360000 }
+                } else {
+                    if h0.0 < h1.0 { mut_h1 = h1.0 - 360000 }
+                }
+                let hh = h0.0 + (mut_h1 - h0.0) * mut_local / 1000
+                let ss = h0.1 + (h1.1 - h0.1) * mut_local / 1000
+                let ll = h0.2 + (h1.2 - h0.2) * mut_local / 1000
+                let rgbv = cf_hsl_rgb(hh, ss, ll)
+                mut_rr = cf_round8(rgbv.0).to_i64()
+                mut_gg = cf_round8(rgbv.1).to_i64()
+                mut_bb = cf_round8(rgbv.2).to_i64()
+            }
+            let rr = mut_rr
+            let gg = mut_gg
+            let bb = mut_bb
             blend_pixel(mut img, x, y, rgba(rr.to_u8(), gg.to_u8(), bb.to_u8(), aa.to_u8()), alpha_scale)
             x = x + 1
         }

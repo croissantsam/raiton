@@ -147,56 +147,24 @@ pub fn parse_color(text: str) -> u32 {
         }
         return rgba(0, 0, 0, 255)
     }
-    if low == "black" || low == "canvastext" {
+    if low.starts_with("hsl(") || low.starts_with("hsla(") {
+        return parse_hsl_color(low)
+    }
+    if low.starts_with("hwb(") {
+        return parse_hwb_color(low)
+    }
+    if low == "canvastext" {
         return rgba(0, 0, 0, 255)
     }
-    if low == "white" || low == "canvas" {
+    if low == "canvas" {
         return rgba(255, 255, 255, 255)
     }
-    if low == "red" {
-        return rgba(255, 0, 0, 255)
-    }
-    if low == "green" {
-        return rgba(0, 128, 0, 255)
-    }
-    if low == "lime" {
-        return rgba(0, 255, 0, 255)
-    }
-    if low == "blue" || low == "linktext" {
+    if low == "linktext" {
         return rgba(0, 0, 255, 255)
     }
-    if low == "yellow" {
-        return rgba(255, 255, 0, 255)
-    }
-    if low == "cyan" || low == "aqua" {
-        return rgba(0, 255, 255, 255)
-    }
-    if low == "magenta" || low == "fuchsia" {
-        return rgba(255, 0, 255, 255)
-    }
-    if low == "gray" || low == "grey" {
-        return rgba(128, 128, 128, 255)
-    }
-    if low == "silver" {
-        return rgba(192, 192, 192, 255)
-    }
-    if low == "maroon" {
-        return rgba(128, 0, 0, 255)
-    }
-    if low == "olive" {
-        return rgba(128, 128, 0, 255)
-    }
-    if low == "teal" {
-        return rgba(0, 128, 128, 255)
-    }
-    if low == "navy" {
-        return rgba(0, 0, 128, 255)
-    }
-    if low == "purple" {
-        return rgba(128, 0, 128, 255)
-    }
-    if low == "orange" {
-        return rgba(255, 165, 0, 255)
+    match named_color_rgb(low) {
+        Option.Some(c) => return rgbf(c.0.to_u8(), c.1.to_u8(), c.2.to_u8(), 255),
+        Option.None => {}
     }
     let b = std.bytes.of_str(low)
     if b.len() > 1 && b[0] == 35 {

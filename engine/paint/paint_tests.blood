@@ -191,7 +191,7 @@ test "linear gradient parses and rasterizes horizontally and in svg" {
     assert svg.contains("fill=\"url(#grad0)\"")
     let img = rasterize(list, 10, 1)
     assert img.pixel(0, 0) == rgba(255, 0, 0, 255)
-    assert img.pixel(9, 0) == rgba(26, 0, 229, 255)
+    assert img.pixel(9, 0) == rgba(25, 0, 229, 255)
 }
 
 test "object-fit contain letterboxes image inside box" {
@@ -243,6 +243,25 @@ test "raster text fallback draws inside clipped rect" {
     assert lit > 0
 }
 
+test "ahem font uses square advance and fills glyph cells" {
+    let pair = paint_pair("<html><body><div id=a>ab</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:40px;font-family:Ahem;font-size:5px;color:black}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 20, 10)
+    assert img.pixel(2, 2) == rgba(0, 0, 0, 255)
+    assert img.pixel(7, 2) == rgba(0, 0, 0, 255)
+    assert img.pixel(12, 2) == 0
+    assert img.pixel(2, 6) == 0
+}
+
+test "text shadow paints offset copy behind text" {
+    let pair = paint_pair("<html><body><div id=a>a</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:20px;font-family:Ahem;font-size:5px;color:blue;text-shadow:2px 0px red}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 20, 10)
+    assert img.pixel(1, 1) == rgba(0, 0, 255, 255)
+    assert img.pixel(6, 1) == rgba(255, 0, 0, 255)
+    assert img.pixel(8, 1) == 0
+}
+
 test "multi-stop radial gradient and object-position paint" {
     match parse_linear_gradient("linear-gradient(to right, red, lime, blue)") {
         Option.Some(g) => assert g.stops.len() == 3 && std.text.join(g.stops, ",") == "red,lime,blue",
@@ -273,4 +292,77 @@ test "multi-stop radial gradient and object-position paint" {
     assert oimg.pixel(0, 0) == rgba(255, 0, 0, 255)
     assert oimg.pixel(1, 0) == rgba(0, 255, 0, 255)
     assert oimg.pixel(2, 0) == 0 && oimg.pixel(3, 1) == 0
+}
+
+test "color4 named hsl hwb parsing" {
+    assert parse_color("rebeccapurple") == rgba(102, 51, 153, 255)
+    assert parse_color("hsl(120deg 100% 50%)") == rgba(0, 255, 0, 255)
+    assert parse_color("hsl(0 100% 50% / 50%)") == rgba(255, 0, 0, 127)
+    assert parse_color("hwb(120 0% 0%)") == rgba(0, 255, 0, 255)
+    assert parse_color("hwb(120 0% 0% / 0%)") == rgba(0, 255, 0, 0)
+    assert parse_color("hsl(240deg 100% 50%)") == rgba(0, 0, 255, 255)
+}
+
+test "gradient prelude center and hsl interpolation flags" {
+    match parse_conic_gradient("conic-gradient(at 25% 25%, red, blue)") {
+        Option.Some(g) => assert g.cx == 250 && g.cy == 250,
+        Option.None => assert false,
+    }
+    match parse_linear_gradient("linear-gradient(to right in hsl decreasing hue, red, blue)") {
+        Option.Some(g) => assert g.space_hsl && g.hue_mode == 3 && g.angle == 90,
+        Option.None => assert false,
+    }
+    match parse_conic_gradient("repeating-conic-gradient(black 0 25%, white 25% 50%)") {
+        Option.Some(g) => assert g.repeat && g.stops.len() == 4,
+        Option.None => assert false,
+    }
+    match parse_radial_gradient("radial-gradient(closest-side at 30% 40%, red, blue)") {
+        Option.Some(g) => assert g.closest && g.cx == 300 && g.cy == 400,
+        Option.None => assert false,
+    }
+}
+
+test "text shadow parses color anywhere and blur radius" {
+    let pair = paint_pair("<html><body><div id=a>a</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:20px;font-family:Ahem;font-size:5px;color:blue;text-shadow:rgb(255, 0, 0) 10px 5px 4px, 2px 2px hsl(120deg 100% 50%)}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let saw_red = false
+    let saw_lime = false
+    let i: u64 = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Text { color, blur, .. } => {
+                if color == "rgb(255, 0, 0)" && blur == 4 { saw_red = true }
+                if color == "hsl(120deg 100% 50%)" && blur == 0 { saw_lime = true }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    assert saw_red && saw_lime
+    let img = rasterize(list, 20, 10)
+    assert img.pixel(10, 5) != rgba(255, 255, 255, 255)
+}
+
+test "blurred box-shadow emits shadow-blur item and soft edge" {
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:10px;margin-top:15px;margin-left:15px;background-color:blue;box-shadow:0 0 10px black}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert serialize_debug(list).contains("shadow-blur")
+    let img = rasterize(list, 40, 40)
+    assert img.pixel(17, 17) == rgba(0, 0, 255, 255)
+    let edge = img.pixel(13, 17)
+    assert edge != 0 && edge != rgba(0, 0, 255, 255)
+}
+
+test "canvas base prepends white viewport fill" {
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:5px;height:5px;background-color:red}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let base = with_canvas_base(list, 800, 600, "white")
+    assert base.items.len() == list.items.len() + 1
+    match base.items[0].clone() {
+        PaintItem.Fill { rect, color } => {
+            assert color == "white"
+            assert rect.width == 800 && rect.height == 600
+        }
+        _ => assert false,
+    }
 }

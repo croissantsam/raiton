@@ -9,3 +9,13 @@ test "floats sit side by side and clear moves below" {
     let rd = rect_for(t, d, "d")
     assert ra.x == 0 && ra.y == 0 && rb.x >= 20 && rd.y >= 20
 }
+
+test "float margins offset the float and the following block" {
+    let pair = layout_pair("<html><body><div id=a></div><div id=d></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{float:left;width:10px;height:10px;margin-top:4px;margin-bottom:6px} #d{height:5px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    let rd = rect_for(t, d, "d")
+    assert ra.y == 4
+    assert rd.y >= 20
+}

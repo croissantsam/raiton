@@ -66,72 +66,6 @@ priv fn ancestor_clip_bg(styles: raiton.style.ComputedStyles, doc: raiton.dom.Do
     ""
 }
 
-priv fn gs_text_len(tok: str, fsize: i64) -> i64 {
-    let raw = lower_text(trim_text(tok))
-    if raw.ends_with("em") {
-        let v = parse_px_int(raw[0..raw.len() - 2])
-        return v * fsize
-    }
-    parse_px_int(raw)
-}
-
-priv fn push_text_shadows(styles: raiton.style.ComputedStyles, owner: u64, box: raiton.layout.Box, fsize: i64, ls: i64, bold: bool, ahem: bool, mut items: Vec<PaintItem>) {
-    let raw = trim_text(style_text(styles, owner, "text-shadow"))
-    if raw == "" || lower_text(raw) == "none" { return }
-    let lb = std.bytes.of_str(raw)
-    let mut_start: u64 = 0
-    let mut_parts = Vec.new<str>()
-    let mut_i: u64 = 0
-    let mut_od: u64 = 0
-    while mut_i <= lb.len() {
-        if mut_i == lb.len() || (lb[mut_i] == 44 && mut_od == 0) {
-            match try std.text.from_utf8_slice(lb.slice(mut_start, mut_i).view_of()) {
-                Result.Ok(v) => { mut_parts.push(v) }
-                Result.Err(_) => {}
-            }
-            mut_start = mut_i + 1
-        } else if lb[mut_i] == 40 {
-            mut_od = mut_od + 1
-        } else if lb[mut_i] == 41 && mut_od > 0 {
-            mut_od = mut_od - 1
-        }
-        mut_i = mut_i + 1
-    }
-    let pi: u64 = 0
-    while pi < mut_parts.len() {
-        let seg = trim_text(mut_parts[pi])
-        let toks = mut_parts.clone()
-        let sb = std.bytes.of_str(seg)
-        let mut_ts: u64 = 0
-        let mut_cur = Vec.new<str>()
-        let mut_j: u64 = 0
-        while mut_j <= sb.len() {
-            if mut_j == sb.len() || sb[mut_j] == 32 {
-                if mut_j > mut_ts {
-                    match try std.text.from_utf8_slice(sb.slice(mut_ts, mut_j).view_of()) {
-                        Result.Ok(v) => { mut_cur.push(v) }
-                        Result.Err(_) => {}
-                    }
-                }
-                mut_ts = mut_j + 1
-            }
-            mut_j = mut_j + 1
-        }
-        let mut_dx: i64 = 0
-        let mut_dy: i64 = 0
-        let mut_col = "black"
-        if mut_cur.len() >= 2 {
-            mut_dx = gs_text_len(mut_cur[0].clone(), fsize)
-            mut_dy = gs_text_len(mut_cur[1].clone(), fsize)
-        }
-        if mut_cur.len() >= 3 {
-            mut_col = mut_cur[2].clone()
-        }
-        items.push(PaintItem.Text { rect: raiton.layout.Rect { x: box.rect.x + mut_dx, y: box.rect.y + mut_dy, width: box.rect.width, height: box.rect.height }, text: box.text.clone(), color: mut_col, font_size: fsize, letter_spacing: ls, bold: bold, ahem: ahem })
-        pi = pi + 1
-    }
-}
-
 priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, box: raiton.layout.Box, context_el: Option<u64>, mut items: Vec<PaintItem>) {
     if trim_text(box.text) != "" {
         let owner = match box.element {
@@ -152,17 +86,17 @@ priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Docu
             let mut_bgc = clip_text_bg_color(styles, owner)
             let bg_l = lower_text(trim_text(mut_bgc))
             if !mut_bgc.is_empty() && bg_l != "transparent" {
-                items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: mut_bgc, font_size: fsize, letter_spacing: ls, bold: bold, ahem: paint_ahem(styles, owner) })
+                items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: mut_bgc, font_size: fsize, letter_spacing: ls, bold: bold, ahem: paint_ahem(styles, owner), blur: 0 })
             }
         } else {
             let anc_bgc = ancestor_clip_bg(styles, doc, owner)
             let anc_l = lower_text(trim_text(anc_bgc))
             if !anc_bgc.is_empty() && anc_l != "transparent" {
-                items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: anc_bgc, font_size: fsize, letter_spacing: ls, bold: bold, ahem: paint_ahem(styles, owner) })
+                items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: anc_bgc, font_size: fsize, letter_spacing: ls, bold: bold, ahem: paint_ahem(styles, owner), blur: 0 })
             }
         }
         push_text_shadows(styles, owner, box, fsize, ls, bold, paint_ahem(styles, owner), mut items)
-        items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: color, font_size: fsize, letter_spacing: ls, bold: bold, ahem: paint_ahem(styles, owner) })
+        items.push(PaintItem.Text { rect: box.rect, text: box.text.clone(), color: color, font_size: fsize, letter_spacing: ls, bold: bold, ahem: paint_ahem(styles, owner), blur: 0 })
     }
 }
 
@@ -435,11 +369,11 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
                     items.push(PaintItem.PushClip { rect: mut_clips[ci] })
                 }
                 if bg_layout.tiles.is_empty() {
-                    items.push(PaintItem.Gradient { rect: bg_layout.origin, angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
+                    items.push(PaintItem.Gradient { rect: bg_layout.origin, angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic, cx: g.cx, cy: g.cy, closest: g.closest, space_hsl: g.space_hsl, hue_mode: g.hue_mode })
                 } else {
                     let gti: u64 = 0
                     while gti < bg_layout.tiles.len() {
-                        items.push(PaintItem.Gradient { rect: bg_layout.tiles[gti], angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
+                        items.push(PaintItem.Gradient { rect: bg_layout.tiles[gti], angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic, cx: g.cx, cy: g.cy, closest: g.closest, space_hsl: g.space_hsl, hue_mode: g.hue_mode })
                         gti = gti + 1
                     }
                 }
