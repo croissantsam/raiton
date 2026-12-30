@@ -92,7 +92,16 @@ priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr
         pi = pi + 1
         if prop.kind == "get" || prop.kind == "set" {
             let dp = Vec.new<ObjectProperty>()
-            dp.push(literal_init_prop(prop.kind, prop.value))
+            let nargs = Vec.new<Expr>()
+            nargs.push(prop.value.clone())
+            nargs.push(rkey.clone())
+            nargs.push(Expr.String(prop.kind.clone()))
+            let named_fn = Expr.Call {
+                callee: Expr.Identifier("__raiton_name_accessor"),
+                arguments: nargs,
+                optional: false,
+            }
+            dp.push(literal_init_prop(prop.kind.clone(), named_fn))
             dp.push(literal_init_prop("enumerable", Expr.Boolean(true)))
             dp.push(literal_init_prop("configurable", Expr.Boolean(true)))
             body.push(literal_define_call(tmp, rkey, literal_descriptor(dp)))
@@ -141,8 +150,62 @@ priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr
     Expr.Call { callee: arrow, arguments: call_args, optional: false }
 }
 
+priv fn wrap_object_super(obj: Expr, sup: str, seq: u64) -> Expr fails { JsError } {
+    let home = "__raiton_ohome_"
+    home.push(class_num_suffix(seq))
+    let body = Vec.new<Stmt>()
+    let helpers = class_super_helpers(sup.clone())?
+    for h in helpers {
+        body.push(h.clone())
+    }
+    let decls = Vec.new<VarDeclarator>()
+    decls.push(VarDeclarator {
+        name: home.clone(),
+        pattern: Pattern.Identifier(home.clone()),
+        init: Option.Some(obj.clone()),
+    })
+    body.push(Stmt.Variable { kind: "let", declarations: decls })
+    let pseudo_props = Vec.new<ObjectProperty>()
+    let get_proto_args = Vec.new<Expr>()
+    get_proto_args.push(Expr.Identifier(home.clone()))
+    let get_proto = Expr.Call {
+        callee: Expr.Member {
+            object: Expr.Identifier("Object"),
+            property: PropertyKey.Identifier("getPrototypeOf"),
+            optional: false,
+        },
+        arguments: get_proto_args,
+        optional: false,
+    }
+    let getter_body = Vec.new<Stmt>()
+    getter_body.push(Stmt.Return { argument: Option.Some(get_proto) })
+    let getter_fn = Expr.Function { name: Option.None, params: Vec.new<str>(), body: getter_body }
+    pseudo_props.push(literal_init_prop("get", getter_fn))
+    pseudo_props.push(literal_init_prop("configurable", Expr.Boolean(true)))
+    let pdecls = Vec.new<VarDeclarator>()
+    pdecls.push(VarDeclarator {
+        name: sup.clone(),
+        pattern: Pattern.Identifier(sup.clone()),
+        init: Option.Some(Expr.Object { properties: Vec.new<ObjectProperty>() }),
+    })
+    body.push(Stmt.Variable { kind: "let", declarations: pdecls })
+    body.push(literal_define_call(sup.clone(), Expr.String("prototype"), literal_descriptor(pseudo_props)))
+    body.push(Stmt.Return { argument: Option.Some(Expr.Identifier(home.clone())) })
+    let arrow = Expr.Arrow { params: Vec.new<str>(), body: ArrowBody.Block(body) }
+    Expr.Call { callee: arrow, arguments: Vec.new<Expr>(), optional: false }
+}
+
 priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
     advance(mut p, true)?
+    p.super_seq = p.super_seq + 1
+    let obj_super_seq = p.super_seq
+    let home_sup = "__raiton_osuper_"
+    home_sup.push(class_num_suffix(obj_super_seq))
+    let saved_obj_super_name = p.super_name.clone()
+    let saved_obj_super_static = p.super_static
+    let saved_obj_super_used = p.super_used
+    let saved_obj_super_call_ok = p.super_call_ok
+    p.super_used = false
     let props = Vec.new<ObjectProperty>()
     while !punct(p.cur, "}") {
         if is_eof(p.cur) {
@@ -183,8 +246,17 @@ priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
         }
         if acc_kind.len() > 0 {
             let akey = parse_class_key(mut p)?
+            let saved_m = p.super_name.clone()
+            let saved_st = p.super_static
+            let saved_ok = p.super_call_ok
+            p.super_name = Option.Some(home_sup.clone())
+            p.super_static = false
+            p.super_call_ok = false
             let plist = parse_param_list(mut p)?
             let body = parse_block_body(mut p, false)?
+            p.super_name = saved_m
+            p.super_static = saved_st
+            p.super_call_ok = saved_ok
             let fnval = make_method_function(plist, body)
             props.push(ObjectProperty {
                 key: akey,
@@ -212,7 +284,7 @@ priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
                     }
                     TokenKind.BigInt(text) => {
                         advance(mut p, false)?
-                        PropertyKey.Number(text)
+                        PropertyKey.String(text)
                     }
                     TokenKind.Identifier(n) => {
                         advance(mut p, false)?
@@ -226,8 +298,17 @@ priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
                 }
             }
             if punct(p.cur, "(") {
+                let saved_m = p.super_name.clone()
+                let saved_st = p.super_static
+                let saved_ok = p.super_call_ok
+                p.super_name = Option.Some(home_sup.clone())
+                p.super_static = false
+                p.super_call_ok = false
                 let plist = parse_param_list(mut p)?
                 let body = parse_function_body_ctx(mut p, method_gen, method_async, false)?
+                p.super_name = saved_m
+                p.super_static = saved_st
+                p.super_call_ok = saved_ok
                 let method_val = if method_gen {
                     make_gen_method_function(plist, body)
                 } else if method_async {
@@ -274,8 +355,18 @@ priv fn parse_object_literal(mut p: Parser) -> Expr fails { JsError } {
             has_accessor = true
         }
     }
-    if has_accessor {
-        return lower_accessor_object(mut p, props)
+    let used_obj_super = p.super_used
+    p.super_used = saved_obj_super_used
+    p.super_name = saved_obj_super_name
+    p.super_static = saved_obj_super_static
+    p.super_call_ok = saved_obj_super_call_ok
+    let obj_expr = if has_accessor {
+        lower_accessor_object(mut p, props)
+    } else {
+        Expr.Object { properties: props }
     }
-    Expr.Object { properties: props }
+    if used_obj_super {
+        return wrap_object_super(obj_expr, home_sup, obj_super_seq)?
+    }
+    obj_expr
 }

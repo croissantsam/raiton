@@ -54,8 +54,46 @@ priv fn vm_function_name_from_key(mut vm: Vm, key: Value) -> str fails { JsError
             _ => "",
         }
     } else {
-        vm_to_key(vm, key)?
+        let ks = vm_to_key(vm, key)?
+        if ks.starts_with("@@sym:") {
+            let tbl = vm.rt.get_property(vm.global, SYM_TABLE)?
+            let sym = vm.rt.get_property(tbl, ks)?
+            if vm_symbol_is(vm, sym)? {
+                let d = vm.rt.get_property(sym, SYM_DESC)?
+                match d {
+                    Value.String(_) => {
+                        let desc = vm.rt.string_value(d)?
+                        let out = "["
+                        out.push(desc)
+                        out.push("]")
+                        return out
+                    }
+                    _ => return "",
+                }
+            }
+        }
+        if ks.starts_with("@@") {
+            let out = "[Symbol."
+            out.push(ks[2..])
+            out.push("]")
+            return out
+        }
+        ks
     }
+}
+
+priv fn vm_name_accessor_fn(mut vm: Vm, f: Value, key: Value, prefix: str) -> Value fails { JsError } {
+    match f {
+        Value.Function(_) => {
+            let base = vm_function_name_from_key(mut vm, key)?
+            let nm = prefix.clone()
+            nm.push(" ")
+            nm.push(base)
+            vm_set_function_name(mut vm, f, nm)?
+        }
+        _ => (),
+    }
+    f
 }
 
 priv fn vm_set_function_name_from_key(mut vm: Vm, f: Value, key: Value) -> () fails { JsError } {

@@ -39,8 +39,12 @@ priv fn vm_to_primitive(mut vm: Vm, v: Value, hint: str) -> Value fails { JsErro
                     return r
                 }
             }
-            let first = if hint == "string" { "toString" } else { "valueOf" }
-            let second = if hint == "string" { "valueOf" } else { "toString" }
+            let mut_eff = hint
+            if hint == "default" && vm.rt.has_own_property(v, "__raiton_date_ms")? {
+                mut_eff = "string"
+            }
+            let first = if mut_eff == "string" { "toString" } else { "valueOf" }
+            let second = if mut_eff == "string" { "valueOf" } else { "toString" }
             let k1 = vm.rt.alloc_string(first)?
             let m1 = vm_get_property(mut vm, v, k1)?
             if vm_is_callable(m1) {

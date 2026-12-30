@@ -105,6 +105,14 @@ priv fn parse_statement_inner(mut p: Parser) -> Stmt fails { JsError } {
             if name == "switch" {
                 return parse_switch_statement(mut p)?
             }
+            if name == "with" {
+                advance(mut p, true)?
+                expect_punct(mut p, "(", true)?
+                let obj = parse_expression(mut p)?
+                expect_punct(mut p, ")", true)?
+                let body = parse_statement(mut p)?
+                return Stmt.With { object: obj, body: body }
+            }
             if name == "debugger" {
                 advance(mut p, true)?
                 expect_semicolon(mut p)?

@@ -213,6 +213,11 @@ test "compiler functions, arrows, calls, members and new" {
                     _ => (),
                 }
             }
+            Instr.GetNameBase(name) => {
+                if name == "f" {
+                    call_plain = true
+                }
+            }
             Instr.Call { argc } => {
                 if argc == 2 || argc == 1 {
                     call_plain = true

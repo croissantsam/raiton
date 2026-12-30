@@ -2159,18 +2159,7 @@ pub fn Runtime.delete_property(mut rt: Runtime, target: Value, key: str) -> bool
             let env_i: u64 = 0
             while env_i < env_n {
                 if rt.objects[h.index()].env_names[env_i] == key {
-                    let removed_n: Option<str> = try rt.objects[h.index()].env_names.remove(env_i)
-                    let _ = removed_n
-                    let removed_v: Option<Value> = try rt.objects[h.index()].env_vals.remove(env_i)
-                    let _ = removed_v
-                    let cost = PROPERTY_BYTES + std.bytes.of_str(key).len()
-                    if rt.objects[h.index()].bytes >= cost {
-                        rt.objects[h.index()].bytes = rt.objects[h.index()].bytes - cost
-                    }
-                    if rt.heap_bytes >= cost {
-                        rt.heap_bytes = rt.heap_bytes - cost
-                    }
-                    return true
+                    return false
                 }
                 env_i = env_i + 1
             }

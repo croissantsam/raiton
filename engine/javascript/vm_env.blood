@@ -14,6 +14,37 @@ priv fn vm_tdz_hit(vm: Vm, v: Value) -> bool {
     }
 }
 
+priv fn vm_with_object(mut vm: Vm, env: Value) -> Option<Value> fails { JsError } {
+    if !vm.rt.is_env(env) {
+        return Option.None
+    }
+    if !vm.rt.has_own_property(env, "__raiton_with_obj")? {
+        return Option.None
+    }
+    let v = vm.rt.get_property(env, "__raiton_with_obj")?
+    match v {
+        Value.Object(_) | Value.Function(_) => Option.Some(v),
+        _ => Option.None,
+    }
+}
+
+priv fn vm_with_has(mut vm: Vm, obj: Value, name: str) -> bool fails { JsError } {
+    if !vm.rt.has_property(obj, name)? {
+        return false
+    }
+    let u = vm.rt.get_property(obj, "@@unscopables")?
+    match u {
+        Value.Object(_) | Value.Function(_) => {
+            let b = vm.rt.get_property(u, name)?
+            if vm_truthy(vm, b)? {
+                return false
+            }
+        }
+        _ => (),
+    }
+    true
+}
+
 priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
     let cur = vm_current_env(vm)
     let running = true
@@ -28,25 +59,30 @@ priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
                 }
                 Option.None => (),
             }
-            match vm.rt.find_descriptor(cur, name)? {
-                Option.Some(desc) => return vm_read_descriptor(mut vm, cur, desc)?,
-                Option.None => {
-                    match vm_ta_lazy_global(mut vm, cur, name)? {
-                        Option.Some(tv) => return tv,
-                        Option.None => return dom_env_missing_global(mut vm, name)?,
+            match vm_with_object(mut vm, cur)? {
+                Option.Some(obj) => {
+                    if vm_with_has(mut vm, obj, name)? {
+                        let kv = vm.rt.alloc_string(name)?
+                        return vm_get_property(mut vm, obj, kv)?
+                    }
+                }
+                Option.None => (),
+            }
+            let parent = vm.rt.prototype_of(cur)?
+            if vm.rt.is_env(parent) {
+                cur = parent
+            } else {
+                match vm.rt.find_descriptor(cur, name)? {
+                    Option.Some(desc) => return vm_read_descriptor(mut vm, cur, desc)?,
+                    Option.None => {
+                        match vm_ta_lazy_global(mut vm, cur, name)? {
+                            Option.Some(tv) => return tv,
+                            Option.None => return dom_env_missing_global(mut vm, name)?,
+                        }
                     }
                 }
             }
         } else {
-            match vm.rt.env_get_own_data(cur, name) {
-                Option.Some(v) => {
-                    if vm_tdz_hit(vm, v) {
-                        fail .ReferenceError
-                    }
-                    return v
-                }
-                Option.None => (),
-            }
             match vm.rt.find_descriptor(cur, name)? {
                 Option.Some(desc) => return vm_read_descriptor(mut vm, cur, desc)?,
                 Option.None => {
@@ -61,6 +97,44 @@ priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
     dom_env_missing_global(mut vm, name)?
 }
 
+priv fn vm_env_get_with_base(mut vm: Vm, name: str) -> (Value, Value) fails { JsError } {
+    let cur = vm_current_env(vm)
+    let running = true
+    while running {
+        if vm.rt.is_env(cur) {
+            match vm.rt.env_get_own_data(cur, name) {
+                Option.Some(v) => {
+                    if vm_tdz_hit(vm, v) {
+                        fail .ReferenceError
+                    }
+                    return (Value.Undefined, v)
+                }
+                Option.None => (),
+            }
+            match vm_with_object(mut vm, cur)? {
+                Option.Some(obj) => {
+                    if vm_with_has(mut vm, obj, name)? {
+                        let kv = vm.rt.alloc_string(name)?
+                        let v = vm_get_property(mut vm, obj, kv)?
+                        return (obj, v)
+                    }
+                }
+                Option.None => (),
+            }
+            let parent = vm.rt.prototype_of(cur)?
+            if vm.rt.is_env(parent) {
+                cur = parent
+            } else {
+                running = false
+            }
+        } else {
+            running = false
+        }
+    }
+    let v = vm_env_get(mut vm, name)?
+    (Value.Undefined, v)
+}
+
 priv fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } {
     if !vm.rt.validate(value) {
         fail .InvalidHandle
@@ -68,14 +142,29 @@ priv fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } 
     let cur = vm_current_env(vm)
     let running = true
     while running {
-        if vm.rt.env_set_own_data(cur, name, value) {
-            return ()
-        }
         if vm.rt.is_env(cur) {
+            if vm.rt.env_set_own_data(cur, name, value) {
+                return ()
+            }
+            match vm_with_object(mut vm, cur)? {
+                Option.Some(obj) => {
+                    if vm_with_has(mut vm, obj, name)? {
+                        let kv = vm.rt.alloc_string(name)?
+                        vm_set_property(mut vm, obj, kv, value)?
+                        return ()
+                    }
+                }
+                Option.None => (),
+            }
             let parent = vm.rt.prototype_of(cur)?
-            match parent {
-                Value.Object(_) => cur = parent,
-                _ => running = false,
+            if vm.rt.is_env(parent) {
+                cur = parent
+            } else {
+                if vm.rt.has_own_property(cur, name)? || vm.rt.has_property(cur, name)? {
+                    vm.rt.set_property(cur, name, value)?
+                    return ()
+                }
+                running = false
             }
         } else {
             let is_obj = match cur {
@@ -96,8 +185,42 @@ priv fn vm_env_set(mut vm: Vm, name: str, value: Value) -> () fails { JsError } 
             }
         }
     }
-    // Sloppy-mode assignment to an undeclared name creates a global property.
-    vm.rt.set_property(vm.global, name, value)?
+    // Sloppy-mode assignment to an undeclared name creates a configurable global property.
+    vm.rt.add_dynamic_global(vm.global, name, value)?
+}
+
+priv fn vm_with_delete_lookup(mut vm: Vm, name: str) -> Option<bool> fails { JsError } {
+    let cur = vm_current_env(vm)
+    let running = true
+    while running {
+        if vm.rt.is_env(cur) {
+            let pcur = vm.rt.prototype_of(cur)?
+            if vm.rt.is_env(pcur) {
+                match vm.rt.env_get_own_data(cur, name) {
+                    Option.Some(_) => return Option.Some(false),
+                    Option.None => (),
+                }
+            }
+            match vm_with_object(mut vm, cur)? {
+                Option.Some(obj) => {
+                    if vm_with_has(mut vm, obj, name)? {
+                        let ok = vm_delete_property_op(mut vm, obj, name, false)?
+                        return Option.Some(ok)
+                    }
+                }
+                Option.None => (),
+            }
+            let parent = vm.rt.prototype_of(cur)?
+            if vm.rt.is_env(parent) {
+                cur = parent
+            } else {
+                return Option.None
+            }
+        } else {
+            return Option.None
+        }
+    }
+    Option.None
 }
 
 priv fn vm_env_declare_in(mut vm: Vm, env: Value, name: str, value: Value, overwrite: bool) -> () fails { JsError } {

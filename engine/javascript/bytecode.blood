@@ -70,6 +70,8 @@ pub enum Instr {
     DefineDataProperty,                  // [obj, key, value] -> [value]; CreateDataProperty
     SetProtoLiteral,                     // [obj, value] -> [value]; __proto__ literal
     ToPropertyKey,                       // [key] -> [property key string]
+    TypeofName(str),                     // [] -> [typeof value or "undefined"]
+    GetNameBase(str),                    // [] -> [this, value]; with-object base for calls
     GetProperty,                         // [obj, key] -> [value]
     Call { argc: u64 },                  // [callee, arg...] -> [result]
     CallMethod { argc: u64 },            // [this, callee, arg...] -> [result]
@@ -85,6 +87,7 @@ pub enum Instr {
     PopCatch,                            // [] -> [], removes the top handler
     Throw,                               // [value] -> unwinds to a catch handler
     EnterScope,                          // [] -> [], new block environment
+    EnterWith,                           // [object] -> [], new object environment
     ExitScope,                           // [] -> [], restore parent environment
     Return,                              // [value] -> returns from chunk
     GetIterator,                         // [iterable] -> [iterator]
@@ -1238,6 +1241,17 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
             compile_stmts(mut c, body)?
             comp_exit_scope(mut c)?
         }
+        Stmt.With { object, body } => {
+            if comp_current_strict(c) {
+                fail .SyntaxError { offset: 0 }
+            }
+            compile_expr(mut c, object)?
+            comp_emit(mut c, Instr.EnterWith)?
+            let n = c.builders.len()
+            c.builders[n - 1].scope_depth = c.builders[n - 1].scope_depth + 1
+            compile_stmt(mut c, body)?
+            comp_exit_scope(mut c)?
+        }
         Stmt.Expression { expr } => {
             compile_expr(mut c, expr)?
             comp_emit(mut c, Instr.Pop)?
@@ -2308,6 +2322,10 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         comp_property_key(mut c, property)?
                         comp_emit(mut c, Instr.GetProperty)?
                     }
+                    Expr.Identifier(cname) => {
+                        is_method = true
+                        comp_emit(mut c, Instr.GetNameBase(cname))?
+                    }
                     other => compile_expr(mut c, other)?,
                 }
                 let has_spread = false
@@ -2377,6 +2395,14 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         compile_expr(mut c, other)?
                         comp_emit(mut c, Instr.Pop)?
                         comp_emit(mut c, Instr.PushTrue)?
+                    }
+                }
+            } else if op == "typeof" {
+                match argument {
+                    Expr.Identifier(name) => comp_emit(mut c, Instr.TypeofName(name))?,
+                    other => {
+                        compile_expr(mut c, other)?
+                        comp_emit(mut c, Instr.Unary(op.clone()))?
                     }
                 }
             } else {

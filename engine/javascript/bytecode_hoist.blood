@@ -182,6 +182,7 @@ priv fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt, hoist_fns: bool) -> () fail
             }
         }
         Stmt.Labeled { label: _, body } => comp_hoist_stmt(mut c, body, false)?,
+        Stmt.With { object: _, body } => comp_hoist_stmt(mut c, body, false)?,
         _ => (),
     }
 }

@@ -34,6 +34,9 @@ priv struct Parser {
     class_priv_used: Vec<Vec<str>>,
     super_name: Option<str>,
     super_static: bool,
+    super_used: bool,
+    super_call_ok: bool,
+    super_seq: u64,
     in_generator: bool,
     in_async: bool,
 }
@@ -55,6 +58,9 @@ priv fn Parser.new(source: str, max_source_bytes: u64, max_depth: u64) -> Parser
         class_priv_used: Vec.new<Vec<str>>(),
         super_name: Option.None,
         super_static: false,
+        super_used: false,
+        super_call_ok: false,
+        super_seq: 0,
         in_generator: false,
         in_async: false,
     }
