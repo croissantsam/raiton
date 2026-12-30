@@ -87,3 +87,12 @@ test "jit loop bails out on string side" {
         assert jit_eval_num_jit(src)? == 1.0
     }
 }
+
+test "jit indirect callback call matches interpreter" {
+    provide { JitSys } {
+        let src = "function add(a, b) { return a + b; } function apply(fn, a, b) { return fn(a, b); } var s = 0; for (var i = 0; i < 1000; i++) { s = apply(add, s, (i % 5) + 1); } return s;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+    }
+}

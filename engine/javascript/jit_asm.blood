@@ -384,3 +384,12 @@ pub fn jit_call_entry(entry: u64, mut shadow: Vec<u8>, nargs: u64) -> u64 needs 
     JitSys.ffi_call(sptr + JIT_OFF_CIF, entry, sptr + JIT_OFF_RVALUE, sptr + JIT_OFF_AVALUE)
     jit_get_u64(shadow, JIT_OFF_RVALUE)
 }
+
+pub fn jit_asm_code_len(a: JitAsm) -> u64 { a.code.len() }
+pub fn jit_asm_labels_len(a: JitAsm) -> u64 { a.labels.len() }
+pub fn jit_asm_fixups_len(a: JitAsm) -> u64 { a.fixups.len() }
+pub fn jit_asm_truncate(mut a: JitAsm, c: u64, l: u64, f: u64) {
+    while a.code.len() > c { let _ = a.code.pop() ?? 0 }
+    while a.labels.len() > l { let _ = a.labels.pop() ?? 0 }
+    while a.fixups.len() > f { let _ = a.fixups.pop() ?? JitFixup { at: 0, label: 0, kind: 0, base: 0 } }
+}

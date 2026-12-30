@@ -180,6 +180,7 @@ fn jit_loop_names(vm: Vm, ci: u64, h: u64, j: u64) -> Option<Vec<str>> {
 fn jit_jc_new() -> JitCompiler needs { JitSys } {
     let asm = jit_asm_new()
     let helpers = jit_emit_helpers(mut asm)
+    let indirect = jit_new_label(mut asm)
     let keys = Vec.new<str>()
     keys.push("length")
     keys.push("push")
@@ -192,6 +193,7 @@ fn jit_jc_new() -> JitCompiler needs { JitSys } {
         compiled: Vec.new<JitFnLabel>(),
         compiling: Vec.new<u64>(),
         pending: Vec.new<u64>(),
+        indirect: indirect,
         fmod: JitSys.fmod_addr().raw(),
         pow: JitSys.pow_addr().raw(),
         failed: false,
@@ -360,6 +362,73 @@ fn jit_compile_loop_into(mut jc: JitCompiler, vm: Vm, ci: u64, h: u64, j: u64, e
     Option.Some(entry_label)
 }
 
+
+fn jc_try_extra_fn(mut jc: JitCompiler, vm: Vm, chunk: u64) -> bool needs { JitSys } {
+    if jc_find_fn(jc, chunk).is_some() {
+        return true
+    }
+    let cl = jit_asm_code_len(jc.asm)
+    let ll = jit_asm_labels_len(jc.asm)
+    let fl = jit_asm_fixups_len(jc.asm)
+    let old_failed = jc.failed
+    let label = jit_new_label(mut jc.asm)
+    jc.compiled.push(JitFnLabel { chunk: chunk, label: label })
+    jc.compiling.push(chunk)
+    let ok = jit_compile_fn_into(mut jc, vm, chunk, label)
+    let _ = jc.compiling.pop() ?? 0
+    if !ok || jc.failed {
+        jit_asm_truncate(mut jc.asm, cl, ll, fl)
+        let _ = jc.compiled.pop() ?? JitFnLabel { chunk: 0, label: 0 }
+        jc.failed = old_failed
+        return false
+    }
+    true
+}
+
+fn jc_compile_extra_fns(mut jc: JitCompiler, vm: Vm) -> () needs { JitSys } {
+    let i: u64 = 0
+    while i < vm.bc.chunks.len() {
+        let k = vm.bc.chunks[i].kind.clone()
+        if k == "function" || k == "arrow" {
+            let _ = jc_try_extra_fn(mut jc, vm, i)
+        }
+        i = i + 1
+    }
+}
+
+fn jc_emit_indirect_helper(mut jc: JitCompiler) {
+    jit_place(mut jc.asm, jc.indirect)
+    je_stp_pre(mut jc.asm, 29, 30)
+    let fail = jit_new_label(mut jc.asm)
+    je_lsr_imm(mut jc.asm, 11, 3, 48)
+    je_mov_imm(mut jc.asm, 12, 0xFFF9)
+    je_cmp_r(mut jc.asm, 11, 12)
+    je_bcond(mut jc.asm, 1, fail)
+    je_lsr_imm(mut jc.asm, 11, 3, 44)
+    je_mov_imm(mut jc.asm, 12, 15)
+    je_and_r(mut jc.asm, 11, 11, 12)
+    je_cmp_imm(mut jc.asm, 11, 5)
+    je_bcond(mut jc.asm, 1, fail)
+    je_and_r(mut jc.asm, 13, 3, 22)
+    let i: u64 = 0
+    while i < jc.compiled.len() {
+        let fnl = jc.compiled[i]
+        let nxt = jit_new_label(mut jc.asm)
+        je_mov_imm(mut jc.asm, 11, fnl.chunk)
+        je_cmp_r(mut jc.asm, 13, 11)
+        je_bcond(mut jc.asm, 1, nxt)
+        je_bl(mut jc.asm, fnl.label)
+        je_ldp_post(mut jc.asm, 29, 30)
+        je_ret(mut jc.asm)
+        jit_place(mut jc.asm, nxt)
+        i = i + 1
+    }
+    jit_place(mut jc.asm, fail)
+    je_mov(mut jc.asm, 0, 21)
+    je_ldp_post(mut jc.asm, 29, 30)
+    je_ret(mut jc.asm)
+}
+
 // kind: 1 = hot loop [start..=end_incl], 2 = hot function body chunk.
 pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u64, exit_ip: u64) -> Option<JitPlan> needs { JitSys } {
     let jc = jit_jc_new()
@@ -386,6 +455,8 @@ pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u6
     if mut_jc.failed {
         return Option.None
     }
+    jc_compile_extra_fns(mut mut_jc, vm)
+    jc_emit_indirect_helper(mut mut_jc)
     let page = jit_asm_finish(mut mut_jc.asm)
     if page == 0 {
         return Option.None

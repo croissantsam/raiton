@@ -419,23 +419,58 @@ fn jit_emit_call_method(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u
         je_str(mut jc.asm, 0, 20, off_dst)
         return ()
     }
-    if argc != 1 {
-        jc.failed = true
-        return ()
-    }
     let off_this = jit_slot_off(fs, base)
     let off_callee = jit_slot_off(fs, base + 1)
     let off_arg = jit_slot_off(fs, base + 2)
-    je_ldr(mut jc.asm, 9, 20, off_callee)
-    je_mov_imm(mut jc.asm, 10, JIT_VAL_PUSH)
-    je_cmp_r(mut jc.asm, 9, 10)
-    je_bcond(mut jc.asm, 1, bail)
-    je_ldr(mut jc.asm, 9, 20, off_this)
-    jit_guard_tagged(mut jc.asm, 9, bail)
-    jit_guard_kind(mut jc.asm, 9, 2, bail)
-    je_mov(mut jc.asm, 0, 9)
-    je_ldr(mut jc.asm, 1, 20, off_arg)
-    je_bl(mut jc.asm, jc.helpers.arr_push)
+    let generic = jit_new_label(mut jc.asm)
+    let done = jit_new_label(mut jc.asm)
+    if argc == 1 {
+        je_ldr(mut jc.asm, 9, 20, off_callee)
+        je_mov_imm(mut jc.asm, 10, JIT_VAL_PUSH)
+        je_cmp_r(mut jc.asm, 9, 10)
+        je_bcond(mut jc.asm, 1, generic)
+        je_ldr(mut jc.asm, 9, 20, off_this)
+        jit_guard_tagged(mut jc.asm, 9, bail)
+        jit_guard_kind(mut jc.asm, 9, 2, bail)
+        je_mov(mut jc.asm, 0, 9)
+        je_ldr(mut jc.asm, 1, 20, off_arg)
+        je_bl(mut jc.asm, jc.helpers.arr_push)
+        jit_bail_eq21(mut jc.asm, 0, bail)
+        je_str(mut jc.asm, 0, 20, off_dst)
+        je_b(mut jc.asm, done)
+        jit_place(mut jc.asm, generic)
+    }
+    je_ldr(mut jc.asm, 3, 20, off_callee)
+    je_mov(mut jc.asm, 0, 19)
+    if argc > 0 {
+        je_add_imm(mut jc.asm, 1, 20, off_arg)
+    } else {
+        je_mov(mut jc.asm, 1, 20)
+    }
+    je_mov_imm(mut jc.asm, 2, argc)
+    je_bl(mut jc.asm, jc.indirect)
+    jit_bail_eq21(mut jc.asm, 0, bail)
+    je_str(mut jc.asm, 0, 20, off_dst)
+    if argc == 1 {
+        jit_place(mut jc.asm, done)
+    }
+}
+
+fn jit_emit_call_indirect(mut jc: JitCompiler, fs: JitFnState, depth: u64, argc: u64) {
+    let bail = fs.bailout
+    let base = depth - argc - 1
+    let off_dst = jit_slot_off(fs, base)
+    let off_callee = jit_slot_off(fs, base)
+    let off_arg = jit_slot_off(fs, base + 1)
+    je_ldr(mut jc.asm, 3, 20, off_callee)
+    je_mov(mut jc.asm, 0, 19)
+    if argc > 0 {
+        je_add_imm(mut jc.asm, 1, 20, off_arg)
+    } else {
+        je_mov(mut jc.asm, 1, 20)
+    }
+    je_mov_imm(mut jc.asm, 2, argc)
+    je_bl(mut jc.asm, jc.indirect)
     jit_bail_eq21(mut jc.asm, 0, bail)
     je_str(mut jc.asm, 0, 20, off_dst)
 }
@@ -556,7 +591,13 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
         }
         Instr.GetNameBase(name) => {
             match jit_name_slot(fs.local_names, name) {
-                Option.Some(_) => false,
+                Option.Some(slot) => {
+                    je_mov_imm(mut jc.asm, 9, JIT_VAL_UNDEF)
+                    je_str(mut jc.asm, 9, 20, jit_slot_off(fs, depth))
+                    je_ldr(mut jc.asm, 9, 20, slot * 8)
+                    je_str(mut jc.asm, 9, 20, jit_slot_off(fs, depth + 1))
+                    true
+                }
                 Option.None => {
                     match jit_resolve_call(vm, name) {
                         Option.Some(t) => {
@@ -700,6 +741,10 @@ fn jit_emit_instr(mut jc: JitCompiler, vm: Vm, mut fs: JitFnState, ci: u64, ip: 
         Instr.CallMethod { argc } => {
             jit_emit_call_method(mut jc, fs, depth, argc)
             !jc.failed
+        }
+        Instr.Call { argc } => {
+            jit_emit_call_indirect(mut jc, fs, depth, argc)
+            true
         }
         Instr.Return => {
             if fs.is_loop {

@@ -87,6 +87,16 @@ fn jit_decode_value(plan: JitPlan, raw: u64) -> Option<Value> {
     if kind == 4 {
         return Option.None
     }
+    if kind == 5 {
+        let vi: u64 = 0
+        while vi < plan.values.len() {
+            if plan.val_kinds[vi] == 5 && plan.val_offs[vi] == payload {
+                return Option.Some(plan.values[vi])
+            }
+            vi = vi + 1
+        }
+        return Option.None
+    }
     if kind == 1 || kind == 2 {
         let ti: u64 = 0
         while ti < plan.traces.len() {
@@ -245,7 +255,41 @@ fn jit_mat_value(mut vm: Vm, mut plan: JitPlan, v: Value) -> Option<u64> {
             plan.traces.push(JitTrace { off: rec, val: v, kind: 1, orig_len: 0 })
             return Option.Some(JIT_VAL_OBJ | rec)
         }
-        Value.Function(_) => Option.None,
+        Value.Function(_) => {
+            if vm.rt.is_bound_function(v) || vm.rt.is_proxy_ref(v) {
+                return Option.None
+            }
+            let code_opt: Option<u64> = try vm.rt.function_code(v)
+            let code = match code_opt {
+                Option.Some(c) => c,
+                Option.None => return Option.None,
+            }
+            if code >= 1000000000000 {
+                return Option.None
+            }
+            let env_opt: Option<Value> = try vm.rt.function_env(v)
+            let env_ok = match env_opt {
+                Option.Some(env) => match env {
+                    Value.Null => true,
+                    _ => jit_same_value(env, vm.global),
+                },
+                Option.None => false,
+            }
+            if !env_ok {
+                return Option.None
+            }
+            let i: u64 = 0
+            while i < plan.values.len() {
+                if plan.val_kinds[i] == 5 && plan.val_offs[i] == code {
+                    return Option.Some(JIT_VAL_FN | code)
+                }
+                i = i + 1
+            }
+            plan.values.push(v)
+            plan.val_kinds.push(5)
+            plan.val_offs.push(code)
+            Option.Some(JIT_VAL_FN | code)
+        }
     }
 }
 
