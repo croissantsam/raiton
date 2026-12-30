@@ -41,8 +41,8 @@ MANIFEST_URL = "https://wpt.fyi/api/manifest"
 _IMG_EXTS = {".png": "image/png", ".gif": "image/gif", ".bmp": "image/bmp",
              ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
              ".svg": "image/svg+xml"}
-_SRC_RE = re.compile(r"(?i)(\bsrc\s*=\s*[\"'])([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg))([\"'])")
-_URL_RE = re.compile(r"(?i)(url\(\s*[\"']?)([^\"')]+\.(?:png|gif|bmp|jpe?g|webp|svg))([\"']?\s*\))")
+_SRC_RE = re.compile(r"(?i)(\bsrc\s*=\s*[\"'])([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"']*)?)([\"'])")
+_URL_RE = re.compile(r"(?i)(url\(\s*[\"']?)([^\"')]+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"')]*)?)([\"']?\s*\))")
 
 
 def _inline_image(base_dir, ref):
@@ -58,7 +58,10 @@ def _inline_image(base_dir, ref):
         return None
     with open(path, "rb") as fh:
         payload = base64.b64encode(fh.read()).decode("ascii")
-    return f"data:{mime};base64,{payload}"
+    frag = ""
+    if "#" in ref:
+        frag = "#" + ref.split("#", 1)[1]
+    return f"data:{mime};base64,{payload}{frag}"
 
 
 def prepare_local_html(local):

@@ -401,7 +401,19 @@ pub fn svg_metrics(uri: str) -> (i64, i64, i64, i64) {
         return (0, 0, 0, 0)
     }
     let data = std.bytes.of_str(s_trim(uri))
-    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), data.len()).view_of()) {
+    let hash_at = data.len()
+    let hi: u64 = prefix.len()
+    while hi < data.len() && data[hi] != 35 {
+        hi = hi + 1
+    }
+    hash_at = if hi < data.len() { hi } else { data.len() }
+    let frag = if hash_at < data.len() {
+        match try std.text.from_utf8_slice(data.slice(hash_at + 1, data.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+    } else { "" }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
         Result.Ok(v) => v,
         Result.Err(_) => return (0, 0, 0, 0),
     }
@@ -430,7 +442,22 @@ pub fn svg_metrics(uri: str) -> (i64, i64, i64, i64) {
     if !hr.is_empty() && !s_is_pct(hr) {
         mut_ih = s_num(hr) / 1000
     }
-    let vb = s_lower(s_trim(s_attr(root, "viewbox")))
+    let mut_vbraw: str = s_lower(s_trim(s_attr(root, "viewbox")))
+    if mut_vbraw.is_empty() && !frag.is_empty() {
+        let keyv = "id=\"${s_lower(s_trim(frag))}\""
+        match s_find(text, keyv) {
+            Option.Some(vpos) => {
+                let tb = std.bytes.of_str(text)
+                let mut_a = vpos
+                while mut_a > 0 && tb[mut_a] != 60 { mut_a = mut_a - 1 }
+                let mut_ve = vpos
+                while mut_ve < tb.len() && tb[mut_ve] != 62 { mut_ve = mut_ve + 1 }
+                mut_vbraw = s_lower(s_trim(s_attr(s_slice(tb, mut_a, mut_ve), "viewbox")))
+            }
+            Option.None => {}
+        }
+    }
+    let vb = mut_vbraw
     let toks = Vec.new<str>()
     let vbb = std.bytes.of_str(vb)
     let st: u64 = 0
@@ -455,6 +482,10 @@ pub fn svg_metrics(uri: str) -> (i64, i64, i64, i64) {
 }
 
 pub fn decode_svg(text: str) -> Option<Image> {
+    decode_svg_view(text, "")
+}
+
+pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
     let low = s_lower(text)
     let start: u64 = match s_find(low, "<svg") {
         Option.Some(v) => v,
@@ -472,7 +503,21 @@ pub fn decode_svg(text: str) -> Option<Image> {
     let root = s_slice(b, start, mut_e)
     let w_raw = s_attr(root, "width")
     let h_raw = s_attr(root, "height")
-    let vb_raw = s_attr(root, "viewbox")
+    let mut_vb_raw: str = s_attr(root, "viewbox")
+    if mut_vb_raw.is_empty() && !frag.is_empty() {
+        let keyv = "id=\"${s_lower(s_trim(frag))}\""
+        match s_find(low, keyv) {
+            Option.Some(vpos) => {
+                let mut_a = vpos
+                while mut_a > 0 && b[mut_a] != 60 { mut_a = mut_a - 1 }
+                let mut_ve = vpos
+                while mut_ve < b.len() && b[mut_ve] != 62 { mut_ve = mut_ve + 1 }
+                mut_vb_raw = s_attr(s_slice(b, mut_a, mut_ve), "viewbox")
+            }
+            Option.None => {}
+        }
+    }
+    let vb_raw = mut_vb_raw
     let par = s_lower(s_attr(root, "preserveaspectratio"))
     let mut_w: i64 = 0
     let mut_h: i64 = 0

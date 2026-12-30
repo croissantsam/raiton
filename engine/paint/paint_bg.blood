@@ -162,28 +162,43 @@ priv fn bg_len(tok: str, base: i64) -> i64 {
 
 priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, vw: i64, vh: i64, is_svg: bool) -> (i64, i64) {
     let has_ratio = (vw > 0 && vh > 0) || (aw > 0 && ah > 0)
+    let no_intr = is_svg && aw <= 0 && ah <= 0
     let toks = bg_tokens(bg_lower(bg_trim(raw)))
     if toks.len() == 0 || (toks.len() == 1 && toks[0] == "auto") {
+        if no_intr {
+            if vw > 0 && vh > 0 {
+                if ow * vh >= oh * vw {
+                    return (oh * vw / vh, oh)
+                }
+                return (ow, ow * vh / vw)
+            }
+            return (ow, oh)
+        }
         let base_w = if aw > 0 { aw } else if has_ratio { sw } else if sw > 0 && !is_svg { sw } else { ow }
         let base_h = if ah > 0 { ah } else if has_ratio { sh } else if sh > 0 && !is_svg { sh } else { oh }
         return (base_w, base_h)
     }
     let t0 = toks[0].clone()
     if t0 == "cover" || t0 == "contain" {
-        if sw <= 0 || sh <= 0 {
+        if no_intr && !(vw > 0 && vh > 0) {
             return (ow, oh)
         }
-        let wide = ow * sh >= oh * sw
+        let uw = if no_intr { vw } else { sw }
+        let uh = if no_intr { vh } else { sh }
+        if uw <= 0 || uh <= 0 {
+            return (ow, oh)
+        }
+        let wide = ow * uh >= oh * uw
         if t0 == "cover" {
             if wide {
-                return (oh * sw / sh, oh)
+                return (ow, ow * uh / uw)
             }
-            return (ow, ow * sh / sw)
+            return (oh * uw / uh, oh)
         }
         if wide {
-            return (ow, ow * sh / sw)
+            return (oh * uw / uh, oh)
         }
-        return (oh * sw / sh, oh)
+        return (ow, ow * uh / uw)
     }
     let w = bg_len(t0, ow)
     let t1 = if toks.len() > 1 { toks[1].clone() } else { "auto" }

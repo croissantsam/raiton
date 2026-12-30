@@ -104,7 +104,7 @@ pub fn decode_base64(text: str) -> Vec<u8> {
     let i: u64 = 0
     while i < data.len() {
         let b = data[i]
-        if b == 61 {
+        if b == 61 || b == 35 {
             break
         }
         if b == 32 || b == 9 || b == 10 || b == 13 {
@@ -151,7 +151,19 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
         return Option.None
     }
     let data = std.bytes.of_str(trimmed)
-    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), data.len()).view_of()) {
+    let hash_at = data.len()
+    let hi: u64 = prefix.len()
+    while hi < data.len() && data[hi] != 35 {
+        hi = hi + 1
+    }
+    hash_at = if hi < data.len() { hi } else { data.len() }
+    let frag = if hash_at < data.len() {
+        match try std.text.from_utf8_slice(data.slice(hash_at + 1, data.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+    } else { "" }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
         Result.Ok(v) => v,
         Result.Err(_) => return Option.None,
     }
@@ -162,7 +174,7 @@ pub fn decode_data_uri(uri: str) -> Option<Image> {
         decode_gif(bytes)
     } else if prefix == svg_prefix {
         match try std.text.from_utf8_slice(bytes.view_of()) {
-            Result.Ok(text) => decode_svg(text),
+            Result.Ok(text) => decode_svg_view(text, frag),
             Result.Err(_) => Option.None,
         }
     } else {
