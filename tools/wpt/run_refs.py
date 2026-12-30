@@ -42,6 +42,9 @@ _IMG_EXTS = {".png": "image/png", ".gif": "image/gif", ".bmp": "image/bmp",
              ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
              ".svg": "image/svg+xml"}
 _SRC_RE = re.compile(r"(?i)(\bsrc\s*=\s*[\"'])([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"']*)?)([\"'])")
+_DATA_RE = re.compile(r"(?i)(\bdata\s*=\s*[\"'])([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"']*)?)([\"'])")
+_POSTER_RE = re.compile(r"(?i)(\bposter\s*=\s*[\"'])([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"']*)?)([\"'])")
+_QUOTED_IMG_RE = re.compile(r"(?i)([\"'])((?:/images/|support/|\.\./support/|/css/support/)[^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"']*)?)([\"'])")
 _URL_RE = re.compile(r"(?i)(url\(\s*[\"']?)([^\"')]+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"')]*)?)([\"']?\s*\))")
 
 
@@ -111,8 +114,20 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
     # XHTML tests wrap <style> bodies in CDATA. The HTML parser path keeps
     # those markers as CSS text, so remove the CDATA wrapper.
     new = re.sub(r"(?is)(<style\b[^>]*>)\s*<!\[CDATA\[(.*?)\]\]>\s*(</style>)", lambda m: m.group(1) + m.group(2) + m.group(3), html)
+
+    def _svg_uri_sub(m):
+        q = m.group(1)
+        raw = urllib.parse.unquote(m.group(2))
+        payload = base64.b64encode(raw.encode("utf-8")).decode("ascii")
+        return q + "data:image/svg+xml;base64," + payload + q
+
+    new = re.sub(r'(")data:image/svg\+xml,([^"]+)"', _svg_uri_sub, new, flags=re.I)
+    new = re.sub(r"(')data:image/svg\+xml,([^']+)'", _svg_uri_sub, new, flags=re.I)
     new = _URL_RE.sub(url_sub, new)
     new = _SRC_RE.sub(src_sub, new)
+    new = _DATA_RE.sub(src_sub, new)
+    new = _POSTER_RE.sub(src_sub, new)
+    new = _QUOTED_IMG_RE.sub(src_sub, new)
     # Script-populated object-view-box tests: copy populateElements's source
     # into empty <img src>, <object data> and <video poster> attributes.
     pm = re.search(r"populateElements\s*\(\s*[\"']([^\"']*)[\"']\s*\)", html)
