@@ -1,16 +1,34 @@
 namespace raikou.javascript
 
 pub fn jit_eval_num_jit(src: str) -> f64 needs { JitSys } fails { JsError } {
+    assert jit_arch_supported()
     let script = parse_script(src)?
     let bc = compile_script(script)?
     let vm = Vm.default(bc)?
     let v = vm.run_jit()?
     assert vm.jit_compiled_units() > 0
+    assert vm.jit_executed_units() > 0
     match v {
         Value.Number(n) => n,
         _ => {
             assert false
             0.0
+        }
+    }
+}
+
+test "jit backend is selected and native path executes" {
+    provide { JitSys } {
+        assert jit_arch_supported()
+        let script = parse_script("var s = 0; for (var i = 0; i < 500; i++) { s = s + i; } return s;")?
+        let bc = compile_script(script)?
+        let vm = Vm.default(bc)?
+        let v = vm.run_jit()?
+        assert vm.jit_compiled_units() > 0
+        assert vm.jit_executed_units() > 0
+        match v {
+            Value.Number(n) => assert n == 124750.0,
+            _ => assert false,
         }
     }
 }

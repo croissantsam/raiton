@@ -26,12 +26,14 @@ pub struct JitLoopEntry {
 pub struct JitState {
     pub fns: Vec<JitFnEntry>,
     pub loops: Vec<JitLoopEntry>,
+    pub executed: u64,
 }
 
 pub fn JitState.new() -> JitState {
     JitState {
         fns: Vec.new<JitFnEntry>(),
         loops: Vec.new<JitLoopEntry>(),
+        executed: 0,
     }
 }
 
@@ -619,6 +621,7 @@ pub fn jit_exec_plan_fn(mut vm: Vm, mut plan: JitPlan, arg_start: u64, argc: u64
         jit_put_u64(mut plan.shadow, JIT_OFF_FNARGS + ai * 8, enc)
         ai = ai + 1
     }
+    vm.jit.executed = vm.jit.executed + 1
     let rv = jit_call_entry(plan.entry, mut plan.shadow, argc)
     if rv == JIT_VAL_BAIL {
         plan.deopts = plan.deopts + 1
@@ -681,6 +684,7 @@ pub fn jit_exec_plan_loop(mut vm: Vm, mut plan: JitPlan) -> Option<u64> needs { 
         if !mat_ok {
             return Option.None
         }
+        vm.jit.executed = vm.jit.executed + 1
         let rv = jit_call_entry(plan.entry, mut plan.shadow, 0)
         if rv == JIT_VAL_BAIL {
             let hp = jit_get_u64(plan.shadow, 0)
@@ -904,6 +908,8 @@ pub fn jit_try_invoke_method(mut vm: Vm, callee: Value, arg_start: u64, argc: u6
     }
 }
 
+
+pub fn Vm.jit_executed_units(vm: Vm) -> u64 { vm.jit.executed }
 
 pub fn Vm.jit_compiled_units(vm: Vm) -> u64 {
     let n: u64 = 0
