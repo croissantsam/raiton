@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 168 (post-fix diagnostic; no ratio change). Every area
+Last updated: 2026-12-30, slice 169 (SVG intrinsic sizing/view symbols). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -223,3 +223,8 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   background tests because hidden text and missing script-driven scroll differences became
   visible, so it was reverted. No ratio change: background 267/585, images 260/509,
   pooled 527/1094 = 48.2% (48%), Paint 48, overall 31%.
+
+- Slice 169: fixed SVG background intrinsic sizing and sizing keywords. Root width/height absent now uses viewBox ratio fit to positioning area; cover/contain branches corrected; view fragments select `<view>` viewBox; `<symbol>` definitions render; image-set() URL extraction added. Background reftests 267->314,
+  images 260->266, pooled 527->580/1094 = 53.0% (53%), Paint 53, overall weighted 31.88 (31%).
+  Animations (29/44 fail): 26 use CSS @keyframes/transition, 28 include script for reftest-wait/takeScreenshot; core gap is CSS animation sampling, skipped as missing subsystem.
+  Remaining blocks: background-size 60/217, background-clip 29/52, background-origin 12/12 (needs inline-block/replaced layout), image-set 27/39 (WPT /images assets absent from sparse checkout), gradient 23/94.

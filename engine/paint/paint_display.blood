@@ -148,7 +148,29 @@ priv fn border_color(styles: raiton.style.ComputedStyles, el: u64, side: str) ->
 // Extract the URL token from a CSS `url(...)` value (quotes optional).
 // Returns "" for `none`, empty, or non-url values.
 priv fn css_url(value: str) -> str {
-    let b = std.bytes.of_str(trim_text(value))
+    let trimmed0 = trim_text(value)
+    let low0 = lower_text(trimmed0)
+    if low0.starts_with("image-set(") {
+        let sb = std.bytes.of_str(low0)
+        let ui: u64 = 0
+        let found: u64 = sb.len()
+        while ui + 4 <= sb.len() {
+            if sb[ui] == 117 && sb[ui + 1] == 114 && sb[ui + 2] == 108 && sb[ui + 3] == 40 {
+                found = ui
+                break
+            }
+            ui = ui + 1
+        }
+        if found >= sb.len() {
+            return ""
+        }
+        let ob = std.bytes.of_str(trimmed0)
+        return css_url(match try std.text.from_utf8_slice(ob.slice(found, ob.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        })
+    }
+    let b = std.bytes.of_str(trimmed0)
     if b.len() < 5 {
         return ""
     }
