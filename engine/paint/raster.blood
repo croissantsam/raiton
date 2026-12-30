@@ -410,7 +410,7 @@ priv fn op_tok_px(tok: str, free: i64, horizontal: bool) -> Option<i64> {
         if t == "top" { return Option.Some(0) }
         if t == "bottom" { return Option.Some(free) }
     }
-    match pos_percent(t.clone()) {
+    match pos_percent(t) {
         Option.Some(p) => return Option.Some(free * p / 1000),
         Option.None => {}
     }
