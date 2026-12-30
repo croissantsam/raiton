@@ -166,7 +166,7 @@ fn jit_abs_pop(m0: Vec<u64>, n: u64) -> Option<Vec<u64>> {
 
 // Simulate one instruction's stack effect on the metadata stack. A metadata
 // entry 0 is an ordinary value; k+1 marks a direct-call callee for chunk k.
-fn jit_abs_step(vm: Vm, ci: u64, ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
+fn jit_abs_step(vm: Vm, ci: u64, locals: [str], ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
     let m = m0.clone()
     match ins {
         Instr.Nop => Option.Some(m),
@@ -205,9 +205,12 @@ fn jit_abs_step(vm: Vm, ci: u64, ins: Instr, m0: Vec<u64>) -> Option<Vec<u64>> {
         Instr.GetNameBase(name) => {
             let o = m.clone()
             o.push(0)
-            match jit_resolve_call(vm, name) {
-                Option.Some(t) => o.push(t.chunk + 1),
-                Option.None => o.push(0),
+            match jit_name_slot(locals, name.clone()) {
+                Option.Some(_) => o.push(0),
+                Option.None => match jit_resolve_call(vm, name) {
+                    Option.Some(t) => o.push(t.chunk + 1),
+                    Option.None => o.push(0),
+                },
             }
             Option.Some(o)
         }
@@ -313,6 +316,17 @@ pub fn jit_analyze(vm: Vm, ci: u64, start: u64, end: u64, exit_ip: u64, is_loop:
     if start > code_len || end > code_len {
         return Option.None
     }
+    let locals = if is_loop {
+        match jit_loop_names(vm, ci, start, end - 1) {
+            Option.Some(v) => v,
+            Option.None => Vec.new<str>(),
+        }
+    } else {
+        match jit_fn_names(vm, ci) {
+            Option.Some(v) => v,
+            Option.None => Vec.new<str>(),
+        }
+    }
     let states = Vec.filled<Option<Vec<u64>>>(code_len + 1, Option.None)
     let work = Vec.new<u64>()
     states[start] = Option.Some(Vec.new<u64>())
@@ -336,7 +350,7 @@ pub fn jit_analyze(vm: Vm, ci: u64, start: u64, end: u64, exit_ip: u64, is_loop:
             continue
         }
         let ins = vm.bc.chunks[ci].code[ip].clone()
-        let ns = match jit_abs_step(vm, ci, ins.clone(), st) {
+        let ns = match jit_abs_step(vm, ci, locals, ins.clone(), st) {
             Option.Some(v) => v,
             Option.None => return Option.None,
         }

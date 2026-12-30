@@ -129,6 +129,24 @@ fn jit_decode_value(mut vm: Vm, plan: JitPlan, raw: u64) -> Option<Value> {
             }
             vi = vi + 1
         }
+        let bi: u64 = 0
+        while bi < plan.bind_values.len() {
+            match plan.bind_values[bi] {
+                Value.Function(_) => {
+                    let code_opt: Option<u64> = try vm.rt.function_code(plan.bind_values[bi])
+                    match code_opt {
+                        Option.Some(c) => {
+                            if c == payload {
+                                return Option.Some(plan.bind_values[bi])
+                            }
+                        }
+                        Option.None => (),
+                    }
+                }
+                _ => (),
+            }
+            bi = bi + 1
+        }
         return Option.None
     }
     if kind == 6 {
