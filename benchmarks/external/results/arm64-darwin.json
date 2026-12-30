@@ -1,0 +1,4042 @@
+{
+  "meta": {
+    "date": "2026-12-30T19:10:45.001Z",
+    "uname": "Darwin Host-002.lan 27.2.0 Darwin Kernel Version 27.2.0: Wed Oct 14 23:47:07 PDT 2026; root:xnu-13432.41.4~25/RELEASE_ARM64_T8132 arm64",
+    "cpu": "Apple M4",
+    "macos": "27.2.1",
+    "node": "v24.15.0",
+    "nodePath": "/Users/sam/.nvm/versions/node/v24.15.0/bin/node",
+    "raikouInfo": "raikou 0.1.0 arch=arm64 path=arm64-jit",
+    "timeout": 15000,
+    "reps": 1,
+    "suiteOrder": [
+      "octane",
+      "jetstream",
+      "speedometer",
+      "kraken"
+    ]
+  },
+  "suites": {
+    "octane": {
+      "title": "Octane 2.0 (BenchmarkSuite version 9)",
+      "repo": "https://github.com/chromium/octane",
+      "rev": "570ad1ccfe86e3eecba0636c8f932ac08edec517",
+      "subtests": [
+        {
+          "suite": "octane",
+          "name": "Richards/Richards",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 33.1635,
+            "rssMB": 51,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.02 user 0.00 sys 53477376 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3437 page reclaims 84 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 103.713209,
+            "rssMB": 6.375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.10 real 0.05 user 0.04 sys 6684672 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 507 page reclaims 74 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT encore moins mature que V8 (appels, allocations, boucles)"
+        },
+        {
+          "suite": "octane",
+          "name": "DeltaBlue/DeltaBlue",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 29.514083,
+            "rssMB": 47.28125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 49577984 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3207 page reclaims 73 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 196.371709,
+            "rssMB": 12.578125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.19 real 0.09 user 0.09 sys 13189120 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 976 page reclaims 1 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT encore moins mature que V8 (appels, allocations, boucles)"
+        },
+        {
+          "suite": "octane",
+          "name": "Crypto/Encrypt",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 26.171708,
+            "rssMB": 50.484375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 52936704 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3406 page reclaims 78 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 229.82025,
+            "rssMB": 11.328125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.22 real 0.17 user 0.04 sys 11878400 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 895 page reclaims 2 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT encore moins mature que V8 (appels, allocations, boucles)"
+        },
+        {
+          "suite": "octane",
+          "name": "Crypto/Decrypt",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 29.781333,
+            "rssMB": 51.71875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 54231040 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3485 page reclaims 78 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 3469.79475,
+            "rssMB": 11.640625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "3.46 real 2.56 user 0.87 sys 12206080 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 916 page reclaims 1 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT encore moins mature que V8 (appels, allocations, boucles)"
+        },
+        {
+          "suite": "octane",
+          "name": "RayTrace/RayTrace",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 32.584667,
+            "rssMB": 54.0625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.02 user 0.00 sys 56688640 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3671 page reclaims 172 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 21.928792,
+            "rssMB": 7.765625,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.02 real 0.01 user 0.00 sys 8142848 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 667 page reclaims 1 page faults 0 ",
+            "stderrTail": "0.02 real 0.01 user 0.00 sys 8142848 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 667 page reclaims 1 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "Bug moteur: fn.apply(this, arguments) lève TypeError au chargement (Class.create)"
+        },
+        {
+          "suite": "octane",
+          "name": "EarleyBoyer/Earley",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 28.695542,
+            "rssMB": 50.703125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 53166080 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3419 page reclaims 76 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 600.58025,
+            "rssMB": 205.421875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.59 real 0.52 user 0.07 sys 215400448 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 13329 page reclaims 2 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT encore moins mature que V8 (appels, allocations, boucles)"
+        },
+        {
+          "suite": "octane",
+          "name": "EarleyBoyer/Boyer",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 33.26425,
+            "rssMB": 63.59375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 66682880 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4244 page reclaims 78 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 1563.194125,
+            "rssMB": 257.609375,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 1.56 real 1.28 user 0.26 sys 270123008 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16674 page reclaims 1 page fault",
+            "stderrTail": "1.56 real 1.28 user 0.26 sys 270123008 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16674 page reclaims 1 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Trap moteur: exécution interrompue (JavaScript execution failed), crash/limite JIT-GC pendant Boyer"
+        },
+        {
+          "suite": "octane",
+          "name": "RegExp/RegExp",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 49.368666,
+            "rssMB": 65.609375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.04 user 0.00 sys 68796416 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4368 page reclaims 88 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 144.387,
+            "rssMB": 13.78125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "Error: regexp class escape"
+            },
+            "error": "Error: regexp class escape",
+            "stderrTail": "0.14 real 0.13 user 0.00 sys 14450688 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 1054 page reclaims 2 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Regex: échappement de classe non supporté (Error: regexp class escape)"
+        },
+        {
+          "suite": "octane",
+          "name": "Splay/Splay",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 53.991666,
+            "rssMB": 132.5,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.07 user 0.01 sys 138936320 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 8658 page reclaims 79 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 302.214625,
+            "rssMB": 204.71875,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.30 real 0.22 user 0.06 sys 214663168 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 13274 page reclaims 2 page fault",
+            "stderrTail": "0.30 real 0.22 user 0.06 sys 214663168 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 13274 page reclaims 2 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Trap moteur: exécution interrompue (JavaScript execution failed), crash/limite JIT-GC pendant Splay"
+        },
+        {
+          "suite": "octane",
+          "name": "NavierStokes/NavierStokes",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 32.379167,
+            "rssMB": 57.984375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 60801024 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3912 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 2377.484875,
+            "rssMB": 16.9375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "2.37 real 1.52 user 0.83 sys 17760256 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 1256 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT encore moins mature que V8 (appels, allocations, boucles)"
+        },
+        {
+          "suite": "octane",
+          "name": "PdfJS/PdfJS",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 74.867917,
+            "rssMB": 96.546875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.07 real 0.13 user 0.01 sys 101236736 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6389 page reclaims 81 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15003.576209,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution de pdfjs.js dépasse le seuil (parseur/JIT lent)"
+        },
+        {
+          "suite": "octane",
+          "name": "Mandreel/Mandreel",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 206.960875,
+            "rssMB": 133.375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.20 real 0.24 user 0.01 sys 139853824 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 8701 page reclaims 90 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.709166,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution de mandreel.js dépasse le seuil (parseur/JIT lent)"
+        },
+        {
+          "suite": "octane",
+          "name": "Gameboy/Gameboy",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 77.408459,
+            "rssMB": 74.9375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.07 real 0.13 user 0.01 sys 78577664 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4987 page reclaims 173 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.89375,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution de gbemu dépasse le seuil (JIT/interpréteur lent)"
+        },
+        {
+          "suite": "octane",
+          "name": "CodeLoad/Closure",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 30.533125,
+            "rssMB": 45.375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 47579136 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3001 page reclaims 158 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 23.993667,
+            "rssMB": 7.328125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 7684096 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 639 page reclaims 2 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "gagné",
+          "cause": "-"
+        },
+        {
+          "suite": "octane",
+          "name": "CodeLoad/JQuery",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 29.052458,
+            "rssMB": 47.515625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 49823744 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3223 page reclaims 72 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 244.869,
+            "rssMB": 31,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "Error: regexp class escape"
+            },
+            "error": "Error: regexp class escape",
+            "stderrTail": "0.24 real 0.23 user 0.00 sys 32505856 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 2155 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Regex: échappement de classe non supporté (Error: regexp class escape)"
+        },
+        {
+          "suite": "octane",
+          "name": "Box2D/Box2D",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 53.145084,
+            "rssMB": 65.5625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.06 user 0.00 sys 68747264 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4365 page reclaims 86 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 1047.457667,
+            "rssMB": 50.90625,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 1.04 real 1.02 user 0.01 sys 53379072 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3428 page reclaims 1 page faults ",
+            "stderrTail": "1.04 real 1.02 user 0.01 sys 53379072 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3428 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: TypeError au top-level de box2d.js (construction/API non supportée)"
+        },
+        {
+          "suite": "octane",
+          "name": "zlib/zlib",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 176.954667,
+            "rssMB": 80,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.17 real 0.16 user 0.00 sys 83886080 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 5300 page reclaims 79 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 1390.793,
+            "rssMB": 647.6875,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 1.38 real 1.29 user 0.08 sys 679149568 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 41622 page reclaims 1 page fault",
+            "stderrTail": "1.38 real 1.29 user 0.08 sys 679149568 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 41622 page reclaims 1 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Trap moteur: JavaScript execution failed dans zlib/asm.js (eval/limite JIT-GC)"
+        },
+        {
+          "suite": "octane",
+          "name": "Typescript/Typescript",
+          "kind": "octane",
+          "node": {
+            "status": "ok",
+            "wallMs": 225.679625,
+            "rssMB": 169.28125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.22 real 0.44 user 0.02 sys 177504256 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 11041 page reclaims 85 page faults 0 swaps 0 block input operations"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.49575,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution de typescript dépasse le seuil (parseur/JIT lent)"
+        }
+      ]
+    },
+    "jetstream": {
+      "title": "JetStream 2.2",
+      "repo": "https://github.com/WebKit/JetStream",
+      "rev": "332d8ee1e4d5c40d9492c56f6865e64a9525ee9f",
+      "subtests": [
+        {
+          "suite": "jetstream",
+          "group": "ARES",
+          "name": "Air",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 42.271167,
+            "rssMB": 61.90625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.04 user 0.00 sys 64913408 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4143 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 3147.788125,
+            "rssMB": 69.28125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "TypeError"
+            },
+            "error": "TypeError",
+            "stderrTail": "3.14 real 3.09 user 0.03 sys 72646656 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4605 page reclaims 2 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: TypeError dans ARES Air (construction/API JS non supportée)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "ARES",
+          "name": "Basic",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 40.344583,
+            "rssMB": 55.25,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 57933824 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3707 page reclaims 81 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 27.428292,
+            "rssMB": 8.09375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "TypeError"
+            },
+            "error": "TypeError",
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 8486912 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 689 page reclaims 1 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: TypeError dans ARES Basic (construction/API JS non supportée)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "ARES",
+          "name": "ML",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 60.736958,
+            "rssMB": 61.46875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.08 user 0.00 sys 64454656 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4109 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 1621.038292,
+            "rssMB": 247.75,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 1.61 real 1.18 user 0.42 sys 259784704 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16098 page reclaims 1 page fault",
+            "stderrTail": "1.61 real 1.18 user 0.42 sys 259784704 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16098 page reclaims 1 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: JavaScript execution failed sur ARES ML (trap moteur/limite JIT)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "ARES",
+          "name": "Babylon",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 39.841875,
+            "rssMB": 62.375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.04 user 0.00 sys 65404928 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4170 page reclaims 79 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 691.817667,
+            "rssMB": 23.78125,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.69 real 0.67 user 0.00 sys 24936448 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 1692 page reclaims 1 page faults ",
+            "stderrTail": "0.69 real 0.67 user 0.00 sys 24936448 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 1692 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Bug moteur: fn.apply(this, arguments) lève TypeError au chargement (ARES Babylon)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "CDJS",
+          "name": "cdjs",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 60.516292,
+            "rssMB": 66.609375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.06 user 0.00 sys 69844992 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4329 page reclaims 186 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 18.389333,
+            "rssMB": 6.75,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.01 real 0.01 user 0.00 sys 7077888 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 602 page reclaims 1 page faults 0 ",
+            "stderrTail": "0.01 real 0.01 user 0.00 sys 7077888 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 602 page reclaims 1 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: JavaScript execution failed dans CDjs (construction/API non supportée)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "CodeLoad",
+          "name": "first-inspector-code-load",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 49.318042,
+            "rssMB": 73.140625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.04 user 0.00 sys 76693504 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4858 page reclaims 74 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.363583,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/évaluation du payload inspector dépasse le seuil (parseur/JIT lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "CodeLoad",
+          "name": "multi-inspector-code-load",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 50.85,
+            "rssMB": 73.140625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.04 user 0.00 sys 76693504 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4858 page reclaims 74 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.429,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/évaluation du payload inspector dépasse le seuil (parseur/JIT lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "Box2D",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 51.695875,
+            "rssMB": 65.234375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.06 user 0.00 sys 68403200 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4346 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 971.394625,
+            "rssMB": 49.578125,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.97 real 0.95 user 0.00 sys 51986432 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3343 page reclaims 1 page faults ",
+            "stderrTail": "0.97 real 0.95 user 0.00 sys 51986432 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3343 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: TypeError/limite moteur dans box2d.js (construction JS non supportée)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "octane-code-load",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 29.198334,
+            "rssMB": 47.21875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 49512448 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3201 page reclaims 72 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 238.9645,
+            "rssMB": 31.671875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "Error: regexp class escape"
+            },
+            "error": "Error: regexp class escape",
+            "stderrTail": "0.23 real 0.23 user 0.00 sys 33210368 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 2199 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Regex: échappement de classe non supporté (Error: regexp class escape)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "crypto",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 29.588833,
+            "rssMB": 51.4375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 53936128 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3467 page reclaims 78 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 3464.515709,
+            "rssMB": 11,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "3.46 real 2.55 user 0.88 sys 11534336 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 877 page reclaims 1 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "delta-blue",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 31.522291,
+            "rssMB": 59.796875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 62701568 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3998 page reclaims 81 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 3693.18725,
+            "rssMB": 132.71875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "3.69 real 1.73 user 1.92 sys 139165696 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 8669 page reclaims 1 page faults 0 swaps 0 block input operations 0"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "earley-boyer",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 36.12125,
+            "rssMB": 63.484375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.04 user 0.00 sys 66568192 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4236 page reclaims 79 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 618.577542,
+            "rssMB": 249.453125,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.61 real 0.51 user 0.09 sys 261570560 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16145 page reclaims 1 page fault",
+            "stderrTail": "0.61 real 0.51 user 0.09 sys 261570560 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16145 page reclaims 1 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Trap moteur: exécution interrompue (JavaScript execution failed) pendant Earley/Boyer"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "gbemu",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 77.700916,
+            "rssMB": 72.375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.07 real 0.12 user 0.01 sys 75890688 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4807 page reclaims 181 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15003.040708,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution gbemu dépasse le seuil (JIT/interpréteur lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "mandreel",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 193.717,
+            "rssMB": 133.703125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.19 real 0.24 user 0.01 sys 140197888 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 8727 page reclaims 79 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15003.029792,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution mandreel dépasse le seuil (parseur/JIT lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "navier-stokes",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 37.916875,
+            "rssMB": 57.484375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 60276736 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3793 page reclaims 181 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 2382.747458,
+            "rssMB": 16.203125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "2.38 real 1.52 user 0.84 sys 16990208 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 1208 page reclaims 2 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "pdfjs",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 88.266833,
+            "rssMB": 102.75,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.08 real 0.18 user 0.01 sys 107741184 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6848 page reclaims 82 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.801875,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution pdfjs dépasse le seuil (parseur/JIT lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "raytrace",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 38.9615,
+            "rssMB": 54.90625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 57573376 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3726 page reclaims 164 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 14.842792,
+            "rssMB": 6.78125,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.01 real 0.01 user 0.00 sys 7110656 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 604 page reclaims 2 page faults 0 ",
+            "stderrTail": "0.01 real 0.01 user 0.00 sys 7110656 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 604 page reclaims 2 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "Bug moteur: fn.apply(this, arguments) lève TypeError au chargement (Class.create)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "regexp",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 51.221167,
+            "rssMB": 65.046875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.05 user 0.00 sys 68206592 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4335 page reclaims 82 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 108.830292,
+            "rssMB": 12.78125,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.10 real 0.10 user 0.00 sys 13402112 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 988 page reclaims 1 page faults 0",
+            "stderrTail": "0.10 real 0.10 user 0.00 sys 13402112 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 988 page reclaims 1 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "impossible",
+          "cause": "Regex: échappement de classe non supporté (Error: regexp class escape)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "richards",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 32.722417,
+            "rssMB": 52.09375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 54624256 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3510 page reclaims 78 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 4660.415875,
+            "rssMB": 9.09375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "4.65 real 2.32 user 2.31 sys 9535488 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 753 page reclaims 1 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "splay",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 75.634708,
+            "rssMB": 154.34375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.07 real 0.08 user 0.02 sys 161841152 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 10056 page reclaims 80 page faults 0 swaps 0 block input operations"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 6.271417,
+            "rssMB": 5.015625,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.00 real 0.00 user 0.00 sys 5259264 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 482 page reclaims 11 page faults 0",
+            "stderrTail": "0.00 real 0.00 user 0.00 sys 5259264 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 482 page reclaims 11 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "impossible",
+          "cause": "Trap moteur: exécution interrompue (JavaScript execution failed), crash/limite JIT-GC pendant Splay"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "typescript",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 231.833458,
+            "rssMB": 167.796875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.23 real 0.44 user 0.02 sys 175947776 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 10955 page reclaims 85 page faults 0 swaps 0 block input operations"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.77075,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution TypeScript dépasse le seuil (parseur/JIT lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Octane",
+          "name": "octane-zlib",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 178.407708,
+            "rssMB": 79.578125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.17 real 0.16 user 0.00 sys 83443712 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 5277 page reclaims 76 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 1384.48575,
+            "rssMB": 647.46875,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 1.38 real 1.28 user 0.07 sys 678920192 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 41608 page reclaims 1 page fault",
+            "stderrTail": "1.38 real 1.28 user 0.07 sys 678920192 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 41608 page reclaims 1 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Trap moteur: JavaScript execution failed dans zlib/asm.js (eval/limite JIT-GC)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "RexBench",
+          "name": "FlightPlanner",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 183.941208,
+            "rssMB": 250.671875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.18 real 0.16 user 0.02 sys 262848512 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16125 page reclaims 171 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.274958,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution FlightPlanner dépasse le seuil (JIT/interpréteur lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "RexBench",
+          "name": "OfflineAssembler",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 60.282416,
+            "rssMB": 78.90625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.08 user 0.01 sys 82739200 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 5153 page reclaims 166 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15004.861208,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): chargement/exécution OfflineAssembler dépasse le seuil (JIT/interpréteur lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "RexBench",
+          "name": "UniPoker",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 39.101583,
+            "rssMB": 55.609375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 58310656 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3645 page reclaims 166 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 2852.501458,
+            "rssMB": 255.078125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "2.85 real 2.05 user 0.76 sys 267468800 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 17684 page reclaims 2 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Simple",
+          "name": "async-fs",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 33.060375,
+            "rssMB": 53.859375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 56475648 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3620 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 3.87925,
+            "rssMB": 2.9375,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript syntax error 0.00 real 0.00 user 0.00 sys 3080192 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 358 page reclaims 1 page faults 0 swap",
+            "stderrTail": "0.00 real 0.00 user 0.00 sys 3080192 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 358 page reclaims 1 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "Syntaxe non supportée: erreur de syntaxe async/await (AsyncBenchmark)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Simple",
+          "name": "float-mm.c",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 206.395209,
+            "rssMB": 49.921875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.20 real 0.19 user 0.00 sys 52346880 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3370 page reclaims 74 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 501.661833,
+            "rssMB": 594.125,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.49 real 0.45 user 0.04 sys 622985216 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 38195 page reclaims 1 page fault",
+            "stderrTail": "0.49 real 0.45 user 0.04 sys 622985216 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 38195 page reclaims 1 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: trap moteur pendant float-mm.c (typed arrays/boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Simple",
+          "name": "hash-map",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 36.11225,
+            "rssMB": 64.578125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.04 user 0.00 sys 67715072 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4346 page reclaims 78 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 732.896666,
+            "rssMB": 228.921875,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.73 real 0.43 user 0.28 sys 240041984 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 14827 page reclaims 1 page fault",
+            "stderrTail": "0.73 real 0.43 user 0.28 sys 240041984 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 14827 page reclaims 1 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: trap moteur pendant hash-map (Map/allocations)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SeaMonster",
+          "name": "ai-astar",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 62.842541,
+            "rssMB": 124.71875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.06 real 0.07 user 0.01 sys 130777088 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 8244 page reclaims 80 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.648084,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): une itération ai-astar dépasse le seuil (JIT/interpréteur lent)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SeaMonster",
+          "name": "gaussian-blur",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 43.036917,
+            "rssMB": 56.796875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.03 user 0.00 sys 59555840 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3780 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 12223.227875,
+            "rssMB": 398.4375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "12.22 real 9.99 user 2.14 sys 417792000 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 36912 page reclaims 2 page faults 0 swaps 0 block input operations"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SeaMonster",
+          "name": "stanford-crypto-aes",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 48.389333,
+            "rssMB": 60.28125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.05 user 0.00 sys 63209472 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3936 page reclaims 176 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 13144.875208,
+            "rssMB": 249.296875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "13.14 real 11.93 user 1.09 sys 261406720 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 16279 page reclaims 2 page faults 0 swaps 0 block input operation"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SeaMonster",
+          "name": "stanford-crypto-pbkdf2",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 34.75975,
+            "rssMB": 53.609375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 56213504 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3514 page reclaims 166 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 30.055958,
+            "rssMB": 10.828125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "ReferenceError"
+            },
+            "error": "ReferenceError",
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 11354112 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 864 page reclaims 2 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "impossible",
+          "cause": "API manquante: escape/unescape/encodeURIComponent absents (sjcl ReferenceError)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SeaMonster",
+          "name": "stanford-crypto-sha256",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 31.233209,
+            "rssMB": 52.875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.02 user 0.00 sys 55443456 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3553 page reclaims 81 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 30.114834,
+            "rssMB": 10.8125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "ReferenceError"
+            },
+            "error": "ReferenceError",
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 11337728 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 864 page reclaims 1 page faults 0 swaps 0 block input operations 0 b"
+          },
+          "outcome": "impossible",
+          "cause": "API manquante: escape/unescape/encodeURIComponent absents (sjcl ReferenceError)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SeaMonster",
+          "name": "json-stringify-inspector",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 100.867125,
+            "rssMB": 157.46875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.09 real 0.08 user 0.01 sys 165117952 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 10264 page reclaims 72 page faults 0 swaps 0 block input operations"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.173166,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): sérialisation JSON inspecteur dépasse le seuil (JIT/allocations/chaînes lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SeaMonster",
+          "name": "json-parse-inspector",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 134.622209,
+            "rssMB": 176,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.13 real 0.10 user 0.02 sys 184549376 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 11366 page reclaims 158 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.887458,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): parsing JSON inspecteur dépasse le seuil (JIT/allocations/chaînes lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Wasm",
+          "name": "HashSet-wasm",
+          "kind": "jetstream",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly plan not run by this JS-only harness",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly is not available in Raikou",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: WebAssembly absent de Raikou (aucun shim)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Wasm",
+          "name": "tsf-wasm",
+          "kind": "jetstream",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly plan not run by this JS-only harness",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly is not available in Raikou",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: WebAssembly absent de Raikou (aucun shim)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Wasm",
+          "name": "quicksort-wasm",
+          "kind": "jetstream",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly plan not run by this JS-only harness",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly is not available in Raikou",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: WebAssembly absent de Raikou (aucun shim)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Wasm",
+          "name": "gcc-loops-wasm",
+          "kind": "jetstream",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly plan not run by this JS-only harness",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly is not available in Raikou",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: WebAssembly absent de Raikou (aucun shim)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "Wasm",
+          "name": "richards-wasm",
+          "kind": "jetstream",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly plan not run by this JS-only harness",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "WebAssembly is not available in Raikou",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: WebAssembly absent de Raikou (aucun shim)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WorkerTests",
+          "name": "bomb-workers",
+          "kind": "jetstream",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "browser Worker not available in Node",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "browser Worker is not available in Raikou",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: Worker navigateur absent de Raikou et du harness Node (aucun shim)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WorkerTests",
+          "name": "segmentation",
+          "kind": "jetstream",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "browser Worker not available in Node",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "browser Worker is not available in Raikou",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: Worker navigateur absent de Raikou et du harness Node (aucun shim)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WSL",
+          "name": "WSL",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 3445.329834,
+            "rssMB": 375.0625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "3.44 real 4.40 user 0.12 sys 393281536 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 24124 page reclaims 176 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 3384.419334,
+            "rssMB": 132.625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "TypeError"
+            },
+            "error": "TypeError",
+            "stderrTail": "3.38 real 3.27 user 0.05 sys 139067392 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 8661 page reclaims 2 page faults 0 swaps 0 block input operations 0"
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: TypeError dans WSL (construction/API JS ou limite moteur)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "LuaJSFight",
+          "name": "hello_world-LJF",
+          "kind": "jetstream",
+          "node": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: fixture LuaJSFight sans classe Benchmark (non exécutable dans le driver JetStream)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "LuaJSFight",
+          "name": "list_search-LJF",
+          "kind": "jetstream",
+          "node": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: fixture LuaJSFight sans classe Benchmark (non exécutable dans le driver JetStream)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "LuaJSFight",
+          "name": "lists-LJF",
+          "kind": "jetstream",
+          "node": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: fixture LuaJSFight sans classe Benchmark (non exécutable dans le driver JetStream)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "LuaJSFight",
+          "name": "string_lists-LJF",
+          "kind": "jetstream",
+          "node": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "fixture has no Benchmark class for JetStream DefaultBenchmark runner",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: fixture LuaJSFight sans classe Benchmark (non exécutable dans le driver JetStream)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "3d-cube-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 37.597125,
+            "rssMB": 54.09375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.04 user 0.00 sys 56721408 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3635 page reclaims 81 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 1346.292833,
+            "rssMB": 96.53125,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 1.34 real 0.73 user 0.59 sys 101220352 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6348 page reclaims 1 page faults",
+            "stderrTail": "1.34 real 0.73 user 0.59 sys 101220352 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6348 page reclaims 1 page faults 0 swaps 0 block input operations 0"
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: trap moteur pendant 3d-cube (tableaux/allocations)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "3d-raytrace-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 41.7575,
+            "rssMB": 57.375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.04 user 0.00 sys 60162048 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3840 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 2747.189,
+            "rssMB": 97.515625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "2.74 real 1.94 user 0.75 sys 102252544 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6412 page reclaims 1 page faults 0 swaps 0 block input operations 0"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "base64-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 41.97875,
+            "rssMB": 67.0625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.05 user 0.00 sys 70320128 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4378 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.996708,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): encodage/décodage base64 dépasse le seuil (chaînes/tableaux lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "crypto-aes-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 51.943125,
+            "rssMB": 53.515625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.03 user 0.00 sys 56115200 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3607 page reclaims 162 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 40.592958,
+            "rssMB": 8.09375,
+            "timedOut": false,
+            "exit": 101,
+            "marker": null,
+            "error": "blood trap: utf8_boundary in raikou:raikou.javascript.vm_string_replace at engine/javascript/vm_string_methods.blood:426 hint: slice at a character boundary (`s.get_view`, `s.is_char_boundary`, `s.floor_char_boundary`, `",
+            "stderrTail": "blood trap: utf8_boundary in raikou:raikou.javascript.vm_string_replace at engine/javascript/vm_string_methods.blood:426 hint: slice at a character boundary (`s.get_view`, `s.is_char_boundary`, `s.floor_char_boundary`, `"
+          },
+          "outcome": "impossible",
+          "cause": "Bug moteur: blood trap utf8_boundary dans String.replace (découpage de chaîne UTF-8)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "crypto-md5-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 38.298875,
+            "rssMB": 55.234375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 57917440 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3711 page reclaims 79 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.884334,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations MD5 dépassent le seuil (JIT/bitwise/allocations lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "crypto-sha1-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 36.59325,
+            "rssMB": 53.359375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 55951360 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3497 page reclaims 172 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.582333,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations SHA-1 dépassent le seuil (JIT/bitwise/allocations lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "date-format-tofte-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 41.264792,
+            "rssMB": 53.484375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.03 user 0.00 sys 56082432 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3509 page reclaims 164 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 5.969375,
+            "rssMB": 5.578125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "TypeError"
+            },
+            "error": "TypeError",
+            "stderrTail": "0.00 real 0.00 user 0.00 sys 5849088 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 527 page reclaims 2 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "API manquante: Date(string) non parsé (NaN) -> TypeError dans formatDate"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "date-format-xparb-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 33.290709,
+            "rssMB": 53.703125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 56311808 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3606 page reclaims 82 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 293.442875,
+            "rssMB": 91.21875,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.29 real 0.14 user 0.14 sys 95649792 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6008 page reclaims 1 page faults ",
+            "stderrTail": "0.29 real 0.14 user 0.14 sys 95649792 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6008 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: Date/chaînes non supportés (trap moteur)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "n-body-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 29.18975,
+            "rssMB": 52.375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.02 real 0.02 user 0.00 sys 54919168 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3519 page reclaims 84 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 2677.89275,
+            "rssMB": 5.6875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "2.67 real 1.61 user 1.04 sys 5963776 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 535 page reclaims 1 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "regex-dna-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 36.641625,
+            "rssMB": 49.234375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.02 user 0.00 sys 51625984 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3386 page reclaims 74 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 313.236292,
+            "rssMB": 16.6875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.31 real 0.30 user 0.00 sys 17498112 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 1239 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "string-unpack-code-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 34.486875,
+            "rssMB": 54.359375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.02 user 0.00 sys 56999936 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3746 page reclaims 78 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 4978.648542,
+            "rssMB": 14.453125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "4.97 real 4.85 user 0.09 sys 15155200 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 1096 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (allocations, appels, boucles)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "SunSpider",
+          "name": "tagcloud-SP",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 42.551792,
+            "rssMB": 60.8125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.03 user 0.00 sys 63766528 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4076 page reclaims 86 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 53.737459,
+            "rssMB": 10.5625,
+            "timedOut": false,
+            "exit": 1,
+            "marker": null,
+            "error": "error: JavaScript execution failed 0.05 real 0.04 user 0.00 sys 11075584 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 838 page reclaims 11 page faults ",
+            "stderrTail": "0.05 real 0.04 user 0.00 sys 11075584 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 838 page reclaims 11 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "impossible",
+          "cause": "Échec chargement/exécution: trap moteur pendant tagcloud (regex/chaînes)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "acorn-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 333.085542,
+            "rssMB": 266.671875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.33 real 0.37 user 0.05 sys 279625728 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 28430 page reclaims 173 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.401958,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "babylon-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 307.631583,
+            "rssMB": 264.1875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.30 real 0.38 user 0.05 sys 277020672 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 28264 page reclaims 180 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.472375,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "chai-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 294.666333,
+            "rssMB": 265.265625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.29 real 0.27 user 0.05 sys 278151168 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 28325 page reclaims 187 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.145542,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "coffeescript-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 371.785583,
+            "rssMB": 318.40625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.37 real 0.36 user 0.06 sys 333873152 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 31731 page reclaims 180 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.031333,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "espree-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 324.524084,
+            "rssMB": 278.71875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.32 real 0.34 user 0.05 sys 292257792 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 29550 page reclaims 100 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.093708,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "jshint-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 291.579917,
+            "rssMB": 255.46875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.29 real 0.31 user 0.05 sys 267878400 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 28069 page reclaims 164 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.08925,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "lebab-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 340.084334,
+            "rssMB": 267.109375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.33 real 0.35 user 0.06 sys 280084480 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 28450 page reclaims 180 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.863125,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "prepack-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 341.784709,
+            "rssMB": 265.171875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.34 real 0.35 user 0.05 sys 278052864 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 28323 page reclaims 187 page faults 0 swaps 0 block input operation"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.904417,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        },
+        {
+          "suite": "jetstream",
+          "group": "WTB",
+          "name": "uglify-js-wtb",
+          "kind": "jetstream",
+          "node": {
+            "status": "ok",
+            "wallMs": 326.664708,
+            "rssMB": 298.734375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.32 real 0.39 user 0.05 sys 313245696 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 30563 page reclaims 91 page faults 0 swaps 0 block input operations"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.402333,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): bundle web-tooling-benchmark (265k lignes) dépasse le seuil (parseur/JIT lents)"
+        }
+      ]
+    },
+    "speedometer": {
+      "title": "Speedometer 3.1",
+      "repo": "https://github.com/WebKit/Speedometer",
+      "rev": "1386415be8fef2f6b6bbdbe1828872471c5d802a",
+      "suitesCount": 32,
+      "stepsCount": 94,
+      "subtests": [
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-JavaScript-ES5",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-JavaScript-ES5-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-JavaScript-ES6-Webpack",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-JavaScript-ES6-Webpack-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-WebComponents",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-WebComponents-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-React",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-React-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-React-Redux",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-React-Redux-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Backbone",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Backbone-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Angular",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Angular-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Vue",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Vue-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-jQuery",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-jQuery-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Preact",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Preact-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Svelte",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Svelte-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Lit",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "TodoMVC-Lit-Complex-DOM",
+          "steps": 3,
+          "stepNames": [
+            "`Adding100Items`",
+            "CompletingAllItems",
+            "DeletingAllItems"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "NewsSite-Next",
+          "steps": 3,
+          "stepNames": [
+            "NavigateToUS",
+            "NavigateToWorld",
+            "NavigateToPolitics"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "NewsSite-Nuxt",
+          "steps": 3,
+          "stepNames": [
+            "NavigateToUS",
+            "NavigateToWorld",
+            "NavigateToPolitics"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "Editor-CodeMirror",
+          "steps": 2,
+          "stepNames": [
+            "Long",
+            "Highlight"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "Editor-TipTap",
+          "steps": 2,
+          "stepNames": [
+            "Long",
+            "Highlight"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "Charts-observable-plot",
+          "steps": 3,
+          "stepNames": [
+            "Stacked by 6",
+            "Stacked by 20",
+            "Dotted"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "Charts-chartjs",
+          "steps": 3,
+          "stepNames": [
+            "Draw scatter",
+            "Show tooltip",
+            "Draw opaque scatter"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "React-Stockcharts-SVG",
+          "steps": 3,
+          "stepNames": [
+            "Render",
+            "PanTheChart",
+            "ZoomTheChart"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        },
+        {
+          "suite": "speedometer",
+          "name": "Perf-Dashboard",
+          "steps": 3,
+          "stepNames": [
+            "Render",
+            "SelectingPoints",
+            "SelectingRange"
+          ],
+          "kind": "speedometer",
+          "node": {
+            "status": "impossible",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Node has no DOM for Speedometer browser pages",
+            "marker": null
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 0,
+            "rssMB": null,
+            "timedOut": false,
+            "exit": null,
+            "error": "Raikou has no DOM (document, Element, events, layout)",
+            "marker": null
+          },
+          "outcome": "impossible",
+          "cause": "Impossible: DOM/API navigateur absente (Speedometer pilote des pages HTML; pas de DOM dans Raikou/Node, aucun shim)"
+        }
+      ]
+    },
+    "kraken": {
+      "title": "Mozilla Kraken 1.1",
+      "repo": "https://github.com/vvuk/kraken",
+      "rev": "a7b62c46e3d8aa8311e1e1949d23aa3e71d0bb07",
+      "subtests": [
+        {
+          "suite": "kraken",
+          "name": "ai-astar",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 81.345125,
+            "rssMB": 66.21875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.08 real 0.08 user 0.00 sys 69435392 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4345 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15004.193333,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations ai-astar dépassent le seuil (JIT/interpréteur lent)"
+        },
+        {
+          "suite": "kraken",
+          "name": "audio-beat-detection",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 50.778792,
+            "rssMB": 55.875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.05 user 0.00 sys 58589184 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3651 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 6416.354208,
+            "rssMB": 159.5625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "6.41 real 4.70 user 1.61 sys 167313408 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 10394 page reclaims 2 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (chaînes, tableaux, allocations)"
+        },
+        {
+          "suite": "kraken",
+          "name": "audio-dft",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 54.268875,
+            "rssMB": 73.90625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.04 user 0.00 sys 77496320 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4896 page reclaims 83 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.61725,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations audio-dft dépassent le seuil (JIT/boucles flottantes lentes)"
+        },
+        {
+          "suite": "kraken",
+          "name": "audio-fft",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 47.394167,
+            "rssMB": 55.078125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.04 user 0.00 sys 57753600 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3604 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 1001.26075,
+            "rssMB": 105.140625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "1.00 real 0.96 user 0.03 sys 110247936 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 6906 page reclaims 2 page faults 0 swaps 0 block input operations 0"
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (chaînes, tableaux, allocations)"
+        },
+        {
+          "suite": "kraken",
+          "name": "audio-oscillator",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 46.724959,
+            "rssMB": 59.921875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.04 user 0.00 sys 62832640 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4004 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.18775,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations audio-oscillator dépassent le seuil (JIT/boucles flottantes lentes)"
+        },
+        {
+          "suite": "kraken",
+          "name": "imaging-gaussian-blur",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 96.63725,
+            "rssMB": 86.09375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.09 real 0.08 user 0.00 sys 90275840 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 5590 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.890042,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations imaging-gaussian-blur dépassent le seuil (JIT/tableaux lents)"
+        },
+        {
+          "suite": "kraken",
+          "name": "imaging-darkroom",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 85.51125,
+            "rssMB": 82.140625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.08 real 0.06 user 0.01 sys 86130688 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 5341 page reclaims 179 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.575708,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations imaging-darkroom dépassent le seuil (JIT/tableaux lents)"
+        },
+        {
+          "suite": "kraken",
+          "name": "imaging-desaturate",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 64.718042,
+            "rssMB": 79.359375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.06 real 0.05 user 0.00 sys 83214336 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 5158 page reclaims 172 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15001.878916,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations imaging-desaturate dépassent le seuil (JIT/tableaux lents)"
+        },
+        {
+          "suite": "kraken",
+          "name": "json-parse-financial",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 38.924,
+            "rssMB": 46.15625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.02 user 0.00 sys 48398336 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3046 page reclaims 158 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 86.377417,
+            "rssMB": 203.59375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.08 real 0.04 user 0.02 sys 213483520 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 13234 page reclaims 2 page faults 0 swaps 0 block input operations "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (chaînes, tableaux, allocations)"
+        },
+        {
+          "suite": "kraken",
+          "name": "json-stringify-tinderbox",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 35.498625,
+            "rssMB": 53.046875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.02 user 0.00 sys 55623680 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3924 page reclaims 72 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "ok",
+            "wallMs": 1122.791459,
+            "rssMB": 54.140625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "1.12 real 1.09 user 0.01 sys 56770560 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3636 page reclaims 1 page faults 0 swaps 0 block input operations 0 "
+          },
+          "outcome": "perdu",
+          "cause": "Performance: JIT/interpréteur plus lent que V8 (chaînes, tableaux, allocations)"
+        },
+        {
+          "suite": "kraken",
+          "name": "stanford-crypto-aes",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 50.804875,
+            "rssMB": 60.9375,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.04 real 0.06 user 0.00 sys 63897600 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 4060 page reclaims 90 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15004.4675,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations AES dépassent le seuil (JIT/bitwise/allocations lents)"
+        },
+        {
+          "suite": "kraken",
+          "name": "stanford-crypto-ccm",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 53.684083,
+            "rssMB": 61.015625,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.06 user 0.00 sys 63979520 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3981 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 15002.442834,
+            "rssMB": null,
+            "timedOut": true,
+            "exit": null,
+            "marker": null,
+            "error": "timeout after 15000 ms",
+            "stderrTail": ""
+          },
+          "outcome": "impossible",
+          "cause": "Timeout (lenteur): itérations CCM dépassent le seuil (JIT/bitwise/allocations lents)"
+        },
+        {
+          "suite": "kraken",
+          "name": "stanford-crypto-pbkdf2",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 55.094416,
+            "rssMB": 53.8125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.05 real 0.06 user 0.00 sys 56426496 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3520 page reclaims 174 page faults 0 swaps 0 block input operations "
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 23.454167,
+            "rssMB": 9.3125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "ReferenceError"
+            },
+            "error": "ReferenceError",
+            "stderrTail": "0.02 real 0.01 user 0.00 sys 9764864 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 766 page reclaims 2 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "API manquante: escape/unescape/encodeURIComponent absents (sjcl ReferenceError)"
+        },
+        {
+          "suite": "kraken",
+          "name": "stanford-crypto-sha256-iterative",
+          "kind": "kraken",
+          "node": {
+            "status": "ok",
+            "wallMs": 38.102208,
+            "rssMB": 53.296875,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": true
+            },
+            "error": null,
+            "stderrTail": "0.03 real 0.03 user 0.00 sys 55885824 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 3581 page reclaims 80 page faults 0 swaps 0 block input operations 0"
+          },
+          "raikou": {
+            "status": "fail",
+            "wallMs": 24.650667,
+            "rssMB": 9.3125,
+            "timedOut": false,
+            "exit": 0,
+            "marker": {
+              "ok": false,
+              "error": "ReferenceError"
+            },
+            "error": "ReferenceError",
+            "stderrTail": "0.02 real 0.01 user 0.00 sys 9764864 maximum resident set size 0 average shared memory size 0 average unshared data size 0 average unshared stack size 767 page reclaims 1 page faults 0 swaps 0 block input operations 0 bl"
+          },
+          "outcome": "impossible",
+          "cause": "API manquante: escape/unescape/encodeURIComponent absents (sjcl ReferenceError)"
+        }
+      ]
+    }
+  }
+}
