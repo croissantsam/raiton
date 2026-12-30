@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-30, slice 170 (inline layout trial reverted; sparse WPT /images added). Every area
+Last updated: 2026-12-30, slice 171 (palette and 1-bit PNG decoding). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -230,3 +230,5 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   Remaining blocks: background-size 60/217, background-clip 29/52, background-origin 12/12 (needs inline-block/replaced layout), image-set 27/39 (WPT /images assets absent from sparse checkout), gradient 23/94.
 
 - Slice 170: implemented inline-block and inline replaced-image atoms (line boxes, bottom baseline, intrinsic img sizes). It gained 10 background tests but lost 21 (border-area, floating image refs) and lost 30 images tests (object-view-box, image-orientation, P3 repeat). Net pooled loss, so the layout change was reverted. Added WPT images with `git -C wpt sparse-checkout add images`; `/images/green.png` and `/images/red.png` now exist, and the runner resolves `/images/` URLs to the WPT root. image-set still fails because green.png is a 1-bit palette PNG (color type 3), which the PNG decoder does not decode. Ratios remain backgrounds 314/585, images 266/509, pooled 580/1094 = 53.0% (53%), Paint 53, overall 31%.
+
+- Slice 171: added PNG palette (colour type 3) and 1/2/4-bit sample decoding for grayscale and palette, including Adam7 interlaced paths. Images 266->276, image-set fails 27->16 (11 fixed), backgrounds 314->312 because four repeat tests were fake passes through undecoded palette images; pooled 580->588/1094 = 53.7% (floor 53%). Paint 53, overall weighted 31.88 (31%). Inline layout, object-view-box, image-orientation and float images remain too large for this slice and were not started.

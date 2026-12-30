@@ -246,6 +246,16 @@ pub fn decode_bmp(data: Vec<u8>) -> Option<Image> {
     Option.Some(Image { width: width, height: height, pixels: pixels })
 }
 
+priv fn png_bits(row: Vec<u8>, sample_idx: u64, depth: u64) -> u8 {
+    if depth == 8 {
+        return row[sample_idx]
+    }
+    let bit = sample_idx * depth
+    let byte = row[bit / 8].to_u64()
+    let shift = 8 - depth - (bit % 8)
+    ((byte >> shift) & ((1 << depth) - 1)).to_u8()
+}
+
 pub fn decode_png(data: Vec<u8>) -> Option<Image> {
     match try decode_png_inner(data) {
         Result.Ok(img) => Option.Some(img),
@@ -358,7 +368,8 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
             if interlace != 0 && interlace != 1 {
                 fail .Unsupported
             }
-            if depth != 8 || !(color_type == 0 || color_type == 2 || color_type == 3 || color_type == 4 || color_type == 6) {
+            let sub_ok = (color_type == 0 || color_type == 3) && (depth == 1 || depth == 2 || depth == 4)
+            if !(color_type == 0 || color_type == 2 || color_type == 3 || color_type == 4 || color_type == 6) || (depth != 8 && !sub_ok) {
                 fail .Unsupported
             }
             saw_ihdr = true
@@ -407,10 +418,10 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
     let raw = decode_png_zlib(idat)?
     let mut_off = interlace
     if mut_off == 1 {
-        let ipx = decode_png_interlaced(raw, width, height, channels, color_type, palette, trns)?
+        let ipx = decode_png_interlaced(raw, width, height, channels, color_type, palette, trns, depth)?
         return Image { width: width, height: height, pixels: ipx }
     }
-    let row_bytes = width * channels
+    let row_bytes = (width * channels * depth + 7) / 8
     let needed = height * (row_bytes + 1)
     if raw.len() < needed {
         fail .InvalidData
@@ -449,7 +460,25 @@ fn decode_png_inner(data: Vec<u8>) -> Image fails { ImageError } {
         while xo < width {
             let dst = (y * width + xo) * 4
             let si2 = xo * channels
-            if color_type == 0 {
+            if color_type == 0 && depth < 8 {
+                let raw_g = png_bits(row, si2, depth).to_u64()
+                let maxv: u64 = (1 << depth) - 1
+                let g = (raw_g * 255 / maxv).to_u8()
+                pixels[dst] = g
+                pixels[dst + 1] = g
+                pixels[dst + 2] = g
+                pixels[dst + 3] = 255
+            } else if color_type == 3 && depth < 8 {
+                let raw_i = png_bits(row, si2, depth).to_u64()
+                let idx = raw_i * 3
+                if idx + 2 >= palette.len() {
+                    fail .InvalidData
+                }
+                pixels[dst] = palette[idx]
+                pixels[dst + 1] = palette[idx + 1]
+                pixels[dst + 2] = palette[idx + 2]
+                pixels[dst + 3] = if raw_i < trns.len() { trns[raw_i] } else { 255 }
+            } else if color_type == 0 {
                 let g = row[si2]
                 pixels[dst] = g
                 pixels[dst + 1] = g
