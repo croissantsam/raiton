@@ -7,16 +7,16 @@ re-measure before drawing conclusions from absolute milliseconds.
 
 ## Baseline (before optimizations, 2026-12-30, median ms)
 
-| Script | Node | Raiton | Slower |
-|---|---:|---:|---:|
-| numeric_loop | ~30 | 1070.9 | ~36x |
-| function_calls | ~28 | 930.3 | ~33x |
-| object_property | ~29 | 949.2 | ~33x |
-| array_push_index | ~28 | 456.2 | ~16x |
-| string_concat | ~29 | 829.7 | ~29x |
-| json_roundtrip | ~90 | 934.7 | ~10x |
-| closures | ~29 | 770.8 | ~27x |
-| recursion | ~29 | 971.5 | ~34x |
+| Script | Node | Raiton | Slower | Node peak RSS (MB) | Raiton peak RSS (MB) |
+|---|---:|---:|---:|---:|---:|
+| numeric_loop | ~30 | 1070.9 | ~36x | n/a | n/a |
+| function_calls | ~28 | 930.3 | ~33x | n/a | n/a |
+| object_property | ~29 | 949.2 | ~33x | n/a | n/a |
+| array_push_index | ~28 | 456.2 | ~16x | n/a | n/a |
+| string_concat | ~29 | 829.7 | ~29x | n/a | n/a |
+| json_roundtrip | ~90 | 934.7 | ~10x | n/a | n/a |
+| closures | ~29 | 770.8 | ~27x | n/a | n/a |
+| recursion | ~29 | 971.5 | ~34x | n/a | n/a |
 
 ## Changes
 
@@ -31,34 +31,42 @@ re-measure before drawing conclusions from absolute milliseconds.
 | 2026-12-30 | Cheaper call frames: pass chunk index and closure env into frame setup, skip `arguments` binding lookup unless used, avoid parameter-name clone | Less work and fewer allocations per user-function call | function_calls (within machine-load noise) |
 | 2026-12-30 | Fused compare + `JumpIfFalse` superinstruction (`BinaryJumpIfFalse`) with Nop slot to keep jump targets stable; comparison-only fusion skips targeted slots | Removes one dispatch and boolean stack round-trip per loop/if comparison | numeric_loop 29.63x -> 27.39x, object_property 28.12x -> 26.46x, array_push_index 14.15x -> 12.03x, closures 12.63x -> 11.59x, recursion 13.72x -> 11.25x (same-session ratios) |
 
-## Current (2026-12-30, median ms, high machine load)
+## Current (2026-12-30, after conformance slices, speed and peak RSS)
 
-Last run after JSON, call-frame and compare-jump fusion changes (load average
-12-16 from other work on the machine):
+Measured with `sh benchmarks/javascript/run.sh` in `/tmp/raiton-wt` after the
+eval completion slice and gate. `Node peak RSS` and `Raiton peak RSS` are the
+maximum resident set size across the timed runs, measured with
+`/usr/bin/time -l` on macOS (`-v` on Linux), in MiB. Every benchmark run now
+reports both time and memory.
 
-| Script | Node | Raiton | Slower |
-|---|---:|---:|---:|
-| numeric_loop | 66.763 | 1828.697 | 27.39x |
-| function_calls | 43.408 | 808.778 | 18.63x |
-| object_property | 51.644 | 1366.717 | 26.46x |
-| array_push_index | 53.040 | 637.841 | 12.03x |
-| string_concat | 41.103 | 28.022 | **0.68x (Raiton faster)** |
-| json_roundtrip | 146.144 | 1223.390 | 8.37x |
-| closures | 46.878 | 543.281 | 11.59x |
-| recursion | 51.745 | 582.107 | 11.25x |
+| Script | Node median (ms) | Raiton median (ms) | Slower (x) | Node peak RSS (MB) | Raiton peak RSS (MB) |
+|---|---:|---:|---:|---:|---:|
+| numeric_loop | 35.543 | 1096.675 | 30.86x | 46.8 | 915.0 |
+| function_calls | 27.871 | 511.890 | 18.37x | 47.2 | 834.2 |
+| object_property | 29.712 | 784.368 | 26.40x | 48.7 | 720.3 |
+| array_push_index | 32.024 | 474.841 | 14.83x | 57.8 | 739.0 |
+| string_concat | 29.689 | 20.143 | **0.68x (Raiton faster)** | 50.5 | 31.5 |
+| json_roundtrip | 93.235 | 805.441 | 8.64x | 49.4 | 1212.1 |
+| closures | 29.311 | 445.392 | 15.20x | 47.2 | 893.2 |
+| recursion | 28.813 | 352.470 | 12.23x | 46.8 | 872.3 |
+
+Raiton uses far more RAM than Node on every workload that loops or calls
+functions (about 0.7-1.2 GiB against about 47-58 MiB for Node); `string_concat`
+is the exception (31.5 MiB). Reducing per-iteration live memory in the
+interpreter is now the main memory target alongside speed.
 
 Earlier run before these three changes (median ms, same high-load period):
 
-| Script | Node | Raiton | Slower |
-|---|---:|---:|---:|
-| numeric_loop | 61.004 | 2048.218 | 33.58x |
-| function_calls | 42.999 | 706.443 | 16.43x |
-| object_property | 53.370 | 1501.804 | 28.14x |
-| array_push_index | 51.628 | 708.882 | 13.73x |
-| string_concat | 51.827 | 33.475 | **0.65x (Raiton faster)** |
-| json_roundtrip | 144.548 | 1379.622 | 9.54x |
-| closures | 49.751 | 657.723 | 13.22x |
-| recursion | 44.655 | 560.445 | 12.55x |
+| Script | Node | Raiton | Slower | Node peak RSS (MB) | Raiton peak RSS (MB) |
+|---|---:|---:|---:|---:|---:|
+| numeric_loop | 66.763 | 1828.697 | 27.39x | n/a | n/a |
+| function_calls | 43.408 | 808.778 | 18.63x | n/a | n/a |
+| object_property | 51.644 | 1366.717 | 26.46x | n/a | n/a |
+| array_push_index | 53.040 | 637.841 | 12.03x | n/a | n/a |
+| string_concat | 41.103 | 28.022 | **0.68x (Raiton faster)** | n/a | n/a |
+| json_roundtrip | 146.144 | 1223.390 | 8.37x | n/a | n/a |
+| closures | 46.878 | 543.281 | 11.59x | n/a | n/a |
+| recursion | 51.745 | 582.107 | 11.25x | n/a | n/a |
 
 Normalized to a quiet machine (earlier run, same code except constant/own-data
 cache): numeric_loop 29.8x, function_calls 16.6x, object_property 25.2x,
