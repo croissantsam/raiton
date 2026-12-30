@@ -1,0 +1,10 @@
+namespace raikou.javascript
+
+// M4d slice 91 inline tests: global location, postMessage, iframe name
+// reflection and data: URL iframe loading.
+
+test "dom bridge location postMessage iframe name and data URL" {
+    let js = "let out = []; out.push(typeof location.href); out.push(location.origin === 'null'); let f = document.createElement('iframe'); f.name = 'fr1'; document.body.appendChild(f); out.push(f.name); out.push(window.frames[0].name); let got = ''; window.onmessage = function(e) { got = e.data; }; let d = document.createElement('iframe'); d.src = \"data:text/html,<script>parent.postMessage(document.contentType,'*')<\\/script>\"; document.body.appendChild(d); out.push(got); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "string|true|fr1|fr1|text/html"
+}

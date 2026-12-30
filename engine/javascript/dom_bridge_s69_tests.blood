@@ -1,9 +1,0 @@
-namespace raiton.javascript
-
-// M4d slice 69 inline tests: Element.getBoundingClientRect and DOMRect.
-
-test "dom bridge bounding client rect and DOMRect" {
-    let js = "let out = []; let st = document.createElement('style'); st.textContent = '#a { width: 100px; height: 20px; } #h { display: none; }'; document.head.appendChild(st); let a = document.createElement('div'); a.id = 'a'; a.textContent = 'x'; document.body.appendChild(a); let r = a.getBoundingClientRect(); out.push(String(r.width === 100 && r.height === 20 && r.left === r.x && r.top === r.y && r.right === r.x + r.width && r.bottom === r.y + r.height)); out.push(String(r instanceof DOMRect && Object.getPrototypeOf(r) === DOMRect.prototype)); let h = document.createElement('div'); h.id = 'h'; let c = document.createElement('span'); c.textContent = 'text'; document.body.appendChild(c); document.body.appendChild(h); out.push(String(c.getBoundingClientRect().width > 0)); h.appendChild(c); out.push(String(c.getBoundingClientRect().width === 0)); a.style.width = '200px'; out.push(String(a.getBoundingClientRect().width)); let d = new DOMRect(1, 2, 3, 4); out.push([d.x, d.y, d.width, d.height, d.right, d.bottom].join(',')); let err = ''; try { Element.prototype.getBoundingClientRect.call(document); } catch (e) { err = e.name; } out.push(err); return out.join('|');"
-    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
-    assert r == "true|true|true|true|200|1,2,3,4,4,6|TypeError"
-}

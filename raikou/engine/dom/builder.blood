@@ -1,0 +1,1006 @@
+namespace raikou.dom
+
+// HTML tree builder subset (split out of dom.blood; M4d slice 11).
+//
+// Consumes HTML tokens and builds the arena tree. In addition to the
+// stack-based construction, missing `html`, `head` and `body` elements
+// are implied like a browser: a fragment without `<html>` gets
+// html > head + body, head-only elements at top level (base, link, meta,
+// title, style, script, ...) go to the implied head, and all other
+// top-level nodes go to the implied body. An explicit `<html>` without
+// `<head>`/`<body>` gets the missing element(s). M4d slice 28 adds HTML
+// foreign-content namespaces for SVG/MathML (tag/attribute adjustments,
+// integration points, breakout tags, foreign attribute namespaces).
+// Adoption agency, active formatting reconstruction, foster parenting
+// and template contents are still not implemented (KNOWN_LIMITATIONS.md).
+
+
+priv fn builder_blank_node(move kind: NodeKind, owner: u64) -> Node {
+    Node { kind: kind, owner: owner, parent: Option.None, owner_element: Option.None, children: Vec.new<u64>(), attrs: Vec.new<u64>(), listeners: Vec.new<ListenerEntry>(), observers: Vec.new<RegisteredObserver>() }
+}
+
+priv fn builder_push_node(mut d: Document, move node: Node) -> u64 {
+    let id = d.nodes.len()
+    d.nodes.push(node)
+    id
+}
+
+priv fn builder_attach(mut d: Document, parent: u64, child: u64) {
+    let pnode = d.nodes[parent].clone()
+    pnode.children.push(child)
+    d.nodes[parent] = move pnode
+    let cnode = d.nodes[child].clone()
+    cnode.parent = Option.Some(parent)
+    d.nodes[child] = move cnode
+}
+
+priv fn is_head_element_name(name: str) -> bool {
+    name == "base" || name == "basefont" || name == "bgsound" || name == "link" || name == "meta" || name == "title" || name == "noscript" || name == "noframes" || name == "style" || name == "script" || name == "template"
+}
+
+priv fn first_element_in_ids(d: Document, ids: Vec<u64>, name: str) -> Option<u64> {
+    let i = 0
+    while i < ids.len() {
+        if d.node_kind(ids[i]) == "element" {
+            match d.tag_name(ids[i]) {
+                Option.Some(t) => {
+                    if t == name {
+                        return Option.Some(ids[i])
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn detach_child(mut d: Document, parent: u64, child: u64) {
+    let pn = d.nodes[parent].clone()
+    let kept = Vec.new<u64>()
+    let i = 0
+    while i < pn.children.len() {
+        if pn.children[i] != child {
+            kept.push(pn.children[i])
+        }
+        i = i + 1
+    }
+    pn.children = move kept
+    d.nodes[parent] = move pn
+    let cn = d.nodes[child].clone()
+    cn.parent = Option.None
+    d.nodes[child] = move cn
+}
+
+priv fn ensure_implied_elements(mut d: Document, doc_id: u64) {
+    let root = doc_id
+    let html_opt = first_child_element(d, root, "html")
+    if html_opt.is_none() {
+        let detached = d.nodes[root].children.clone()
+        let rnode = d.nodes[root].clone()
+        rnode.children = Vec.new<u64>()
+        d.nodes[root] = move rnode
+        let j = 0
+        while j < detached.len() {
+            let cn = d.nodes[detached[j]].clone()
+            cn.parent = Option.None
+            d.nodes[detached[j]] = move cn
+            j = j + 1
+        }
+        let html = d.create_element_in(doc_id, "html")
+        let head_opt = first_element_in_ids(d, detached, "head")
+        let body_opt = first_element_in_ids(d, detached, "body")
+        let head = match head_opt {
+            Option.Some(h) => h,
+            Option.None => d.create_element_in(doc_id, "head"),
+        }
+        let body = match body_opt {
+            Option.Some(b) => b,
+            Option.None => d.create_element_in(doc_id, "body"),
+        }
+        let k = 0
+        let saw_head_node = false
+        let body_started = false
+        while k < detached.len() {
+            let c = detached[k]
+            let kind = d.node_kind(c)
+            if kind == "doctype" || kind == "comment" {
+                builder_attach(mut d, root, c)
+            } else if c == head || c == body {
+                // Attached to html below.
+            } else if kind == "element" {
+                let t = match d.tag_name(c) {
+                    Option.Some(name) => name,
+                    Option.None => "",
+                }
+                if is_head_element_name(t) && !body_started {
+                    builder_attach(mut d, head, c)
+                    saw_head_node = true
+                } else {
+                    builder_attach(mut d, body, c)
+                    body_started = true
+                }
+            } else if kind == "text" && !body_started && builder_is_whitespace_text(d, c) {
+                // Whitespace in the head / after head belongs to head,
+                // except leading whitespace before the first head node,
+                // which the parser ignores.
+                if saw_head_node {
+                    builder_attach(mut d, head, c)
+                }
+            } else {
+                builder_attach(mut d, body, c)
+                body_started = true
+            }
+            k = k + 1
+        }
+        builder_attach(mut d, html, head)
+        builder_attach(mut d, html, body)
+        builder_attach(mut d, root, html)
+    } else {
+        let html = match html_opt {
+            Option.Some(h) => h,
+            Option.None => 0,
+        }
+        let head_opt = first_child_element(d, html, "head")
+        let head_id: u64 = match head_opt {
+            Option.Some(h) => h,
+            Option.None => d.create_element_in(doc_id, "head"),
+        }
+        if head_opt.is_none() {
+            let hkids = d.nodes[html].children.clone()
+            if hkids.is_empty() {
+                builder_attach(mut d, html, head_id)
+            } else {
+                let r: Option<()> = try d.insert_before(html, head_id, Option.Some(hkids[0]))
+                let _ = r
+            }
+        }
+        let body_opt = first_child_element(d, html, "body")
+        if body_opt.is_none() {
+            let body_id = d.create_element_in(doc_id, "body")
+            let hkids = d.nodes[html].children.clone()
+            let moved = Vec.new<u64>()
+            let m = 0
+            while m < hkids.len() {
+                let c = hkids[m]
+                if c != head_id {
+                    detach_child(mut d, html, c)
+                    moved.push(c)
+                }
+                m = m + 1
+            }
+            let t = 0
+            while t < moved.len() {
+                builder_attach(mut d, body_id, moved[t])
+                t = t + 1
+            }
+            builder_attach(mut d, html, body_id)
+        }
+    }
+}
+
+const BUILDER_SVG_NS: str = "http://www.w3.org/2000/svg"
+const BUILDER_MATHML_NS: str = "http://www.w3.org/1998/Math/MathML"
+const BUILDER_XLINK_NS: str = "http://www.w3.org/1999/xlink"
+const BUILDER_XML_NS: str = "http://www.w3.org/XML/1998/namespace"
+const BUILDER_XMLNS_NS: str = "http://www.w3.org/2000/xmlns/"
+
+priv fn builder_node_ns(d: Document, id: u64) -> str {
+    match d.namespace_uri(id) {
+        Option.Some(n) => n,
+        Option.None => HTML_NAMESPACE,
+    }
+}
+
+priv fn builder_svg_tag_adjust(name: str) -> str {
+    if name == "altglyph" { return "altGlyph" }
+    if name == "altglyphdef" { return "altGlyphDef" }
+    if name == "altglyphitem" { return "altGlyphItem" }
+    if name == "animatecolor" { return "animateColor" }
+    if name == "animatemotion" { return "animateMotion" }
+    if name == "animatetransform" { return "animateTransform" }
+    if name == "clippath" { return "clipPath" }
+    if name == "feblend" { return "feBlend" }
+    if name == "fecolormatrix" { return "feColorMatrix" }
+    if name == "fecomponenttransfer" { return "feComponentTransfer" }
+    if name == "fecomposite" { return "feComposite" }
+    if name == "feconvolvematrix" { return "feConvolveMatrix" }
+    if name == "fediffuselighting" { return "feDiffuseLighting" }
+    if name == "fedisplacementmap" { return "feDisplacementMap" }
+    if name == "fedistantlight" { return "feDistantLight" }
+    if name == "fedropshadow" { return "feDropShadow" }
+    if name == "feflood" { return "feFlood" }
+    if name == "fefunca" { return "feFuncA" }
+    if name == "fefuncb" { return "feFuncB" }
+    if name == "fefuncg" { return "feFuncG" }
+    if name == "fefuncr" { return "feFuncR" }
+    if name == "fegaussianblur" { return "feGaussianBlur" }
+    if name == "feimage" { return "feImage" }
+    if name == "femerge" { return "feMerge" }
+    if name == "femergenode" { return "feMergeNode" }
+    if name == "femorphology" { return "feMorphology" }
+    if name == "feoffset" { return "feOffset" }
+    if name == "fepointlight" { return "fePointLight" }
+    if name == "fespecularlighting" { return "feSpecularLighting" }
+    if name == "fespotlight" { return "feSpotLight" }
+    if name == "fetile" { return "feTile" }
+    if name == "feturbulence" { return "feTurbulence" }
+    if name == "foreignobject" { return "foreignObject" }
+    if name == "glyphref" { return "glyphRef" }
+    if name == "lineargradient" { return "linearGradient" }
+    if name == "radialgradient" { return "radialGradient" }
+    if name == "textpath" { return "textPath" }
+    name.clone()
+}
+
+priv fn builder_svg_attr_adjust(name: str) -> str {
+    if name == "attributename" { return "attributeName" }
+    if name == "attributetype" { return "attributeType" }
+    if name == "basefrequency" { return "baseFrequency" }
+    if name == "baseprofile" { return "baseProfile" }
+    if name == "calcmode" { return "calcMode" }
+    if name == "clippathunits" { return "clipPathUnits" }
+    if name == "diffuseconstant" { return "diffuseConstant" }
+    if name == "edgemode" { return "edgeMode" }
+    if name == "filterunits" { return "filterUnits" }
+    if name == "glyphref" { return "glyphRef" }
+    if name == "gradienttransform" { return "gradientTransform" }
+    if name == "gradientunits" { return "gradientUnits" }
+    if name == "kernelmatrix" { return "kernelMatrix" }
+    if name == "kernelunitlength" { return "kernelUnitLength" }
+    if name == "keypoints" { return "keyPoints" }
+    if name == "keysplines" { return "keySplines" }
+    if name == "keytimes" { return "keyTimes" }
+    if name == "lengthadjust" { return "lengthAdjust" }
+    if name == "limitingconeangle" { return "limitingConeAngle" }
+    if name == "markerheight" { return "markerHeight" }
+    if name == "markerunits" { return "markerUnits" }
+    if name == "markerwidth" { return "markerWidth" }
+    if name == "maskcontentunits" { return "maskContentUnits" }
+    if name == "maskunits" { return "maskUnits" }
+    if name == "numoctaves" { return "numOctaves" }
+    if name == "pathlength" { return "pathLength" }
+    if name == "patterncontentunits" { return "patternContentUnits" }
+    if name == "patterntransform" { return "patternTransform" }
+    if name == "patternunits" { return "patternUnits" }
+    if name == "pointsatx" { return "pointsAtX" }
+    if name == "pointsaty" { return "pointsAtY" }
+    if name == "pointsatz" { return "pointsAtZ" }
+    if name == "preservealpha" { return "preserveAlpha" }
+    if name == "preserveaspectratio" { return "preserveAspectRatio" }
+    if name == "primitiveunits" { return "primitiveUnits" }
+    if name == "refx" { return "refX" }
+    if name == "refy" { return "refY" }
+    if name == "repeatcount" { return "repeatCount" }
+    if name == "repeatdur" { return "repeatDur" }
+    if name == "requiredextensions" { return "requiredExtensions" }
+    if name == "requiredfeatures" { return "requiredFeatures" }
+    if name == "specularconstant" { return "specularConstant" }
+    if name == "specularexponent" { return "specularExponent" }
+    if name == "spreadmethod" { return "spreadMethod" }
+    if name == "startoffset" { return "startOffset" }
+    if name == "stddeviation" { return "stdDeviation" }
+    if name == "stitchtiles" { return "stitchTiles" }
+    if name == "surfacescale" { return "surfaceScale" }
+    if name == "systemlanguage" { return "systemLanguage" }
+    if name == "tablevalues" { return "tableValues" }
+    if name == "targetx" { return "targetX" }
+    if name == "targety" { return "targetY" }
+    if name == "textlength" { return "textLength" }
+    if name == "viewbox" { return "viewBox" }
+    if name == "viewtarget" { return "viewTarget" }
+    if name == "xchannelselector" { return "xChannelSelector" }
+    if name == "ychannelselector" { return "yChannelSelector" }
+    if name == "zoomandpan" { return "zoomAndPan" }
+    name.clone()
+}
+
+priv fn builder_is_mathml_text_ip(d: Document, id: u64) -> bool {
+    if builder_node_ns(d, id) != BUILDER_MATHML_NS {
+        return false
+    }
+    match d.tag_name(id) {
+        Option.Some(t) => t == "mi" || t == "mo" || t == "mn" || t == "ms" || t == "mtext",
+        Option.None => false,
+    }
+}
+
+priv fn builder_attr_value_lower(d: Document, el: u64, wanted: str) -> str {
+    let attrs = d.nodes[el].attrs.clone()
+    let i = 0
+    while i < attrs.len() {
+        let aid = attrs[i]
+        if d.attribute_node_name(aid) == wanted {
+            return ascii_lower_str(d.attribute_node_value(aid))
+        }
+        i = i + 1
+    }
+    ""
+}
+
+priv fn builder_is_html_ip(d: Document, id: u64) -> bool {
+    let ns = builder_node_ns(d, id)
+    let tag = match d.tag_name(id) {
+        Option.Some(t) => t,
+        Option.None => "",
+    }
+    if ns == BUILDER_SVG_NS {
+        return tag == "foreignObject" || tag == "desc" || tag == "title"
+    }
+    if ns == BUILDER_MATHML_NS && tag == "annotation-xml" {
+        let enc = builder_attr_value_lower(d, id, "encoding")
+        return enc == "text/html" || enc == "application/xhtml+xml"
+    }
+    false
+}
+
+priv fn builder_is_integration_point(d: Document, id: u64) -> bool {
+    builder_is_mathml_text_ip(d, id) || builder_is_html_ip(d, id)
+}
+
+priv fn builder_is_foreign_breakout(name: str, attrs: Vec<(str, str)>) -> bool {
+    if name == "b" || name == "big" || name == "blockquote" || name == "body" || name == "br" || name == "center" || name == "code" || name == "dd" || name == "div" || name == "dl" || name == "dt" || name == "em" || name == "embed" || name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "h5" || name == "h6" || name == "head" || name == "hr" || name == "i" || name == "img" || name == "li" || name == "listing" || name == "menu" || name == "meta" || name == "nobr" || name == "ol" || name == "p" || name == "pre" || name == "ruby" || name == "s" || name == "small" || name == "span" || name == "strong" || name == "strike" || name == "sub" || name == "sup" || name == "table" || name == "tt" || name == "u" || name == "ul" || name == "var" {
+        return true
+    }
+    if name == "font" {
+        let i = 0
+        while i < attrs.len() {
+            let an = attrs[i].0
+            if an == "color" || an == "face" || an == "size" {
+                return true
+            }
+            i = i + 1
+        }
+    }
+    false
+}
+
+priv fn builder_after_colon(name: str) -> str {
+    let bs = std.bytes.of_str(name)
+    let out = std.bytes.Bytes.new()
+    let seen = false
+    let i = 0
+    while i < bs.len() {
+        if seen {
+            out.push_byte(bs[i])
+        } else if bs[i] == 58 {
+            seen = true
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn builder_set_parsed_attr(mut d: Document, el: u64, elem_ns: str, raw_name: str, value: str) {
+    if elem_ns != BUILDER_SVG_NS && elem_ns != BUILDER_MATHML_NS {
+        d.add_parsed_attribute(el, raw_name, value)
+        return
+    }
+    let aname = if elem_ns == BUILDER_SVG_NS { builder_svg_attr_adjust(raw_name) } else if raw_name == "definitionurl" { "definitionURL" } else { raw_name.clone() }
+    if aname == "xlink:actuate" || aname == "xlink:arcrole" || aname == "xlink:href" || aname == "xlink:role" || aname == "xlink:show" || aname == "xlink:title" || aname == "xlink:type" {
+        let local = builder_after_colon(aname)
+        d.add_parsed_attribute_ns(el, aname, BUILDER_XLINK_NS, Option.Some("xlink"), local, value)
+    } else if aname == "xml:lang" || aname == "xml:space" {
+        let local = builder_after_colon(aname)
+        d.add_parsed_attribute_ns(el, aname, BUILDER_XML_NS, Option.Some("xml"), local, value)
+    } else if aname == "xmlns" {
+        d.add_parsed_attribute_ns(el, aname, BUILDER_XMLNS_NS, Option.None, "xmlns", value)
+    } else if aname == "xmlns:xlink" {
+        d.add_parsed_attribute_ns(el, aname, BUILDER_XMLNS_NS, Option.Some("xmlns"), "xlink", value)
+    } else {
+        d.add_parsed_attribute(el, aname, value)
+    }
+}
+
+priv fn builder_add_element_attrs(mut d: Document, el: u64, elem_ns: str, attrs: Vec<(str, str)>) {
+    let i = 0
+    while i < attrs.len() {
+        builder_set_parsed_attr(mut d, el, elem_ns, attrs[i].0, attrs[i].1.clone())
+        i = i + 1
+    }
+}
+
+priv fn builder_p_closing_start(name: str) -> bool {
+    name == "address" || name == "article" || name == "aside" || name == "blockquote" || name == "center" || name == "details" || name == "dialog" || name == "dir" || name == "div" || name == "dl" || name == "fieldset" || name == "figcaption" || name == "figure" || name == "footer" || name == "form" || name == "h1" || name == "h2" || name == "h3" || name == "h4" || name == "h5" || name == "h6" || name == "header" || name == "hgroup" || name == "hr" || name == "main" || name == "menu" || name == "nav" || name == "ol" || name == "p" || name == "pre" || name == "search" || name == "section" || name == "summary" || name == "table" || name == "ul"
+}
+
+// Close a p element in button scope (simplified scope boundary: table,
+// cell, template and html). Returns true when a p element was popped.
+priv fn builder_close_p_in_scope(mut d: Document, mut stack: Vec<u64>) -> bool {
+    let i: u64 = stack.len()
+    let idx: u64 = 0
+    let found = false
+    while i > 1 {
+        i = i - 1
+        match d.tag_name(stack[i]) {
+            Option.Some(t) => {
+                let low = ascii_lower_str(t)
+                if low == "p" {
+                    found = true
+                    idx = i
+                    break
+                }
+                if low == "table" || low == "td" || low == "th" || low == "template" || low == "html" {
+                    break
+                }
+            }
+            Option.None => {}
+        }
+    }
+    if found {
+        while stack.len() > idx {
+            let popped: Option<u64> = try stack.pop()
+            let _ = popped
+        }
+    }
+    found
+}
+
+priv fn builder_decl_mode(attrs: Vec<(str, str)>) -> str {
+    let i = 0
+    while i < attrs.len() {
+        if ascii_lower_str(attrs[i].0) == "shadowrootmode" {
+            let m = ascii_lower_str(attrs[i].1.clone())
+            if m == "open" || m == "closed" {
+                return m
+            }
+        }
+        i = i + 1
+    }
+    ""
+}
+
+// Children of a template element go into its template contents fragment;
+// children of a declarative shadow template go into the shadow root.
+priv fn builder_decl_manual_slots(attrs: Vec<(str, str)>) -> bool {
+    let i = 0
+    while i < attrs.len() {
+        if ascii_lower_str(attrs[i].0) == "shadowrootslotassignment" && ascii_lower_str(attrs[i].1.clone()) == "manual" {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn builder_content_parent(mut d: Document, top: u64, decls: Vec<(u64, u64)>, ctx_id: u64, has_context: bool) -> u64 {
+    let i = 0
+    while i < decls.len() {
+        if decls[i].0 == top {
+            return decls[i].1
+        }
+        i = i + 1
+    }
+    if d.is_template_element(top) {
+        // The synthetic fragment-parsing context element is not a real
+        // template in the tree: its children stay in the result.
+        if has_context && top == ctx_id {
+            return top
+        }
+        return d.ensure_template_content(top)
+    }
+    top
+}
+
+// Builds a Document into an existing arena document node.
+priv fn build_impl_into(mut d: Document, doc_id: u64, move tokens: Vec<raikou.html.Token>, imply: bool) {
+    build_impl_into_ctx(mut d, doc_id, move tokens, imply, Option.None, true)
+}
+
+priv fn build_impl_into_ctx(mut d: Document, doc_id: u64, move tokens: Vec<raikou.html.Token>, imply: bool, context: Option<(str, str)>, allow_decl: bool) {
+    let stack = Vec.new<u64>()
+    let has_context = context.is_some()
+    let ctx_id: u64 = 0
+    if has_context {
+        match context {
+            Option.Some(pair) => {
+                let ctx = d.create_element_ns_in(doc_id, pair.0, pair.1)
+                ctx_id = ctx
+                stack.push(ctx)
+            }
+            Option.None => {}
+        }
+    } else {
+        stack.push(doc_id)
+    }
+    let form_ptr: Option<u64> = Option.None
+    let decls = Vec.new<(u64, u64)>()
+    for tok in move tokens {
+        match tok {
+            raikou.html.Token.Text(data) => {
+                let top = stack[stack.len() - 1]
+                // "before head": whitespace directly under html is ignored.
+                let skip_ws = !has_context && builder_data_is_whitespace(data) && match d.tag_name(top) {
+                    Option.Some(t) => ascii_lower_str(t) == "html" && first_child_element(d, top, "head").is_none() && first_child_element(d, top, "body").is_none(),
+                    Option.None => false,
+                }
+                if !skip_ws {
+                    let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                    // "after body": content after </body> goes back into body.
+                    let text_parent = match d.tag_name(top) {
+                        Option.Some(t) => {
+                            if ascii_lower_str(t) == "html" {
+                                match first_child_element(d, top, "body") {
+                                    Option.Some(b) => b,
+                                    Option.None => parent,
+                                }
+                            } else {
+                                parent
+                            }
+                        }
+                        Option.None => parent,
+                    }
+                    append_text_to(mut d, doc_id, text_parent, move data)
+                }
+            }
+            raikou.html.Token.StartTag { name, attrs, self_closing } => {
+                let elem_ns = HTML_NAMESPACE
+                let foreign_context = false
+                let cur = stack[stack.len() - 1]
+                let cur_ns = builder_node_ns(d, cur)
+                if cur_ns != HTML_NAMESPACE {
+                    let math_ip = builder_is_mathml_text_ip(d, cur)
+                    let html_ip = builder_is_html_ip(d, cur)
+                    let htmlish = html_ip || (math_ip && name != "mglyph" && name != "malignmark")
+                    if htmlish {
+                        // Process with HTML rules.
+                    } else if builder_is_foreign_breakout(name, attrs) {
+                        while stack.len() > 1 {
+                            let top = stack[stack.len() - 1]
+                            if builder_node_ns(d, top) == HTML_NAMESPACE || builder_is_integration_point(d, top) {
+                                break
+                            }
+                            let popped: Option<u64> = try stack.pop()
+                            let _ = popped
+                        }
+                    } else {
+                        elem_ns = cur_ns
+                        foreign_context = true
+                    }
+                }
+                if !foreign_context {
+                    if name == "svg" {
+                        elem_ns = BUILDER_SVG_NS
+                    } else if name == "math" {
+                        elem_ns = BUILDER_MATHML_NS
+                    } else {
+                        elem_ns = HTML_NAMESPACE
+                    }
+                }
+                if elem_ns == HTML_NAMESPACE && builder_p_closing_start(name) {
+                    let _ = builder_close_p_in_scope(mut d, mut stack)
+                }
+                let is_html_form = elem_ns == HTML_NAMESPACE && name == "form"
+                if is_html_form && form_ptr.is_some() {
+                    // Nested form start tags are ignored.
+                } else {
+                    let stored_name = if elem_ns == BUILDER_SVG_NS { builder_svg_tag_adjust(name) } else { name.clone() }
+                    let decl_mode = if elem_ns == HTML_NAMESPACE && name == "template" {
+                        builder_decl_mode(attrs)
+                    } else {
+                        ""
+                    }
+                    let tag_id = d.interner.intern(stored_name)
+                    let ns_id = d.interner.intern(elem_ns)
+                    let node = builder_blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc_id)
+                    let id = builder_push_node(mut d, move node)
+                    builder_add_element_attrs(mut d, id, elem_ns, attrs)
+                    let top = stack[stack.len() - 1]
+                    let parent0 = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                    let parent = if !has_context && parent0 == top && name != "html" && name != "head" && name != "body" {
+                        match d.tag_name(top) {
+                            Option.Some(t) => {
+                                if ascii_lower_str(t) == "html" {
+                                    match first_child_element(d, top, "body") {
+                                        Option.Some(b) => b,
+                                        Option.None => parent0,
+                                    }
+                                } else {
+                                    parent0
+                                }
+                            }
+                            Option.None => parent0,
+                        }
+                    } else {
+                        parent0
+                    }
+                    let parent_tag = match d.tag_name(parent) {
+                        Option.Some(t) => t,
+                        Option.None => "",
+                    }
+                    let is_decl = allow_decl && decl_mode.len() > 0 && parent != ctx_id && d.supports_shadow_root(parent) && d.shadow_root_of(parent).is_none()
+                    if is_decl {
+                        let sroot = d.attach_shadow_root(parent, decl_mode)
+                        if builder_decl_manual_slots(attrs) {
+                            d.set_shadow_slot_assignment(sroot, "manual")
+                        }
+                        decls.push((id, sroot))
+                    } else {
+                        builder_attach(mut d, parent, id)
+                    }
+                    let form_in_table = is_html_form && (parent_tag == "table" || parent_tag == "tbody" || parent_tag == "thead" || parent_tag == "tfoot" || parent_tag == "tr")
+                    if is_html_form {
+                        form_ptr = Option.Some(id)
+                    }
+                    if elem_ns == HTML_NAMESPACE && d.is_form_associated(id) {
+                        match form_ptr {
+                            Option.Some(fp) => d.parser_associate_form(id, fp),
+                            Option.None => {}
+                        }
+                    }
+                    let foreign_element = elem_ns == BUILDER_SVG_NS || elem_ns == BUILDER_MATHML_NS
+                    if form_in_table {
+                        // In-table form start tag: inserted and popped, pointer kept.
+                    } else if foreign_element {
+                        if !self_closing {
+                            stack.push(id)
+                        }
+                    } else if !is_void_element(name) {
+                        stack.push(id)
+                    }
+                }
+            }
+            raikou.html.Token.EndTag { name } => {
+                if name == "form" {
+                    form_ptr = Option.None
+                }
+                let handled_p = name == "p"
+                if handled_p {
+                    let closed = builder_close_p_in_scope(mut d, mut stack)
+                    if !closed {
+                        // An unmatched </p> insert an empty p element.
+                        let top = stack[stack.len() - 1]
+                        let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                        let tag_id = d.interner.intern("p")
+                        let ns_id = d.interner.intern(HTML_NAMESPACE)
+                        let node = builder_blank_node(NodeKind.Element { tag: tag_id, ns: ns_id }, doc_id)
+                        let id = builder_push_node(mut d, move node)
+                        builder_attach(mut d, parent, id)
+                    }
+                }
+                if !handled_p {
+                    let idx: u64 = stack.len()
+                    let found = false
+                    while idx > 1 {
+                        idx = idx - 1
+                        match d.tag_name(stack[idx]) {
+                            Option.Some(t) => {
+                                if ascii_lower_str(t) == name {
+                                    found = true
+                                    break
+                                }
+                            }
+                            Option.None => {}
+                        }
+                    }
+                    if found {
+                        while stack.len() > idx {
+                            let popped: Option<u64> = try stack.pop()
+                            let _ = popped
+                        }
+                    }
+                }
+            }
+            raikou.html.Token.Comment(data) => {
+                let id = builder_push_node(mut d, builder_blank_node(NodeKind.Comment { data: data }, doc_id))
+                let top = stack[stack.len() - 1]
+                let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                builder_attach(mut d, parent, id)
+            }
+            raikou.html.Token.ProcessingInstruction { target, data } => {
+                let id = builder_push_node(mut d, builder_blank_node(NodeKind.ProcessingInstruction { target: target, data: data }, doc_id))
+                let top = stack[stack.len() - 1]
+                let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                builder_attach(mut d, parent, id)
+            }
+            raikou.html.Token.Doctype { name, public_id, system_id } => {
+                let id = builder_push_node(mut d, builder_blank_node(NodeKind.Doctype(name), doc_id))
+                d.set_doctype_ids(id, public_id, system_id)
+                let top = stack[stack.len() - 1]
+                let parent = builder_content_parent(mut d, top, decls, ctx_id, has_context)
+                builder_attach(mut d, parent, id)
+            }
+            raikou.html.Token.Eof => {}
+        }
+    }
+    if imply {
+        ensure_implied_elements(mut d, doc_id)
+    }
+    if has_context {
+        let kids = d.nodes[ctx_id].children.clone()
+        let rnode = d.nodes[doc_id].clone()
+        let k = 0
+        while k < kids.len() {
+            let c = kids[k]
+            let cnode = d.nodes[c].clone()
+            cnode.parent = Option.Some(doc_id)
+            d.nodes[c] = move cnode
+            rnode.children.push(c)
+            k = k + 1
+        }
+        d.nodes[doc_id] = move rnode
+    }
+    ()
+}
+
+priv fn build_impl(move tokens: Vec<raikou.html.Token>, imply: bool) -> Document {
+    let d = Document.new()
+    let root = d.root
+    build_impl_into(mut d, root, move tokens, imply)
+    d
+}
+
+pub fn build(move tokens: Vec<raikou.html.Token>) -> Document {
+    build_impl(move tokens, true)
+}
+
+priv fn append_text_to(mut d: Document, doc_id: u64, parent: u64, move data: str) {
+    if data == "" {
+        return
+    }
+    let kids = d.nodes[parent].children.clone()
+    if !kids.is_empty() {
+        let last = kids[kids.len() - 1]
+        match d.nodes[last].kind.clone() {
+            NodeKind.Text { data: existing } => {
+                let merged = existing
+                merged.push(data)
+                let tnode = d.nodes[last].clone()
+                tnode.kind = NodeKind.Text { data: merged }
+                d.nodes[last] = move tnode
+                return
+            }
+            _ => {}
+        }
+    }
+    let id = builder_push_node(mut d, builder_blank_node(NodeKind.Text { data: data }, doc_id))
+    builder_attach(mut d, parent, id)
+}
+
+pub fn parse_document(html: str) -> Document fails { raikou.html.TokenizeError } {
+    let tokens = raikou.html.tokenize(html)?
+    build(move tokens)
+}
+
+// Parse an HTML string into a new detached HTML document node in the same
+// arena (DOMParser.parseFromString with type text/html, M4d slice 18).
+pub fn Document.parse_html_into(mut d: Document, html: str) -> u64 fails { raikou.html.TokenizeError } {
+    let doc = d.create_document_node()
+    let tokens = raikou.html.tokenize(html)?
+    build_impl_into(mut d, doc, move tokens, true)
+    doc
+}
+
+// Document.write replacement content (M4d slice 41): parse into the
+// existing document node, replacing its children and allowing
+// declarative shadow roots.
+pub fn Document.write_html(mut d: Document, doc_id: u64, html: str) -> () fails { raikou.html.TokenizeError } {
+    let tokens = raikou.html.tokenize(html)?
+    let kids = d.nodes[doc_id].children.clone()
+    let i = 0
+    while i < kids.len() {
+        let cn = d.nodes[kids[i]].clone()
+        cn.parent = Option.None
+        d.nodes[kids[i]] = move cn
+        i = i + 1
+    }
+    let dn = d.nodes[doc_id].clone()
+    dn.children = Vec.new<u64>()
+    d.nodes[doc_id] = move dn
+    build_impl_into_ctx(mut d, doc_id, move tokens, true, Option.None, true)
+}
+
+// Fragment parsing (innerHTML): no implied html/head/body wrappers.
+pub fn parse_fragment(html: str) -> Document fails { raikou.html.TokenizeError } {
+    let tokens = raikou.html.tokenize(html)?
+    build_impl(move tokens, false)
+}
+
+// Fragment parsing with a context element namespace/tag (innerHTML on
+// HTML, SVG, or MathML elements). The context is not part of the result.
+pub fn parse_fragment_in_context(html: str, context_ns: str, context_tag: str) -> Document fails { raikou.html.TokenizeError } {
+    let tokens = raikou.html.tokenize_fragment(html, context_tag)?
+    let d = Document.new()
+    let root = d.root
+    build_impl_into_ctx(mut d, root, move tokens, false, Option.Some((context_ns.clone(), context_tag.clone())), false)
+    d
+}
+
+// Fragment parsing with a context element and declarative shadow roots
+// (Element/ShadowRoot.setHTMLUnsafe).
+pub fn parse_fragment_in_context_unsafe(html: str, context_ns: str, context_tag: str) -> Document fails { raikou.html.TokenizeError } {
+    let tokens = raikou.html.tokenize_fragment(html, context_tag)?
+    let d = Document.new()
+    let root = d.root
+    build_impl_into_ctx(mut d, root, move tokens, false, Option.Some((context_ns.clone(), context_tag.clone())), true)
+    d
+}
+
+test "build and query a small document" {
+    let d = parse_document("<!DOCTYPE html><html><head><title>T</title></head><body><p id=\"a\">Hello <b>world</b></p><br><p id=\"b\">Two</p></body></html>")?
+    let root_el: u64 = d.document_element() ?? 9999
+    assert root_el != 9999
+    assert d.tag_name(root_el) == Option.Some("html")
+    assert d.text_content(d.root) == "THello worldTwo"
+    let a: u64 = d.get_element_by_id("a") ?? 9999
+    assert a != 9999
+    assert d.text_content(a) == "Hello world"
+    assert d.get_elements_by_tag_name("p").len() == 2
+    assert d.get_elements_by_tag_name("missing").len() == 0
+    assert d.get_element_by_id("nope") == Option.None
+}
+
+test "implied html head and body elements" {
+    let d = parse_document("<title>T</title><p id=\"a\">x</p>")?
+    assert d.serialize(d.root) == "<html><head><title>T</title></head><body><p id=\"a\">x</p></body></html>"
+    let body = d.get_elements_by_tag_name("body")
+    assert body.len() == 1
+    assert d.get_element_by_id("a") != Option.None
+    let d2 = parse_document("<html><body><p>y</p></body></html>")?
+    assert d2.serialize(d2.root) == "<html><head></head><body><p>y</p></body></html>"
+    let d3 = parse_document("<!DOCTYPE html><div>x</div>")?
+    assert d3.serialize(d3.root) == "<!DOCTYPE html><html><head></head><body><div>x</div></body></html>"
+}
+
+test "serialize round trip canonical form" {
+    let d = parse_document("<!DOCTYPE html><html><body><p class=\"x\">a &amp; b</p><br><img src=\"i.png\"></body></html>")?
+    assert d.serialize(d.root) == "<!DOCTYPE html><html><head></head><body><p class=\"x\">a &amp; b</p><br><img src=\"i.png\"></body></html>"
+}
+
+test "misnested end tag pops to match" {
+    let d = parse_document("<div><p>one<b>two</div>three")?
+    assert d.serialize(d.root) == "<html><head></head><body><div><p>one<b>two</b></p></div>three</body></html>"
+    assert d.text_content(d.root) == "onetwothree"
+}
+
+test "self closing flag ignored on non-void" {
+    let d = parse_document("<br/><div/>x")?
+    assert d.serialize(d.root) == "<html><head></head><body><br><div>x</div></body></html>"
+}
+
+test "adjacent text tokens merge" {
+    let toks = Vec.new<raikou.html.Token>()
+    toks.push(raikou.html.Token.Text("a"))
+    toks.push(raikou.html.Token.Text("b"))
+    let d = build(move toks)
+    assert d.child_count(d.root) == 1
+    assert d.serialize(d.root) == "<html><head></head><body>ab</body></html>"
+}
+
+test "manual append and remove child" {
+    let d = Document.new()
+    let div = d.create_element("DIV")
+    assert d.tag_name(div) == Option.Some("div")
+    let txt = d.create_text_node("hi")
+    d.append_child(d.root, div)?
+    d.append_child(div, txt)?
+    assert d.serialize(d.root) == "<div>hi</div>"
+    let again: Option<()> = try d.append_child(d.root, div)
+    assert again.is_none()
+    d.remove_child(div, txt)?
+    assert d.serialize(d.root) == "<div></div>"
+    assert d.parent_of(txt) == Option.None
+}
+
+test "append_child rejects cycles" {
+    let d = Document.new()
+    let div = d.create_element("div")
+    let p = d.create_element("p")
+    d.append_child(d.root(), div)?
+    d.append_child(div, p)?
+    let self_append: Option<()> = try d.append_child(p, p)
+    assert self_append.is_none()
+    let ancestor_append: Option<()> = try d.append_child(p, div)
+    assert ancestor_append.is_none()
+    let root_append: Option<()> = try d.append_child(p, d.root())
+    assert root_append.is_none()
+    assert d.serialize(d.root()) == "<div><p></p></div>"
+}
+
+test "unknown node ids are safe" {
+    let d = Document.new()
+    assert d.tag_name(9999) == Option.None
+    assert d.serialize(9999) == ""
+    assert d.child_count(9999) == 0
+    let r: Option<()> = try d.append_child(9999, 0)
+    assert r.is_none()
+}
+
+test "script and style text serializes raw" {
+    let d = parse_document("<script>a<b &amp;&amp; c</script><style>x>y{}</style>")?
+    assert d.serialize(d.root) == "<html><head><script>a<b &amp;&amp; c</script><style>x>y{}</style></head><body></body></html>"
+    let d2 = parse_document("<title>a<b &amp; c</title>")?
+    assert d2.serialize(d2.root) == "<html><head><title>a&lt;b &amp; c</title></head><body></body></html>"
+}
+
+test "get_attribute by interned name" {
+    let d = parse_document("<p id=\"x\" class=\"y\">t</p>")?
+    let ps = d.get_elements_by_tag_name("p")
+    assert ps.len() == 1
+    assert d.get_attribute(ps[0], "ID") == Option.Some("x")
+    assert d.get_attribute(ps[0], "class") == Option.Some("y")
+    assert d.get_attribute(ps[0], "missing") == Option.None
+    assert d.get_attribute(9999, "id") == Option.None
+}
+
+test "fragment parsing uses context namespace and rawtext state" {
+    let d = parse_fragment_in_context("<g xlink:href=\"#a\"><foreignObject><p id=\"p\">x</p></foreignObject></g>", BUILDER_SVG_NS, "svg")?
+    let kids = d.children_of(d.root)
+    assert kids.len() == 1
+    let g = kids[0]
+    assert d.namespace_uri(g) == Option.Some(BUILDER_SVG_NS)
+    assert d.get_attribute_ns(g, BUILDER_XLINK_NS, "href") == Option.Some("#a")
+    let p = d.get_element_by_id("p") ?? 9999
+    assert d.namespace_uri(p) == Option.Some(HTML_NAMESPACE)
+    let m = parse_fragment_in_context("<mi><b>x</b></mi>", BUILDER_MATHML_NS, "math")?
+    let mk = m.children_of(m.root)
+    assert m.namespace_uri(mk[0]) == Option.Some(BUILDER_MATHML_NS)
+    let mb = m.get_elements_by_tag_name("b")
+    assert m.namespace_uri(mb[0]) == Option.Some(HTML_NAMESPACE)
+    let t = parse_fragment_in_context("<b>x &amp; y</b>", HTML_NAMESPACE, "textarea")?
+    assert t.get_elements_by_tag_name("b").len() == 0
+    assert t.text_content(t.root) == "<b>x & y</b>"
+    let s = parse_fragment_in_context("<g></g>", BUILDER_SVG_NS, "script")?
+    assert s.get_elements_by_tag_name("g").len() == 0
+    assert s.text_content(s.root) == "<g></g>"
+}
+
+test "tag name queries use namespace-aware case rules" {
+    let d = parse_document("<DIV><svg><foreignobject id=\"f\"></foreignobject><g id=\"g\"></g></svg></DIV>")?
+    assert d.get_elements_by_tag_name("DIV").len() == 1
+    assert d.get_elements_by_tag_name("foreignObject").len() == 1
+    assert d.get_elements_by_tag_name("foreignobject").len() == 0
+    assert d.get_elements_by_tag_name("g").len() == 1
+    let d2 = parse_document("<svg><foreignobject id=\"f\"></foreignobject></svg>")?
+    assert d2.get_elements_by_tag_name("foreignObject").len() == 1
+    assert d2.get_elements_by_tag_name("foreignobject").len() == 0
+}
+
+test "foreign content namespaces and attributes" {
+    let d = parse_document("<div xml:lang=\"x\"><svg xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewbox=\"0 0 1 1\"><g xlink:href=\"#a\" class=\"c\"/><foreignobject><p id=\"p\">x</p></foreignobject></svg><math xml:lang=\"en\"><mi><b id=\"b\">y</b></mi></math></div>")?
+    let svg = d.get_elements_by_tag_name("svg")[0]
+    assert d.namespace_uri(svg) == Option.Some(BUILDER_SVG_NS)
+    assert d.get_attribute_ns(svg, BUILDER_XMLNS_NS, "xlink") == Option.Some("http://www.w3.org/1999/xlink")
+    assert d.get_attribute(svg, "viewBox") == Option.Some("0 0 1 1")
+    let gs = d.get_elements_by_tag_name("g")
+    assert d.namespace_uri(gs[0]) == Option.Some(BUILDER_SVG_NS)
+    assert d.get_attribute_ns(gs[0], BUILDER_XLINK_NS, "href") == Option.Some("#a")
+    let p = d.get_element_by_id("p") ?? 9999
+    assert d.namespace_uri(p) == Option.Some(HTML_NAMESPACE)
+    let fo = d.parent_of(p) ?? 9999
+    assert d.tag_name(fo) == Option.Some("foreignObject")
+    assert d.namespace_uri(fo) == Option.Some(BUILDER_SVG_NS)
+    let math = d.get_elements_by_tag_name("math")[0]
+    assert d.namespace_uri(math) == Option.Some(BUILDER_MATHML_NS)
+    assert d.get_attribute_ns(math, BUILDER_XML_NS, "lang") == Option.Some("en")
+    let mi = d.get_elements_by_tag_name("mi")[0]
+    assert d.namespace_uri(mi) == Option.Some(BUILDER_MATHML_NS)
+    let b = d.get_element_by_id("b") ?? 9999
+    assert d.namespace_uri(b) == Option.Some(HTML_NAMESPACE)
+    let div = d.get_elements_by_tag_name("div")[0]
+    let attrib = d.element_attribute_ids(div)[0]
+    assert d.attribute_node_namespace(attrib) == Option.None
+    assert d.attribute_node_name(attrib) == "xml:lang"
+    let brk = parse_document("<svg><p id=\"bp\">z</p></svg>")?
+    let bp = brk.get_element_by_id("bp") ?? 9999
+    assert brk.namespace_uri(bp) == Option.Some(HTML_NAMESPACE)
+}
+
+pub fn bench_dom_build(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    while b.step() {
+        let toks: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize("<html><body><p>Hello <b>world</b></p><p>Two</p></body></html>")
+        match toks {
+            Option.Some(t) => {
+                let d = build(move t)
+                acc = acc.wrapping_add(d.node_count())
+            }
+            Option.None => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}

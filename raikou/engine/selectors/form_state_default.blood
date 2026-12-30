@@ -1,0 +1,41 @@
+namespace raikou.selectors
+
+// :default matching helpers, split from form_state_match (slice 135).
+
+priv fn sel_is_default_button(d: raikou.dom.Document, el: u64) -> bool {
+    if tag_is(d, el, "button") {
+        let t = sel_form_lower_attr(d, el, "type")
+        if t != "" && t != "submit" {
+            return false
+        }
+    } else if tag_is(d, el, "input") {
+        let t = sel_form_input_type(d, el)
+        if t != "submit" && t != "image" {
+            return false
+        }
+    } else {
+        return false
+    }
+    let order = d.preorder(el)
+    let i: u64 = 1
+    while i < order.len() {
+        if order[i] != el && sel_is_default_button_tag(d, order[i]) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn sel_is_default_button_tag(d: raikou.dom.Document, el: u64) -> bool {
+    if tag_is(d, el, "button") {
+        let t = sel_form_lower_attr(d, el, "type")
+        return t == "" || t == "submit"
+    }
+    if tag_is(d, el, "input") {
+        let t = sel_form_input_type(d, el)
+        return t == "submit" || t == "image"
+    }
+    false
+}
+

@@ -1,0 +1,909 @@
+namespace raikou.images
+
+// Minimal SVG image decoder (slice 151): root width/height/viewBox sizing,
+// preserveAspectRatio none/meet, and filled <rect> elements with named or
+// #rgb/#rrggbb fill colors. Other SVG shapes/text/gradients are ignored.
+
+priv fn s_max(a: i64, b: i64) -> i64 {
+    if a > b { a } else { b }
+}
+
+priv fn s_min(a: i64, b: i64) -> i64 {
+    if a < b { a } else { b }
+}
+
+priv fn s_find(hay: str, needle: str) -> Option<u64> {
+    let b = std.bytes.of_str(hay)
+    let n = std.bytes.of_str(needle)
+    if n.len() == 0 || n.len() > b.len() {
+        return Option.None
+    }
+    let i: u64 = 0
+    while i + n.len() <= b.len() {
+        let ok = true
+        let j: u64 = 0
+        while j < n.len() {
+            if b[i + j] != n[j] {
+                ok = false
+            }
+            j = j + 1
+        }
+        if ok {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn s_lower(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn s_trim(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn s_slice(b: Vec<u8>, lo: u64, hi: u64) -> str {
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Parse a decimal number to thousandths.
+priv fn s_num(raw: str) -> i64 {
+    let t = s_lower(s_trim(raw))
+    let b = std.bytes.of_str(t)
+    let i: u64 = 0
+    let sign: i64 = 1
+    if i < b.len() && (b[i] == 43 || b[i] == 45) {
+        if b[i] == 45 {
+            sign = -1
+        }
+        i = i + 1
+    }
+    let whole: i64 = 0
+    let frac: i64 = 0
+    let div: i64 = 1
+    let dot = false
+    let saw = false
+    while i < b.len() && ((b[i] >= 48 && b[i] <= 57) || b[i] == 46) {
+        if b[i] == 46 {
+            dot = true
+        } else {
+            saw = true
+            if dot {
+                if div < 10000 {
+                    frac = frac * 10 + (b[i] - 48).to_i64()
+                    div = div * 10
+                }
+            } else {
+                whole = whole * 10 + (b[i] - 48).to_i64()
+            }
+        }
+        i = i + 1
+    }
+    if !saw {
+        return 0
+    }
+    sign * (whole * 1000 + frac * 1000 / div)
+}
+
+priv fn s_is_pct(raw: str) -> bool {
+    let t = s_lower(s_trim(raw))
+    t.ends_with("%")
+}
+
+// Find attribute `name` in a tag string; returns trimmed value.
+priv fn s_attr(tag: str, name: str) -> str {
+    let b = std.bytes.of_str(tag)
+    let n = std.bytes.of_str(name)
+    let i: u64 = 0
+    while i + n.len() < b.len() {
+        let mut_ok = true
+        let j: u64 = 0
+        while j < n.len() {
+            if b[i + j] != n[j] {
+                mut_ok = false
+            }
+            j = j + 1
+        }
+        if mut_ok && (i == 0 || b[i - 1] == 32 || b[i - 1] == 9 || b[i - 1] == 10 || b[i - 1] == 13) {
+            let k = i + n.len()
+            if k < b.len() && b[k] == 61 {
+                let q: u8 = if k + 1 < b.len() { b[k + 1] } else { 0 }
+                if q == 34 || q == 39 {
+                    let start = k + 2
+                    let e = start
+                    while e < b.len() && b[e] != q {
+                        e = e + 1
+                    }
+                    if e <= b.len() {
+                        return s_trim(s_slice(b, start, e))
+                    }
+                }
+            }
+        }
+        i = i + 1
+    }
+    ""
+}
+
+priv fn s_style_prop(tag: str, prop: str) -> str {
+    let style = s_attr(tag, "style")
+    if style.is_empty() { return "" }
+    let low = s_lower(style)
+    let key = "${prop}:"
+    match s_find(low, key) {
+        Option.None => ""
+        Option.Some(off) => {
+            let b = std.bytes.of_str(style)
+            let mut_start = off + key.len()
+            while mut_start < b.len() && (b[mut_start] == 32 || b[mut_start] == 9) {
+                mut_start = mut_start + 1
+            }
+            let start = mut_start
+            let mut_e = start
+            while mut_e < b.len() && b[mut_e] != 59 && b[mut_e] != 32 {
+                mut_e = mut_e + 1
+            }
+            s_trim(s_slice(b, start, mut_e))
+        }
+    }
+}
+
+priv fn s_fill_attr(tag: str) -> str {
+    let f = s_attr(tag, "fill")
+    if !f.is_empty() { return f }
+    s_style_prop(tag, "fill")
+}
+
+priv fn s_stroke_attr(tag: str) -> str {
+    let f = s_attr(tag, "stroke")
+    if !f.is_empty() { return f }
+    s_style_prop(tag, "stroke")
+}
+
+priv fn s_stroke_w(tag: str) -> str {
+    let f = s_attr(tag, "stroke-width")
+    if !f.is_empty() { return f }
+    s_style_prop(tag, "stroke-width")
+}
+
+priv fn s_hex(c: u8) -> i64 {
+    if c >= 48 && c <= 57 {
+        return (c - 48).to_i64()
+    }
+    if c >= 97 && c <= 102 {
+        return (c - 97).to_i64() + 10
+    }
+    -1
+}
+
+priv fn s_color(raw: str) -> (u8, u8, u8, u8) {
+    let t = s_lower(s_trim(raw))
+    if t == "lime" {
+        return (0, 255, 0, 255)
+    }
+    if t == "aqua" || t == "cyan" {
+        return (0, 255, 255, 255)
+    }
+    if t == "red" {
+        return (255, 0, 0, 255)
+    }
+    if t == "blue" {
+        return (0, 0, 255, 255)
+    }
+    if t == "green" {
+        return (0, 128, 0, 255)
+    }
+    if t == "black" {
+        return (0, 0, 0, 255)
+    }
+    if t == "white" {
+        return (255, 255, 255, 255)
+    }
+    if t == "yellow" {
+        return (255, 255, 0, 255)
+    }
+    if t == "transparent" || t == "none" || t.is_empty() {
+        return (0, 0, 0, 0)
+    }
+    let b = std.bytes.of_str(t)
+    if t.starts_with("rgb(") {
+        let rb = std.bytes.of_str(t)
+        let vals = Vec.new<i64>()
+        let i0: u64 = 4
+        let cur: i64 = 0
+        let saw0 = false
+        let mut_i = i0
+        while mut_i < rb.len() {
+            let ch = rb[mut_i]
+            if ch >= 48 && ch <= 57 {
+                cur = cur * 10 + (ch - 48).to_i64()
+                saw0 = true
+            } else {
+                if saw0 {
+                    vals.push(cur)
+                    cur = 0
+                    saw0 = false
+                }
+            }
+            mut_i = mut_i + 1
+        }
+        if saw0 { vals.push(cur) }
+        if vals.len() >= 3 {
+            let cr = if vals[0] > 255 { 255 } else { vals[0] }
+            let cg = if vals[1] > 255 { 255 } else { vals[1] }
+            let cb = if vals[2] > 255 { 255 } else { vals[2] }
+            return (cr.to_u8(), cg.to_u8(), cb.to_u8(), 255)
+        }
+    }
+    if b.len() > 0 && b[0] == 35 {
+        if b.len() == 4 {
+            let r = s_hex(b[1])
+            let g = s_hex(b[2])
+            let bl = s_hex(b[3])
+            if r >= 0 && g >= 0 && bl >= 0 {
+                return ((r * 17).to_u8(), (g * 17).to_u8(), (bl * 17).to_u8(), 255)
+            }
+        }
+        if b.len() == 7 {
+            let r = s_hex(b[1]) * 16 + s_hex(b[2])
+            let g = s_hex(b[3]) * 16 + s_hex(b[4])
+            let bl = s_hex(b[5]) * 16 + s_hex(b[6])
+            if r >= 0 && g >= 0 && bl >= 0 {
+                return (r.to_u8(), g.to_u8(), bl.to_u8(), 255)
+            }
+        }
+    }
+    (0, 0, 0, 255)
+}
+
+priv fn s_rect(mut img: Image, x0: i64, y0: i64, x1: i64, y1: i64, c: (u8, u8, u8, u8)) {
+    let left = s_max(x0, 0)
+    let top = s_max(y0, 0)
+    let right = s_min(x1, img.width.to_i64())
+    let bottom = s_min(y1, img.height.to_i64())
+    let y = top
+    while y < bottom {
+        let x = left
+        while x < right {
+            let at = (y.to_u64() * img.width + x.to_u64()) * 4
+            img.pixels[at] = c.0
+            img.pixels[at + 1] = c.1
+            img.pixels[at + 2] = c.2
+            img.pixels[at + 3] = c.3
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+
+priv fn s_val_px(raw: str, base: i64) -> i64 {
+    if s_is_pct(raw) {
+        base * (s_num(raw) / 1000) / 100
+    } else {
+        s_num(raw) / 1000
+    }
+}
+
+priv fn s_poly_point(tag: str, attr: str, mut out_x: Vec<i64>, mut out_y: Vec<i64>, base_w: i64, base_h: i64, sx: i64, sy: i64, ox: i64, oy: i64) {
+    let raw = s_attr(tag, attr)
+    let b = std.bytes.of_str(s_lower(raw))
+    let mut_i: u64 = 0
+    let nums = Vec.new<i64>()
+    while mut_i < b.len() {
+        let c = b[mut_i]
+        if (c >= 48 && c <= 57) || c == 45 || c == 43 {
+            let st = mut_i
+            mut_i = mut_i + 1
+            while mut_i < b.len() && ((b[mut_i] >= 48 && b[mut_i] <= 57) || b[mut_i] == 46) {
+                mut_i = mut_i + 1
+            }
+            nums.push(s_num(s_slice(b, st, mut_i)))
+        } else {
+            mut_i = mut_i + 1
+        }
+    }
+    let k: u64 = 0
+    while k + 1 < nums.len() {
+        out_x.push(ox + (nums[k] / 1000) * sx / 1000)
+        out_y.push(oy + (nums[k + 1] / 1000) * sy / 1000)
+        k = k + 2
+    }
+}
+
+priv fn s_line(mut img: Image, x0: i64, y0: i64, x1: i64, y1: i64, c: (u8, u8, u8, u8), thick: i64) {
+    let w = img.width.to_i64()
+    let h = img.height.to_i64()
+    let dx = if x1 > x0 { x1 - x0 } else { x0 - x1 }
+    let dy = if y1 > y0 { y1 - y0 } else { y0 - y1 }
+    let sx = if x0 < x1 { 1 } else { -1 }
+    let sy = if y0 < y1 { 1 } else { -1 }
+    let mut_err = dx - dy
+    let x = x0
+    let y = y0
+    let steps: i64 = 0
+    let r = if thick > 1 { thick / 2 } else { 0 }
+    while steps < 100000 {
+        if x + r >= 0 && y + r >= 0 && x - r < w && y - r < h {
+            let yy = y - r
+            while yy <= y + r {
+                let xx = x - r
+                while xx <= x + r {
+                    if xx >= 0 && yy >= 0 && xx < w && yy < h {
+                        let at = (yy.to_u64() * img.width + xx.to_u64()) * 4
+                        img.pixels[at] = c.0
+                        img.pixels[at + 1] = c.1
+                        img.pixels[at + 2] = c.2
+                        img.pixels[at + 3] = c.3
+                    }
+                    xx = xx + 1
+                }
+                yy = yy + 1
+            }
+        }
+        if x == x1 && y == y1 {
+            break
+        }
+        let e2 = mut_err * 2
+        if e2 > -dy {
+            mut_err = mut_err - dy
+            x = x + sx
+        }
+        if e2 < dx {
+            mut_err = mut_err + dx
+            y = y + sy
+        }
+        steps = steps + 1
+    }
+}
+
+pub fn s_poly_fill(mut img: Image, xs: Vec<i64>, ys: Vec<i64>, c: (u8, u8, u8, u8)) {
+    if xs.len() < 3 {
+        return
+    }
+    let mut_miny = ys[0]
+    let mut_maxy = ys[0]
+    let i: u64 = 1
+    while i < ys.len() {
+        if ys[i] < mut_miny { mut_miny = ys[i] }
+        if ys[i] > mut_maxy { mut_maxy = ys[i] }
+        i = i + 1
+    }
+    let y = s_max(mut_miny, 0)
+    let ymax = s_min(mut_maxy, img.height.to_i64() - 1)
+    while y <= ymax {
+        let mut_inside = false
+        let mut_x: i64 = 0
+        let mut_cross = false
+        let e: u64 = 0
+        while e < xs.len() {
+            let j = if e + 1 < xs.len() { e + 1 } else { 0 }
+            let y0 = ys[e]
+            let y1 = ys[j]
+            let x0 = xs[e]
+            let x1 = xs[j]
+            if (y0 > y) != (y1 > y) {
+                let xi = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
+                if mut_inside {
+                    if xi < mut_x { mut_x = xi }
+                } else {
+                    mut_x = xi
+                }
+                mut_inside = !mut_inside
+            }
+            e = e + 1
+        }
+        if mut_inside || mut_cross {
+            // no-op: scanline pairs collected below via second pass
+        }
+        let mut_pair_start: Option<i64> = Option.None
+        let e2: u64 = 0
+        while e2 < xs.len() {
+            let j2 = if e2 + 1 < xs.len() { e2 + 1 } else { 0 }
+            let ya = ys[e2]
+            let yb = ys[j2]
+            if (ya > y) != (yb > y) {
+                let xa = xs[e2]
+                let xb = xs[j2]
+                let xi2 = xa + (y - ya) * (xb - xa) / (yb - ya)
+                match mut_pair_start {
+                    Option.None => { mut_pair_start = Option.Some(xi2) }
+                    Option.Some(p) => {
+                        let lo = s_min(p, xi2)
+                        let hi = s_max(p, xi2)
+                        let x = s_max(lo, 0)
+                        let xe = s_min(hi, img.width.to_i64() - 1)
+                        while x <= xe {
+                            let at = (y.to_u64() * img.width + x.to_u64()) * 4
+                            img.pixels[at] = c.0
+                            img.pixels[at + 1] = c.1
+                            img.pixels[at + 2] = c.2
+                            img.pixels[at + 3] = c.3
+                            x = x + 1
+                        }
+                        mut_pair_start = Option.None
+                    }
+                }
+            }
+            e2 = e2 + 1
+        }
+        y = y + 1
+    }
+}
+
+
+pub fn svg_metrics(uri: str) -> (i64, i64, i64, i64) {
+    let low0 = s_lower(s_trim(uri))
+    let prefix = "data:image/svg+xml;base64,"
+    if !low0.starts_with(prefix) {
+        return (0, 0, 0, 0)
+    }
+    let data = std.bytes.of_str(s_trim(uri))
+    let hash_at = data.len()
+    let hi: u64 = prefix.len()
+    while hi < data.len() && data[hi] != 35 {
+        hi = hi + 1
+    }
+    hash_at = if hi < data.len() { hi } else { data.len() }
+    let frag = if hash_at < data.len() {
+        match try std.text.from_utf8_slice(data.slice(hash_at + 1, data.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+    } else { "" }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return (0, 0, 0, 0),
+    }
+    let bytes = decode_base64(payload)
+    let text = match try std.text.from_utf8_slice(bytes.view_of()) {
+        Result.Ok(v) => s_lower(v),
+        Result.Err(_) => return (0, 0, 0, 0),
+    }
+    let start = match s_find(text, "<svg") {
+        Option.Some(v) => v,
+        Option.None => return (0, 0, 0, 0),
+    }
+    let b = std.bytes.of_str(text)
+    let mut_e = start
+    while mut_e < b.len() && b[mut_e] != 62 {
+        mut_e = mut_e + 1
+    }
+    let root = s_slice(b, start, mut_e)
+    let wr = s_attr(root, "width")
+    let hr = s_attr(root, "height")
+    let mut_iw: i64 = 0
+    let mut_ih: i64 = 0
+    if !wr.is_empty() && !s_is_pct(wr) {
+        mut_iw = s_num(wr) / 1000
+    }
+    if !hr.is_empty() && !s_is_pct(hr) {
+        mut_ih = s_num(hr) / 1000
+    }
+    let mut_vbraw: str = s_lower(s_trim(s_attr(root, "viewbox")))
+    if mut_vbraw.is_empty() && !frag.is_empty() {
+        let keyv = "id=\"${s_lower(s_trim(frag))}\""
+        match s_find(text, keyv) {
+            Option.Some(vpos) => {
+                let tb = std.bytes.of_str(text)
+                let mut_a = vpos
+                while mut_a > 0 && tb[mut_a] != 60 { mut_a = mut_a - 1 }
+                let mut_ve = vpos
+                while mut_ve < tb.len() && tb[mut_ve] != 62 { mut_ve = mut_ve + 1 }
+                mut_vbraw = s_lower(s_trim(s_attr(s_slice(tb, mut_a, mut_ve), "viewbox")))
+            }
+            Option.None => {}
+        }
+    }
+    let vb = mut_vbraw
+    let toks = Vec.new<str>()
+    let vbb = std.bytes.of_str(vb)
+    let st: u64 = 0
+    let vi: u64 = 0
+    while vi <= vbb.len() {
+        let sep = vi == vbb.len() || vbb[vi] == 32 || vbb[vi] == 9 || vbb[vi] == 44
+        if sep {
+            if vi > st {
+                toks.push(s_slice(vbb, st, vi))
+            }
+            st = vi + 1
+        }
+        vi = vi + 1
+    }
+    let mut_vw: i64 = 0
+    let mut_vh: i64 = 0
+    if toks.len() >= 4 {
+        mut_vw = s_num(toks[2]) / 1000
+        mut_vh = s_num(toks[3]) / 1000
+    }
+    (mut_iw, mut_ih, mut_vw, mut_vh)
+}
+
+pub fn decode_svg(text: str) -> Option<Image> {
+    decode_svg_view(text, "")
+}
+
+pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
+    decode_svg_view_wh(text, frag, 0, 0)
+}
+
+pub fn decode_svg_uri_size(uri: str, fw: i64, fh: i64) -> Option<Image> {
+    let low0 = s_lower(s_trim(uri))
+    let prefix = "data:image/svg+xml;base64,"
+    if !low0.starts_with(prefix) {
+        return Option.None
+    }
+    let data = std.bytes.of_str(s_trim(uri))
+    let mut_hi: u64 = prefix.len()
+    while mut_hi < data.len() && data[mut_hi] != 35 {
+        mut_hi = mut_hi + 1
+    }
+    let hash_at = if mut_hi < data.len() { mut_hi } else { data.len() }
+    let frag = if hash_at < data.len() {
+        match try std.text.from_utf8_slice(data.slice(hash_at + 1, data.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+    } else { "" }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return Option.None,
+    }
+    let bytes = decode_base64(payload)
+    let text = match try std.text.from_utf8_slice(bytes.view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return Option.None,
+    }
+    decode_svg_view_wh(text, frag, fw, fh)
+}
+
+priv fn decode_svg_view_wh(text: str, frag: str, fw: i64, fh: i64) -> Option<Image> {
+    let low = s_lower(text)
+    let start: u64 = match s_find(low, "<svg") {
+        Option.Some(v) => v,
+        Option.None => 0,
+    }
+    let b = std.bytes.of_str(low)
+    let mut_i = start
+    let mut_e: u64 = 0
+    while mut_i < b.len() && b[mut_i] != 62 {
+        mut_i = mut_i + 1
+    }
+    if mut_i < b.len() {
+        mut_e = mut_i
+    }
+    let root = s_slice(b, start, mut_e)
+    let w_raw = s_attr(root, "width")
+    let h_raw = s_attr(root, "height")
+    let mut_vb_raw: str = s_attr(root, "viewbox")
+    if mut_vb_raw.is_empty() && !frag.is_empty() {
+        let keyv = "id=\"${s_lower(s_trim(frag))}\""
+        match s_find(low, keyv) {
+            Option.Some(vpos) => {
+                let mut_a = vpos
+                while mut_a > 0 && b[mut_a] != 60 { mut_a = mut_a - 1 }
+                let mut_ve = vpos
+                while mut_ve < b.len() && b[mut_ve] != 62 { mut_ve = mut_ve + 1 }
+                mut_vb_raw = s_attr(s_slice(b, mut_a, mut_ve), "viewbox")
+            }
+            Option.None => {}
+        }
+    }
+    let vb_raw = mut_vb_raw
+    let par = s_lower(s_attr(root, "preserveaspectratio"))
+    let mut_w: i64 = 0
+    let mut_h: i64 = 0
+    if !w_raw.is_empty() && !s_is_pct(w_raw) {
+        mut_w = s_num(w_raw) / 1000
+    }
+    if !h_raw.is_empty() && !s_is_pct(h_raw) {
+        mut_h = s_num(h_raw) / 1000
+    }
+    if mut_w <= 0 && fw > 0 { mut_w = fw }
+    if mut_h <= 0 && fh > 0 { mut_h = fh }
+    let mut_vx: i64 = 0
+    let mut_vy: i64 = 0
+    let mut_vw: i64 = 0
+    let mut_vh: i64 = 0
+    if !vb_raw.is_empty() {
+        let vb = s_lower(s_trim(vb_raw))
+        let toks = Vec.new<str>()
+        let vbb = std.bytes.of_str(vb)
+        let st: u64 = 0
+        let vi: u64 = 0
+        while vi <= vbb.len() {
+            let sep = vi == vbb.len() || vbb[vi] == 32 || vbb[vi] == 9 || vbb[vi] == 44
+            if sep {
+                if vi > st {
+                    toks.push(s_slice(vbb, st, vi))
+                }
+                st = vi + 1
+            }
+            vi = vi + 1
+        }
+        if toks.len() >= 4 {
+            mut_vx = s_num(toks[0]) / 1000
+            mut_vy = s_num(toks[1]) / 1000
+            mut_vw = s_num(toks[2]) / 1000
+            mut_vh = s_num(toks[3]) / 1000
+        }
+    }
+    if !vb_raw.is_empty() && (mut_vw <= 0 || mut_vh <= 0) {
+        return Option.None
+    }
+    let mut_iw = mut_w
+    let mut_ih = mut_h
+    if mut_iw <= 0 && mut_ih <= 0 {
+        if mut_vw > 0 && mut_vh > 0 && mut_vw <= 4096 && mut_vh <= 4096 {
+            mut_iw = mut_vw
+            mut_ih = mut_vh
+        } else if mut_vw > 0 && mut_vh > 0 {
+            if 300 * mut_vh <= 150 * mut_vw {
+                mut_iw = 300
+                mut_ih = 300 * mut_vh / mut_vw
+            } else {
+                mut_ih = 150
+                mut_iw = 150 * mut_vw / mut_vh
+            }
+        } else {
+            mut_iw = 300
+            mut_ih = 150
+        }
+    } else if mut_iw <= 0 {
+        mut_iw = if mut_vw > 0 && mut_vh > 0 { mut_ih * mut_vw / mut_vh } else { 300 * mut_ih / 150 }
+    } else if mut_ih <= 0 {
+        mut_ih = if mut_vw > 0 && mut_vh > 0 { mut_iw * mut_vh / mut_vw } else { mut_iw * 150 / 300 }
+    }
+    if mut_iw > 0 && mut_ih <= 0 {
+        mut_ih = 1
+    }
+    if mut_ih > 0 && mut_iw <= 0 {
+        mut_iw = 1
+    }
+    if mut_iw <= 0 || mut_ih <= 0 || mut_iw > 4096 || mut_ih > 4096 {
+        return Option.None
+    }
+    let W = mut_iw.to_u64()
+    let H = mut_ih.to_u64()
+    if !image_size_ok(W, H) {
+        return Option.None
+    }
+    let pixels = Vec.filled<u8>(W * H * 4, 0)
+    let img = Image { width: W, height: H, pixels: pixels }
+    // Map viewBox user units to output pixels (fixed thousandths scale).
+    let mut_sx0: i64 = if mut_vw > 0 { W.to_i64() * 1000 / mut_vw } else { 1000 }
+    let mut_sy0: i64 = if mut_vh > 0 { H.to_i64() * 1000 / mut_vh } else { 1000 }
+    let sx: i64 = if mut_sx0 < 1 { 1 } else { mut_sx0 }
+    let sy: i64 = if mut_sy0 < 1 { 1 } else { mut_sy0 }
+    let mut_scale_x = sx
+    let mut_scale_y = sy
+    let mut_off_x: i64 = -mut_vx * sx / 1000
+    let mut_off_y: i64 = -mut_vy * sy / 1000
+    if mut_vw > 0 && mut_vh > 0 && !par.contains("none") {
+        let slice = par.contains("slice")
+        let scale = if slice {
+            if sx >= sy { sx } else { sy }
+        } else {
+            if sx <= sy { sx } else { sy }
+        }
+        mut_scale_x = scale
+        mut_scale_y = scale
+        let extra_x = W.to_i64() - mut_vw * scale / 1000
+        let extra_y = H.to_i64() - mut_vh * scale / 1000
+        let ax = if par.contains("xmin") { 0 } else if par.contains("xmax") { extra_x } else { extra_x / 2 }
+        let ay = if par.contains("ymin") { 0 } else if par.contains("ymax") { extra_y } else { extra_y / 2 }
+        mut_off_x = ax - mut_vx * scale / 1000
+        mut_off_y = ay - mut_vy * scale / 1000
+    }
+    let vbw = if mut_vw > 0 { mut_vw } else { W.to_i64() }
+    let vbh = if mut_vh > 0 { mut_vh } else { H.to_i64() }
+    let lb = std.bytes.of_str(low)
+    let mut_pos: u64 = 0
+    while mut_pos < lb.len() {
+        let rel = s_slice(lb, mut_pos, lb.len())
+        let found = s_find(rel, "<rect")
+        match found {
+            Option.None => break,
+            Option.Some(off) => {
+                let rs = mut_pos + off + 5
+                let mut_re = rs
+                while mut_re < lb.len() && lb[mut_re] != 62 {
+                    mut_re = mut_re + 1
+                }
+                let tag = s_slice(lb, rs, mut_re)
+                let fill = s_fill_attr(tag)
+                let c = s_color(if fill.is_empty() { "black" } else { fill })
+                if c.3 > 0 {
+                    let xr = s_attr(tag, "x")
+                    let yr = s_attr(tag, "y")
+                    let wr = s_attr(tag, "width")
+                    let hr = s_attr(tag, "height")
+                    let rx = if s_is_pct(xr) { vbw * (s_num(xr) / 1000) / 100 } else { s_num(xr) / 1000 }
+                    let ry = if s_is_pct(yr) { vbh * (s_num(yr) / 1000) / 100 } else { s_num(yr) / 1000 }
+                    let rw = if s_is_pct(wr) { vbw * (s_num(wr) / 1000) / 100 } else { s_num(wr) / 1000 }
+                    let rh = if s_is_pct(hr) { vbh * (s_num(hr) / 1000) / 100 } else { s_num(hr) / 1000 }
+                    let x0 = mut_off_x + rx * mut_scale_x / 1000
+                    let y0 = mut_off_y + ry * mut_scale_y / 1000
+                    let x1 = mut_off_x + (rx + rw) * mut_scale_x / 1000
+                    let y1 = mut_off_y + (ry + rh) * mut_scale_y / 1000
+                    s_rect(mut img, x0, y0, x1, y1, c)
+                    let st_raw = s_stroke_attr(tag)
+                    if !st_raw.is_empty() && s_lower(s_trim(st_raw)) != "none" {
+                        let sc = s_color(st_raw)
+                        if sc.3 > 0 {
+                            let sw_raw = s_stroke_w(tag)
+                            let sw_u = if sw_raw.is_empty() { 1000 } else { s_num(sw_raw) }
+                            let mut_tx = sw_u * mut_scale_x / 1000000
+                            let mut_ty = sw_u * mut_scale_y / 1000000
+                            if mut_tx > 0 || mut_ty > 0 {
+                                if mut_tx <= 0 { mut_tx = 1 }
+                                if mut_ty <= 0 { mut_ty = 1 }
+                                let hx = mut_tx / 2
+                                let hy = mut_ty / 2
+                                s_rect(mut img, x0 - hx, y0 - hy, x1 + hx, y0 + hy, sc)
+                                s_rect(mut img, x0 - hx, y1 - hy, x1 + hx, y1 + hy, sc)
+                                s_rect(mut img, x0 - hx, y0 - hy, x0 + hx, y1 + hy, sc)
+                                s_rect(mut img, x1 - hx, y0 - hy, x1 + hx, y1 + hy, sc)
+                            }
+                        }
+                    }
+                }
+                mut_pos = if mut_re < lb.len() { mut_re + 1 } else { lb.len() }
+            }
+        }
+    }
+    // Basic shapes: circle, ellipse, line, polyline, polygon (fill/stroke).
+    let shape_names = ["circle", "ellipse", "line", "polyline", "polygon"]
+    let sn: u64 = 0
+    while sn < 5 {
+        let sname = shape_names[sn]
+        let mut_pos2: u64 = 0
+        let key = "<${sname}"
+        while mut_pos2 < lb.len() {
+            let rel2 = s_slice(lb, mut_pos2, lb.len())
+            match s_find(rel2, key) {
+                Option.None => break,
+                Option.Some(off2) => {
+                    let rs2 = mut_pos2 + off2 + key.len()
+                    let mut_re2 = rs2
+                    while mut_re2 < lb.len() && lb[mut_re2] != 62 {
+                        mut_re2 = mut_re2 + 1
+                    }
+                    let tag2 = s_slice(lb, rs2, mut_re2)
+                    let fill_raw2 = s_fill_attr(tag2)
+                    let stroke_raw2 = s_attr(tag2, "stroke")
+                    let fc = s_color(if fill_raw2.is_empty() { "black" } else { fill_raw2 })
+                    let sc = s_color(if stroke_raw2.is_empty() { "none" } else { stroke_raw2 })
+                    let sw = s_attr(tag2, "stroke-width")
+                    let thick = if sw.is_empty() { 1 } else { s_val_px(sw, W.to_i64()) * mut_scale_x / 1000 }
+                    if sname == "circle" || sname == "ellipse" {
+                        let cx = s_val_px(s_attr(tag2, "cx"), vbw)
+                        let cy = s_val_px(s_attr(tag2, "cy"), vbh)
+                        let rx = if sname == "circle" { s_val_px(s_attr(tag2, "r"), vbw) } else { s_val_px(s_attr(tag2, "rx"), vbw) }
+                        let ry = if sname == "circle" { s_val_px(s_attr(tag2, "r"), vbh) } else { s_val_px(s_attr(tag2, "ry"), vbh) }
+                        let pcx = mut_off_x + cx * mut_scale_x / 1000
+                        let pcy = mut_off_y + cy * mut_scale_y / 1000
+                        let prx = rx * mut_scale_x / 1000
+                        let pry = ry * mut_scale_y / 1000
+                        if prx > 0 && pry > 0 {
+                            let y = s_max(pcy - pry, 0)
+                            let ye = s_min(pcy + pry, H.to_i64() - 1)
+                            while y <= ye {
+                                let dy = y - pcy
+                                let ypart = dy * dy * 1000 / (pry * pry)
+                                let x = s_max(pcx - prx, 0)
+                                let xe = s_min(pcx + prx, W.to_i64() - 1)
+                                while x <= xe {
+                                    let dx = x - pcx
+                                    let xpart = dx * dx * 1000 / (prx * prx)
+                                    if xpart + ypart <= 1000 && fc.3 > 0 {
+                                        let at = (y.to_u64() * W + x.to_u64()) * 4
+                                        img.pixels[at] = fc.0
+                                        img.pixels[at + 1] = fc.1
+                                        img.pixels[at + 2] = fc.2
+                                        img.pixels[at + 3] = fc.3
+                                    }
+                                    x = x + 1
+                                }
+                                y = y + 1
+                            }
+                        }
+                    } else {
+                        let xs = Vec.new<i64>()
+                        let ys = Vec.new<i64>()
+                        if sname == "line" {
+                            let x1 = s_val_px(s_attr(tag2, "x1"), vbw)
+                            let y1 = s_val_px(s_attr(tag2, "y1"), vbh)
+                            let x2 = s_val_px(s_attr(tag2, "x2"), vbw)
+                            let y2 = s_val_px(s_attr(tag2, "y2"), vbh)
+                            xs.push(mut_off_x + x1 * mut_scale_x / 1000)
+                            ys.push(mut_off_y + y1 * mut_scale_y / 1000)
+                            xs.push(mut_off_x + x2 * mut_scale_x / 1000)
+                            ys.push(mut_off_y + y2 * mut_scale_y / 1000)
+                        } else {
+                            s_poly_point(tag2, "points", mut xs, mut ys, vbw, vbh, mut_scale_x, mut_scale_y, mut_off_x, mut_off_y)
+                        }
+                        if sname == "polygon" && fc.3 > 0 {
+                            s_poly_fill(mut img, xs, ys, fc)
+                        }
+                        if sc.3 > 0 && xs.len() >= 2 {
+                            let e = 0
+                            let limit = if sname == "polygon" { xs.len() } else { xs.len() - 1 }
+                            while e < limit {
+                                let nxt = if e + 1 < xs.len() { e + 1 } else { 0 }
+                                s_line(mut img, xs[e], ys[e], xs[nxt], ys[nxt], sc, thick)
+                                e = e + 1
+                            }
+                        }
+                    }
+                    mut_pos2 = if mut_re2 < lb.len() { mut_re2 + 1 } else { lb.len() }
+                }
+            }
+        }
+        sn = sn + 1
+    }
+    Option.Some(img)
+}
+
+pub fn svg_par_none(uri: str) -> bool {
+    let low0 = s_lower(s_trim(uri))
+    let prefix = "data:image/svg+xml;base64,"
+    if !low0.starts_with(prefix) {
+        return false
+    }
+    let data = std.bytes.of_str(s_trim(uri))
+    let mut_hi: u64 = prefix.len()
+    while mut_hi < data.len() && data[mut_hi] != 35 { mut_hi = mut_hi + 1 }
+    let hash_at = if mut_hi < data.len() { mut_hi } else { data.len() }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return false,
+    }
+    let bytes = decode_base64(payload)
+    let text = match try std.text.from_utf8_slice(bytes.view_of()) {
+        Result.Ok(v) => s_lower(v),
+        Result.Err(_) => return false,
+    }
+    let start = match s_find(text, "<svg") {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    let b = std.bytes.of_str(text)
+    let mut_e = start
+    while mut_e < b.len() && b[mut_e] != 62 { mut_e = mut_e + 1 }
+    let root = s_slice(b, start, mut_e)
+    let par = s_trim(s_attr(root, "preserveaspectratio"))
+    s_lower(par) == "none"
+}

@@ -1,0 +1,903 @@
+namespace raikou.javascript
+
+// DOM bridge: constructors, attribute getters/setters and shared
+// coercion helpers (split from dom_bridge.blood).
+
+// ---------- constructors, attributes and methods ----------
+
+priv fn dom_type_error(mut vm: Vm, msg: str) -> Value fails { JsError } {
+    vm_make_error(mut vm, "TypeError", msg)?
+}
+
+priv fn dom_hidden_or(mut vm: Vm, obj: Value, key: str, fallback: Value) -> Value fails { JsError } {
+    if vm.rt.has_own_property(obj, key)? {
+        return vm.rt.get_property(obj, key)?
+    }
+    fallback
+}
+
+priv fn dom_node_type(kind: str) -> f64 {
+    if kind == "element" {
+        1.0
+    } else if kind == "text" {
+        3.0
+    } else if kind == "comment" {
+        8.0
+    } else if kind == "attr" {
+        2.0
+    } else if kind == "cdatasection" {
+        4.0
+    } else if kind == "processinginstruction" {
+        7.0
+    } else if kind == "document" {
+        9.0
+    } else if kind == "doctype" {
+        10.0
+    } else if kind == "documentfragment" {
+        11.0
+    } else {
+        0.0
+    }
+}
+
+priv fn dom_require_kind_id(mut vm: Vm, id: u64, want: str, what: str) -> () fails { JsError } {
+    if dom_node_kind_of(mut vm, id) != want {
+        let ex = dom_type_error(mut vm, what)?
+        fail .Thrown { value: ex }
+    }
+    ()
+}
+
+priv fn dom_exception_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let msg = if args.len() > 0 {
+        match args[0] {
+            Value.Undefined => "",
+            _ => vm_to_key(vm, args[0])?,
+        }
+    } else {
+        ""
+    }
+    let name = if args.len() > 1 {
+        match args[1] {
+            Value.Undefined => "Error",
+            _ => vm_to_key(vm, args[1])?,
+        }
+    } else {
+        "Error"
+    }
+    dom_make_exception(mut vm, name, msg)?
+}
+
+priv fn dom_ctor_call(mut vm: Vm, iface: str, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>, owner_doc: Option<u64>) -> Value fails { JsError } {
+    match dom_ce_super_init(mut vm, iface, this_val)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
+    match construct_obj {
+        Option.Some(_) => {}
+        Option.None => {
+            let ex = dom_type_error(mut vm, "Class constructor cannot be invoked without 'new'.")?
+            fail .Thrown { value: ex }
+        }
+    }
+    if dom_event_iface(iface) {
+        return dom_event_construct(mut vm, iface, args)?
+    }
+    if iface == "DOMException" {
+        return dom_exception_ctor(mut vm, args)?
+    }
+    if iface == "URL" {
+        return dom_url_ctor(mut vm, args)?
+    }
+    if iface == "URLSearchParams" {
+        return dom_sp_ctor(mut vm, args)?
+    }
+    if iface == "Blob" {
+        return dom_blob_ctor(mut vm, args)?
+    }
+    if iface == "XMLHttpRequest" {
+        return dom_xhr_ctor(mut vm)?
+    }
+    if iface == "Headers" {
+        return dom_fetch_headers_ctor(mut vm, args)?
+    }
+    if iface == "Request" {
+        return dom_fetch_request_new(mut vm, args)?
+    }
+    if iface == "Response" {
+        return dom_fetch_response_ctor(mut vm, args)?
+    }
+    if iface == "MutationObserver" {
+        return dom_mo_ctor(mut vm, args)?
+    }
+    if iface == "CustomElementRegistry" {
+        return dom_ce_registry_new(mut vm)?
+    }
+    if iface == "Text" {
+        return dom_text_like_ctor(mut vm, args, false, owner_doc)?
+    }
+    if iface == "Comment" {
+        return dom_text_like_ctor(mut vm, args, true, owner_doc)?
+    }
+    if iface == "DocumentFragment" {
+        return dom_fragment_ctor(mut vm, owner_doc)?
+    }
+    if iface == "Document" {
+        let id = dom_op_create_document(mut vm)?
+        return dom_wrap_node(mut vm, id)?
+    }
+    if iface == "CSSStyleSheet" {
+        return dom_cssom_new_sheet(mut vm, "")?
+    }
+    if iface == "DOMParser" {
+        return dom_domparser_ctor(mut vm)?
+    }
+    if iface == "FormData" {
+        return dom_formdata_ctor(mut vm, args)?
+    }
+    if iface == "DOMRect" {
+        return dom_rect_ctor(mut vm, args)?
+    }
+    if iface == "Range" {
+        return dom_range_new(mut vm)?
+    }
+    if iface == "Animation" {
+        let ex = dom_type_error(mut vm, "Illegal constructor.")?
+        fail .Thrown { value: ex }
+    }
+    let ex = dom_type_error(mut vm, "Illegal constructor.")?
+    fail .Thrown { value: ex }
+}
+
+priv fn dom_attr_get(mut vm: Vm, iface: str, name: str, this_val: Value) -> Value fails { JsError } {
+    match dom_fullscreen_attr_get(mut vm, iface, name, this_val)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
+    if iface == "ElementInternals" {
+        return dom_internals_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "Location" {
+        return dom_location_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "URL" {
+        return dom_url_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "Blob" {
+        return dom_blob_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "URLSearchParams" {
+        if name == "size" {
+            return dom_sp_method_call(mut vm, "size", this_val, Vec.new<Value>())?
+        }
+        return Value.Undefined
+    }
+    if iface == "FormData" {
+        return Value.Undefined
+    }
+    if iface == "DOMRect" {
+        return dom_rect_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "Animation" {
+        return dom_animation_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "NodeIterator" {
+        return dom_ni_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "TreeWalker" {
+        return dom_tw_attr_get(mut vm, name, this_val)?
+    }
+    match dom_shadow_attr_get(mut vm, iface, name, this_val)? {
+        Option.Some(v) => return v,
+        Option.None => {}
+    }
+    if iface == "NodeList" || iface == "HTMLCollection" {
+        if name == "length" {
+            return dom_collection_length_value(mut vm, iface, this_val)?
+        }
+        return Value.Undefined
+    }
+    if iface == "MutationRecord" {
+        return dom_mr_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "NamedNodeMap" {
+        if name == "length" {
+            return dom_namedmap_length_value(mut vm, this_val)?
+        }
+        return Value.Undefined
+    }
+    if iface == "DOMStringMap" {
+        return Value.Undefined
+    }
+    if iface == "DOMTokenList" {
+        if name == "length" {
+            return dom_classlist_length_value(mut vm, this_val)?
+        }
+        if name == "value" {
+            return dom_classlist_value_value(mut vm, this_val)?
+        }
+        return Value.Undefined
+    }
+    if iface == "Range" {
+        return dom_range_attr_get(mut vm, name, this_val)?
+    }
+    if dom_event_iface(iface) {
+        return dom_event_attr_get(mut vm, iface, name, this_val)?
+    }
+    if iface == "DOMException" {
+        if name == "name" {
+            return dom_hidden_or(mut vm, this_val, "__dom_exc_name", Value.Undefined)?
+        }
+        if name == "message" {
+            return dom_hidden_or(mut vm, this_val, "__dom_exc_message", Value.Undefined)?
+        }
+        return Value.Undefined
+    }
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLFormElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || iface == "HTMLTableElement" || iface == "HTMLTableSectionElement" || iface == "HTMLTableRowElement" || dom_form_iface(iface) {
+        match dom_html_attr_get(mut vm, iface, name, this_val)? {
+            Option.Some(v) => return v,
+            Option.None => {}
+        }
+    }
+    if iface == "Element" && (name == "clientWidth" || name == "clientHeight" || name == "offsetWidth" || name == "offsetHeight") {
+        return dom_element_client_metric(mut vm, name, this_val)?
+    }
+    if iface == "Selection" {
+        return dom_selection_attr_get(mut vm, name, this_val)?
+    }
+    if iface == "Element" || iface == "Document" {
+        let inline_opt = dom_inline_get_property(mut vm, iface, name, this_val)?
+        match inline_opt {
+            Option.Some(v) => return v,
+            Option.None => {}
+        }
+    }
+    let id = dom_require_this_node(mut vm, this_val)?
+    let kind = dom_node_kind_of(mut vm, id)
+    if (iface == "Document" || iface == "HTMLDocument") && name == "activeElement" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        return dom_focus_active_element(mut vm, id)?
+    }
+    if name == "implementation" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        return dom_implementation_object(mut vm, this_val, id)?
+    }
+    if name == "defaultView" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        if id == dom_root_id(mut vm) {
+            return vm.global
+        }
+        if vm.rt.has_own_property(this_val, "__raikou_window")? {
+            return vm.rt.get_property(this_val, "__raikou_window")?
+        }
+        return Value.Null
+    }
+    if name == "URL" || name == "documentURI" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let u = dom_document_url_of(mut vm, id)
+        return vm.rt.alloc_string(u)?
+    }
+    if name == "baseURI" {
+        let b = dom_base_url_of(mut vm, id)
+        return vm.rt.alloc_string(b)?
+    }
+    if name == "compatMode" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        if dom_doc_is_quirks(mut vm, id) {
+            return vm.rt.alloc_string("BackCompat")?
+        }
+        return vm.rt.alloc_string("CSS1Compat")?
+    }
+    if name == "characterSet" || name == "charset" || name == "inputEncoding" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let enc = dom_doc_charset(mut vm, id)?
+        return vm.rt.alloc_string(enc)?
+    }
+    if name == "contentType" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let s = dom_doc_content_type(mut vm, id)
+        return vm.rt.alloc_string(s)?
+    }
+    if name == "location" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        return Value.Null
+    }
+    if name == "publicId" {
+        dom_require_kind_id(mut vm, id, "doctype", "Illegal invocation.")?
+        let v = dom_doctype_public_id(mut vm, id)
+        return vm.rt.alloc_string(v)?
+    }
+    if name == "systemId" {
+        dom_require_kind_id(mut vm, id, "doctype", "Illegal invocation.")?
+        let v = dom_doctype_system_id(mut vm, id)
+        return vm.rt.alloc_string(v)?
+    }
+    if name == "nodeType" {
+        return Value.Number(dom_node_type(kind))
+    }
+    if name == "nodeName" {
+        let s = if kind == "element" {
+            let upper = dom_element_html_document_names(mut vm, id)
+            match dom_tag_name_of(mut vm, id) {
+                Option.Some(t) => {
+                    if upper {
+                        dom_ascii_upper(t)
+                    } else {
+                        t
+                    }
+                }
+                Option.None => "",
+            }
+        } else if kind == "text" {
+            "#text"
+        } else if kind == "comment" {
+            "#comment"
+        } else if kind == "cdatasection" {
+            "#cdata-section"
+        } else if kind == "attr" {
+            dom_attr_node_name_of(mut vm, id)
+        } else if kind == "processinginstruction" {
+            match dom_pi_target_of(mut vm, id) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+        } else if kind == "document" {
+            "#document"
+        } else if kind == "documentfragment" {
+            "#document-fragment"
+        } else if kind == "doctype" {
+            match dom_doctype_name_of(mut vm, id) {
+                Option.Some(n) => n,
+                Option.None => "",
+            }
+        } else {
+            ""
+        }
+        return vm.rt.alloc_string(s)?
+    }
+    let is_char_data = kind == "text" || kind == "comment" || kind == "cdatasection" || kind == "processinginstruction"
+    if name == "nodeValue" {
+        if kind == "attr" {
+            return vm.rt.alloc_string(dom_attr_node_value_of(mut vm, id))?
+        }
+        if is_char_data {
+            match dom_character_data_of(mut vm, id) {
+                Option.Some(s) => return vm.rt.alloc_string(s)?,
+                Option.None => return Value.Null,
+            }
+        }
+        return Value.Null
+    }
+    if name == "textContent" {
+        if kind == "attr" {
+            return vm.rt.alloc_string(dom_attr_node_value_of(mut vm, id))?
+        }
+        if kind == "document" || kind == "doctype" {
+            return Value.Null
+        }
+        if is_char_data {
+            match dom_character_data_of(mut vm, id) {
+                Option.Some(s) => return vm.rt.alloc_string(s)?,
+                Option.None => return Value.Null,
+            }
+        }
+        let s = dom_text_content_of(mut vm, id)
+        return vm.rt.alloc_string(s)?
+    }
+    if name == "innerText" && kind == "element" {
+        let s = dom_text_content_of(mut vm, id)
+        return vm.rt.alloc_string(s)?
+    }
+    if name == "parentNode" {
+        return dom_null_or_wrap(mut vm, dom_parent_of(mut vm, id))?
+    }
+    if name == "parentElement" {
+        let p = dom_parent_of(mut vm, id)
+        match p {
+            Option.Some(pid) => {
+                if dom_node_kind_of(mut vm, pid) == "element" {
+                    return dom_wrap_node(mut vm, pid)?
+                }
+                return Value.Null
+            }
+            Option.None => return Value.Null,
+        }
+    }
+    if name == "childNodes" {
+        return dom_live_collection(mut vm, this_val, id, "childNodes", "")?
+    }
+    if name == "firstChild" {
+        let kids = dom_children_of(mut vm, id)
+        if kids.is_empty() {
+            return Value.Null
+        }
+        return dom_wrap_node(mut vm, kids[0])?
+    }
+    if name == "lastChild" {
+        let kids = dom_children_of(mut vm, id)
+        if kids.is_empty() {
+            return Value.Null
+        }
+        return dom_wrap_node(mut vm, kids[kids.len() - 1])?
+    }
+    if name == "previousSibling" {
+        match dom_parent_of(mut vm, id) {
+            Option.Some(pid) => {
+                let kids = dom_children_of(mut vm, pid)
+                let i = 0
+                while i < kids.len() {
+                    if kids[i] == id {
+                        if i == 0 {
+                            return Value.Null
+                        }
+                        return dom_wrap_node(mut vm, kids[i - 1])?
+                    }
+                    i = i + 1
+                }
+                return Value.Null
+            }
+            Option.None => return Value.Null,
+        }
+    }
+    if name == "nextSibling" {
+        match dom_parent_of(mut vm, id) {
+            Option.Some(pid) => {
+                let kids = dom_children_of(mut vm, pid)
+                let i = 0
+                while i < kids.len() {
+                    if kids[i] == id {
+                        if i + 1 >= kids.len() {
+                            return Value.Null
+                        }
+                        return dom_wrap_node(mut vm, kids[i + 1])?
+                    }
+                    i = i + 1
+                }
+                return Value.Null
+            }
+            Option.None => return Value.Null,
+        }
+    }
+    if name == "nextElementSibling" || name == "previousElementSibling" {
+        if kind != "element" && kind != "text" && kind != "comment" && kind != "cdatasection" && kind != "processinginstruction" {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        match dom_parent_of(mut vm, id) {
+            Option.Some(pid) => {
+                let kids = dom_children_of(mut vm, pid)
+                let i = 0
+                while i < kids.len() {
+                    if kids[i] == id {
+                        if name == "nextElementSibling" {
+                            let j = i + 1
+                            while j < kids.len() {
+                                if dom_node_kind_of(mut vm, kids[j]) == "element" {
+                                    return dom_wrap_node(mut vm, kids[j])?
+                                }
+                                j = j + 1
+                            }
+                            return Value.Null
+                        }
+                        let j = i
+                        while j > 0 {
+                            j = j - 1
+                            if dom_node_kind_of(mut vm, kids[j]) == "element" {
+                                return dom_wrap_node(mut vm, kids[j])?
+                            }
+                        }
+                        return Value.Null
+                    }
+                    i = i + 1
+                }
+                return Value.Null
+            }
+            Option.None => return Value.Null,
+        }
+    }
+    if name == "ownerDocument" {
+        if kind == "document" {
+            return Value.Null
+        }
+        let owner = match dom_owner_id(mut vm, id) {
+            Option.Some(o) => o,
+            Option.None => dom_root_id(mut vm),
+        }
+        return dom_wrap_node(mut vm, owner)?
+    }
+    if name == "isConnected" {
+        let root = dom_shadow_including_root_id(mut vm, id)
+        return Value.Boolean(dom_node_kind_of(mut vm, root) == "document")
+    }
+
+    // Element attributes.
+    if name == "tagName" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let upper = dom_element_html_document_names(mut vm, id)
+        match dom_tag_name_of(mut vm, id) {
+            Option.Some(t) => {
+                if upper {
+                    return vm.rt.alloc_string(dom_ascii_upper(t))?
+                }
+                return vm.rt.alloc_string(t)?
+            }
+            Option.None => return vm.rt.alloc_string("")?,
+        }
+    }
+    if name == "localName" {
+        if kind == "attr" {
+            return vm.rt.alloc_string(dom_attr_node_local_of(mut vm, id))?
+        }
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        match dom_local_name_of(mut vm, id) {
+            Option.Some(t) => return vm.rt.alloc_string(t)?,
+            Option.None => return vm.rt.alloc_string("")?,
+        }
+    }
+    if name == "namespaceURI" {
+        if kind == "attr" {
+            match dom_attr_node_namespace_of(mut vm, id) {
+                Option.Some(t) => return vm.rt.alloc_string(t)?,
+                Option.None => return Value.Null,
+            }
+        }
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        match dom_namespace_uri_of(mut vm, id) {
+            Option.Some(t) => return vm.rt.alloc_string(t)?,
+            Option.None => return Value.Null,
+        }
+    }
+    if name == "prefix" {
+        if kind == "attr" {
+            match dom_attr_node_prefix_of(mut vm, id) {
+                Option.Some(t) => return vm.rt.alloc_string(t)?,
+                Option.None => return Value.Null,
+            }
+        }
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        match dom_element_prefix_name(mut vm, id) {
+            Option.Some(t) => return vm.rt.alloc_string(t)?,
+            Option.None => return Value.Null,
+        }
+    }
+    if name == "style" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        return dom_element_style(mut vm, this_val, id)?
+    }
+    if name == "value" || name == "specified" {
+        if kind == "attr" {
+            if name == "specified" {
+                return Value.Boolean(true)
+            }
+            return vm.rt.alloc_string(dom_attr_node_value_of(mut vm, id))?
+        }
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "ownerElement" {
+        if kind == "attr" {
+            return dom_null_or_wrap(mut vm, dom_attr_owner_element_of(mut vm, id))?
+        }
+        return Value.Null
+    }
+    if name == "id" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        match dom_get_attribute_null_ns_of(mut vm, id, "id") {
+            Option.Some(s) => return vm.rt.alloc_string(s)?,
+            Option.None => return vm.rt.alloc_string("")?,
+        }
+    }
+    if name == "className" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        match dom_get_attribute_null_ns_of(mut vm, id, "class") {
+            Option.Some(s) => return vm.rt.alloc_string(s)?,
+            Option.None => return vm.rt.alloc_string("")?,
+        }
+    }
+    if name == "classList" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        return dom_element_classlist(mut vm, this_val, id)?
+    }
+    if name == "children" {
+        if kind != "element" && kind != "document" && kind != "documentfragment" {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        return dom_live_collection(mut vm, this_val, id, "children", "")?
+    }
+    if name == "scripts" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        return dom_live_collection(mut vm, this_val, id, "tag", "script")?
+    }
+    if name == "firstElementChild" || name == "lastElementChild" || name == "childElementCount" {
+        if kind != "element" && kind != "document" && kind != "documentfragment" {
+            let ex = dom_type_error(mut vm, "Illegal invocation.")?
+            fail .Thrown { value: ex }
+        }
+        let all = dom_children_of(mut vm, id)
+        let elems = Vec.new<u64>()
+        let ei = 0
+        while ei < all.len() {
+            if dom_node_kind_of(mut vm, all[ei]) == "element" {
+                elems.push(all[ei])
+            }
+            ei = ei + 1
+        }
+        if name == "childElementCount" {
+            return Value.Number(elems.len().to_f64())
+        }
+        if elems.is_empty() {
+            return Value.Null
+        }
+        if name == "firstElementChild" {
+            return dom_wrap_node(mut vm, elems[0])?
+        }
+        return dom_wrap_node(mut vm, elems[elems.len() - 1])?
+    }
+    if name == "dataset" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        return dom_element_dataset(mut vm, this_val, id)?
+    }
+    if name == "attributes" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        return dom_element_attributes(mut vm, this_val, id)?
+    }
+    if name == "innerHTML" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let inner_id = dom_template_inner_target(mut vm, id)
+        let kids = dom_children_of(mut vm, inner_id)
+        let out = std.bytes.Bytes.new()
+        let i = 0
+        while i < kids.len() {
+            let part = dom_serialize_of(mut vm, kids[i])
+            out.push_str(part)
+            i = i + 1
+        }
+        let s: str = match try out.to_str() {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+        return vm.rt.alloc_string(s)?
+    }
+    if name == "outerHTML" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let s = dom_serialize_of(mut vm, id)
+        return vm.rt.alloc_string(s)?
+    }
+    if name == "data" {
+        if is_char_data {
+            match dom_character_data_of(mut vm, id) {
+                Option.Some(s) => return vm.rt.alloc_string(s)?,
+                Option.None => return vm.rt.alloc_string("")?,
+            }
+        }
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "length" {
+        if is_char_data {
+            let s = match dom_character_data_of(mut vm, id) {
+                Option.Some(t) => t,
+                Option.None => "",
+            }
+            return Value.Number(raikou.dom.utf16_len_of_str(s).to_f64())
+        }
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "wholeText" {
+        if kind == "text" || kind == "cdatasection" {
+            let s = dom_whole_text_of(mut vm, id)
+            return vm.rt.alloc_string(s)?
+        }
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "target" {
+        dom_require_kind_id(mut vm, id, "processinginstruction", "Illegal invocation.")?
+        match dom_pi_target_of(mut vm, id) {
+            Option.Some(s) => return vm.rt.alloc_string(s)?,
+            Option.None => return vm.rt.alloc_string("")?,
+        }
+    }
+    if name == "name" {
+        if kind == "attr" {
+            return vm.rt.alloc_string(dom_attr_node_name_of(mut vm, id))?
+        }
+        dom_require_kind_id(mut vm, id, "doctype", "Illegal invocation.")?
+        match dom_doctype_name_of(mut vm, id) {
+            Option.Some(s) => return vm.rt.alloc_string(s)?,
+            Option.None => return vm.rt.alloc_string("")?,
+        }
+    }
+
+    // Document attributes.
+    if name == "doctype" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let kids = dom_children_of(mut vm, id)
+        let di = 0
+        while di < kids.len() {
+            if dom_node_kind_of(mut vm, kids[di]) == "doctype" {
+                return dom_wrap_node(mut vm, kids[di])?
+            }
+            di = di + 1
+        }
+        return Value.Null
+    }
+    if name == "documentElement" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        return dom_null_or_wrap(mut vm, dom_document_element_of_id(mut vm, id))?
+    }
+    if name == "title" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let t = dom_document_title(mut vm, id)
+        return vm.rt.alloc_string(t)?
+    }
+    if name == "head" || name == "body" {
+        dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+        let want = if name == "head" { "head" } else { "body" }
+        match dom_document_element_of_id(mut vm, id) {
+            Option.Some(html) => return dom_null_or_wrap(mut vm, dom_element_child_by_tag(mut vm, html, want))?,
+            Option.None => return Value.Null,
+        }
+    }
+    Value.Undefined
+}
+
+priv fn dom_clear_children(mut vm: Vm, id: u64) -> () fails { JsError } {
+    let kids = dom_children_of(mut vm, id)
+    let i = 0
+    while i < kids.len() {
+        dom_op_remove_child(mut vm, id, kids[i])?
+        i = i + 1
+    }
+    ()
+}
+
+priv fn dom_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> () fails { JsError } {
+    if iface == "Location" {
+        dom_location_attr_set(mut vm, name, this_val, args)?
+        return ()
+    }
+    if iface == "URL" {
+        dom_url_attr_set(mut vm, name, this_val, args)?
+        return ()
+    }
+    if iface == "Blob" {
+        return ()
+    }
+    if iface == "Animation" {
+        dom_animation_attr_set(mut vm, name, this_val, args)?
+        return ()
+    }
+    if iface == "URLSearchParams" {
+        return ()
+    }
+    if iface == "TreeWalker" {
+        dom_tw_attr_set(mut vm, name, this_val, args)?
+        return ()
+    }
+    if iface == "NodeIterator" {
+        return ()
+    }
+    if dom_shadow_attr_set(mut vm, iface, name, this_val, args)? {
+        return ()
+    }
+    if dom_event_iface(iface) || iface == "DOMException" || iface == "DocumentType" || iface == "NodeList" || iface == "HTMLCollection" || iface == "DOMStringMap" || iface == "NamedNodeMap" || iface == "Range" || iface == "FormData" || iface == "TreeWalker" || iface == "NodeIterator" {
+        return ()
+    }
+    if iface == "DOMTokenList" {
+        if name == "value" {
+            let elem = dom_require_classlist(mut vm, this_val)?
+            let s = dom_arg_str(mut vm, args, 0)?
+            dom_op_set_attribute(mut vm, elem, "class", s)?
+        }
+        return ()
+    }
+    if iface == "HTMLElement" || iface == "HTMLSlotElement" || iface == "HTMLTemplateElement" || iface == "HTMLBodyElement" || iface == "HTMLAnchorElement" || iface == "HTMLLinkElement" || iface == "HTMLIFrameElement" || iface == "HTMLFrameElement" || iface == "HTMLScriptElement" || iface == "HTMLStyleElement" || iface == "HTMLMetaElement" || iface == "HTMLMediaElement" || iface == "HTMLVideoElement" || iface == "HTMLAudioElement" || iface == "HTMLDialogElement" || iface == "HTMLDetailsElement" || iface == "HTMLImageElement" || iface == "HTMLOptionElement" || iface == "HTMLOptGroupElement" || dom_form_iface(iface) {
+        if dom_html_attr_set(mut vm, iface, name, this_val, args)? {
+            return ()
+        }
+    }
+    if iface == "Element" || iface == "Document" {
+        let inline_opt = dom_inline_get_property(mut vm, iface, name, this_val)?
+        if inline_opt.is_some() {
+            dom_inline_set_property(mut vm, iface, name, this_val, args)?
+            return ()
+        }
+    }
+    let id = dom_require_this_node(mut vm, this_val)?
+    let kind = dom_node_kind_of(mut vm, id)
+    if name == "nodeValue" {
+        if kind == "attr" {
+            let s = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+            dom_op_set_attribute_value(mut vm, id, s)?
+            return ()
+        }
+        if kind == "text" || kind == "comment" || kind == "cdatasection" || kind == "processinginstruction" {
+            let s = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+            dom_op_set_character_data(mut vm, id, s)?
+        }
+        return ()
+    }
+    if name == "innerText" && kind == "element" {
+        let text = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+        let tid = dom_op_create_text_node(mut vm, text)?
+        dom_op_replace_all(mut vm, id, Option.Some(tid))?
+        return ()
+    }
+    if name == "textContent" {
+        if kind == "attr" {
+            let s2 = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+            dom_op_set_attribute_value(mut vm, id, s2)?
+            return ()
+        }
+        if kind == "document" || kind == "doctype" {
+            return ()
+        }
+        let text = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+        if kind == "text" || kind == "comment" || kind == "cdatasection" || kind == "processinginstruction" {
+            dom_op_set_character_data(mut vm, id, text)?
+            return ()
+        }
+        if text.len() > 0 {
+            let t = dom_op_create_text_node(mut vm, text)?
+            dom_op_replace_all(mut vm, id, Option.Some(t))?
+        } else {
+            dom_op_replace_all(mut vm, id, Option.None)?
+        }
+        return ()
+    }
+    if name == "id" || name == "className" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let attr = if name == "id" { "id" } else { "class" }
+        let s = dom_arg_str(mut vm, args, 0)?
+        dom_op_set_attribute(mut vm, id, attr, s)?
+        return ()
+    }
+    if name == "classList" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let s = dom_arg_str(mut vm, args, 0)?
+        dom_op_set_attribute(mut vm, id, "class", s)?
+        return ()
+    }
+    if name == "innerHTML" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let html = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+        dom_set_inner_html(mut vm, id, html)?
+        dom_refresh_collections(mut vm)?
+        return ()
+    }
+    if name == "outerHTML" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let html = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+        dom_set_outer_html(mut vm, id, html)?
+        dom_refresh_collections(mut vm)?
+        return ()
+    }
+    if name == "style" {
+        dom_require_kind_id(mut vm, id, "element", "Illegal invocation.")?
+        let s = dom_arg_str(mut vm, args, 0)?
+        dom_op_set_attribute(mut vm, id, "style", s)?
+        return ()
+    }
+    if name == "value" {
+        if kind == "attr" {
+            let s = dom_arg_str_or_empty_on_null(mut vm, args, 0)?
+            dom_op_set_attribute_value(mut vm, id, s)?
+            return ()
+        }
+        return ()
+    }
+    if name == "data" {
+        if kind == "text" || kind == "comment" || kind == "cdatasection" || kind == "processinginstruction" {
+            let s = dom_arg_string_data(mut vm, args, 0)?
+            dom_op_set_character_data(mut vm, id, s)?
+            return ()
+        }
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    ()
+}
+

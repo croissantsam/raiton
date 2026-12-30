@@ -1,0 +1,19 @@
+namespace raikou.javascript
+
+// M4d slice 41 inline tests: template contents, template owner documents,
+// declarative shadow roots and Document.write.
+
+test "dom bridge template content parsing and serialization" {
+    let (r, _vm) = dom_eval("<html><body><template id=\"t\"><div id=\"x\"><span>hi</span></div></template></body></html>", "let t = document.getElementById('t'); let c = t.content; let out = []; out.push(c.ownerDocument !== document); out.push(c.childNodes.length); out.push(c.getElementById('x') !== null); out.push(c.querySelector('span').textContent); out.push(t.childNodes.length); out.push(t.innerHTML); let clone = t.cloneNode(true); out.push(clone.content.childNodes.length); out.push(clone.content.querySelector('span').textContent); return out.join('|');")?
+    assert r == "true|1|true|hi|0|<div id=\"x\"><span>hi</span></div>|1|hi"
+}
+
+test "dom bridge template adoption and content insertion" {
+    let (r, _vm) = dom_eval("<html><body><div id=\"a\"></div><div id=\"b\"></div></body></html>", "let a = document.getElementById('a'); let b = document.getElementById('b'); let t = a.ownerDocument.createElement('template'); let child = t.content.appendChild(a.ownerDocument.createElement('span')); let orig = t.content.ownerDocument; let target = document.implementation.createHTMLDocument(''); let res = target.adoptNode(t); let out = []; out.push(res === t); out.push(t.ownerDocument === target); out.push(t.content.ownerDocument !== orig); out.push(child.ownerDocument === t.content.ownerDocument); let before = t.content.ownerDocument; b.appendChild(t.content); out.push(t.content.childNodes.length); out.push(b.firstChild === child); out.push(t.content.ownerDocument === before); let inner = target.createElement('template'); let outer = target.createElement('template'); outer.content.appendChild(inner); let innerChild = inner.content.appendChild(target.createElement('i')); let t2 = document.implementation.createHTMLDocument(''); t2.adoptNode(outer); out.push(inner.ownerDocument === outer.content.ownerDocument); out.push(inner.content.ownerDocument === outer.content.ownerDocument); out.push(innerChild.ownerDocument === outer.content.ownerDocument); return out.join('|');")?
+    assert r == "true|true|true|true|0|true|true|true|true|true"
+}
+
+test "dom bridge declarative shadow roots and write" {
+    let (r, _vm) = dom_eval("<html><body><div id=\"host\"><template shadowrootmode=\"open\"><slot></slot></template><span id=\"light\"></span></div></body></html>", "let host = document.getElementById('host'); let out = []; out.push(host.shadowRoot !== null); out.push(host.shadowRoot.mode); out.push(host.childNodes.length); out.push(host.shadowRoot.firstChild.tagName); let doc = document.cloneNode(document); doc.write('<div><template shadowrootmode=open>test</template></div>'); out.push(doc.body.firstChild.shadowRoot !== null); out.push(doc.body.firstChild.shadowRoot.textContent); return out.join('|');")?
+    assert r == "true|open|1|SLOT|true|test"
+}

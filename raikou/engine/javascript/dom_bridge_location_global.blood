@@ -1,0 +1,212 @@
+namespace raikou.javascript
+
+// DOM bridge: minimal global/window Location object (M4d slice 91).
+// Exposes href, origin, protocol, host, hostname, port, pathname, search
+// and hash from the document URL.
+
+pub fn dom_location_current_url(mut vm: Vm) -> str {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let root = d.root()
+            let v = d.url_of(root)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => "about:blank",
+    }
+}
+
+priv fn dom_location_base(url: str) -> str {
+    let bs = std.bytes.of_str(url)
+    let cut = bs.len()
+    let i = 0
+    while i < bs.len() {
+        if bs[i] == 35 {
+            cut = i
+            break
+        }
+        i = i + 1
+    }
+    dom_str_slice(url, 0, cut)
+}
+
+pub fn dom_location_set_hash(mut vm: Vm, value: str) -> () fails { JsError } {
+    let old = dom_location_current_url(mut vm)
+    let base = dom_location_base(old)
+    let bs = std.bytes.of_str(value)
+    let mut_v = value.clone()
+    if bs.len() > 0 && bs[0] == 35 {
+        mut_v = dom_str_slice(value, 1, value.len())
+    }
+    let new_url = if mut_v == "" {
+        base.clone()
+    } else {
+        let escaped = dom_location_escape_fragment(mut_v)
+        "${base}#${escaped}"
+    }
+    dom_location_change_url(mut vm, old, new_url)?
+}
+
+priv fn dom_location_escape_fragment(v: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let bs = std.bytes.of_str(v)
+    let i = 0
+    while i < bs.len() {
+        let b = bs[i]
+        let keep = (b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126 || b == 33 || b == 36 || b == 38 || b == 39 || b == 40 || b == 41 || b == 42 || b == 43 || b == 44 || b == 47 || b == 58 || b == 59 || b == 61 || b == 63 || b == 64
+        if keep {
+            out.push_byte(b)
+        } else {
+            out.push_str("%")
+            let hi = (b / 16) % 16
+            let lo = b % 16
+            if hi < 10 {
+                out.push_byte(48 + hi)
+            } else {
+                out.push_byte(55 + hi)
+            }
+            if lo < 10 {
+                out.push_byte(48 + lo)
+            } else {
+                out.push_byte(55 + lo)
+            }
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn dom_location_change_url(mut vm: Vm, old_url: str, new_url: str) -> () fails { JsError } {
+    if old_url == new_url {
+        return ()
+    }
+    dom_style_epoch_bump(mut vm)?
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let mut_d = d
+            let root = mut_d.root()
+            mut_d.set_url(root, new_url)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(mut_d))
+        }
+        Option.None => {}
+    }
+    let ev = dom_event_alloc(mut vm, "HashChangeEvent", "hashchange")?
+    vm_hidden_set(mut vm, ev, EV_OLD_URL, vm.rt.alloc_string(old_url)?)?
+    vm_hidden_set(mut vm, ev, EV_NEW_URL, vm.rt.alloc_string(new_url)?)?
+    let g = vm.global
+    let _ = dom_dispatch_window_event_value(mut vm, g, ev)?
+    ()
+}
+
+pub fn dom_location_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    let doc = match vm.rt.get_property(this_val, "__raikou_location_doc")? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+    let url = dom_document_url_of(mut vm, doc)
+    let parsed: Option<raikou.url.Url> = try raikou.url.parse(url)
+    if name == "href" {
+        return vm.rt.alloc_string(url)?
+    }
+    match parsed {
+        Option.Some(u) => {
+            let s = u.serialize()
+            let out = if name == "origin" {
+                u.origin()
+            } else if name == "protocol" {
+                dom_url_protocol_string(s)
+            } else if name == "username" {
+                dom_url_userinfo_parts(s).0
+            } else if name == "password" {
+                dom_url_userinfo_parts(s).1
+            } else if name == "host" {
+                u.host()
+            } else if name == "hostname" {
+                u.hostname()
+            } else if name == "port" {
+                dom_url_port_string(u.port_value())
+            } else if name == "pathname" {
+                u.pathname()
+            } else if name == "search" {
+                u.search()
+            } else if name == "hash" {
+                u.hash()
+            } else {
+                ""
+            }
+            return vm.rt.alloc_string(out)?
+        }
+        Option.None => return vm.rt.alloc_string("")?,
+    }
+}
+
+pub fn dom_location_attr_set(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> () fails { JsError } {
+    let _ = this_val
+    let v = if args.len() > 0 {
+        dom_to_string(mut vm, args[0])?
+    } else {
+        ""
+    }
+    if name == "hash" {
+        dom_location_set_hash(mut vm, v)?
+    } else if name == "href" {
+        let old = dom_location_current_url(mut vm)
+        dom_location_change_url(mut vm, old, v)?
+    }
+}
+
+pub fn dom_anchor_navigate(mut vm: Vm, id: u64) -> () fails { JsError } {
+    let href = match dom_get_attribute_null_ns_of(mut vm, id, "href") {
+        Option.Some(v) => v,
+        Option.None => return (),
+    }
+    let bs = std.bytes.of_str(href)
+    if bs.len() > 0 && bs[0] == 35 {
+        dom_location_set_hash(mut vm, dom_str_slice(href, 1, href.len()))?
+    }
+}
+
+priv fn dom_location_define_accessor(mut vm: Vm, o: Value, name: str, writable: bool) fails { JsError } {
+    let gidx = dom_add_member(mut vm, "Location", name)
+    let getter = vm_make_native(mut vm, dom_member_nid(gidx, DOM_KIND_GET))?
+    vm_define_hidden_prop(mut vm, getter, "length", Value.Number(0.0))?
+    let setter = Value.Undefined
+    if writable {
+        let sidx = dom_add_member(mut vm, "Location", name)
+        setter = vm_make_native(mut vm, dom_member_nid(sidx, DOM_KIND_SET))?
+        vm_define_hidden_prop(mut vm, setter, "length", Value.Number(0.0))?
+    }
+    let rec = PropertyRecord {
+        value: Value.Undefined,
+        getter: getter,
+        setter: setter,
+        accessor: true,
+        writable: false,
+        enumerable: true,
+        configurable: true,
+    }
+    vm.rt.define_property(o, name, rec)?
+}
+
+priv fn dom_location_for(mut vm: Vm, doc: u64) -> Value fails { JsError } {
+    let o = vm.rt.alloc_object()?
+    vm_define_hidden_prop(mut vm, o, "__raikou_location_doc", Value.Number(doc.to_f64()))?
+    dom_location_define_accessor(mut vm, o, "href", true)?
+    dom_location_define_accessor(mut vm, o, "origin", false)?
+    dom_location_define_accessor(mut vm, o, "protocol", false)?
+    dom_location_define_accessor(mut vm, o, "username", false)?
+    dom_location_define_accessor(mut vm, o, "password", false)?
+    dom_location_define_accessor(mut vm, o, "host", false)?
+    dom_location_define_accessor(mut vm, o, "hostname", false)?
+    dom_location_define_accessor(mut vm, o, "port", false)?
+    dom_location_define_accessor(mut vm, o, "pathname", false)?
+    dom_location_define_accessor(mut vm, o, "search", false)?
+    dom_location_define_accessor(mut vm, o, "hash", true)?
+    let tidx = dom_add_member(mut vm, "__location", "toString")
+    let tf = vm_make_native(mut vm, dom_member_nid(tidx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, o, "toString", tf)?
+    o
+}

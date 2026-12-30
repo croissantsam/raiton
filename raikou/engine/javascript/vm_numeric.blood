@@ -1,0 +1,37 @@
+namespace raikou.javascript
+
+// Numeric remainder helper (split from oversized vm.blood). The Binary fast
+// path handles finite positive operands inline and calls vm_rem for the
+// NaN, Infinity, zero and signed-zero cases.
+
+priv fn vm_pow(a: f64, b: f64) -> f64 {
+    std.f64.pow(a, b)
+}
+
+priv fn vm_rem(a: f64, b: f64) -> f64 {
+    if std.f64.is_nan(a) || std.f64.is_nan(b) {
+        return std.f64.NAN
+    }
+    let inf = std.f64.from_bits(std.f64.INF)
+    if a == inf || a == -inf {
+        return std.f64.NAN
+    }
+    if b == 0.0 || b == inf || b == -inf {
+        if b == 0.0 || a == inf || a == -inf {
+            return std.f64.NAN
+        }
+        return a
+    }
+    if a == 0.0 {
+        return a
+    }
+    let q = std.f64.trunc(a / b)
+    let r = a - q * b
+    if r == 0.0 {
+        if a < 0.0 {
+            return -0.0
+        }
+        return 0.0
+    }
+    r
+}

@@ -1,0 +1,43 @@
+namespace raikou.style
+
+priv fn pseudo_gen_pair(html: str, css: str) -> Option<(raikou.dom.Document, ComputedStyles, u64)> {
+    let d_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document(html)
+    match d_opt {
+        Option.Some(d) => {
+            match try raikou.css.parse_stylesheet(css) {
+                Result.Ok(sheet) => {
+                    let sheets = Vec.new<raikou.css.Stylesheet>()
+                    sheets.push(sheet)
+                    let st = compute_styles(d, sheets, "screen")
+                    let el = d.get_element_by_id("a") ?? 9999
+                    Option.Some((d, st, el))
+                }
+                Result.Err(_) => Option.None,
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+test "pseudo before/after generated nodes inherit owner styles" {
+    let pair = pseudo_gen_pair("<html><body><div id=a>x</div></body></html>", "#a{color:blue; &::before{content:'_';color:red}} #a::after{content:'';background-color:lime}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"), 0)
+    let ids = pseudo_children_ids(pair.1, pair.2)
+    assert ids.len() == 2
+    let b = ids[0]
+    let a = ids[1]
+    assert pseudo_name_of(pair.1, b) == Option.Some("before")
+    assert pseudo_name_of(pair.1, a) == Option.Some("after")
+    match pair.1.get_text(b, "content") {
+        Option.Some(v) => assert v.contains("_"),
+        Option.None => assert false,
+    }
+    assert (pair.1.get_text(b, "color") ?? "") == "red"
+    assert (pair.1.get_text(b, "background-color") ?? "") == "transparent"
+    assert (pair.1.get_text(a, "background-color") ?? "") == "lime"
+    assert (pair.1.get_text(a, "color") ?? "") == "blue"
+}
+
+test "pseudo without content does not generate a box" {
+    let pair = pseudo_gen_pair("<html><body><div id=a>x</div></body></html>", "#a{color:blue} #a::before{color:red}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"), 0)
+    assert pseudo_children_ids(pair.1, pair.2).len() == 0
+}

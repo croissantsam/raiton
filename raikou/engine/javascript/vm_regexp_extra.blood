@@ -1,0 +1,47 @@
+namespace raikou.javascript
+
+// Regexp exec helpers: named groups and hasIndices (slice 143).
+
+pub fn vm_attach_regexp_extras(mut vm: Vm, out: Value, subject: str, m: RegexMatch, prog: RegexProgram) -> () fails { JsError } {
+    if prog.has_indices {
+        let idx_arr = vm_new_array(mut vm)?
+        let whole = vm_new_array(mut vm)?
+        vm.rt.array_set(whole, 0, Value.Number(m.start.to_f64()))?
+        vm.rt.array_set(whole, 1, Value.Number(m.end.to_f64()))?
+        vm.rt.array_set(idx_arr, 0, whole)?
+        let g: u64 = 1
+        while g <= prog.groups {
+            let slot = g * 2
+            let cs = m.captures[slot]
+            let ce = m.captures[slot + 1]
+            if cs >= 0 && ce >= 0 && ce >= cs {
+                let pair = vm_new_array(mut vm)?
+                vm.rt.array_set(pair, 0, Value.Number(cs.to_f64()))?
+                vm.rt.array_set(pair, 1, Value.Number(ce.to_f64()))?
+                vm.rt.array_set(idx_arr, g, pair)?
+            } else {
+                vm.rt.array_set(idx_arr, g, Value.Undefined)?
+            }
+            g = g + 1
+        }
+        vm.rt.set_property(out, "indices", idx_arr)?
+    }
+    if prog.named_groups.len() > 0 {
+        let gobj = vm.rt.alloc_object()?
+        vm.rt.set_prototype(gobj, Value.Null)?
+        for pair in prog.named_groups {
+            let gi = pair.1
+            let slot = gi * 2
+            let cs = m.captures[slot]
+            let ce = m.captures[slot + 1]
+            let val = if cs >= 0 && ce >= 0 && ce >= cs {
+                vm.rt.alloc_string(subject[cs.to_u64()..ce.to_u64()].clone())?
+            } else {
+                Value.Undefined
+            }
+            vm.rt.set_property(gobj, pair.0, val)?
+        }
+        vm.rt.set_property(out, "groups", gobj)?
+    }
+    ()
+}

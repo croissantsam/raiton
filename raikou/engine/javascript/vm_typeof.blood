@@ -1,0 +1,72 @@
+namespace raikou.javascript
+
+// typeof identifier resolution: unresolvable names yield "undefined".
+
+pub fn vm_typeof_name(mut vm: Vm, name: str) -> Value fails { JsError } {
+    let cur = vm_current_env(vm)
+    let running = true
+    while running {
+        if vm.rt.is_env(cur) {
+            match vm.rt.env_get_own_data(cur, name) {
+                Option.Some(v) => {
+                    if vm_tdz_hit(vm, v) {
+                        fail .ReferenceError
+                    }
+                    return vm_typeof(mut vm, v)?
+                }
+                Option.None => (),
+            }
+            match vm_with_object(mut vm, cur)? {
+                Option.Some(obj) => {
+                    if vm_with_has(mut vm, obj, name)? {
+                        let kv = vm.rt.alloc_string(name)?
+                        let v = vm_get_property(mut vm, obj, kv)?
+                        return vm_typeof(mut vm, v)?
+                    }
+                }
+                Option.None => (),
+            }
+            let parent = vm.rt.prototype_of(cur)?
+            if vm.rt.is_env(parent) {
+                cur = parent
+            } else {
+                match vm.rt.find_descriptor(cur, name)? {
+                    Option.Some(desc) => {
+                        let v = vm_read_descriptor(mut vm, cur, desc)?
+                        return vm_typeof(mut vm, v)?
+                    }
+                    Option.None => {
+                        match vm_ta_lazy_global(mut vm, cur, name)? {
+                            Option.Some(tv) => return vm_typeof(mut vm, tv)?,
+                            Option.None => {
+                                match dom_window_named_lookup_opt(mut vm, name)? {
+                                    Option.Some(dv) => return vm_typeof(mut vm, dv)?,
+                                    Option.None => return vm.rt.alloc_string("undefined")?,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            match vm.rt.find_descriptor(cur, name)? {
+                Option.Some(desc) => {
+                    let v = vm_read_descriptor(mut vm, cur, desc)?
+                    return vm_typeof(mut vm, v)?
+                }
+                Option.None => {
+                    match vm_ta_lazy_global(mut vm, cur, name)? {
+                        Option.Some(tv) => return vm_typeof(mut vm, tv)?,
+                        Option.None => {
+                            match dom_window_named_lookup_opt(mut vm, name)? {
+                                Option.Some(dv) => return vm_typeof(mut vm, dv)?,
+                                Option.None => return vm.rt.alloc_string("undefined")?,
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    vm.rt.alloc_string("undefined")?
+}

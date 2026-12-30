@@ -1,0 +1,560 @@
+namespace raikou.javascript
+
+// Unit compilation driver: builds a self-contained ARM64 code buffer for a
+// function body or a loop range, resolving statically bound JS functions and
+// emitting direct native calls to their compiled bodies.
+
+pub struct JitPlan {
+    pub kind: u64,
+    pub chunk: u64,
+    pub entry_ip: u64,
+    pub exit_ip: u64,
+    pub entry: u64,
+    pub slot_names: Vec<str>,
+    pub param_count: u64,
+    pub keys: Vec<str>,
+    pub no_store: Vec<u64>,
+    pub bind_names: Vec<str>,
+    pub bind_values: Vec<Value>,
+    pub shadow: Vec<u8>,
+    pub heap_start: u64,
+    pub deopts: u64,
+    pub disabled: bool,
+    pub values: Vec<Value>,
+    pub val_kinds: Vec<u64>,
+    pub val_offs: Vec<u64>,
+    pub traces: Vec<JitTrace>,
+    pub str_ops: bool,
+}
+
+pub struct JitTrace {
+    pub off: u64,
+    pub val: Value,
+    pub kind: u64,
+    pub orig_len: u64,
+}
+
+fn jit_fs_label(mut jc: JitCompiler, mut fs: JitFnState, ip: u64) -> u64 {
+    if ip >= fs.labels.len() {
+        return 0
+    }
+    let cur = fs.labels[ip]
+    if cur >= 0 {
+        return cur.to_u64()
+    }
+    let id = jit_new_label(mut jc.asm)
+    fs.labels[ip] = id.to_i64()
+    id
+}
+
+fn jit_target_label(mut jc: JitCompiler, mut fs: JitFnState, target: u64) -> Option<u64> {
+    if fs.is_loop {
+        if target == fs.exit_ip {
+            return Option.Some(fs.success_lbl)
+        }
+        if target < fs.start || target >= fs.end {
+            return Option.None
+        }
+    } else {
+        if target == fs.code_len {
+            return Option.Some(fs.success_lbl)
+        }
+        if target < fs.start || target >= fs.end {
+            return Option.None
+        }
+    }
+    Option.Some(jit_fs_label(mut jc, mut fs, target))
+}
+
+fn jit_emit_prologue(mut jc: JitCompiler, fs: JitFnState, frame: u64) {
+    je_stp_pre(mut jc.asm, 29, 30)
+    je_stp_pre(mut jc.asm, 19, 20)
+    je_stp_pre(mut jc.asm, 21, 22)
+    je_stp_pre(mut jc.asm, 23, 24)
+    je_stp_pre(mut jc.asm, 25, 26)
+    je_stp_pre(mut jc.asm, 27, 28)
+    je_x_from_sp(mut jc.asm, 29)
+    je_sub_sp(mut jc.asm, frame)
+    je_x_from_sp(mut jc.asm, 20)
+    je_mov(mut jc.asm, 19, 0)
+    je_mov_imm(mut jc.asm, 21, JIT_VAL_BAIL)
+    je_mov_imm(mut jc.asm, 22, JIT_PAYLOAD_MASK)
+    je_mov_imm(mut jc.asm, 23, 0xFFF9)
+    je_mov_imm(mut jc.asm, 24, 15)
+    je_mov_imm(mut jc.asm, 25, 0xFFF91)
+    je_mov_imm(mut jc.asm, 26, 0xFFF93)
+    je_mov_imm(mut jc.asm, 27, 0xFFF98)
+}
+
+fn jit_emit_epilogue_tail(mut jc: JitCompiler) {
+    je_sp_from(mut jc.asm, 29)
+    je_ldp_post(mut jc.asm, 27, 28)
+    je_ldp_post(mut jc.asm, 25, 26)
+    je_ldp_post(mut jc.asm, 23, 24)
+    je_ldp_post(mut jc.asm, 21, 22)
+    je_ldp_post(mut jc.asm, 19, 20)
+    je_ldp_post(mut jc.asm, 29, 30)
+    je_ret(mut jc.asm)
+}
+
+fn jit_emit_fn_param_loads(mut jc: JitCompiler, fs: JitFnState) {
+    let i: u64 = 0
+    while i < fs.local_names.len() {
+        je_mov_imm(mut jc.asm, 9, JIT_VAL_UNDEF)
+        je_str(mut jc.asm, 9, 20, i * 8)
+        i = i + 1
+    }
+}
+
+fn jit_emit_loop_slot_loads(mut jc: JitCompiler, fs: JitFnState) {
+    let i: u64 = 0
+    while i < fs.local_names.len() {
+        je_ldr(mut jc.asm, 9, 19, JIT_OFF_SLOTS + i * 8)
+        je_str(mut jc.asm, 9, 20, i * 8)
+        i = i + 1
+    }
+}
+
+fn jit_emit_loop_slot_stores(mut jc: JitCompiler, fs: JitFnState) {
+    let i: u64 = 0
+    while i < fs.local_names.len() {
+        je_ldr(mut jc.asm, 9, 20, i * 8)
+        je_str(mut jc.asm, 9, 19, JIT_OFF_SLOTS + i * 8)
+        i = i + 1
+    }
+}
+
+fn jit_fn_names(vm: Vm, ci: u64) -> Option<Vec<str>> {
+    let chunk = vm.bc.chunks[ci]
+    if chunk.complex_params || chunk.rest_param.is_some() || chunk.uses_arguments {
+        return Option.None
+    }
+    if chunk.kind == "generator" || chunk.kind == "async-function" || chunk.kind == "async-arrow" || chunk.kind == "async-generator" {
+        return Option.None
+    }
+    let names = Vec.new<str>()
+    let pi: u64 = 0
+    while pi < chunk.params.len() {
+        names.push(chunk.params[pi].clone())
+        pi = pi + 1
+    }
+    let i: u64 = 0
+    while i < chunk.code.len() {
+        match chunk.code[i] {
+            Instr.DeclareName { kind: _, name } => {
+                match jit_name_slot(names, name.clone()) {
+                    Option.Some(_) => (),
+                    Option.None => names.push(name.clone()),
+                }
+            }
+            _ => (),
+        }
+        i = i + 1
+    }
+    Option.Some(names)
+}
+
+fn jit_loop_names(vm: Vm, ci: u64, h: u64, j: u64) -> Option<Vec<str>> {
+    let names = Vec.new<str>()
+    let i: u64 = h
+    while i <= j {
+        match vm.bc.chunks[ci].code[i] {
+            Instr.GetName(name) => {
+                match jit_name_slot(names, name.clone()) {
+                    Option.Some(_) => (),
+                    Option.None => names.push(name.clone()),
+                }
+            }
+            Instr.SetName(name) => {
+                match jit_name_slot(names, name.clone()) {
+                    Option.Some(_) => (),
+                    Option.None => names.push(name.clone()),
+                }
+            }
+            Instr.UpdateName { op: _, prefix: _, name } => {
+                match jit_name_slot(names, name.clone()) {
+                    Option.Some(_) => (),
+                    Option.None => names.push(name.clone()),
+                }
+            }
+            Instr.DeclareName { kind: _, name } => {
+                match jit_name_slot(names, name.clone()) {
+                    Option.Some(_) => (),
+                    Option.None => names.push(name.clone()),
+                }
+            }
+            _ => (),
+        }
+        i = i + 1
+    }
+    Option.Some(names)
+}
+
+fn jit_jc_new() -> JitCompiler needs { JitSys } {
+    let asm = jit_asm_new()
+    let helpers = jit_emit_helpers(mut asm)
+    let indirect = jit_new_label(mut asm)
+    let keys = Vec.new<str>()
+    keys.push("length")
+    keys.push("push")
+    JitCompiler {
+        asm: asm,
+        helpers: helpers,
+        keys: keys,
+        const_pool: Vec.new<u64>(),
+        bind_names: Vec.new<str>(),
+        bind_values: Vec.new<Value>(),
+        compiled: Vec.new<JitFnLabel>(),
+        compiling: Vec.new<u64>(),
+        pending: Vec.new<u64>(),
+        indirect: indirect,
+        fmod: JitSys.fmod_addr().raw(),
+        pow: JitSys.pow_addr().raw(),
+        sqrt: JitSys.sqrt_addr().raw(),
+        floor: JitSys.floor_addr().raw(),
+        sin: JitSys.sin_addr().raw(),
+        cos: JitSys.cos_addr().raw(),
+        round: JitSys.round_addr().raw(),
+        str_ops: false,
+        failed: false,
+    }
+}
+
+fn jit_compile_fn_into(mut jc: JitCompiler, vm: Vm, ci: u64, entry_label: u64) -> bool needs { JitSys } {
+    let names = match jit_fn_names(vm, ci) {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    let code_len = vm.bc.chunks[ci].code.len()
+    let states = match jit_analyze(vm, ci, 0, code_len, 0, false) {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    let frame = ((names.len() + 64) * 8 + 15) / 16 * 16
+    if frame > 4000 {
+        return false
+    }
+    let fs = JitFnState {
+        local_names: names,
+        labels: Vec.filled<i64>(code_len + 1, -1),
+        bailout: jit_new_label(mut jc.asm),
+        ret_lbl: jit_new_label(mut jc.asm),
+        success_lbl: jit_new_label(mut jc.asm),
+        is_loop: false,
+        start: 0,
+        end: code_len,
+        exit_ip: 0,
+        depth: 0,
+        metas: Vec.new<u64>(),
+        code_len: code_len,
+        catch_ip: 0,
+        catch_depth: 0,
+        catch_lbl: 0,
+    }
+    jit_place(mut jc.asm, entry_label)
+    jit_emit_prologue(mut jc, fs, frame)
+    jit_emit_fn_param_loads(mut jc, fs)
+    let nparams = vm.bc.chunks[ci].params.len()
+    let pi: u64 = 0
+    while pi < nparams {
+        let skip = jit_new_label(mut jc.asm)
+        je_cmp_imm(mut jc.asm, 2, pi + 1)
+        je_bcond(mut jc.asm, 3, skip)
+        je_ldr(mut jc.asm, 9, 1, pi * 8)
+        je_str(mut jc.asm, 9, 20, pi * 8)
+        jit_place(mut jc.asm, skip)
+        pi = pi + 1
+    }
+    let ip: u64 = 0
+    while ip < code_len {
+        match states[ip] {
+            Option.Some(st) => {
+                let lbl = jit_fs_label(mut jc, mut fs, ip)
+                jit_place(mut jc.asm, lbl)
+                fs.depth = st.len()
+                fs.metas = st.clone()
+                if !jit_emit_instr(mut jc, vm, mut fs, ci, ip) {
+                    return false
+                }
+                if jc.failed {
+                    return false
+                }
+            }
+            Option.None => (),
+        }
+        ip = ip + 1
+    }
+    jit_place(mut jc.asm, fs.success_lbl)
+    je_mov_imm(mut jc.asm, 0, JIT_VAL_UNDEF)
+    je_b(mut jc.asm, fs.ret_lbl)
+    jit_place(mut jc.asm, fs.bailout)
+    je_mov(mut jc.asm, 0, 21)
+    jit_place(mut jc.asm, fs.ret_lbl)
+    jit_emit_epilogue_tail(mut jc)
+    true
+}
+
+pub fn jc_ensure_fn(mut jc: JitCompiler, vm: Vm, chunk: u64) -> bool needs { JitSys } {
+    if jc_find_fn(jc, chunk).is_some() {
+        return true
+    }
+    let label = jit_new_label(mut jc.asm)
+    jc.compiled.push(JitFnLabel { chunk: chunk, label: label })
+    jc.pending.push(chunk)
+    true
+}
+
+fn jc_emit_pending(mut jc: JitCompiler, vm: Vm) -> bool needs { JitSys } {
+    let pi: u64 = 0
+    while pi < jc.pending.len() {
+        let chunk = jc.pending[pi]
+        let label = match jc_find_fn(jc, chunk) {
+            Option.Some(lbl) => lbl,
+            Option.None => return false,
+        }
+        jc.compiling.push(chunk)
+        let ok = jit_compile_fn_into(mut jc, vm, chunk, label)
+        let _ = jc.compiling.pop() ?? 0
+        if !ok || jc.failed {
+            return false
+        }
+        pi = pi + 1
+    }
+    true
+}
+
+fn jit_compile_loop_into(mut jc: JitCompiler, vm: Vm, ci: u64, h: u64, j: u64, exit_ip: u64) -> Option<u64> needs { JitSys } {
+    let names = match jit_loop_names(vm, ci, h, j) {
+        Option.Some(v) => v,
+        Option.None => return Option.None,
+    }
+    let code_len = vm.bc.chunks[ci].code.len()
+    let states = match jit_analyze(vm, ci, h, j + 1, exit_ip, true) {
+        Option.Some(v) => v,
+        Option.None => return Option.None,
+    }
+    let frame = ((names.len() + 64) * 8 + 15) / 16 * 16
+    if frame > 4000 {
+        return Option.None
+    }
+    let entry_label = jit_new_label(mut jc.asm)
+    let fs = JitFnState {
+        local_names: names,
+        labels: Vec.filled<i64>(code_len + 1, -1),
+        bailout: jit_new_label(mut jc.asm),
+        ret_lbl: jit_new_label(mut jc.asm),
+        success_lbl: jit_new_label(mut jc.asm),
+        is_loop: true,
+        start: h,
+        end: j + 1,
+        exit_ip: exit_ip,
+        depth: 0,
+        metas: Vec.new<u64>(),
+        code_len: code_len,
+        catch_ip: 0,
+        catch_depth: 0,
+        catch_lbl: 0,
+    }
+    jit_place(mut jc.asm, entry_label)
+    jit_emit_prologue(mut jc, fs, frame)
+    jit_emit_loop_slot_loads(mut jc, fs)
+    let ip: u64 = h
+    while ip <= j {
+        match states[ip] {
+            Option.Some(st) => {
+                let lbl = jit_fs_label(mut jc, mut fs, ip)
+                jit_place(mut jc.asm, lbl)
+                fs.depth = st.len()
+                fs.metas = st.clone()
+                if !jit_emit_instr(mut jc, vm, mut fs, ci, ip) {
+                    return Option.None
+                }
+                if jc.failed {
+                    return Option.None
+                }
+            }
+            Option.None => (),
+        }
+        ip = ip + 1
+    }
+    jit_place(mut jc.asm, fs.success_lbl)
+    jit_emit_loop_slot_stores(mut jc, fs)
+    je_mov_imm(mut jc.asm, 0, 0)
+    je_b(mut jc.asm, fs.ret_lbl)
+    jit_place(mut jc.asm, fs.bailout)
+    je_mov(mut jc.asm, 0, 21)
+    jit_place(mut jc.asm, fs.ret_lbl)
+    jit_emit_epilogue_tail(mut jc)
+    Option.Some(entry_label)
+}
+
+
+fn jc_try_extra_fn(mut jc: JitCompiler, vm: Vm, chunk: u64) -> bool needs { JitSys } {
+    if jc_find_fn(jc, chunk).is_some() {
+        return true
+    }
+    let cl = jit_asm_code_len(jc.asm)
+    let ll = jit_asm_labels_len(jc.asm)
+    let fl = jit_asm_fixups_len(jc.asm)
+    let old_failed = jc.failed
+    let label = jit_new_label(mut jc.asm)
+    jc.compiled.push(JitFnLabel { chunk: chunk, label: label })
+    jc.compiling.push(chunk)
+    let ok = jit_compile_fn_into(mut jc, vm, chunk, label)
+    let _ = jc.compiling.pop() ?? 0
+    if !ok || jc.failed {
+        jit_asm_truncate(mut jc.asm, cl, ll, fl)
+        let _ = jc.compiled.pop() ?? JitFnLabel { chunk: 0, label: 0 }
+        jc.failed = old_failed
+        return false
+    }
+    true
+}
+
+fn jc_compile_extra_fns(mut jc: JitCompiler, vm: Vm) -> () needs { JitSys } {
+    let i: u64 = 0
+    while i < vm.bc.chunks.len() {
+        let k = vm.bc.chunks[i].kind.clone()
+        if k == "function" || k == "arrow" {
+            let _ = jc_try_extra_fn(mut jc, vm, i)
+        }
+        i = i + 1
+    }
+}
+
+fn jc_emit_indirect_helper(mut jc: JitCompiler) {
+    jit_place(mut jc.asm, jc.indirect)
+    je_stp_pre(mut jc.asm, 29, 30)
+    let fail = jit_new_label(mut jc.asm)
+    je_lsr_imm(mut jc.asm, 11, 3, 48)
+    je_mov_imm(mut jc.asm, 12, 0xFFF9)
+    je_cmp_r(mut jc.asm, 11, 12)
+    je_bcond(mut jc.asm, 1, fail)
+    je_lsr_imm(mut jc.asm, 11, 3, 44)
+    je_mov_imm(mut jc.asm, 12, 15)
+    je_and_r(mut jc.asm, 11, 11, 12)
+    je_cmp_imm(mut jc.asm, 11, 5)
+    je_bcond(mut jc.asm, 1, fail)
+    je_and_r(mut jc.asm, 13, 3, 22)
+    let i: u64 = 0
+    while i < jc.compiled.len() {
+        let fnl = jc.compiled[i]
+        let nxt = jit_new_label(mut jc.asm)
+        je_mov_imm(mut jc.asm, 11, fnl.chunk)
+        je_cmp_r(mut jc.asm, 13, 11)
+        je_bcond(mut jc.asm, 1, nxt)
+        je_bl(mut jc.asm, fnl.label)
+        je_ldp_post(mut jc.asm, 29, 30)
+        je_ret(mut jc.asm)
+        jit_place(mut jc.asm, nxt)
+        i = i + 1
+    }
+    jit_place(mut jc.asm, fail)
+    je_mov(mut jc.asm, 0, 21)
+    je_ldp_post(mut jc.asm, 29, 30)
+    je_ret(mut jc.asm)
+}
+
+// kind: 1 = hot loop [start..=end_incl], 2 = hot function body chunk.
+pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u64, exit_ip: u64) -> Option<JitPlan> needs { JitSys } {
+    let jc = jit_jc_new()
+    let mut_jc = jc
+    let entry = 0
+    if kind == 2 {
+        let lbl = jit_new_label(mut mut_jc.asm)
+        entry = lbl
+        mut_jc.compiled.push(JitFnLabel { chunk: ci, label: lbl })
+        mut_jc.compiling.push(ci)
+        if !jit_compile_fn_into(mut mut_jc, vm, ci, lbl) {
+            return Option.None
+        }
+        let _ = mut_jc.compiling.pop() ?? 0
+    } else {
+        match jit_compile_loop_into(mut mut_jc, vm, ci, start, end_incl, exit_ip) {
+            Option.Some(lbl) => entry = lbl,
+            Option.None => return Option.None,
+        }
+    }
+    if !jc_emit_pending(mut mut_jc, vm) {
+        return Option.None
+    }
+    if mut_jc.failed {
+        return Option.None
+    }
+    jc_compile_extra_fns(mut mut_jc, vm)
+    jc_emit_indirect_helper(mut mut_jc)
+    let page = jit_asm_finish(mut mut_jc.asm)
+    if page == 0 {
+        return Option.None
+    }
+    let entry_addr = page + jit_label_word(mut_jc.asm, entry) * 4
+    let slot_names = if kind == 2 {
+        match jit_fn_names(vm, ci) {
+            Option.Some(v) => v,
+            Option.None => return Option.None,
+        }
+    } else {
+        match jit_loop_names(vm, ci, start, end_incl) {
+            Option.Some(v) => v,
+            Option.None => return Option.None,
+        }
+    }
+    let param_count = if kind == 2 { vm.bc.chunks[ci].params.len() } else { 0 }
+    let no_store = Vec.filled<u64>(slot_names.len(), 0)
+    if kind == 1 {
+        let bi: u64 = 0
+        while bi < slot_names.len() {
+            let nm = slot_names[bi].clone()
+            let ip2: u64 = start
+            while ip2 <= end_incl {
+                match vm.bc.chunks[ci].code[ip2].clone() {
+                    Instr.DeclareName { kind: dk, name } => {
+                        if dk != "var" && name == nm {
+                            no_store[bi] = 1
+                        }
+                    }
+                    _ => (),
+                }
+                ip2 = ip2 + 1
+            }
+            bi = bi + 1
+        }
+    }
+    let raw_heap = JIT_OFF_SLOTS + slot_names.len() * 8
+    let heap_start = ((raw_heap + 15) / 16) * 16
+    let shadow = Vec.filled<u8>(heap_start + 16384, 0)
+    let ci_slot: u64 = 0
+    while ci_slot < 24 {
+        jit_put_u64(mut shadow, JIT_OFF_PROP_CACHE + ci_slot * 8, 0xFFFF)
+        ci_slot = ci_slot + 1
+    }
+    let cp_i: u64 = 0
+    while cp_i < mut_jc.const_pool.len() {
+        jit_put_u64(mut shadow, JIT_OFF_PROP_CACHE + (24 + cp_i) * 8, mut_jc.const_pool[cp_i])
+        cp_i = cp_i + 1
+    }
+    Option.Some(JitPlan {
+        kind: kind,
+        chunk: ci,
+        entry_ip: start,
+        exit_ip: exit_ip,
+        entry: entry_addr,
+        slot_names: slot_names,
+        param_count: param_count,
+        keys: mut_jc.keys,
+        no_store: no_store,
+        bind_names: mut_jc.bind_names,
+        bind_values: mut_jc.bind_values,
+        shadow: shadow,
+        heap_start: heap_start,
+        deopts: 0,
+        disabled: false,
+        values: Vec.new<Value>(),
+        val_kinds: Vec.new<u64>(),
+        val_offs: Vec.new<u64>(),
+        traces: Vec.new<JitTrace>(),
+        str_ops: mut_jc.str_ops,
+    })
+}
+
+

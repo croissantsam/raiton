@@ -1,0 +1,160 @@
+namespace raikou.style
+
+// ComputedStyles lookup methods, split from style.blood (M4d slice 78).
+
+pub fn ComputedStyles.get(styles: ComputedStyles, el: u64, property: str) -> Option<Vec<raikou.css.ComponentValue>> {
+    if el >= styles.by_node.len() {
+        return Option.None
+    }
+    let key_name = if property.starts_with("--") {
+        property.clone()
+    } else {
+        sel_lower(property)
+    }
+    match styles.interner.lookup(key_name) {
+        Option.None => Option.None,
+        Option.Some(pid) => {
+            let props = styles.by_node[el].clone()
+            let i = 0
+            while i < props.len() {
+                if props[i].0 == pid {
+                    return Option.Some(props[i].1.clone())
+                }
+                i = i + 1
+            }
+            Option.None
+        }
+    }
+}
+
+pub fn ComputedStyles.get_text(styles: ComputedStyles, el: u64, property: str) -> Option<str> {
+    match styles.get(el, property) {
+        Option.Some(v) => Option.Some(raikou.css.serialize_components(v)),
+        Option.None => Option.None,
+    }
+}
+
+// Replace one computed property value (used for transition values, slice 83).
+pub fn ComputedStyles.set_text(mut styles: ComputedStyles, el: u64, property: str, text: str) -> () {
+    if el >= styles.by_node.len() {
+        return ()
+    }
+    let key_name = if property.starts_with("--") {
+        property.clone()
+    } else {
+        sel_lower(property)
+    }
+    let pid = styles.interner.intern(key_name)
+    let comps: Vec<raikou.css.ComponentValue> = match try raikou.css.parse_component_values(text) {
+        Result.Ok(v) => v,
+        Result.Err(_) => Vec.new<raikou.css.ComponentValue>(),
+    }
+    let props = styles.by_node[el].clone()
+    let out = Vec.new<(u64, Vec<raikou.css.ComponentValue>)>()
+    let replaced = false
+    let i = 0
+    while i < props.len() {
+        if props[i].0 == pid {
+            out.push((pid, comps.clone()))
+            replaced = true
+        } else {
+            out.push(props[i].clone())
+        }
+        i = i + 1
+    }
+    if !replaced {
+        out.push((pid, comps.clone()))
+    }
+    styles.by_node[el] = out
+}
+
+pub fn pseudo_count(styles: ComputedStyles) -> u64 {
+    styles.pseudo_owners.len()
+}
+
+pub fn pseudo_name_of(styles: ComputedStyles, id: u64) -> Option<str> {
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].1 == id {
+            return Option.Some(styles.pseudo_owners[i].2.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn is_pseudo_id(styles: ComputedStyles, id: u64) -> bool {
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].1 == id {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+pub fn pseudo_child_id(styles: ComputedStyles, owner: u64, name: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].0 == owner && styles.pseudo_owners[i].2 == name {
+            return Option.Some(styles.pseudo_owners[i].1)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn pseudo_children_ids(styles: ComputedStyles, owner: u64) -> Vec<u64> {
+    let before = Vec.new<u64>()
+    let after = Vec.new<u64>()
+    let i: u64 = 0
+    while i < styles.pseudo_owners.len() {
+        if styles.pseudo_owners[i].0 == owner {
+            if styles.pseudo_owners[i].2 == "before" {
+                before.push(styles.pseudo_owners[i].1)
+            } else {
+                after.push(styles.pseudo_owners[i].1)
+            }
+        }
+        i = i + 1
+    }
+    let out = Vec.new<u64>()
+    let bi: u64 = 0
+    while bi < before.len() {
+        out.push(before[bi])
+        bi = bi + 1
+    }
+    let ai: u64 = 0
+    while ai < after.len() {
+        out.push(after[ai])
+        ai = ai + 1
+    }
+    out
+}
+
+// All custom properties (name, serialized resolved value) present on an
+// element, in source/interner-independent declaration order. Used by
+// getComputedStyle in the DOM bridge (slice 132).
+pub fn ComputedStyles.custom_properties(styles: ComputedStyles, el: u64) -> Vec<(str, str)> {
+    let out = Vec.new<(str, str)>()
+    if el >= styles.by_node.len() {
+        return out
+    }
+    let props = styles.by_node[el].clone()
+    let i: u64 = 0
+    while i < props.len() {
+        let name_opt: Option<str> = try styles.interner.get(props[i].0)
+        match name_opt {
+            Option.Some(name) => {
+                if name.starts_with("--") {
+                    let val = raikou.css.serialize_custom_components(props[i].1.clone())
+                    out.push((name, val))
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    out
+}

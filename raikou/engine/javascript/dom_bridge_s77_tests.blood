@@ -1,0 +1,9 @@
+namespace raikou.javascript
+
+// M4d slice 77 inline test: minimal Element.animate() and Animation state.
+
+test "dom bridge Element animate and Animation state" {
+    let js = "let out = []; let el = document.createElement('div'); document.body.appendChild(el); let a = el.animate({ color: ['red', 'blue'] }, { duration: 1000, pseudoElement: '::before' }); out.push(String(a instanceof Animation)); out.push(String(a.currentTime)); out.push(a.playState); a.currentTime = 500; out.push(String(a.currentTime)); a.cancel(); out.push(a.playState); out.push(String(a.currentTime === null)); let errs = []; try { Animation.prototype.cancel.call({}); } catch (e) { errs.push(e.name); } try { Element.prototype.animate.call(document, null); } catch (e) { errs.push(e.name); } out.push(errs.join(',')); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|0|running|500|idle|true|TypeError,TypeError"
+}

@@ -1,0 +1,10 @@
+namespace raikou.dom
+
+// M4d slice 93 inline tests: pre-body whitespace placement in the head.
+
+test "parser places pre-body whitespace in head" {
+    let d = parse_document("<!doctype html>\n<title>x</title>\n<p>hi</p>")?
+    assert d.serialize(d.root) == "<!DOCTYPE html><html><head><title>x</title>\n</head><body><p>hi</p></body></html>"
+    let d2 = parse_document("<!doctype html>\n<meta charset=utf-8>\n<div id=log></div>\n")?
+    assert d2.serialize(d2.root) == "<!DOCTYPE html><html><head><meta charset=\"utf-8\">\n</head><body><div id=\"log\"></div>\n</body></html>"
+}

@@ -1,0 +1,643 @@
+namespace raikou.javascript
+
+// M4d slice 104: collection and environment fast paths moved from
+// runtime.blood.
+
+pub fn Runtime.is_collection_obj(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                let slot = rt.objects[h.index()]
+                slot.occupied && slot.collection
+            } else {
+                false
+            }
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.collection_items(rt: Runtime, v: Value) -> Value fails { JsError } {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            rt.objects[h.index()].coll_items
+        }
+        _ => fail .TypeError,
+    }
+}
+
+pub fn Runtime.collection_len_getter_is(rt: Runtime, v: Value, getter: Value) -> bool {
+    let stored = match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].coll_len_getter
+            } else {
+                Value.Undefined
+            }
+        }
+        _ => Value.Undefined,
+    }
+    match stored {
+        Value.Function(h1) => match getter {
+            Value.Function(h2) => h1.index() == h2.index() && h1.generation() == h2.generation(),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+pub fn Runtime.set_collection_slot(mut rt: Runtime, v: Value, items: Value, len_getter: Value) -> () fails { JsError } {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let proto = rt.objects[h.index()].prototype
+            rt.objects[h.index()].collection = true
+            rt.objects[h.index()].coll_items = items
+            rt.objects[h.index()].coll_len_getter = len_getter
+            rt.objects[h.index()].coll_proto = proto
+            rt.objects[h.index()].coll_len_version = rt.len_version
+        }
+        _ => fail .TypeError,
+    }
+}
+
+pub fn Runtime.collection_fast_len(rt: Runtime, v: Value) -> i64 {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return -1
+            }
+            let slot = rt.objects[h.index()]
+            if !slot.collection || slot.coll_len_version != rt.len_version {
+                return -1
+            }
+            if match slot.properties.lookup(COLL_DIRTY) {
+                Option.Some(_) => true,
+                Option.None => false,
+            } {
+                return -1
+            }
+            let proto_same = match slot.coll_proto {
+                Value.Object(ph) => match slot.prototype {
+                    Value.Object(oh) => ph.index() == oh.index() && ph.generation() == oh.generation(),
+                    _ => false,
+                },
+                _ => false,
+            }
+            if !proto_same {
+                return -1
+            }
+            match slot.coll_items {
+                Value.Object(ih) => {
+                    if !rt_object_valid(rt, ih) {
+                        return -1
+                    }
+                    rt.objects[ih.index()].elements.len().to_i64()
+                }
+                _ => -1,
+            }
+        }
+        _ => -1,
+    }
+}
+
+pub fn Runtime.note_length_write(mut rt: Runtime) {
+    rt.len_version = rt.len_version + 1
+}
+
+pub fn Runtime.env_get_own_data(rt: Runtime, target: Value, key: str) -> Option<Value> {
+    let klen = key.len()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            let slot = rt.objects[h.index()]
+            if slot.env {
+                let n = slot.env_names.len()
+                let i: u64 = 0
+                while i < n {
+                    if slot.env_names[i].len() == klen && slot.env_names[i] == key {
+                        return Option.Some(slot.env_vals[i])
+                    }
+                    i = i + 1
+                }
+                match slot.properties.lookup(key) {
+                    Option.Some(p) => if !p.accessor { return Option.Some(p.value) } else { return Option.None },
+                    Option.None => return Option.None,
+                }
+            }
+            match slot.properties.lookup(key) {
+                Option.Some(p) => if !p.accessor { Option.Some(p.value) } else { Option.None },
+                Option.None => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+// Fast read of one own writable data property on a plain object (no array,
+// collection, typed array, boxed value, RegExp, Map/Set, proxy or env
+// behavior). Returns None to fall back to the full property path.
+pub fn Runtime.plain_own_get(rt: Runtime, target: Value, key: str) -> Option<Value> {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            let slot = rt.objects[h.index()]
+            if slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy {
+                return Option.None
+            }
+            match slot.properties.lookup(key) {
+                Option.Some(p) => if !p.accessor { Option.Some(p.value) } else { Option.None },
+                Option.None => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+// Fast in-place write of an existing own writable data property on a plain
+// object. Returns false to fall back to the full property path.
+pub fn Runtime.plain_own_set(mut rt: Runtime, target: Value, key: str, value: Value) -> bool {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let slot = rt.objects[h.index()]
+            if slot.frozen || slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy {
+                return false
+            }
+            match slot.properties.lookup(key) {
+                Option.Some(p) => {
+                    if p.accessor || !p.writable {
+                        return false
+                    }
+                    let updated = PropertyRecord {
+                        value: value,
+                        getter: p.getter,
+                        setter: p.setter,
+                        accessor: false,
+                        writable: p.writable,
+                        enumerable: p.enumerable,
+                        configurable: p.configurable,
+                    }
+                    rt.objects[h.index()].properties.insert(key.clone(), updated)
+                    true
+                }
+                Option.None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.env_set_own_data(mut rt: Runtime, target: Value, key: str, value: Value) -> bool {
+    let klen = key.len()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            if rt.objects[h.index()].env {
+                let n = rt.objects[h.index()].env_names.len()
+                let i: u64 = 0
+                while i < n {
+                    if rt.objects[h.index()].env_names[i].len() == klen && rt.objects[h.index()].env_names[i] == key {
+                        rt.objects[h.index()].env_vals[i] = value
+                        return true
+                    }
+                    i = i + 1
+                }
+            }
+            match rt.objects[h.index()].properties.lookup(key) {
+                Option.Some(p) => {
+                    if p.accessor || !p.writable {
+                        return false
+                    }
+                    if !rt.objects[h.index()].frozen {
+                        let updated = PropertyRecord {
+                            value: value,
+                            getter: p.getter,
+                            setter: p.setter,
+                            accessor: false,
+                            writable: p.writable,
+                            enumerable: p.enumerable,
+                            configurable: p.configurable,
+                        }
+                        rt.objects[h.index()].properties.insert(key.clone(), updated)
+                        return true
+                    }
+                    false
+                }
+                Option.None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.mark_proxy(mut rt: Runtime, v: Value) -> () {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].proxy = true
+            }
+        }
+        Value.Function(h) => {
+            if rt_function_valid(rt, h) {
+                rt.functions[h.index()].proxy = true
+            }
+        }
+        _ => (),
+    }
+}
+
+pub fn Runtime.is_proxy_ref(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].proxy,
+        Value.Function(h) => rt_function_valid(rt, h) && rt.functions[h.index()].proxy,
+        _ => false,
+    }
+}
+
+pub fn Runtime.mark_typed_array(mut rt: Runtime, v: Value) -> () {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].typed_array = true
+            }
+        }
+        _ => (),
+    }
+}
+
+pub fn Runtime.is_typed_array(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].typed_array,
+        _ => false,
+    }
+}
+
+// Framing fast path: a fresh environment object gets its prototype
+// directly (a new object cannot form a prototype cycle).
+pub fn Runtime.set_prototype_fresh(mut rt: Runtime, target: Value, proto: Value) -> () {
+    match target {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].prototype = proto
+            }
+        }
+        _ => (),
+    }
+}
+
+pub fn Runtime.is_env(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => rt_object_valid(rt, h) && rt.objects[h.index()].env,
+        _ => false,
+    }
+}
+
+// Mark an existing object (the global object) as environment-backed: new
+// bindings go to its fast ordered vector, existing properties stay in the map.
+pub fn Runtime.mark_env_object(mut rt: Runtime, v: Value) -> () {
+    match v {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].env = true
+            }
+        }
+        _ => (),
+    }
+}
+
+// Allocate a fresh lexical environment object with a small ordered
+// binding vector instead of a hash map.
+pub fn Runtime.alloc_env(mut rt: Runtime, proto: Value) -> Value fails { JsError } {
+    let ne = rt.free_envs.len()
+    if ne > 0 {
+        reserve_heap(mut rt, OBJECT_BASE_BYTES)?
+        let idx = rt.free_envs[ne - 1]
+        rt.free_envs.truncate(ne - 1)
+        let g = rt.objects[idx].generation
+        rt.objects[idx].occupied = true
+        rt.objects[idx].marked = false
+        rt.objects[idx].generation = g
+        rt.objects[idx].bytes = OBJECT_BASE_BYTES
+        rt.objects[idx].array = false
+        rt.objects[idx].regexp = false
+        rt.objects[idx].boxed = false
+        rt.objects[idx].boxed_value = Value.Undefined
+        rt.objects[idx].prototype = proto
+        rt.objects[idx].properties.clear()
+        rt.objects[idx].elements.clear()
+        rt.objects[idx].holes.clear()
+        rt.objects[idx].map = false
+        rt.objects[idx].set = false
+        rt.objects[idx].weak = false
+        rt.objects[idx].extensible = true
+        rt.objects[idx].frozen = false
+        rt.objects[idx].collection = false
+        rt.objects[idx].proxy = false
+        rt.objects[idx].typed_array = false
+        rt.objects[idx].env = true
+        rt.objects[idx].env_names.clear()
+        rt.objects[idx].env_vals.clear()
+        rt.objects[idx].coll_items = Value.Undefined
+        rt.objects[idx].coll_len_getter = Value.Undefined
+        rt.objects[idx].coll_proto = Value.Undefined
+        rt.objects[idx].set_vals.clear()
+        rt.objects[idx].map_keys.clear()
+        rt.objects[idx].map_vals.clear()
+        return Value.Object(Handle { index: idx, generation: g })
+    }
+    let o = rt.alloc_object()?
+    match o {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) {
+                rt.objects[h.index()].prototype = proto
+                rt.objects[h.index()].env = true
+            }
+        }
+        _ => (),
+    }
+    o
+}
+
+// Recycle a non-escaping function environment immediately after its frame
+// returns (leaf functions with no nested functions, block scopes or eval).
+// Keeps env_names/env_vals capacity, so steady-state calls allocate nothing.
+pub fn Runtime.recycle_env(mut rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let idx = h.index()
+            if !rt.objects[idx].env || rt.objects[idx].frozen {
+                return false
+            }
+            let bytes = rt.objects[idx].bytes
+            if rt.heap_bytes >= bytes {
+                rt.heap_bytes = rt.heap_bytes - bytes
+            }
+            rt.objects[idx].occupied = false
+            rt.objects[idx].marked = false
+            rt.objects[idx].bytes = 0
+            rt.objects[idx].generation = rt.objects[idx].generation + 1
+            // Drop references to old values immediately; keep vector buffers
+            // for reuse.
+            rt.objects[idx].properties.clear()
+            rt.objects[idx].elements.clear()
+            rt.objects[idx].holes.clear()
+            rt.objects[idx].set_vals.clear()
+            rt.objects[idx].map_keys.clear()
+            rt.objects[idx].map_vals.clear()
+            rt.objects[idx].boxed_value = Value.Undefined
+            rt.objects[idx].prototype = Value.Null
+            rt.objects[idx].coll_items = Value.Undefined
+            rt.objects[idx].coll_len_getter = Value.Undefined
+            rt.objects[idx].coll_proto = Value.Undefined
+            rt.free_envs.push(idx)
+            true
+        }
+        _ => false,
+    }
+}
+
+// Write an existing own writable data property in place. Returns false for
+// missing properties, accessors, non-writable or frozen objects so the
+// caller falls back to the full descriptor-aware path.
+pub fn Runtime.fast_set_own(mut rt: Runtime, target: Value, key: str, value: Value) -> bool {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            if rt.objects[h.index()].env {
+                let n = rt.objects[h.index()].env_names.len()
+                let i: u64 = 0
+                while i < n {
+                    if rt.objects[h.index()].env_names[i] == key {
+                        if rt.objects[h.index()].frozen {
+                            return false
+                        }
+                        rt.objects[h.index()].env_vals[i] = value
+                        return true
+                    }
+                    i = i + 1
+                }
+            }
+            if rt.objects[h.index()].frozen {
+                return false
+            }
+            match rt.objects[h.index()].properties.lookup(key) {
+                Option.Some(p) => {
+                    if p.accessor || !p.writable {
+                        return false
+                    }
+                    let updated = PropertyRecord {
+                        value: value,
+                        getter: p.getter,
+                        setter: p.setter,
+                        accessor: false,
+                        writable: p.writable,
+                        enumerable: p.enumerable,
+                        configurable: p.configurable,
+                    }
+                    rt.objects[h.index()].properties.insert(key.clone(), updated)
+                    true
+                }
+                Option.None => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+// Bind one own data property on a fresh environment object with direct
+// heap accounting, skipping extensibility/descriptor checks.
+pub fn Runtime.env_define_fast(mut rt: Runtime, target: Value, key: str, value: Value) -> () fails { JsError } {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let cost: u64 = PROPERTY_BYTES + std.bytes.of_str(key).len()
+            reserve_heap(mut rt, cost)?
+            rt.objects[h.index()].bytes = rt.objects[h.index()].bytes + cost
+            if rt.objects[h.index()].env {
+                let n = rt.objects[h.index()].env_names.len()
+                let i: u64 = 0
+                while i < n {
+                    if rt.objects[h.index()].env_names[i] == key {
+                        rt.objects[h.index()].env_vals[i] = value
+                        return ()
+                    }
+                    i = i + 1
+                }
+                rt.objects[h.index()].env_names.push(key.clone())
+                rt.objects[h.index()].env_vals.push(value)
+            } else {
+                rt.objects[h.index()].properties.insert(key.clone(), property_data(value))
+            }
+        }
+        _ => fail .TypeError,
+    }
+}
+
+pub fn Runtime.add_dynamic_global(mut rt: Runtime, target: Value, key: str, value: Value) -> () fails { JsError } {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let cost: u64 = PROPERTY_BYTES + std.bytes.of_str(key).len()
+            reserve_heap(mut rt, cost)?
+            rt.objects[h.index()].bytes = rt.objects[h.index()].bytes + cost
+            let rec = PropertyRecord {
+                value: value,
+                getter: Value.Undefined,
+                setter: Value.Undefined,
+                accessor: false,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            }
+            rt.objects[h.index()].properties.insert(key.clone(), rec)
+        }
+        _ => fail .TypeError,
+    }
+}
+
+pub fn Runtime.env_declare_fast(mut rt: Runtime, target: Value, key: str, value: Value, overwrite: bool) -> () fails { JsError } {
+    match target {
+        Value.Object(h) => {
+            if rt_object_valid(rt, h) && rt.objects[h.index()].env {
+                let exists = match rt.env_get_own_data(target, key) {
+                    Option.Some(_) => true,
+                    Option.None => false,
+                }
+                if overwrite || !exists {
+                    rt.env_define_fast(target, key, value)?
+                }
+                return ()
+            }
+        }
+        _ => (),
+    }
+    let exists = rt.has_own_property(target, key)?
+    if overwrite || !exists {
+        rt.set_property(target, key, value)?
+    }
+}
+
+// Fast indexed array read: Some(value) when `index` is a present element
+// of an array object, None when out of range, a hole, or not an array.
+pub fn Runtime.array_index_get(rt: Runtime, v: Value, index: u64) -> Option<Value> {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            let slot = rt.objects[h.index()]
+            if !slot.array || index >= slot.elements.len() {
+                return Option.None
+            }
+            if !slot.holes.is_empty() {
+                let hi: u64 = 0
+                while hi < slot.holes.len() {
+                    if slot.holes[hi] == index {
+                        return Option.None
+                    }
+                    hi = hi + 1
+                }
+            }
+            Option.Some(slot.elements[index])
+        }
+        _ => Option.None,
+    }
+}
+
+// Fast indexed read for a DOM collection object. Returns None when the
+// receiver is not a collection or the number is not a valid in-range index.
+pub fn Runtime.collection_item_at(rt: Runtime, v: Value, n: f64) -> Option<Value> {
+    if !(n >= 0.0 && n < 4294967295.0 && n == std.f64.floor(n)) {
+        return Option.None
+    }
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return Option.None
+            }
+            let slot = rt.objects[h.index()]
+            if !slot.collection {
+                return Option.None
+            }
+            if match slot.properties.lookup(COLL_DIRTY) {
+                Option.Some(_) => true,
+                Option.None => false,
+            } {
+                return Option.None
+            }
+            match slot.coll_items {
+                Value.Object(ih) => {
+                    if !rt_object_valid(rt, ih) {
+                        return Option.None
+                    }
+                    let idx = n.to_u64()
+                    if idx < rt.objects[ih.index()].elements.len() {
+                        return Option.Some(rt.objects[ih.index()].elements[idx])
+                    }
+                    Option.None
+                }
+                _ => Option.None,
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+// JIT materialization/commit guards: only plain writable objects and
+// non-frozen hole-free arrays may be copied into the JIT shadow heap.
+pub fn Runtime.jit_plain_ready(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let slot = rt.objects[h.index()]
+            !(slot.frozen || slot.env || slot.array || slot.collection || slot.typed_array || slot.boxed || slot.regexp || slot.map || slot.set || slot.weak || slot.proxy)
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.jit_array_ready(rt: Runtime, v: Value) -> bool {
+    match v {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                return false
+            }
+            let slot = rt.objects[h.index()]
+            slot.array && !slot.frozen && !slot.proxy && !slot.typed_array && !slot.collection && slot.holes.is_empty()
+        }
+        _ => false,
+    }
+}
+
+pub fn Runtime.jit_own_keys(rt: Runtime, v: Value) -> Option<Vec<str>> {
+    let res: Option<Vec<str>> = try rt.own_property_keys(v)
+    match res {
+        Option.Some(keys) => Option.Some(keys),
+        Option.None => Option.None,
+    }
+}

@@ -1,0 +1,264 @@
+namespace raikou.javascript
+
+// CSSOM declaration write and nested rule construction helpers
+// (split from dom_bridge_cssom for the file-size target, slice 132).
+
+priv fn dom_cssom_decl_write(mut vm: Vm, obj: Value, prop_raw: str, value_raw: str, priority: str) -> () fails { JsError } {
+    let p = dom_css_camel_to_kebab(prop_raw)
+    let norm = match dom_cssom_normalize_value(p, value_raw) {
+        Option.Some(v) => v,
+        Option.None => return (),
+    }
+    let raw = cssom_decl_style_text(mut vm, obj)?
+    let imp = dom_style_lower(priority) == "important"
+    let next = if norm == "" {
+        dom_style_inline_set_decl(raw, p, "", false)
+    } else {
+        dom_style_inline_set_decl(raw, p, norm, imp)
+    }
+    let nv = vm.rt.alloc_string(next)?
+    cssom_hidden_set(mut vm, obj, CSSOM_DECL_TEXT, nv)?
+    ()
+}
+
+priv fn cssom_selector_for(prelude: Vec<raikou.css.ComponentValue>, depth: u64) -> str {
+    let sel = match raikou.selectors.parse_selector_list(prelude.clone()) {
+        Option.Some(list) => raikou.selectors.serialize_selector_list(list),
+        Option.None => dom_style_trim(raikou.css.serialize_components(prelude)),
+    }
+    if depth > 0 && sel != "" && !sel.starts_with("&") && !sel.starts_with(">") {
+        if !sel.starts_with("+") && !sel.starts_with("~") {
+            return "& ${sel}"
+        }
+    }
+    sel
+}
+
+priv fn cssom_has_valid_decls(decls: Vec<raikou.css.Declaration>) -> bool {
+    let i: u64 = 0
+    while i < decls.len() {
+        if dom_cssom_decl_is_valid(decls[i].clone()) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn cssom_at_nested_decls(decls: Vec<raikou.css.Declaration>, children: Vec<raikou.css.Rule>) -> Vec<raikou.css.Declaration> {
+    let out = Vec.new<raikou.css.Declaration>()
+    let i: u64 = 0
+    while i < decls.len() {
+        out.push(decls[i].clone())
+        i = i + 1
+    }
+    let c: u64 = 0
+    while c < children.len() {
+        match children[c].clone() {
+            raikou.css.Rule.NestedDeclarations(ds) => {
+                let j: u64 = 0
+                while j < ds.len() {
+                    out.push(ds[j].clone())
+                    j = j + 1
+                }
+            }
+            _ => {}
+        }
+        c = c + 1
+    }
+    out
+}
+
+priv fn cssom_at_decls(block: Option<Vec<raikou.css.BlockItem>>) -> Vec<raikou.css.Declaration> {
+    let out = Vec.new<raikou.css.Declaration>()
+    match block {
+        Option.Some(items) => {
+            let i: u64 = 0
+            while i < items.len() {
+                match items[i].clone() {
+                    raikou.css.BlockItem.Declarations(decls) => {
+                        let j: u64 = 0
+                        while j < decls.len() {
+                            out.push(decls[j].clone())
+                            j = j + 1
+                        }
+                    }
+                    _ => {}
+                }
+                i = i + 1
+            }
+        }
+        Option.None => {}
+    }
+    out
+}
+
+priv fn cssom_empty_rules_array(mut vm: Vm) -> Value fails { JsError } {
+    vm.rt.alloc_array()?
+}
+
+priv fn cssom_rule_common(mut vm: Vm, kind: str, text: str) -> Value fails { JsError } {
+    let obj = vm.rt.alloc_object()?
+    vm.rt.set_prototype(obj, vm.object_proto)?
+    vm_define_hidden_prop(mut vm, obj, CSSOM_KIND, vm.rt.alloc_string(kind)?)?
+    vm_define_hidden_prop(mut vm, obj, CSSOM_CSS_TEXT, vm.rt.alloc_string(text)?)?
+    let children = cssom_empty_rules_array(mut vm)?
+    vm_define_hidden_prop(mut vm, obj, CSSOM_CHILDREN, children)?
+    vm_define_hidden_prop(mut vm, obj, CSSOM_SHEET_RULES, children)?
+    vm_define_hidden_prop(mut vm, obj, "cssRules", children)?
+    let ins_fn = vm.rt.get_property(vm.global, "__raikou_cssom_insert_fn")?
+    vm_define_hidden_prop(mut vm, obj, "insertRule", ins_fn)?
+    let del_fn = vm.rt.get_property(vm.global, "__raikou_cssom_delete_fn")?
+    vm_define_hidden_prop(mut vm, obj, "deleteRule", del_fn)?
+    obj
+}
+
+priv fn cssom_rule_from(mut vm: Vm, rule: raikou.css.Rule, depth: u64) -> Value fails { JsError } {
+    match rule.clone() {
+        raikou.css.Rule.Qualified { prelude, declarations, children } => {
+            let sel = cssom_selector_for(prelude, depth)
+            let all_decls = cssom_at_nested_decls(declarations, children)
+            let style_text = cssom_decl_text_from(all_decls)
+            let obj = cssom_rule_common(mut vm, "stylerule", "")?
+            vm_define_hidden_prop(mut vm, obj, CSSOM_SELECTOR, vm.rt.alloc_string(sel)?)?
+            match vm.rt.get_property(vm.global, "__raikou_cssom_build_owner")? {
+                Value.Number(n) => {
+                    if n.to_u64() != 0 {
+                        vm_define_hidden_prop(mut vm, obj, "__raikou_cssom_owner_style", Value.Number(n))?
+                        match vm.rt.get_property(vm.global, "__raikou_cssom_build_index")? {
+                            Value.Number(ix) => {
+                                if ix >= 0.0 {
+                                    vm_define_hidden_prop(mut vm, obj, "__raikou_cssom_index", Value.Number(ix))?
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+            let style = cssom_new_decl_style(mut vm, style_text)?
+            vm_define_hidden_prop(mut vm, obj, CSSOM_STYLE_OBJ, style)?
+            vm_define_hidden_prop(mut vm, obj, "style", style)?
+            let arr = match vm.rt.get_property(obj, "cssRules")? {
+                Value.Object(_) => vm.rt.get_property(obj, "cssRules")?,
+                _ => cssom_empty_rules_array(mut vm)?,
+            }
+            let n: u64 = 0
+            let mut_n = n
+            let i: u64 = 0
+            while i < children.len() {
+                let child = children[i].clone()
+                match child {
+                    raikou.css.Rule.NestedDeclarations(decls) => {
+                        if !cssom_has_valid_decls(decls) {
+                            i = i + 1
+                            continue
+                        }
+                        let ntext = raikou.css.serialize_block_item(raikou.css.BlockItem.Declarations(decls.clone()))
+                        let nobj = cssom_rule_common(mut vm, "nested", ntext)?
+                        let nproto = match vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")? {
+                            Value.Object(_) => vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")?,
+                            _ => vm.object_proto,
+                        }
+                        vm.rt.set_prototype(nobj, nproto)?
+                        let nstyle = cssom_new_decl_style(mut vm, cssom_decl_text_from(decls))?
+                        vm_define_hidden_prop(mut vm, nobj, CSSOM_STYLE_OBJ, nstyle)?
+                        vm_define_hidden_prop(mut vm, nobj, "style", nstyle)?
+                        vm.rt.array_set(arr, mut_n, nobj)?
+                        mut_n = mut_n + 1
+                    }
+                    other => {
+                        let valid = match other.clone() {
+                            raikou.css.Rule.Qualified { prelude, .. } => {
+                                let txt = dom_style_trim(raikou.css.serialize_components(prelude))
+                                if txt.starts_with("&") {
+                                    let rest = dom_style_trim(dom_str_slice(txt, 1, txt.len()))
+                                    rest == "" || raikou.selectors.parse_selector_list_str(rest).is_some()
+                                } else {
+                                    raikou.selectors.parse_selector_list(prelude).is_some()
+                                }
+                            }
+                            _ => true,
+                        }
+                        if valid {
+                            let cobj = cssom_rule_from(mut vm, other, depth + 1)?
+                            vm.rt.array_set(arr, mut_n, cobj)?
+                            mut_n = mut_n + 1
+                        }
+                    }
+                }
+                i = i + 1
+            }
+            obj
+        }
+        raikou.css.Rule.At { name, prelude, block } => {
+            let text = raikou.css.serialize_rule(rule)
+            let obj = cssom_rule_common(mut vm, "atrule", text)?
+            let decls = cssom_at_decls(block)
+            let style = cssom_new_decl_style(mut vm, cssom_decl_text_from(decls))?
+            vm_define_hidden_prop(mut vm, obj, CSSOM_STYLE_OBJ, style)?
+            vm_define_hidden_prop(mut vm, obj, "style", style)?
+            vm_define_hidden_prop(mut vm, obj, "__raikou_cssom_at_name", vm.rt.alloc_string(name)?)?
+            let arr = vm.rt.get_property(obj, "cssRules")?
+            let n: u64 = 0
+            let mut_n = n
+            match block {
+                Option.Some(items) => {
+                    let i: u64 = 0
+                    while i < items.len() {
+                        match items[i].clone() {
+                            raikou.css.BlockItem.Rule(child) => {
+                                let valid = match child.clone() {
+                                    raikou.css.Rule.Qualified { prelude, .. } => {
+                                        let txt = dom_style_trim(raikou.css.serialize_components(prelude))
+                                        if txt.starts_with("&") {
+                                            let rest = dom_style_trim(dom_str_slice(txt, 1, txt.len()))
+                                            rest == "" || raikou.selectors.parse_selector_list_str(rest).is_some()
+                                        } else {
+                                            raikou.selectors.parse_selector_list(prelude).is_some()
+                                        }
+                                    }
+                                    _ => true,
+                                }
+                                if valid {
+                                    let cobj = cssom_rule_from(mut vm, child, depth + 1)?
+                                    vm.rt.array_set(arr, mut_n, cobj)?
+                                    mut_n = mut_n + 1
+                                }
+                            }
+                            _ => {}
+                        }
+                        i = i + 1
+                    }
+                }
+                Option.None => {}
+            }
+            obj
+        }
+        raikou.css.Rule.NestedDeclarations(decls) => {
+            let text = raikou.css.serialize_block_item(raikou.css.BlockItem.Declarations(decls.clone()))
+            let obj = cssom_rule_common(mut vm, "nested", text)?
+            if vm.rt.has_own_property(vm.global, "__raikou_cssom_nested_proto")? {
+                match vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")? {
+                    Value.Object(_) => {
+                        let p = vm.rt.get_property(vm.global, "__raikou_cssom_nested_proto")?
+                        vm.rt.set_prototype(obj, p)?
+                    }
+                    _ => {}
+                }
+            }
+            let style = cssom_new_decl_style(mut vm, cssom_decl_text_from(decls))?
+            vm_define_hidden_prop(mut vm, obj, CSSOM_STYLE_OBJ, style)?
+            vm_define_hidden_prop(mut vm, obj, "style", style)?
+            obj
+        }
+    }
+}
+
+priv fn cssom_is_charset(rule: raikou.css.Rule) -> bool {
+    match rule {
+        raikou.css.Rule.At { name, .. } => dom_style_lower(name) == "charset",
+        _ => false,
+    }
+}

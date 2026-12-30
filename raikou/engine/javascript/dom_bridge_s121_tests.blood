@@ -1,0 +1,15 @@
+namespace raikou.javascript
+
+// M4d slice 121 inline tests: per-realm custom element registries.
+
+test "slice 121 iframe windows have separate custom element registries" {
+    let js = "let out = []; let a = document.createElement('iframe'); let b = document.createElement('iframe'); document.body.append(a, b); let wa = a.contentWindow; let wb = b.contentWindow; out.push(wa.customElements !== window.customElements); out.push(wa.customElements !== wb.customElements); wa.customElements.define('x-r121', class extends wa.HTMLElement {}); window.customElements.define('x-r121', class extends HTMLElement {}); out.push(wa.customElements.get('x-r121') !== window.customElements.get('x-r121')); let ea = wa.document.createElement('x-r121'); let et = document.createElement('x-r121'); out.push(ea instanceof wa.customElements.get('x-r121')); out.push(et instanceof window.customElements.get('x-r121')); out.push(ea instanceof window.customElements.get('x-r121')); out.push(ea.ownerDocument === wa.document); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true|true|true|false|true"
+}
+
+test "slice 121 innerHTML upgrade uses the node document registry" {
+    let js = "let out = []; let a = document.createElement('iframe'); let b = document.createElement('iframe'); document.body.append(a, b); let wa = a.contentWindow; let wb = b.contentWindow; wa.customElements.define('x-r121b', class extends wa.HTMLElement {}); window.customElements.define('x-r121b', class extends HTMLElement {}); let container = wa.document.createElement('div'); document.body.append(container); container.innerHTML = '<x-r121b></x-r121b>'; wb.document.body.append(container); let el = container.querySelector('x-r121b'); out.push(el instanceof window.customElements.get('x-r121b')); out.push(el instanceof wa.customElements.get('x-r121b')); out.push(el.ownerDocument === wb.document); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|false|true"
+}

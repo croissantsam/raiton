@@ -1,0 +1,15 @@
+namespace raikou.javascript
+
+// M4d slice 118 inline tests: no-op `console` global.
+
+test "slice 118 console global has no-op methods" {
+    let js = "let out = []; out.push(typeof console); out.push(typeof console.log); out.push(typeof console.warn); console.warn('a', 1); console.log(); console.error('e'); console.info('i'); console.debug('d'); console.trace('t'); console.dir({}); console.table([]); console.group('g'); console.groupEnd(); console.assert(false, 'm'); console.count('c'); console.time('t'); console.timeEnd('t'); out.push(typeof console.assert); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "object|function|function|function"
+}
+
+test "slice 118 console is reachable through self and child windows" {
+    let js = "let out = []; out.push(typeof self.console); out.push(self.console === console); out.push(typeof console.warn); let f = document.createElement('iframe'); document.body.append(f); out.push(typeof f.contentWindow.console.log); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "object|true|function|function"
+}

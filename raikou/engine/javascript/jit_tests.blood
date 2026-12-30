@@ -1,0 +1,116 @@
+namespace raikou.javascript
+
+priv fn jit_eval_num_jit(src: str) -> f64 needs { JitSys } fails { JsError } {
+    let script = parse_script(src)?
+    let bc = compile_script(script)?
+    let vm = Vm.default(bc)?
+    let v = vm.run_jit()?
+    assert vm.jit_compiled_units() > 0
+    match v {
+        Value.Number(n) => n,
+        _ => {
+            assert false
+            0.0
+        }
+    }
+}
+
+priv fn jit_eval_num_int(src: str) -> f64 fails { JsError } {
+    match evaluate(src)? {
+        Value.Number(n) => n,
+        _ => {
+            assert false
+            0.0
+        }
+    }
+}
+
+test "jit numeric loop matches interpreter" {
+    provide { JitSys } {
+        let src = "var s = 0; for (var i = 0; i < 5000; i++) { s = s + (i % 7) * 3 - 1; } return s;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+        assert b == 39985.0
+    }
+}
+
+test "jit object properties loop matches interpreter" {
+    provide { JitSys } {
+        let src = "var o = {a: 1, b: 2}; var s = 0; for (var i = 0; i < 1000; i++) { o.a = o.a + 1; o.b = o.b + 2; s = s + o.a - o.b; } return s + o.a * 1000000 + o.b;"
+        assert jit_eval_num_int(src)? == jit_eval_num_jit(src)?
+    }
+}
+
+test "jit array push and index loop matches interpreter" {
+    provide { JitSys } {
+        let src = "var a = []; var s = 0; for (var i = 0; i < 300; i++) { a.push(i * 3); } for (var j = 0; j < a.length; j++) { s += a[j]; } return s;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+        assert b == 134550.0
+    }
+}
+
+test "jit function calls from loop" {
+    provide { JitSys } {
+        let src = "function add(a, b) { return a + b; } var s = 0; for (var i = 0; i < 2000; i++) { s = add(s, (i % 7) * 2 - 3); } return s;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+    }
+}
+
+test "jit recursive function" {
+    provide { JitSys } {
+        let src = "function rsum(n) { if (n <= 0) { return 0; } return n + rsum(n - 1); } return rsum(40);"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+        assert b == 820.0
+    }
+}
+
+test "jit deoptimizes on type change" {
+    provide { JitSys } {
+        let src = "function add(a, b) { return a + b; } var s = 0; for (var i = 0; i < 100; i++) { s = add(s, i); } var t = add('x', 1); return s + (t === 'x1' ? 1000000 : 0);"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+    }
+}
+
+test "jit loop bails out on string side" {
+    provide { JitSys } {
+        let src = "var s = 0; for (var i = 0; i < 300; i++) { if (i === 100) { s = s + 'x'; } else { s = s + 1; } } return s.length === 203 ? 1 : 0;"
+        assert jit_eval_num_int(src)? == 1.0
+        assert jit_eval_num_jit(src)? == 1.0
+    }
+}
+
+test "jit indirect callback call matches interpreter" {
+    provide { JitSys } {
+        let src = "function add(a, b) { return a + b; } function apply(fn, a, b) { return fn(a, b); } var s = 0; for (var i = 0; i < 1000; i++) { s = apply(add, s, (i % 5) + 1); } return s;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+    }
+}
+
+test "jit math and array builtins match interpreter" {
+    provide { JitSys } {
+        let src = "var arr = []; var s = 0; for (var i = 0; i < 500; i++) { var x = Math.sqrt(i + 1) + Math.abs((i % 17) - 8); var y = Math.floor(x * 2.5) + Math.round(x); arr.push(y); if (arr.length > 10) { arr.shift(); } s = (s + y + arr.length) % 1000003; } return s;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+    }
+}
+
+test "jit string operations match interpreter" {
+    provide { JitSys } {
+        let src = "var text = 'abc123XYZ'; var total = 0; for (var i = 0; i < 400; i++) { var s = text + i; var n = s.length; var c = s.charCodeAt(i % n); var part = s.slice(0, 5); total = (total + n * 7 + c + part.length) % 1000003; if (s.indexOf('123') === 3) { total = total + 1; } } return total;"
+        let a = jit_eval_num_int(src)?
+        let b = jit_eval_num_jit(src)?
+        assert a == b
+    }
+}

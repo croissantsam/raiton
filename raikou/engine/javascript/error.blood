@@ -1,0 +1,20 @@
+namespace raikou.javascript
+
+// Error model for the M4 JavaScript runtime (engine/javascript/CONTRACT.md).
+// Every failure over untrusted source is a JsError value; no native
+// traps. `SyntaxError.offset` is a UTF-8 byte offset into the source.
+
+pub enum JsError {
+    SyntaxError { offset: u64 },
+    TypeError,
+    ReferenceError,
+    RangeError,
+    ResourceLimit { kind: str, limit: u64 },
+    HostError { code: i64 },
+    InvalidHandle,
+    // Compiler-stage rejection of an AST construct not in the current
+    // bytecode subset (parser accepted the syntax, e.g. optional chaining).
+    Unsupported { feature: str },
+    // Uncaught JavaScript throw value from the VM (M4b slice 3).
+    Thrown { value: Value },
+}

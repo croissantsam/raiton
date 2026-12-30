@@ -1,0 +1,13 @@
+namespace raikou.dom
+
+// Custom element defined state for :defined matching (M4d slice 101).
+
+pub fn Document.mark_custom_defined(mut d: Document, id: u64) {
+    if !d.custom_defined_elements.contains(id) {
+        d.custom_defined_elements.push(id)
+    }
+}
+
+pub fn Document.is_custom_defined(d: Document, id: u64) -> bool {
+    d.custom_defined_elements.contains(id)
+}

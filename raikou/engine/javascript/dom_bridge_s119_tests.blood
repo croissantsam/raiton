@@ -1,0 +1,21 @@
+namespace raikou.javascript
+
+// M4d slice 119 inline tests: HTML radio button groups.
+
+test "slice 119 radio group checkedness and validity" {
+    let js = "let out = []; let a = document.createElement('input'); a.type = 'radio'; a.name = 'g'; a.checked = true; let b = document.createElement('input'); b.type = 'radio'; b.name = 'g'; document.body.append(a, b); out.push(a.checked); out.push(b.checked); out.push(a.matches(':checked')); b.checked = true; out.push(a.checked); out.push(b.checked); out.push(a.matches(':checked')); out.push(b.matches(':checked')); out.push(a.matches(':indeterminate')); a.required = true; b.required = true; out.push(a.validity.valueMissing); out.push(b.validity.valueMissing); out.push(a.matches(':invalid')); out.push(b.matches(':valid')); out.push(a.validity.valid); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|false|true|false|true|false|true|false|false|false|false|true|true"
+}
+
+test "slice 119 radio group is scoped to the tree root across moveBefore" {
+    let js = "let out = []; let host = document.createElement('div'); let container = document.createElement('div'); document.body.append(host, container); let sr = host.attachShadow({ mode: 'open' }); let a = document.createElement('input'); a.type = 'radio'; a.name = 'g'; a.checked = true; let b = document.createElement('input'); b.type = 'radio'; b.name = 'g'; container.append(a, b); sr.moveBefore(a, null); b.checked = true; out.push(a.checked); out.push(b.checked); out.push(a.matches(':checked')); out.push(b.matches(':checked')); let c = document.createElement('input'); c.type = 'radio'; c.name = 'g'; sr.append(c); c.checked = true; out.push(a.checked); out.push(c.checked); out.push(b.checked); b.checked = false; a.required = true; c.required = true; b.required = true; out.push(a.validity.valueMissing); out.push(b.validity.valueMissing); out.push(b.matches(':indeterminate')); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true|true|false|true|true|false|true|true"
+}
+
+test "slice 119 radio group respects form owner and same-tree moves" {
+    let js = "let out = []; let form = document.createElement('form'); let a = document.createElement('input'); a.type = 'radio'; a.name = 'f'; a.checked = true; let b = document.createElement('input'); b.type = 'radio'; b.name = 'f'; form.append(a, b); document.body.append(form); let host = document.createElement('div'); document.body.append(host); let sr = host.attachShadow({ mode: 'open' }); sr.moveBefore(form, null); b.checked = true; out.push(a.checked); out.push(b.checked); out.push(a.form === form); let other = document.createElement('div'); form.append(other); other.moveBefore(a, null); out.push(a.form === form); out.push(b.checked); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "false|true|true|true|true"
+}

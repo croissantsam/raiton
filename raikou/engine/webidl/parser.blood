@@ -1,0 +1,1442 @@
+namespace raikou.webidl
+
+// WebIDL tokenizer and parser. Grammar reference: WebIDL Standard,
+// "WebIDL grammar" (extended attributes, definitions, interface and
+// dictionary members, operation/argument lists, types, default values).
+// Public surface and limitations: engine/webidl/CONTRACT.md.
+
+@derive(Copy, Eq, Show)
+priv enum TokKind {
+    Ident,
+    String,
+    Number,
+    Punct,
+    Eof,
+}
+
+priv struct Tok {
+    kind: TokKind,
+    text: str,
+    offset: u64,
+}
+
+priv struct Parser {
+    toks: Vec<Tok>,
+    pos: u64,
+}
+
+// ---------- byte helpers ----------
+
+priv fn is_alpha_b(b: u8) -> bool {
+    (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+}
+
+priv fn is_digit_b(b: u8) -> bool {
+    b >= 48 && b <= 57
+}
+
+priv fn is_hex_b(b: u8) -> bool {
+    is_digit_b(b) || (b >= 65 && b <= 70) || (b >= 97 && b <= 102)
+}
+
+priv fn is_space_b(b: u8) -> bool {
+    b == 9 || b == 10 || b == 12 || b == 13 || b == 32
+}
+
+priv fn slice_text(data: [u8], a: u64, b: u64) -> str {
+    match try std.text.from_utf8_slice(data[a..b]) {
+        Result.Ok(s) => s.clone(),
+        Result.Err(_) => "",
+    }
+}
+
+priv fn bytes_text(b: std.bytes.Bytes) -> str {
+    match try b.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn syntax_err(offset: u64, expected: str) -> WebIdlError {
+    WebIdlError.Syntax { offset: offset, expected: expected.clone() }
+}
+
+// ---------- tokenizer ----------
+
+priv fn ident_start(b: u8) -> bool {
+    is_alpha_b(b) || b == 95
+}
+
+priv fn ident_continue(b: u8) -> bool {
+    is_alpha_b(b) || is_digit_b(b) || b == 95 || b == 45
+}
+
+priv fn scan_number(data: [u8], start: u64) -> u64 {
+    let i = start
+    if i < data.len() && (data[i] == 45 || data[i] == 43) {
+        i = i + 1
+    }
+    if i + 1 < data.len() && data[i] == 48 && (data[i + 1] == 120 || data[i + 1] == 88) {
+        i = i + 2
+        while i < data.len() && is_hex_b(data[i]) {
+            i = i + 1
+        }
+        return i
+    }
+    while i < data.len() && is_digit_b(data[i]) {
+        i = i + 1
+    }
+    if i < data.len() && data[i] == 46 && i + 1 < data.len() && is_digit_b(data[i + 1]) {
+        i = i + 1
+        while i < data.len() && is_digit_b(data[i]) {
+            i = i + 1
+        }
+    }
+    if i < data.len() && (data[i] == 101 || data[i] == 69) {
+        let j = i + 1
+        if j < data.len() && (data[j] == 45 || data[j] == 43) {
+            j = j + 1
+        }
+        if j < data.len() && is_digit_b(data[j]) {
+            i = j
+            while i < data.len() && is_digit_b(data[i]) {
+                i = i + 1
+            }
+        }
+    }
+    i
+}
+
+priv fn tokenize(input: str) -> Vec<Tok> fails { WebIdlError } {
+    let data = std.bytes.of_str(input)
+    let out = Vec.new<Tok>()
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        if is_space_b(b) {
+            i = i + 1
+            continue
+        }
+        // Line comment.
+        if b == 47 && i + 1 < data.len() && data[i + 1] == 47 {
+            let j = i + 2
+            while j < data.len() && data[j] != 10 && data[j] != 13 {
+                j = j + 1
+            }
+            i = j
+            continue
+        }
+        // Block comment.
+        if b == 47 && i + 1 < data.len() && data[i + 1] == 42 {
+            let j = i + 2
+            let closed = false
+            while j + 1 < data.len() {
+                if data[j] == 42 && data[j + 1] == 47 {
+                    closed = true
+                    j = j + 2
+                    break
+                }
+                j = j + 1
+            }
+            if !closed {
+                fail syntax_err(i, "unterminated block comment")
+            }
+            i = j
+            continue
+        }
+        // String literal.
+        if b == 34 {
+            let start = i
+            let out_bytes = std.bytes.Bytes.new()
+            let j = i + 1
+            let closed = false
+            while j < data.len() {
+                let c = data[j]
+                if c == 34 {
+                    closed = true
+                    j = j + 1
+                    break
+                }
+                if c == 10 || c == 13 {
+                    break
+                }
+                if c == 92 {
+                    if j + 1 >= data.len() {
+                        break
+                    }
+                    let e = data[j + 1]
+                    if e == 34 {
+                        out_bytes.push_byte(34)
+                    } else if e == 92 {
+                        out_bytes.push_byte(92)
+                    } else if e == 110 {
+                        out_bytes.push_byte(10)
+                    } else if e == 114 {
+                        out_bytes.push_byte(13)
+                    } else if e == 116 {
+                        out_bytes.push_byte(9)
+                    } else {
+                        fail syntax_err(j, "valid string escape")
+                    }
+                    j = j + 2
+                    continue
+                }
+                out_bytes.push_byte(c)
+                j = j + 1
+            }
+            if !closed {
+                fail syntax_err(start, "terminated string literal")
+            }
+            if out.len() >= MAX_TOKENS {
+                fail .Limit { kind: "tokens", limit: MAX_TOKENS }
+            }
+            out.push(Tok { kind: TokKind.String, text: bytes_text(out_bytes), offset: start })
+            i = j
+            continue
+        }
+        // Number literal (with optional sign).
+        if is_digit_b(b) || (b == 46 && i + 1 < data.len() && is_digit_b(data[i + 1])) || ((b == 45 || b == 43) && i + 1 < data.len() && (is_digit_b(data[i + 1]) || (data[i + 1] == 46 && i + 2 < data.len() && is_digit_b(data[i + 2])))) {
+            let start = i
+            let j = scan_number(data, i)
+            if j <= start {
+                fail syntax_err(start, "number")
+            }
+            if out.len() >= MAX_TOKENS {
+                fail .Limit { kind: "tokens", limit: MAX_TOKENS }
+            }
+            out.push(Tok { kind: TokKind.Number, text: slice_text(data, start, j), offset: start })
+            i = j
+            continue
+        }
+        // Identifier or keyword.
+        if ident_start(b) {
+            let start = i
+            let j = i + 1
+            while j < data.len() && ident_continue(data[j]) {
+                j = j + 1
+            }
+            if out.len() >= MAX_TOKENS {
+                fail .Limit { kind: "tokens", limit: MAX_TOKENS }
+            }
+            out.push(Tok { kind: TokKind.Ident, text: slice_text(data, start, j), offset: start })
+            i = j
+            continue
+        }
+        // Ellipsis.
+        if b == 46 && i + 2 < data.len() && data[i + 1] == 46 && data[i + 2] == 46 {
+            if out.len() >= MAX_TOKENS {
+                fail .Limit { kind: "tokens", limit: MAX_TOKENS }
+            }
+            out.push(Tok { kind: TokKind.Punct, text: "...", offset: i })
+            i = i + 3
+            continue
+        }
+        // Single-character punctuation.
+        if b == 123 || b == 125 || b == 40 || b == 41 || b == 91 || b == 93 || b == 60 || b == 62 || b == 61 || b == 59 || b == 58 || b == 44 || b == 63 || b == 46 || b == 45 || b == 43 || b == 42 || b == 47 {
+            if out.len() >= MAX_TOKENS {
+                fail .Limit { kind: "tokens", limit: MAX_TOKENS }
+            }
+            out.push(Tok { kind: TokKind.Punct, text: slice_text(data, i, i + 1), offset: i })
+            i = i + 1
+            continue
+        }
+        fail syntax_err(i, "WebIDL token")
+    }
+    out.push(Tok { kind: TokKind.Eof, text: "", offset: data.len() })
+    out
+}
+
+// ---------- parser helpers ----------
+
+priv fn Parser.peek(p: Parser) -> Tok {
+    if p.pos < p.toks.len() {
+        p.toks[p.pos].clone()
+    } else {
+        Tok { kind: TokKind.Eof, text: "", offset: 0 }
+    }
+}
+
+priv fn Parser.peek_at(p: Parser, ahead: u64) -> Tok {
+    let idx = p.pos + ahead
+    if idx < p.toks.len() {
+        p.toks[idx].clone()
+    } else {
+        Tok { kind: TokKind.Eof, text: "", offset: 0 }
+    }
+}
+
+priv fn Parser.advance(mut p: Parser) -> Tok {
+    let t = p.peek()
+    if p.pos < p.toks.len() {
+        p.pos = p.pos + 1
+    }
+    t
+}
+
+priv fn Parser.at_eof(p: Parser) -> bool {
+    p.peek().kind == TokKind.Eof
+}
+
+priv fn Parser.at_punct(p: Parser, text: str) -> bool {
+    let t = p.peek()
+    t.kind == TokKind.Punct && t.text == text
+}
+
+priv fn Parser.at_word(p: Parser, text: str) -> bool {
+    let t = p.peek()
+    t.kind == TokKind.Ident && t.text == text
+}
+
+priv fn Parser.accept_punct(mut p: Parser, text: str) -> bool {
+    if p.at_punct(text) {
+        let _ = p.advance()
+        return true
+    }
+    false
+}
+
+priv fn Parser.accept_word(mut p: Parser, text: str) -> bool {
+    if p.at_word(text) {
+        let _ = p.advance()
+        return true
+    }
+    false
+}
+
+priv fn Parser.expect_punct(mut p: Parser, text: str) -> () fails { WebIdlError } {
+    if !p.accept_punct(text) {
+        fail syntax_err(p.peek().offset, text)
+    }
+}
+
+priv fn Parser.expect_word(mut p: Parser, text: str) -> () fails { WebIdlError } {
+    if !p.accept_word(text) {
+        fail syntax_err(p.peek().offset, text)
+    }
+}
+
+priv fn Parser.take_ident(mut p: Parser) -> str fails { WebIdlError } {
+    let t = p.peek()
+    if t.kind != TokKind.Ident {
+        fail syntax_err(t.offset, "identifier")
+    }
+    let _ = p.advance()
+    t.text
+}
+
+priv fn Parser.take_string(mut p: Parser) -> str fails { WebIdlError } {
+    let t = p.peek()
+    if t.kind != TokKind.String {
+        fail syntax_err(t.offset, "string literal")
+    }
+    let _ = p.advance()
+    t.text
+}
+
+// ---------- extended attributes ----------
+
+priv fn parse_extended_attributes(mut p: Parser) -> Vec<ExtendedAttribute> fails { WebIdlError } {
+    let out = Vec.new<ExtendedAttribute>()
+    if !p.accept_punct("[") {
+        return out
+    }
+    if p.accept_punct("]") {
+        fail syntax_err(p.peek().offset, "extended attribute")
+    }
+    while true {
+        if out.len() >= MAX_EXTENDED_ATTRIBUTES {
+            fail .Limit { kind: "extended attributes", limit: MAX_EXTENDED_ATTRIBUTES }
+        }
+        let name = p.take_ident()?
+        let value: Option<str> = Option.None
+        if p.accept_punct("=") {
+            let t = p.peek()
+            if p.accept_punct("(") {
+                let b = std.bytes.Bytes.new()
+                b.push_byte(40)
+                let count: u64 = 0
+                while true {
+                    let item = p.peek()
+                    if item.kind == TokKind.Eof {
+                        fail syntax_err(item.offset, "\")\"")
+                    }
+                    if p.accept_punct(")") {
+                        break
+                    }
+                    if p.accept_punct(",") {
+                        b.push_byte(44)
+                        continue
+                    }
+                    if item.kind == TokKind.String {
+                        b.push_str(p.take_string()?)
+                    } else if item.kind == TokKind.Ident || item.kind == TokKind.Number {
+                        let _ = p.advance()
+                        b.push_str(item.text)
+                    } else {
+                        fail syntax_err(item.offset, "extended attribute value")
+                    }
+                    count = count + 1
+                }
+                b.push_byte(41)
+                if count == 0 {
+                    fail syntax_err(t.offset, "extended attribute value")
+                }
+                value = Option.Some(bytes_text(b))
+            } else if t.kind == TokKind.String {
+                value = Option.Some(p.take_string()?)
+            } else if t.kind == TokKind.Ident || t.kind == TokKind.Number {
+                let _ = p.advance()
+                value = Option.Some(t.text)
+            } else {
+                fail syntax_err(t.offset, "extended attribute value")
+            }
+        }
+        out.push(ExtendedAttribute { name: name, value: value })
+        if p.accept_punct(",") {
+            continue
+        }
+        break
+    }
+    p.expect_punct("]")?
+    out
+}
+
+// ---------- types ----------
+
+priv fn Parser.parse_type(mut p: Parser) -> TypeRef fails { WebIdlError } {
+    parse_type_depth(mut p, 0)?
+}
+
+priv fn parse_type_depth(mut p: Parser, depth: u64) -> TypeRef fails { WebIdlError } {
+    if depth > MAX_TYPE_DEPTH {
+        fail .Limit { kind: "type depth", limit: MAX_TYPE_DEPTH }
+    }
+    let start = p.peek().offset
+    let word = p.take_ident()?
+    let name: str = ""
+    let args = Vec.new<TypeRef>()
+    if word == "unsigned" {
+        if p.accept_word("short") {
+            name = "unsigned short"
+        } else if p.accept_word("long") {
+            if p.accept_word("long") {
+                name = "unsigned long long"
+            } else {
+                name = "unsigned long"
+            }
+        } else {
+            fail syntax_err(start, "short or long after unsigned")
+        }
+    } else if word == "unrestricted" {
+        if p.accept_word("float") {
+            name = "unrestricted float"
+        } else if p.accept_word("double") {
+            name = "unrestricted double"
+        } else {
+            fail syntax_err(start, "float or double after unrestricted")
+        }
+    } else if word == "long" {
+        if p.accept_word("long") {
+            name = "long long"
+        } else {
+            name = "long"
+        }
+    } else if word == "sequence" || word == "Promise" || word == "FrozenArray" || word == "ObservableArray" {
+        name = word
+        p.expect_punct("<")?
+        args.push(parse_type_depth(mut p, depth + 1)?)
+        p.expect_punct(">")?
+    } else if word == "record" {
+        name = word
+        p.expect_punct("<")?
+        args.push(parse_type_depth(mut p, depth + 1)?)
+        p.expect_punct(",")?
+        args.push(parse_type_depth(mut p, depth + 1)?)
+        p.expect_punct(">")?
+    } else {
+        name = word
+    }
+    let nullable = p.accept_punct("?")
+    TypeRef { name: name, nullable: nullable, arguments: args }
+}
+
+// ---------- arguments and defaults ----------
+
+priv fn parse_default_value(mut p: Parser) -> str fails { WebIdlError } {
+    let t = p.peek()
+    if t.kind == TokKind.Eof {
+        fail syntax_err(t.offset, "default value")
+    }
+    if t.kind == TokKind.String {
+        return p.take_string()?
+    }
+    if t.kind == TokKind.Number {
+        let _ = p.advance()
+        return t.text
+    }
+    if t.kind == TokKind.Ident {
+        let _ = p.advance()
+        return t.text
+    }
+    if t.kind == TokKind.Punct && (t.text == "-" || t.text == "+") {
+        let sign = p.advance()
+        let n = p.peek()
+        if n.kind == TokKind.Ident || n.kind == TokKind.Number {
+            let _ = p.advance()
+            let out = std.bytes.Bytes.new()
+            out.push_str(sign.text)
+            out.push_str(n.text)
+            return bytes_text(out)
+        }
+        fail syntax_err(n.offset, "signed default value")
+    }
+    if t.kind == TokKind.Punct && (t.text == "[" || t.text == "{") {
+        let out = std.bytes.Bytes.new()
+        let stack = Vec.new<str>()
+        let first = p.advance()
+        if first.text == "[" {
+            stack.push("]")
+            out.push_byte(91)
+        } else {
+            stack.push("}")
+            out.push_byte(123)
+        }
+        while !stack.is_empty() {
+            if stack.len() > MAX_DEFAULT_DEPTH {
+                fail .Limit { kind: "default depth", limit: MAX_DEFAULT_DEPTH }
+            }
+            let x = p.peek()
+            if x.kind == TokKind.Eof {
+                fail syntax_err(x.offset, "closing default value bracket")
+            }
+            let _ = p.advance()
+            if x.kind == TokKind.String {
+                out.push_str(x.text)
+            } else if x.kind == TokKind.Ident || x.kind == TokKind.Number {
+                out.push_str(x.text)
+            } else if x.kind == TokKind.Punct {
+                if x.text == "[" {
+                    out.push_byte(91)
+                    stack.push("]")
+                } else if x.text == "{" {
+                    out.push_byte(123)
+                    stack.push("}")
+                } else if x.text == "]" || x.text == "}" {
+                    let top = stack[stack.len() - 1].clone()
+                    if top != x.text {
+                        fail syntax_err(x.offset, top)
+                    }
+                    let _ = stack.pop() ?? ""
+                    if x.text == "]" {
+                        out.push_byte(93)
+                    } else {
+                        out.push_byte(125)
+                    }
+                } else if x.text == "," {
+                    out.push_byte(44)
+                } else {
+                    out.push_str(x.text)
+                }
+            }
+        }
+        return bytes_text(out)
+    }
+    fail syntax_err(t.offset, "default value")
+}
+
+priv fn parse_arguments(mut p: Parser) -> Vec<Argument> fails { WebIdlError } {
+    let out = Vec.new<Argument>()
+    p.expect_punct("(")?
+    if p.accept_punct(")") {
+        return out
+    }
+    let seen_optional = false
+    let seen_variadic = false
+    while true {
+        if out.len() >= MAX_ARGUMENTS {
+            fail .Limit { kind: "arguments", limit: MAX_ARGUMENTS }
+        }
+        if p.accept_punct(")") {
+            fail syntax_err(p.peek().offset, "argument")
+        }
+        let optional = p.accept_word("optional")
+        let ty = p.parse_type()?
+        let variadic = p.accept_punct("...")
+        if optional {
+            seen_optional = true
+        } else if seen_optional && !variadic {
+            fail syntax_err(p.peek().offset, "optional argument")
+        }
+        if variadic && seen_variadic {
+            fail syntax_err(p.peek().offset, "\")\"")
+        }
+        let name = p.take_ident()?
+        let default_value: Option<str> = Option.None
+        if p.accept_punct("=") {
+            if !optional {
+                fail syntax_err(p.peek().offset, "optional argument before default value")
+            }
+            if variadic {
+                fail syntax_err(p.peek().offset, "variadic argument without default")
+            }
+            default_value = Option.Some(parse_default_value(mut p)?)
+        }
+        out.push(Argument { name: name, ty: ty, optional: optional, variadic: variadic, default_value: default_value })
+        if variadic {
+            seen_variadic = true
+            p.expect_punct(")")?
+            return out
+        }
+        if p.accept_punct(",") {
+            if p.accept_punct(")") {
+                fail syntax_err(p.peek().offset, "argument after comma")
+            }
+            continue
+        }
+        p.expect_punct(")")?
+        return out
+    }
+    out
+}
+
+// ---------- members ----------
+
+priv fn Parser.parse_attribute_after_keyword(mut p: Parser, readonly: bool, static_: bool, inherit: bool, stringifier: bool, move extended: Vec<ExtendedAttribute>) -> Attribute fails { WebIdlError } {
+    let ty = p.parse_type()?
+    let name = p.take_ident()?
+    p.expect_punct(";")?
+    Attribute { name: name, ty: ty, readonly: readonly, static_: static_, inherit: inherit, stringifier: stringifier, extended: extended }
+}
+
+priv fn Parser.parse_constant(mut p: Parser, move extended: Vec<ExtendedAttribute>) -> Constant fails { WebIdlError } {
+    let ty = p.parse_type()?
+    let name = p.take_ident()?
+    p.expect_punct("=")?
+    let value = parse_default_value(mut p)?
+    p.expect_punct(";")?
+    Constant { name: name, ty: ty, value: value, extended: extended }
+}
+
+priv fn Parser.parse_operation_after_return(mut p: Parser, rt: TypeRef, name: str, static_: bool, special: Option<str>, move extended: Vec<ExtendedAttribute>) -> Operation fails { WebIdlError } {
+    let args = parse_arguments(mut p)?
+    p.expect_punct(";")?
+    Operation { name: name.clone(), return_type: rt.clone(), arguments: args, static_: static_, special: special.clone(), extended: extended }
+}
+
+priv fn parse_collection(mut p: Parser, kind: str, readonly: bool, move extended: Vec<ExtendedAttribute>) -> CollectionDecl fails { WebIdlError } {
+    p.expect_punct("<")?
+    let first = p.parse_type()?
+    let key: Option<TypeRef> = Option.None
+    let value = TypeRef { name: "", nullable: false, arguments: Vec.new<TypeRef>() }
+    if p.accept_punct(",") {
+        let second = p.parse_type()?
+        if kind == "setlike" {
+            fail syntax_err(p.peek().offset, "single type parameter")
+        }
+        key = Option.Some(first)
+        value = second
+    } else {
+        if kind == "maplike" {
+            fail syntax_err(p.peek().offset, "two type parameters")
+        }
+        value = first
+    }
+    p.expect_punct(">")?
+    let args = Vec.new<Argument>()
+    if kind == "iterable" && p.at_punct("(") {
+        args = parse_arguments(mut p)?
+    }
+    p.expect_punct(";")?
+    CollectionDecl { kind: kind.clone(), key: key, value: value, readonly: readonly, arguments: args, extended: extended }
+}
+
+priv fn parse_dictionary_field(mut p: Parser, move extended: Vec<ExtendedAttribute>) -> DictionaryField fails { WebIdlError } {
+    let required = p.accept_word("required")
+    let ty = p.parse_type()?
+    let name = p.take_ident()?
+    let default_value: Option<str> = Option.None
+    if p.accept_punct("=") {
+        if required {
+            fail syntax_err(p.peek().offset, "required dictionary member without default")
+        }
+        default_value = Option.Some(parse_default_value(mut p)?)
+    }
+    p.expect_punct(";")?
+    DictionaryField { name: name, ty: ty, required: required, default_value: default_value, extended: extended }
+}
+
+priv fn parse_interface_member(mut p: Parser, context: str) -> Member fails { WebIdlError } {
+    let at = p.peek().offset
+    let extended = parse_extended_attributes(mut p)?
+    if context == "dictionary" {
+        return Member.Field(parse_dictionary_field(mut p, move extended)?)
+    }
+    if p.at_punct("}") {
+        fail syntax_err(at, "member")
+    }
+    if p.accept_word("constructor") {
+        if context == "namespace" || context == "mixin" || context == "callback interface" {
+            fail .Unsupported { offset: at, feature: "constructor in namespace, mixin or callback interface" }
+        }
+        let rt = TypeRef { name: "void", nullable: false, arguments: Vec.new<TypeRef>() }
+        let op = p.parse_operation_after_return(rt, "", false, Option.None, move extended)?
+        return Member.Constructor(op)
+    }
+    if p.accept_word("const") {
+        return Member.Constant(p.parse_constant(move extended)?)
+    }
+    let is_static = p.accept_word("static")
+    if context == "namespace" && is_static {
+        fail .Unsupported { offset: at, feature: "static namespace member" }
+    }
+    let is_readonly = p.accept_word("readonly")
+    let is_inherit = p.accept_word("inherit")
+    if !is_readonly {
+        if p.accept_word("readonly") {
+            is_readonly = true
+        }
+    }
+    if context == "namespace" && is_inherit {
+        fail .Unsupported { offset: at, feature: "inherit attribute in namespace" }
+    }
+    if p.at_word("iterable") || p.at_word("maplike") || p.at_word("setlike") {
+        if context == "namespace" {
+            fail .Unsupported { offset: at, feature: "collection in namespace" }
+        }
+        if is_static || is_inherit {
+            fail syntax_err(at, "collection declaration")
+        }
+        let kind = p.take_ident()?
+        let coll = parse_collection(mut p, kind, is_readonly, move extended)?
+        return Member.Collection(coll)
+    }
+    if is_readonly {
+        p.expect_word("attribute")?
+        return Member.Attribute(p.parse_attribute_after_keyword(true, is_static, is_inherit, false, move extended)?)
+    }
+    if p.at_word("attribute") {
+        let _ = p.advance()
+        return Member.Attribute(p.parse_attribute_after_keyword(false, is_static, is_inherit, false, move extended)?)
+    }
+    if is_inherit {
+        fail syntax_err(at, "attribute after inherit")
+    }
+    if p.accept_word("stringifier") {
+        if p.accept_punct(";") {
+            let rt = TypeRef { name: "void", nullable: false, arguments: Vec.new<TypeRef>() }
+            return Member.Operation(Operation { name: "", return_type: rt, arguments: Vec.new<Argument>(), static_: is_static, special: Option.Some("stringifier"), extended: extended })
+        }
+        if p.accept_word("attribute") {
+            return Member.Attribute(p.parse_attribute_after_keyword(false, is_static, false, true, move extended)?)
+        }
+        let rt = p.parse_type()?
+        let name = if p.peek().kind == TokKind.Ident { p.take_ident()? } else { "" }
+        let op = p.parse_operation_after_return(rt, name, is_static, Option.Some("stringifier"), move extended)?
+        return Member.Operation(op)
+    }
+    let special: Option<str> = Option.None
+    if p.accept_word("getter") {
+        special = Option.Some("getter")
+    } else if p.accept_word("setter") {
+        special = Option.Some("setter")
+    } else if p.accept_word("deleter") {
+        special = Option.Some("deleter")
+    }
+    if special.is_some() {
+        let rt = p.parse_type()?
+        let name = if p.peek().kind == TokKind.Ident { p.take_ident()? } else { "" }
+        let op = p.parse_operation_after_return(rt, name, is_static, special, move extended)?
+        return Member.Operation(op)
+    }
+    if p.at_word("includes") {
+        fail syntax_err(at, "operation or attribute")
+    }
+    let rt = p.parse_type()?
+    let name = p.take_ident()?
+    let op = p.parse_operation_after_return(rt, name, is_static, Option.None, move extended)?
+    Member.Operation(op)
+}
+
+priv fn parse_members(mut p: Parser, context: str) -> Vec<Member> fails { WebIdlError } {
+    let out = Vec.new<Member>()
+    p.expect_punct("{")?
+    while !p.accept_punct("}") {
+        if p.at_eof() {
+            fail syntax_err(p.peek().offset, "\"}\"")
+        }
+        if p.accept_punct(";") {
+            fail syntax_err(p.peek().offset, "member")
+        }
+        if out.len() >= MAX_MEMBERS {
+            fail .Limit { kind: "members", limit: MAX_MEMBERS }
+        }
+        out.push(parse_interface_member(mut p, context)?)
+    }
+    out
+}
+
+priv fn parse_interface_def(mut p: Parser, partial: bool, mixin: bool, callback: bool, move extended: Vec<ExtendedAttribute>, offset: u64) -> InterfaceDef fails { WebIdlError } {
+    let name = p.take_ident()?
+    let parent: Option<str> = Option.None
+    if p.accept_punct(":") {
+        if callback && !mixin {
+            fail .Unsupported { offset: p.peek().offset, feature: "callback interface inheritance" }
+        }
+        if mixin {
+            fail .Unsupported { offset: p.peek().offset, feature: "interface mixin inheritance" }
+        }
+        parent = Option.Some(p.take_ident()?)
+    }
+    let members = parse_members(mut p, if mixin { "mixin" } else if callback { "callback interface" } else { "interface" })?
+    p.expect_punct(";")?
+    InterfaceDef { name: name, parent: parent, partial: partial, mixin: mixin, callback: callback, members: members, extended: extended, offset: offset }
+}
+
+priv fn parse_dictionary_def(mut p: Parser, partial: bool, move extended: Vec<ExtendedAttribute>, offset: u64) -> DictionaryDef fails { WebIdlError } {
+    let name = p.take_ident()?
+    let parent: Option<str> = Option.None
+    if p.accept_punct(":") {
+        parent = Option.Some(p.take_ident()?)
+    }
+    let members = Vec.new<DictionaryField>()
+    p.expect_punct("{")?
+    while !p.accept_punct("}") {
+        if p.at_eof() {
+            fail syntax_err(p.peek().offset, "\"}\"")
+        }
+        if members.len() >= MAX_MEMBERS {
+            fail .Limit { kind: "members", limit: MAX_MEMBERS }
+        }
+        let attrs = parse_extended_attributes(mut p)?
+        members.push(parse_dictionary_field(mut p, attrs)?)
+    }
+    p.expect_punct(";")?
+    DictionaryDef { name: name, parent: parent, partial: partial, members: members, extended: extended, offset: offset }
+}
+
+priv fn parse_enum_def(mut p: Parser, move extended: Vec<ExtendedAttribute>, offset: u64) -> EnumDef fails { WebIdlError } {
+    let name = p.take_ident()?
+    p.expect_punct("{")?
+    let values = Vec.new<str>()
+    if p.at_punct("}") {
+        fail syntax_err(p.peek().offset, "enum value")
+    }
+    while true {
+        if values.len() >= MAX_MEMBERS {
+            fail .Limit { kind: "enum values", limit: MAX_MEMBERS }
+        }
+        values.push(p.take_string()?)
+        if p.accept_punct(",") {
+            continue
+        }
+        break
+    }
+    p.expect_punct("}")?
+    p.expect_punct(";")?
+    EnumDef { name: name, values: values, extended: extended, offset: offset }
+}
+
+priv fn parse_namespace_def(mut p: Parser, partial: bool, move extended: Vec<ExtendedAttribute>, offset: u64) -> NamespaceDef fails { WebIdlError } {
+    let name = p.take_ident()?
+    let members = parse_members(mut p, "namespace")?
+    p.expect_punct(";")?
+    NamespaceDef { name: name, partial: partial, members: members, extended: extended, offset: offset }
+}
+
+priv fn parse_definition(mut p: Parser, move extended: Vec<ExtendedAttribute>) -> Definition fails { WebIdlError } {
+    let offset = p.peek().offset
+    let first = p.peek()
+    if first.kind == TokKind.Ident && !first.text.is_empty() && first.text != "partial" && first.text != "interface" && first.text != "dictionary" && first.text != "enum" && first.text != "typedef" && first.text != "namespace" && first.text != "callback" {
+        let next = p.peek_at(1)
+        if next.kind == TokKind.Ident && next.text == "includes" {
+            let target = p.take_ident()?
+            p.expect_word("includes")?
+            let mixin = p.take_ident()?
+            p.expect_punct(";")?
+            return Definition.Includes(IncludesDef { target: target, mixin: mixin, extended: extended, offset: offset })
+        }
+    }
+    let partial = p.accept_word("partial")
+    if p.accept_word("interface") {
+        if p.accept_word("mixin") {
+            return Definition.Interface(parse_interface_def(mut p, partial, true, false, move extended, offset)?)
+        }
+        return Definition.Interface(parse_interface_def(mut p, partial, false, false, move extended, offset)?)
+    }
+    if partial {
+        if p.accept_word("dictionary") {
+            return Definition.Dictionary(parse_dictionary_def(mut p, true, move extended, offset)?)
+        }
+        if p.accept_word("namespace") {
+            return Definition.Namespace(parse_namespace_def(mut p, true, move extended, offset)?)
+        }
+        fail .Unsupported { offset: offset, feature: "partial definition kind" }
+    }
+    if p.accept_word("dictionary") {
+        return Definition.Dictionary(parse_dictionary_def(mut p, false, move extended, offset)?)
+    }
+    if p.accept_word("enum") {
+        return Definition.Enum(parse_enum_def(mut p, move extended, offset)?)
+    }
+    if p.accept_word("typedef") {
+        let ty = p.parse_type()?
+        let name = p.take_ident()?
+        p.expect_punct(";")?
+        return Definition.Typedef(TypedefDef { name: name, ty: ty, extended: extended, offset: offset })
+    }
+    if p.accept_word("namespace") {
+        return Definition.Namespace(parse_namespace_def(mut p, false, move extended, offset)?)
+    }
+    if p.accept_word("callback") {
+        if p.accept_word("interface") {
+            return Definition.Interface(parse_interface_def(mut p, false, false, true, move extended, offset)?)
+        }
+        let name = p.take_ident()?
+        p.expect_punct("=")?
+        let rt = p.parse_type()?
+        let arguments = parse_arguments(mut p)?
+        p.expect_punct(";")?
+        return Definition.Callback(CallbackDef { name: name, return_type: rt, arguments: arguments, extended: extended, offset: offset })
+    }
+    if p.at_eof() {
+        fail syntax_err(offset, "definition")
+    }
+    fail syntax_err(offset, "definition")
+}
+
+pub fn parse(input: str) -> Vec<Definition> fails { WebIdlError } {
+    parse_limited(input, MAX_SOURCE_BYTES)?
+}
+
+pub fn parse_limited(input: str, limit: u64) -> Vec<Definition> fails { WebIdlError } {
+    let bytes = std.bytes.of_str(input)
+    if bytes.len() > limit {
+        fail .Limit { kind: "source bytes", limit: limit }
+    }
+    let toks = tokenize(input)?
+    let p = Parser { toks: toks, pos: 0 }
+    let defs = Vec.new<Definition>()
+    while !p.at_eof() {
+        if defs.len() >= MAX_DEFINITIONS {
+            fail .Limit { kind: "definitions", limit: MAX_DEFINITIONS }
+        }
+        let attrs = parse_extended_attributes(mut p)?
+        if p.at_eof() {
+            fail syntax_err(p.peek().offset, "definition")
+        }
+        defs.push(parse_definition(mut p, move attrs)?)
+    }
+    defs
+}
+
+// ---------- tests ----------
+
+priv fn is_syntax_error(source: str) -> bool {
+    match try parse(source) {
+        Result.Ok(_) => false,
+        Result.Err(e) => match e {
+            WebIdlError.Syntax { offset: _, expected: _ } => true,
+            _ => false,
+        },
+    }
+}
+
+priv fn syntax_offset(source: str) -> u64 {
+    match try parse(source) {
+        Result.Ok(_) => 999999,
+        Result.Err(e) => match e {
+            WebIdlError.Syntax { offset, expected: _ } => offset,
+            _ => 999999,
+        },
+    }
+}
+
+test "webidl parser interface members types and extended attributes" {
+    let src = r#"[Exposed=Window, LegacyFactoryFunction=InterfaceName]
+interface Node : EventTarget {
+  const unsigned short ELEMENT_NODE = 1;
+  readonly attribute DOMString? nodeName;
+  attribute Node? parentNode;
+  readonly attribute sequence<DOMString>? names;
+  static readonly attribute long count;
+  constructor(optional DOMString tag = "", long... rest);
+  Node appendChild(Node child);
+  undefined setData(optional DOMString data = "x", optional long count = 0);
+  getter Node? item(unsigned long index);
+  setter undefined (unsigned long index, Node value);
+  deleter boolean (Node node);
+  stringifier;
+  stringifier attribute DOMString text;
+  iterable<Node>(optional long depth = 0);
+  readonly maplike<DOMString, Node>;
+  setlike<Node>;
+};
+[Exposed=(Window,Worker)] interface WorkerThing {};
+"#
+    let defs = parse(src)?
+    assert defs.len() == 2
+    match defs[0].clone() {
+        Definition.Interface(d) => {
+            assert d.name == "Node"
+            assert d.parent == Option.Some("EventTarget")
+            assert !d.partial && !d.mixin && !d.callback
+            assert d.offset == 54
+            assert d.extended.len() == 2
+            assert d.extended[0].name == "Exposed"
+            assert d.extended[0].value == Option.Some("Window")
+            assert d.extended[1].name == "LegacyFactoryFunction"
+            assert d.extended[1].value == Option.Some("InterfaceName")
+            assert d.members.len() == 16
+            match d.members[0].clone() {
+                Member.Constant(c) => {
+                    assert c.name == "ELEMENT_NODE"
+                    assert c.ty.render() == "unsigned short"
+                    assert c.value == "1"
+                }
+                _ => assert false,
+            }
+            match d.members[1].clone() {
+                Member.Attribute(a) => {
+                    assert a.name == "nodeName"
+                    assert a.ty.render() == "DOMString?"
+                    assert a.ty.nullable
+                    assert a.readonly && !a.static_ && !a.inherit && !a.stringifier
+                }
+                _ => assert false,
+            }
+            match d.members[3].clone() {
+                Member.Attribute(a) => {
+                    assert a.ty.render() == "sequence<DOMString>?"
+                    assert a.ty.arguments.len() == 1
+                    assert a.ty.arguments[0].render() == "DOMString"
+                }
+                _ => assert false,
+            }
+            match d.members[4].clone() {
+                Member.Attribute(a) => {
+                    assert a.name == "count"
+                    assert a.static_ && a.readonly
+                }
+                _ => assert false,
+            }
+            match d.members[5].clone() {
+                Member.Constructor(c) => {
+                    assert c.is_constructor()
+                    assert c.return_type.name == "void"
+                    assert c.arguments.len() == 2
+                    assert c.arguments[0].name == "tag"
+                    assert c.arguments[0].optional
+                    assert c.arguments[0].default_value == Option.Some("")
+                    assert !c.arguments[0].variadic
+                    assert c.arguments[1].name == "rest"
+                    assert c.arguments[1].variadic
+                    assert !c.arguments[1].optional
+                    assert c.arguments[1].ty.name == "long"
+                }
+                _ => assert false,
+            }
+            match d.members[6].clone() {
+                Member.Operation(o) => {
+                    assert o.name == "appendChild"
+                    assert o.return_type.render() == "Node"
+                    assert o.arguments.len() == 1
+                    assert o.arguments[0].name == "child"
+                    assert o.arguments[0].is_required()
+                    assert o.special.is_none()
+                    assert !o.static_
+                }
+                _ => assert false,
+            }
+            match d.members[7].clone() {
+                Member.Operation(o) => {
+                    assert o.name == "setData"
+                    assert o.return_type.name == "undefined"
+                    assert o.arguments.len() == 2
+                    assert o.arguments[0].default_value == Option.Some("x")
+                    assert o.arguments[1].default_value == Option.Some("0")
+                }
+                _ => assert false,
+            }
+            match d.members[8].clone() {
+                Member.Operation(o) => {
+                    assert o.name == "item"
+                    assert o.special == Option.Some("getter")
+                    assert o.arguments[0].ty.render() == "unsigned long"
+                }
+                _ => assert false,
+            }
+            match d.members[9].clone() {
+                Member.Operation(o) => {
+                    assert o.name == ""
+                    assert o.special == Option.Some("setter")
+                    assert o.return_type.name == "undefined"
+                    assert o.arguments.len() == 2
+                }
+                _ => assert false,
+            }
+            match d.members[10].clone() {
+                Member.Operation(o) => {
+                    assert o.name == ""
+                    assert o.special == Option.Some("deleter")
+                    assert o.return_type.name == "boolean"
+                }
+                _ => assert false,
+            }
+            match d.members[11].clone() {
+                Member.Operation(o) => {
+                    assert o.name == ""
+                    assert o.special == Option.Some("stringifier")
+                    assert o.arguments.is_empty()
+                }
+                _ => assert false,
+            }
+            match d.members[12].clone() {
+                Member.Attribute(a) => {
+                    assert a.name == "text"
+                    assert a.stringifier
+                }
+                _ => assert false,
+            }
+            match d.members[13].clone() {
+                Member.Collection(c) => {
+                    assert c.kind == "iterable"
+                    assert c.key.is_none()
+                    assert c.value.render() == "Node"
+                    assert c.arguments.len() == 1
+                    assert c.arguments[0].default_value == Option.Some("0")
+                }
+                _ => assert false,
+            }
+            match d.members[14].clone() {
+                Member.Collection(c) => {
+                    assert c.kind == "maplike"
+                    assert c.readonly
+                    assert c.key.is_some()
+                    assert c.value.render() == "Node"
+                }
+                _ => assert false,
+            }
+            match d.members[15].clone() {
+                Member.Collection(c) => {
+                    assert c.kind == "setlike"
+                    assert c.key.is_none()
+                    assert c.value.render() == "Node"
+                }
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    match defs[1].clone() {
+        Definition.Interface(d) => {
+            assert d.name == "WorkerThing"
+            assert d.extended[0].value == Option.Some("(Window,Worker)")
+            assert d.members.is_empty()
+        }
+        _ => assert false,
+    }
+}
+
+test "webidl parser definitions dictionaries enums callbacks namespaces includes" {
+    let src = r#"
+dictionary EventInit {
+  boolean bubbles = false;
+  boolean cancelable = false;
+  EventTarget? target = null;
+  sequence<DOMString> flags = [];
+  record<DOMString, long> counts = {};
+};
+partial dictionary EventInit { unsigned long extra; };
+enum Direction { "ltr", "rtl" };
+typedef DOMString EventName;
+callback MutationCallback = undefined (sequence<Node> mutations, MutationObserver observer);
+callback interface Listener { undefined handle(Event event); };
+namespace DOM {
+  readonly attribute DOMString version;
+  undefined ping(optional long n = 1);
+  const long MAX = 10;
+};
+partial namespace DOM { undefined warn(); };
+interface mixin CharacterData { attribute DOMString data; };
+interface Target {};
+Target includes CharacterData;
+partial interface Target { readonly attribute long extra; };
+"#
+    let defs = parse(src)?
+    assert defs.len() == 12
+    assert defs[0].name() == "EventInit"
+    match defs[0].clone() {
+        Definition.Dictionary(d) => {
+            assert d.parent.is_none() && !d.partial
+            assert d.members.len() == 5
+            assert d.members[0].name == "bubbles"
+            assert !d.members[0].required
+            assert d.members[0].default_value == Option.Some("false")
+            assert d.members[2].ty.render() == "EventTarget?"
+            assert d.members[2].default_value == Option.Some("null")
+            assert d.members[3].ty.render() == "sequence<DOMString>"
+            assert d.members[3].default_value == Option.Some("[]")
+            assert d.members[4].ty.render() == "record<DOMString,long>"
+            assert d.members[4].default_value == Option.Some("{}")
+        }
+        _ => assert false,
+    }
+    match defs[1].clone() {
+        Definition.Dictionary(d) => {
+            assert d.partial && d.name == "EventInit"
+            assert d.members.len() == 1
+            assert d.members[0].name == "extra"
+        }
+        _ => assert false,
+    }
+    match defs[2].clone() {
+        Definition.Enum(e) => {
+            assert e.name == "Direction"
+            assert e.values.len() == 2
+            assert e.values[0] == "ltr" && e.values[1] == "rtl"
+        }
+        _ => assert false,
+    }
+    match defs[3].clone() {
+        Definition.Typedef(t) => {
+            assert t.name == "EventName"
+            assert t.ty.render() == "DOMString"
+        }
+        _ => assert false,
+    }
+    match defs[4].clone() {
+        Definition.Callback(c) => {
+            assert c.name == "MutationCallback"
+            assert c.return_type.name == "undefined"
+            assert c.arguments.len() == 2
+            assert c.arguments[0].ty.render() == "sequence<Node>"
+        }
+        _ => assert false,
+    }
+    match defs[5].clone() {
+        Definition.Interface(i) => {
+            assert i.name == "Listener"
+            assert i.callback && !i.mixin && !i.partial
+            assert i.members.len() == 1
+        }
+        _ => assert false,
+    }
+    match defs[6].clone() {
+        Definition.Namespace(n) => {
+            assert n.name == "DOM" && !n.partial
+            assert n.members.len() == 3
+            match n.members[0].clone() {
+                Member.Attribute(a) => assert a.name == "version" && a.readonly,
+                _ => assert false,
+            }
+            match n.members[1].clone() {
+                Member.Operation(o) => assert o.name == "ping" && o.arguments[0].default_value == Option.Some("1"),
+                _ => assert false,
+            }
+            match n.members[2].clone() {
+                Member.Constant(c) => assert c.name == "MAX" && c.value == "10",
+                _ => assert false,
+            }
+        }
+        _ => assert false,
+    }
+    match defs[7].clone() {
+        Definition.Namespace(n) => assert n.partial && n.name == "DOM",
+        _ => assert false,
+    }
+    match defs[8].clone() {
+        Definition.Interface(i) => assert i.name == "CharacterData" && i.mixin,
+        _ => assert false,
+    }
+    match defs[10].clone() {
+        Definition.Includes(i) => {
+            assert i.target == "Target" && i.mixin == "CharacterData"
+        }
+        _ => assert false,
+    }
+    match defs[11].clone() {
+        Definition.Interface(i) => assert i.name == "Target" && i.partial,
+        _ => assert false,
+    }
+}
+
+test "webidl tokenizer comments strings escapes and numeric defaults" {
+    let src = r#"/* leading */
+// line comment
+interface A {
+  attribute DOMString s; // trailing
+};
+enum E { "a\"b\\c", "line\n" };
+dictionary D {
+  double x = -1.5e2;
+  long h = 0xFF;
+  sequence<long> a = [1, 2];
+  long neg = -Infinity;
+};
+"#
+    let defs = parse(src)?
+    assert defs.len() == 3
+    match defs[1].clone() {
+        Definition.Enum(e) => {
+            assert e.values[0] == "a\"b\\c"
+            assert e.values[1] == "line\n"
+        }
+        _ => assert false,
+    }
+    match defs[2].clone() {
+        Definition.Dictionary(d) => {
+            assert d.members[0].default_value == Option.Some("-1.5e2")
+            assert d.members[1].default_value == Option.Some("0xFF")
+            assert d.members[2].default_value == Option.Some("[1,2]")
+            assert d.members[3].default_value == Option.Some("-Infinity")
+        }
+        _ => assert false,
+    }
+}
+
+test "webidl parser rejects malformed and unsupported syntax" {
+    assert is_syntax_error("interface")
+    assert is_syntax_error("interface A { attribute; };")
+    assert is_syntax_error("interface A { void f(long a = 1); };")
+    assert is_syntax_error("interface A { void f(optional long a, long b); };")
+    assert is_syntax_error("interface A { void f(long... a, long b); };")
+    assert is_syntax_error("dictionary D { sequence<long> a = [1; };")
+    assert is_syntax_error("enum E { \"a\", };")
+    assert is_syntax_error("enum E { };")
+    assert is_syntax_error("interface A { /* unterminated };")
+    assert is_syntax_error("interface A { attribute DOMString s = \"unterminated; };")
+    assert is_syntax_error("interface A { attribute DOMString s = \"bad\\q\"; };")
+    assert is_syntax_error("interface @ {};")
+    assert is_syntax_error("interface A {}; garbage")
+    assert is_syntax_error("dictionary D { required long a = 1; };")
+    assert syntax_offset("interface") == 9
+    assert syntax_offset("interface A {}; garbage") == 16
+    match try parse("interface mixin M : B {};") {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Unsupported { offset: _, feature } => assert feature == "interface mixin inheritance",
+            _ => assert false,
+        },
+    }
+    match try parse("namespace N { constructor(); };") {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Unsupported { offset: _, feature } => assert feature == "constructor in namespace, mixin or callback interface",
+            _ => assert false,
+        },
+    }
+    match try parse("callback interface C : B {};") {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Unsupported { offset: _, feature } => assert feature == "callback interface inheritance",
+            _ => assert false,
+        },
+    }
+}
+
+test "webidl parser enforces byte token definition type and default limits" {
+    match try parse_limited("interface A {};", 4) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Limit { kind, limit } => {
+                assert kind == "source bytes" && limit == 4
+            }
+            _ => assert false,
+        },
+    }
+    let deep = std.bytes.Bytes.new()
+    deep.push_str("interface A { attribute ")
+    let k: u64 = 0
+    while k < 40 {
+        deep.push_str("sequence<")
+        k = k + 1
+    }
+    deep.push_str("long")
+    k = 0
+    while k < 40 {
+        deep.push_str(">")
+        k = k + 1
+    }
+    deep.push_str(" x; };")
+    let deep_src = match try deep.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+    match try parse(deep_src) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Limit { kind, limit } => assert kind == "type depth" && limit == 32,
+            _ => assert false,
+        },
+    }
+    let nested = std.bytes.Bytes.new()
+    nested.push_str("dictionary D { sequence<long> a = ")
+    k = 0
+    while k < 20 {
+        nested.push_byte(91)
+        k = k + 1
+    }
+    nested.push_byte(49)
+    k = 0
+    while k < 20 {
+        nested.push_byte(93)
+        k = k + 1
+    }
+    nested.push_str("; };")
+    let nested_src = match try nested.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+    match try parse(nested_src) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Limit { kind, limit } => assert kind == "default depth" && limit == 16,
+            _ => assert false,
+        },
+    }
+    let many = std.bytes.Bytes.new()
+    k = 0
+    while k <= 4096 {
+        many.push_str("typedef long T")
+        many.push_u64(k)
+        many.push_str(";")
+        k = k + 1
+    }
+    let many_src = match try many.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+    match try parse(many_src) {
+        Result.Ok(_) => assert false,
+        Result.Err(e) => match e {
+            WebIdlError.Limit { kind, limit } => assert kind == "definitions" && limit == 4096,
+            _ => assert false,
+        },
+    }
+}
+
+pub fn bench_webidl_parse(mut b: std.perf.Bencher) -> u64 {
+    let src = r#"[Exposed=Window]
+interface Node : EventTarget {
+  const unsigned short ELEMENT_NODE = 1;
+  readonly attribute DOMString? nodeName;
+  readonly attribute Node? parentNode;
+  Node appendChild(Node child);
+  getter Node? item(unsigned long index);
+  iterable<Node>;
+};
+partial interface Node { readonly attribute DOMString? nodeValue; };
+dictionary AddEventListenerOptions : EventListenerOptions { boolean once = false; boolean passive = false; };
+enum MutationType { "attributes", "characterData", "childList" };
+callback MutationCallback = undefined (sequence<Node> records, MutationObserver observer);
+"#
+    let acc: u64 = 0
+    while b.step() {
+        match try parse(src) {
+            Result.Ok(defs) => acc = acc.wrapping_add(defs.len()),
+            Result.Err(_) => acc = acc.wrapping_add(1),
+        }
+    }
+    acc.black_box()
+}
+

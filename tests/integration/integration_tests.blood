@@ -4,36 +4,36 @@ namespace raiton.tests.integration
 // stream -> DOM tree -> attribute value -> WHATWG URL parse.
 
 test "html href flows through dom into url parser" {
-    let d = raiton.dom.parse_document("<html><body><a id=\"l\" href=\"https://Example.COM:443/a/../b?x=1#top\">go</a></body></html>")?
+    let d = raikou.dom.parse_document("<html><body><a id=\"l\" href=\"https://Example.COM:443/a/../b?x=1#top\">go</a></body></html>")?
     let links = d.get_elements_by_tag_name("a")
     assert links.len() == 1
     let href = d.get_attribute(links[0], "href") ?? ""
     assert href == "https://Example.COM:443/a/../b?x=1#top"
-    let u = raiton.url.parse(href)?
+    let u = raikou.url.parse(href)?
     assert u.serialize() == "https://example.com/b?x=1#top"
     assert u.origin() == "https://example.com"
     assert d.text_content(links[0]) == "go"
 }
 
 test "tokenizer feeds dom builder with expected structure" {
-    let tokens = raiton.html.tokenize("<ul><li>one<li>two</ul>")?
+    let tokens = raikou.html.tokenize("<ul><li>one<li>two</ul>")?
     let starts: u64 = 0
     let i = 0
     while i < tokens.len() {
         match tokens[i].clone() {
-            raiton.html.Token.StartTag { .. } => starts = starts + 1,
+            raikou.html.Token.StartTag { .. } => starts = starts + 1,
             _ => {}
         }
         i = i + 1
     }
     assert starts == 3
-    let d = raiton.dom.build(tokens.clone())
+    let d = raikou.dom.build(tokens.clone())
     assert d.get_elements_by_tag_name("li").len() == 2
     assert d.text_content(d.root) == "onetwo"
 }
 
 test "cli pipeline pieces agree on a full document" {
-    let doc = raiton.dom.parse_document("<!DOCTYPE html><html><head><title>Doc</title></head><body><img src=\"pic.png\"></body></html>")?
+    let doc = raikou.dom.parse_document("<!DOCTYPE html><html><head><title>Doc</title></head><body><img src=\"pic.png\"></body></html>")?
     let el = doc.document_element() ?? 9999
     assert el != 9999
     assert doc.tag_name(el) == Option.Some("html")
@@ -44,7 +44,7 @@ test "cli pipeline pieces agree on a full document" {
 }
 
 test "js microtask checkpoint delivers dom mutation observer records" {
-    let d = raiton.dom.parse_document("<html><body><div id=\"obs\"></div></body></html>")?
+    let d = raikou.dom.parse_document("<html><body><div id=\"obs\"></div></body></html>")?
     let target: u64 = match d.get_element_by_id("obs") {
         Option.Some(t) => t,
         Option.None => {
@@ -53,11 +53,11 @@ test "js microtask checkpoint delivers dom mutation observer records" {
         },
     }
     let oid = d.create_mutation_observer()
-    let opts = raiton.dom.ObserveOptions { child_list: true, attributes: false, character_data: false, subtree: false, attribute_old_value: false, character_data_old_value: false, attribute_filter: Vec.new<str>() }
+    let opts = raikou.dom.ObserveOptions { child_list: true, attributes: false, character_data: false, subtree: false, attribute_old_value: false, character_data_old_value: false, attribute_filter: Vec.new<str>() }
     d.observe(target, oid, move opts)?
-    let script = raiton.javascript.parse_script("var count = 0; var log = []; var out = ''; var onMutation = function(n) { count += n; log.push('mo'); queueMicrotask(function() { log.push('mo-micro'); out = count + ':' + log.join(','); }); };")?
-    let bc = raiton.javascript.compile_script(script)?
-    let vm = raiton.javascript.Vm.default(bc)?
+    let script = raikou.javascript.parse_script("var count = 0; var log = []; var out = ''; var onMutation = function(n) { count += n; log.push('mo'); queueMicrotask(function() { log.push('mo-micro'); out = count + ':' + log.join(','); }); };")?
+    let bc = raikou.javascript.compile_script(script)?
+    let vm = raikou.javascript.Vm.default(bc)?
     let _ = vm.run()?
 
     let p = d.create_element("p")
@@ -74,9 +74,9 @@ test "js microtask checkpoint delivers dom mutation observer records" {
     } })
     assert delivered == 1
     let cb = vm.global_get("onMutation")?
-    let cargs = Vec.new<raiton.javascript.Value>()
-    cargs.push(raiton.javascript.Value.Number(delivered.to_f64()))
-    let _ = vm.call(cb, raiton.javascript.Value.Undefined, cargs)?
+    let cargs = Vec.new<raikou.javascript.Value>()
+    cargs.push(raikou.javascript.Value.Number(delivered.to_f64()))
+    let _ = vm.call(cb, raikou.javascript.Value.Undefined, cargs)?
     assert vm.pending_job_count() == 1
     let drained_after = vm.run_microtask_checkpoint()?
     assert drained_after == 1

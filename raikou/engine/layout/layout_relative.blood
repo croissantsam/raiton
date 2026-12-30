@@ -1,0 +1,72 @@
+namespace raikou.layout
+
+// Relative positioning: shift the box and its descendants visually after
+// normal flow layout; offsets do not change flow or parent size.
+
+priv fn relative_offset(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, w: i64, h: i64) -> (i64, i64) {
+    let mut_x: i64 = 0
+    let mut_y: i64 = 0
+    let (lv, lset) = layout_side_px(styles, doc, el, "left", w)
+    if lset {
+        mut_x = lv
+    } else {
+        let (rv, rset) = layout_side_px(styles, doc, el, "right", w)
+        if rset {
+            mut_x = -rv
+        }
+    }
+    let (tv, tset) = layout_side_px(styles, doc, el, "top", h)
+    if tset {
+        mut_y = tv
+    } else {
+        let (bv, bset) = layout_side_px(styles, doc, el, "bottom", h)
+        if bset {
+            mut_y = -bv
+        }
+    }
+    (mut_x, mut_y)
+}
+
+priv fn offset_box_subtree(mut tree: LayoutTree, id: u64, dx: i64, dy: i64) {
+    if id >= tree.boxes.len() {
+        return
+    }
+    let rect = tree.boxes[id].rect
+    rect.x = rect.x + dx
+    rect.y = rect.y + dy
+    tree.boxes[id].rect = rect
+    let kids = tree.boxes[id].children.clone()
+    let i: u64 = 0
+    while i < kids.len() {
+        offset_box_subtree(mut tree, kids[i], dx, dy)
+        i = i + 1
+    }
+}
+
+priv fn apply_relative_walk(mut tree: LayoutTree, doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, id: u64) {
+    if id >= tree.boxes.len() {
+        return
+    }
+    match tree.boxes[id].element {
+        Option.Some(el) => {
+            if layout_position_of(styles, el) == "relative" {
+                let r = tree.boxes[id].rect
+                let (dx, dy) = relative_offset(styles, doc, el, r.width, r.height)
+                if dx != 0 || dy != 0 {
+                    offset_box_subtree(mut tree, id, dx, dy)
+                }
+            }
+        }
+        Option.None => {}
+    }
+    let kids = tree.boxes[id].children.clone()
+    let i: u64 = 0
+    while i < kids.len() {
+        apply_relative_walk(mut tree, doc, styles, kids[i])
+        i = i + 1
+    }
+}
+
+pub fn apply_relative_offsets(mut tree: LayoutTree, doc: raikou.dom.Document, styles: raikou.style.ComputedStyles) {
+    apply_relative_walk(mut tree, doc, styles, tree.root)
+}

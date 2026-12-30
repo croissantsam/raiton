@@ -1,0 +1,189 @@
+namespace raikou.javascript
+
+// Bytecode compiler hoisting helpers (M4d slice 93), split from
+// bytecode.blood to keep file sizes down.
+
+// Basic instantiation hoisting: emit var declarations (no initializer)
+// and top-level function declarations (compiled chunks) at the top of
+// each function/script chunk. Nested function bodies are separate chunks.
+// Function declarations inside blocks are emitted at the start of their
+// own block by comp_hoist_block_functions so closures capture block scope.
+priv fn comp_hoist_stmts(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+    for stmt in stmts {
+        comp_hoist_stmt(mut c, stmt, true)?;
+    }
+}
+
+priv fn comp_hoist_stmts_nested(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+    for stmt in stmts {
+        comp_hoist_stmt(mut c, stmt, false)?;
+    }
+}
+
+// Emit direct function declarations at the start of their enclosing block.
+priv fn comp_hoist_block_functions(mut c: Compiler, stmts: Vec<Stmt>) -> () fails { JsError } {
+    for stmt in stmts {
+        match stmt {
+            Stmt.FunctionDeclaration { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+            Stmt.FunctionDeclarationPattern { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+            Stmt.GeneratorFunctionDeclaration { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "generator", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+            Stmt.GeneratorFunctionDeclarationPattern { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "generator", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+            Stmt.AsyncFunctionDeclaration { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "async-function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+            Stmt.AsyncFunctionDeclarationPattern { name, params, body } => {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "async-function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+            _ => (),
+        }
+    }
+}
+
+priv fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt, hoist_fns: bool) -> () fails { JsError } {
+    match stmt {
+        Stmt.Block { body } => comp_hoist_stmts_nested(mut c, body)?,
+        Stmt.Variable { kind, declarations } => {
+            if kind == "var" {
+                for d in declarations {
+                    comp_declare_pattern_names(mut c, "var", d.pattern)?;
+                }
+            }
+        }
+        Stmt.If { condition: _, consequent, alternate } => {
+            comp_hoist_stmt(mut c, consequent, false)?;
+            match alternate {
+                Option.Some(alt) => comp_hoist_stmt(mut c, alt, false)?,
+                Option.None => (),
+            }
+        }
+        Stmt.While { condition: _, body } => comp_hoist_stmt(mut c, body, false)?,
+        Stmt.DoWhile { body, condition: _ } => comp_hoist_stmt(mut c, body, false)?,
+        Stmt.For { init, condition: _, update: _, body } => {
+            match init {
+                Option.Some(ForInit.Variable { kind, declarations }) => {
+                    if kind == "var" {
+                        for d in declarations {
+                            comp_declare_pattern_names(mut c, "var", d.pattern)?;
+                        }
+                    }
+                }
+                _ => (),
+            }
+            comp_hoist_stmt(mut c, body, false)?;
+        }
+        Stmt.FunctionDeclaration { name, params, body } => {
+            if hoist_fns || !comp_current_strict(c) {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.FunctionDeclarationPattern { name, params, body } => {
+            if hoist_fns || !comp_current_strict(c) {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.GeneratorFunctionDeclaration { name, params, body } => {
+            if hoist_fns {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "generator", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.GeneratorFunctionDeclarationPattern { name, params, body } => {
+            if hoist_fns {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "generator", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.AsyncFunctionDeclaration { name, params, body } => {
+            if hoist_fns {
+                let fname = name.clone()
+                let chunk = comp_function_chunk(mut c, fname, params, "async-function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.AsyncFunctionDeclarationPattern { name, params, body } => {
+            if hoist_fns {
+                let fname = name.clone()
+                let chunk = comp_function_chunk_params(mut c, fname, params, "async-function", body)?
+                comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
+            }
+        }
+        Stmt.ForIn { left, right: _, body } => {
+            match left {
+                ForHead.Variable { kind, name } => {
+                    if kind == "var" {
+                        comp_emit(mut c, Instr.DeclareName { kind: "var", name: name.clone() })?;
+                    }
+                }
+                ForHead.VariablePattern { kind, pattern } => {
+                    if kind == "var" {
+                        comp_declare_pattern_names(mut c, "var", pattern)?;
+                    }
+                }
+                _ => (),
+            }
+            comp_hoist_stmt(mut c, body, false)?;
+        }
+        Stmt.ForOf { left, right: _, body } => {
+            match left {
+                ForHead.Variable { kind, name } => {
+                    if kind == "var" {
+                        comp_emit(mut c, Instr.DeclareName { kind: "var", name: name.clone() })?;
+                    }
+                }
+                ForHead.VariablePattern { kind, pattern } => {
+                    if kind == "var" {
+                        comp_declare_pattern_names(mut c, "var", pattern)?;
+                    }
+                }
+                _ => (),
+            }
+            comp_hoist_stmt(mut c, body, false)?;
+        }
+        Stmt.Try { body, handler, finalizer } => {
+            comp_hoist_stmts_nested(mut c, body)?;
+            match handler {
+                Option.Some(h) => comp_hoist_stmts_nested(mut c, h.body)?,
+                Option.None => (),
+            }
+            match finalizer {
+                Option.Some(f) => comp_hoist_stmts_nested(mut c, f)?,
+                Option.None => (),
+            }
+        }
+        Stmt.Switch { discriminant: _, cases } => {
+            for sc in cases {
+                comp_hoist_stmts_nested(mut c, sc.consequent)?;
+            }
+        }
+        Stmt.Labeled { label: _, body } => comp_hoist_stmt(mut c, body, false)?,
+        Stmt.With { object: _, body } => comp_hoist_stmt(mut c, body, false)?,
+        _ => (),
+    }
+}
+

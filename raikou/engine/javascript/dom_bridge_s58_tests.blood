@@ -1,0 +1,24 @@
+namespace raikou.javascript
+
+// M4d slice 58 inline tests: namespaced attributes do not drive null-namespace
+// HTML behavior, arrow-body function hoisting, and async calls via .call.
+
+test "dom bridge namespaced attributes do not affect null-namespace behavior" {
+    let js = "let ns = 'https://example.com/attributes'; let d = document.createElement('div'); d.setAttributeNS(null, 'style', 'color: green'); d.setAttributeNS(ns, 'style', 'color: red'); let ok1 = d.getAttributeNS(null, 'style') == 'color: green' && d.style.color == 'green'; let calls = 0; d.onclick = function() { calls++; }; d.setAttributeNS(ns, 'onclick', 'bad'); let ev = new Event('click'); d.dispatchEvent(ev); let ok2 = calls == 1 && d.getAttribute('onclick') == 'bad' && d.getAttributeNS(null, 'onclick') === null && d.getAttributeNS(ns, 'onclick') == 'bad'; let inp = document.createElement('input'); inp.setAttributeNS(ns, 'type', 'file'); let sel = document.createElement('select'); sel.innerHTML = '<option selected>one</option><option>two</option>'; sel.selectedIndex = -1; sel.options[0].setAttributeNS(ns, 'selected', ''); return [ok1, ok2, inp.type, sel.selectedIndex, sel.options[0].selected, d.removeAttributeNS(ns, 'style') === undefined].join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|true|text|-1|false|true"
+}
+
+test "dom bridge arrow block bodies hoist function declarations" {
+    let js = "let r = (() => { return helper(3); function helper(x) { return x + 1; } })(); let s = (() => { let out = []; for (let i = 0; i < 2; i++) { out.push(inner(i)); } function inner(v) { return v * 2; } return out.join(','); })(); let a = (async () => { return hof(2); async function hof(v) { return v + 5; } })(); let seen = 0; let b = async () => { seen = await a; }; b(); setTimeout(function() { __result = [r, s, seen].join('|'); }, 0); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let _ = vm.advance_time(10)?
+    assert vm.string_value(vm.global_get("__result")?)? == "4|0,2|7"
+}
+
+test "dom bridge async callback invoked via call returns Promise on suspend" {
+    let js = "var out = ''; var res = null; var p = new Promise(function(r) { res = r; }); async function f(t) { out = out + 'a'; var v = await p; out = out + ':' + v; return v + 1; } var q = f.call(null, 0); out = out + ':' + (q instanceof Promise) + ':'; q.then(function(v) { out = out + ':' + v; }); Promise.resolve().then(function() { res(5); }); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let out = vm.global_get("out")?
+    assert vm.string_value(out)? == "a:true::5:6"
+}

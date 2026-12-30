@@ -23,11 +23,11 @@ priv fn usage() -> str {
 priv fn read_input(args: Vec<str>, index: u64) -> str needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     if index >= args.len() || args[index] == "-" {
         let bytes = std.sys.Stdio.read_all_bytes(16777216)?
-        raiton.dom.decode_document_bytes(std.bytes.Bytes.into_vec(move bytes))
+        raikou.dom.decode_document_bytes(std.bytes.Bytes.into_vec(move bytes))
     } else {
         let bytes_opt: Option<Vec<u8>> = try std.sys.Fs.read(args[index])
         match bytes_opt {
-            Option.Some(b) => raiton.dom.decode_document_bytes(b),
+            Option.Some(b) => raikou.dom.decode_document_bytes(b),
             Option.None => "",
         }
     }
@@ -60,15 +60,15 @@ priv fn escape_debug(s: str) -> str {
     }
 }
 
-priv fn token_line(t: raiton.html.Token) -> str {
+priv fn token_line(t: raikou.html.Token) -> str {
     let out = ""
     match t {
-        raiton.html.Token.Text(s) => {
+        raikou.html.Token.Text(s) => {
             out.push("Text \"")
             out.push(escape_debug(s))
             out.push("\"\n")
         }
-        raiton.html.Token.StartTag { name, attrs, self_closing } => {
+        raikou.html.Token.StartTag { name, attrs, self_closing } => {
             out.push("StartTag <")
             out.push(name)
             let i = 0
@@ -85,24 +85,24 @@ priv fn token_line(t: raiton.html.Token) -> str {
             }
             out.push(">\n")
         }
-        raiton.html.Token.EndTag { name } => {
+        raikou.html.Token.EndTag { name } => {
             out.push("EndTag </")
             out.push(name)
             out.push(">\n")
         }
-        raiton.html.Token.Comment(c) => {
+        raikou.html.Token.Comment(c) => {
             out.push("Comment \"")
             out.push(escape_debug(c))
             out.push("\"\n")
         }
-        raiton.html.Token.ProcessingInstruction { target, data } => {
+        raikou.html.Token.ProcessingInstruction { target, data } => {
             out.push("ProcessingInstruction ")
             out.push(escape_debug(target))
             out.push(" \"")
             out.push(escape_debug(data))
             out.push("\"\n")
         }
-        raiton.html.Token.Doctype { name, public_id, system_id } => {
+        raikou.html.Token.Doctype { name, public_id, system_id } => {
             out.push("Doctype \"")
             out.push(escape_debug(name))
             out.push("\"")
@@ -118,14 +118,14 @@ priv fn token_line(t: raiton.html.Token) -> str {
             }
             out.push("\n")
         }
-        raiton.html.Token.Eof => {
+        raikou.html.Token.Eof => {
             out.push("Eof\n")
         }
     }
     out
 }
 
-priv fn format_url(u: raiton.url.Url) -> str {
+priv fn format_url(u: raikou.url.Url) -> str {
     let out = ""
     out.push("href: ")
     out.push(u.serialize())
@@ -150,42 +150,42 @@ priv fn format_url(u: raiton.url.Url) -> str {
 }
 
 
-priv fn css_token_kind(t: raiton.css.Token) -> str {
+priv fn css_token_kind(t: raikou.css.Token) -> str {
     match t {
-        raiton.css.Token.Whitespace(_) => "Whitespace",
-        raiton.css.Token.Ident(_) => "Ident",
-        raiton.css.Token.Function(_) => "Function",
-        raiton.css.Token.AtKeyword(_) => "AtKeyword",
-        raiton.css.Token.Hash { .. } => "Hash",
-        raiton.css.Token.String(_, _) => "String",
-        raiton.css.Token.BadString => "BadString",
-        raiton.css.Token.Url(_) => "Url",
-        raiton.css.Token.BadUrl => "BadUrl",
-        raiton.css.Token.Number { .. } => "Number",
-        raiton.css.Token.Percentage { .. } => "Percentage",
-        raiton.css.Token.Dimension { .. } => "Dimension",
-        raiton.css.Token.UnicodeRange { .. } => "UnicodeRange",
-        raiton.css.Token.Colon => "Colon",
-        raiton.css.Token.Semicolon => "Semicolon",
-        raiton.css.Token.Comma => "Comma",
-        raiton.css.Token.LeftParen => "LeftParen",
-        raiton.css.Token.RightParen => "RightParen",
-        raiton.css.Token.LeftSquare => "LeftSquare",
-        raiton.css.Token.RightSquare => "RightSquare",
-        raiton.css.Token.LeftCurly => "LeftCurly",
-        raiton.css.Token.RightCurly => "RightCurly",
-        raiton.css.Token.Cdo => "Cdo",
-        raiton.css.Token.Cdc => "Cdc",
-        raiton.css.Token.Delim(_) => "Delim",
-        raiton.css.Token.Eof => "Eof",
-        raiton.css.Token.Comment(_) => "Comment",
+        raikou.css.Token.Whitespace(_) => "Whitespace",
+        raikou.css.Token.Ident(_) => "Ident",
+        raikou.css.Token.Function(_) => "Function",
+        raikou.css.Token.AtKeyword(_) => "AtKeyword",
+        raikou.css.Token.Hash { .. } => "Hash",
+        raikou.css.Token.String(_, _) => "String",
+        raikou.css.Token.BadString => "BadString",
+        raikou.css.Token.Url(_) => "Url",
+        raikou.css.Token.BadUrl => "BadUrl",
+        raikou.css.Token.Number { .. } => "Number",
+        raikou.css.Token.Percentage { .. } => "Percentage",
+        raikou.css.Token.Dimension { .. } => "Dimension",
+        raikou.css.Token.UnicodeRange { .. } => "UnicodeRange",
+        raikou.css.Token.Colon => "Colon",
+        raikou.css.Token.Semicolon => "Semicolon",
+        raikou.css.Token.Comma => "Comma",
+        raikou.css.Token.LeftParen => "LeftParen",
+        raikou.css.Token.RightParen => "RightParen",
+        raikou.css.Token.LeftSquare => "LeftSquare",
+        raikou.css.Token.RightSquare => "RightSquare",
+        raikou.css.Token.LeftCurly => "LeftCurly",
+        raikou.css.Token.RightCurly => "RightCurly",
+        raikou.css.Token.Cdo => "Cdo",
+        raikou.css.Token.Cdc => "Cdc",
+        raikou.css.Token.Delim(_) => "Delim",
+        raikou.css.Token.Eof => "Eof",
+        raikou.css.Token.Comment(_) => "Comment",
     }
 }
 
-priv fn css_token_line(t: raiton.css.Token) -> str {
+priv fn css_token_line(t: raikou.css.Token) -> str {
     let out = ""
     out.push(css_token_kind(t))
-    let body = raiton.css.serialize_token(t)
+    let body = raikou.css.serialize_token(t)
     if body != "" {
         out.push(" ")
         out.push(body)
@@ -241,26 +241,26 @@ priv fn join_local(base: str, href: str) -> str {
 
 // Document stylesheets (from <style>/<link>, resolved relative to the
 // HTML file) followed by the explicit CSS argument, in cascade order.
-priv fn load_all_sheets(doc: raiton.dom.Document, html_arg: str, css_text: str, medium: str) -> Vec<raiton.css.Stylesheet> needs { std.sys.Fs } {
-    let sheets = Vec.new<raiton.css.Stylesheet>()
+priv fn load_all_sheets(doc: raikou.dom.Document, html_arg: str, css_text: str, medium: str) -> Vec<raikou.css.Stylesheet> needs { std.sys.Fs } {
+    let sheets = Vec.new<raikou.css.Stylesheet>()
     let base = parent_dir_of(html_arg)
-    let sources = raiton.style.document_stylesheets(doc, medium)
+    let sources = raikou.style.document_stylesheets(doc, medium)
     let i = 0
     while i < sources.len() {
         match sources[i].clone() {
-            raiton.style.SheetSource.Inline(text) => {
-                match try raiton.css.parse_stylesheet(text) {
+            raikou.style.SheetSource.Inline(text) => {
+                match try raikou.css.parse_stylesheet(text) {
                     Result.Ok(sheet) => sheets.push(sheet),
                     Result.Err(_) => {}
                 }
             }
-            raiton.style.SheetSource.External(href) => {
+            raikou.style.SheetSource.External(href) => {
                 if !(href.starts_with("http://") || href.starts_with("https://") || href.starts_with("//")) {
                     let path = join_local(base, href)
                     let loaded: Option<str> = try std.sys.Fs.read_text(path)
                     match loaded {
                         Option.Some(text) => {
-                            match try raiton.css.parse_stylesheet(text) {
+                            match try raikou.css.parse_stylesheet(text) {
                                 Result.Ok(sheet) => sheets.push(sheet),
                                 Result.Err(_) => {}
                             }
@@ -272,7 +272,7 @@ priv fn load_all_sheets(doc: raiton.dom.Document, html_arg: str, css_text: str, 
         }
         i = i + 1
     }
-    match try raiton.css.parse_stylesheet(css_text) {
+    match try raikou.css.parse_stylesheet(css_text) {
         Result.Ok(sheet) => sheets.push(sheet),
         Result.Err(_) => {}
     }
@@ -289,7 +289,7 @@ priv struct PreloadCtx {
     fallback: str,
 }
 
-priv fn preload_css_dir(mut vm: raiton.javascript.Vm, dir: str, scope: PreloadCtx, depth: u64, count: u64) -> u64 needs { std.sys.Fs } {
+priv fn preload_css_dir(mut vm: raikou.javascript.Vm, dir: str, scope: PreloadCtx, depth: u64, count: u64) -> u64 needs { std.sys.Fs } {
     if depth > 2 || count >= 1024 {
         return count
     }
@@ -319,7 +319,7 @@ priv fn preload_css_dir(mut vm: raiton.javascript.Vm, dir: str, scope: PreloadCt
             }
         } else if entries[i].kind == .File && (name.ends_with(".css") || name.ends_with(".xml") || name.ends_with(".htm") || name.ends_with(".html") || name.ends_with(".xhtml") || name.ends_with(".js") || (scope.rel != "" && (name.ends_with(".txt") || name.ends_with(".svg")))) {
             let text_opt: Option<str> = if name.ends_with(".css") {
-                raiton.dom.resource_css_text(full, scope.fallback)
+                raikou.dom.resource_css_text(full, scope.fallback)
             } else {
                 let ro: Option<str> = try std.sys.Fs.read_text(full)
                 ro
@@ -338,7 +338,7 @@ priv fn preload_css_dir(mut vm: raiton.javascript.Vm, dir: str, scope: PreloadCt
     c
 }
 
-priv fn preload_local_css(mut vm: raiton.javascript.Vm, html_path: str) needs { std.sys.Fs } {
+priv fn preload_local_css(mut vm: raikou.javascript.Vm, html_path: str) needs { std.sys.Fs } {
     let dir = parent_dir_of(html_path)
     if dir == "" {
         return ()
@@ -359,7 +359,7 @@ priv fn preload_local_css(mut vm: raiton.javascript.Vm, html_path: str) needs { 
     let fallback = {
         let hb: Option<Vec<u8>> = try std.sys.Fs.read(html_path)
         match hb {
-            Option.Some(b) => raiton.dom.resource_document_encoding(b),
+            Option.Some(b) => raikou.dom.resource_document_encoding(b),
             Option.None => "UTF-8",
         }
     }
@@ -393,19 +393,19 @@ priv fn preload_local_css(mut vm: raiton.javascript.Vm, html_path: str) needs { 
     ()
 }
 
-priv fn js_value_text(vm: raiton.javascript.Vm, v: raiton.javascript.Value) -> str fails { raiton.javascript.JsError } {
+priv fn js_value_text(vm: raikou.javascript.Vm, v: raikou.javascript.Value) -> str fails { raikou.javascript.JsError } {
     match v {
-        raiton.javascript.Value.String(_) => vm.string_value(v)?,
-        raiton.javascript.Value.Number(n) => "${n}",
-        raiton.javascript.Value.Boolean(b) => if b { "true" } else { "false" },
-        raiton.javascript.Value.Null => "null",
-        raiton.javascript.Value.Undefined => "undefined",
+        raikou.javascript.Value.String(_) => vm.string_value(v)?,
+        raikou.javascript.Value.Number(n) => "${n}",
+        raikou.javascript.Value.Boolean(b) => if b { "true" } else { "false" },
+        raikou.javascript.Value.Null => "null",
+        raikou.javascript.Value.Undefined => "undefined",
         _ => "[object]",
     }
 }
 
 pub fn main() fails { std.sys.IoError } {
-    provide { std.sys.Host, raiton.javascript.JitSys } {
+    provide { std.sys.Host, raikou.javascript.JitSys } {
         let args = std.os.args()
         if args.len() < 1 {
             std.sys.Stdio.write_out(usage())?
@@ -417,7 +417,7 @@ pub fn main() fails { std.sys.IoError } {
                 std.sys.Stdio.write_out("error: missing URL argument\n")?
                 std.sys.Process.exit(2)
             }
-            let parsed: Option<raiton.url.Url> = try raiton.url.parse(args[1])
+            let parsed: Option<raikou.url.Url> = try raikou.url.parse(args[1])
             match parsed {
                 Option.Some(u) => {
                     std.sys.Stdio.write_out(format_url(u))?
@@ -434,10 +434,10 @@ pub fn main() fails { std.sys.IoError } {
                 std.sys.Stdio.write_out("error: resolve needs <base> <input>\n")?
                 std.sys.Process.exit(2)
             }
-            let base_parsed: Option<raiton.url.Url> = try raiton.url.parse(args[1])
+            let base_parsed: Option<raikou.url.Url> = try raikou.url.parse(args[1])
             match base_parsed {
                 Option.Some(base) => {
-                    let resolved: Option<raiton.url.Url> = try raiton.url.resolve(base, args[2])
+                    let resolved: Option<raikou.url.Url> = try raikou.url.resolve(base, args[2])
                     match resolved {
                         Option.Some(u) => {
                             std.sys.Stdio.write_out(format_url(u))?
@@ -461,7 +461,7 @@ pub fn main() fails { std.sys.IoError } {
             match input {
                 Option.Some(text) => {
                     if cmd == "css" {
-                        let tokenized: Option<Vec<raiton.css.Token>> = try raiton.css.tokenize(text)
+                        let tokenized: Option<Vec<raikou.css.Token>> = try raikou.css.tokenize(text)
                         match tokenized {
                             Option.Some(tokens) => {
                                 let out = ""
@@ -479,10 +479,10 @@ pub fn main() fails { std.sys.IoError } {
                             }
                         }
                     } else {
-                        let parsed: Option<raiton.css.Stylesheet> = try raiton.css.parse_stylesheet(text)
+                        let parsed: Option<raikou.css.Stylesheet> = try raikou.css.parse_stylesheet(text)
                         match parsed {
                             Option.Some(sheet) => {
-                                let rendered = raiton.css.serialize_stylesheet(sheet)
+                                let rendered = raikou.css.serialize_stylesheet(sheet)
                                 if !rendered.ends_with("\n") {
                                     rendered.push("\n")
                                 }
@@ -511,12 +511,12 @@ pub fn main() fails { std.sys.IoError } {
             let input: Option<str> = try read_input(args, 1)
             match input {
                 Option.Some(text) => {
-                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(text)
+                    let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document(text)
                     match doc_opt {
                         Option.Some(doc) => {
-                            match raiton.selectors.parse_selector_list_str(args[2]) {
+                            match raikou.selectors.parse_selector_list_str(args[2]) {
                                 Option.Some(list) => {
-                                    let hits = raiton.selectors.query_selector_all(doc, list)
+                                    let hits = raikou.selectors.query_selector_all(doc, list)
                                     let out = ""
                                     let i = 0
                                     while i < hits.len() {
@@ -555,13 +555,13 @@ pub fn main() fails { std.sys.IoError } {
             let css_input: Option<str> = try read_input(args, 2)
             match (html_input, css_input) {
                 (Option.Some(html), Option.Some(css)) => {
-                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                    let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document(html)
                     match doc_opt {
                         Option.Some(doc) => {
                             let medium = if args.len() > 3 { args[3] } else { "screen" }
                             let sheets = load_all_sheets(doc, args[1], css, medium)
-                            let styles = raiton.style.compute_styles(doc, sheets, medium)
-                            let props = raiton.style.supported_properties()
+                            let styles = raikou.style.compute_styles(doc, sheets, medium)
+                            let props = raikou.style.supported_properties()
                             let out = ""
                             let order = doc.preorder(doc.root())
                             let i = 0
@@ -627,12 +627,12 @@ pub fn main() fails { std.sys.IoError } {
             let css_input: Option<str> = try read_input(args, 2)
             match (html_input, css_input) {
                 (Option.Some(html), Option.Some(css)) => {
-                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                    let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document(html)
                     match doc_opt {
                         Option.Some(doc) => {
                             let sheets = load_all_sheets(doc, args[1], css, "screen")
-                            let styles = raiton.style.compute_styles(doc, sheets, "screen")
-                            let tree = raiton.layout.layout_document(doc, styles, vw)
+                            let styles = raikou.style.compute_styles(doc, sheets, "screen")
+                            let tree = raikou.layout.layout_document(doc, styles, vw)
                             std.sys.Stdio.write_out(tree.serialize())?
                         }
                         _ => {
@@ -671,33 +671,33 @@ pub fn main() fails { std.sys.IoError } {
             let css_input: Option<str> = try read_input(args, 2)
             match (html_input, css_input) {
                 (Option.Some(html), Option.Some(css)) => {
-                    let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                    let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document(html)
                     match doc_opt {
                         Option.Some(doc) => {
                             let sheets = load_all_sheets(doc, args[1], css, "screen")
-                            let styles = raiton.style.compute_styles(doc, sheets, "screen")
-                            let tree = raiton.layout.layout_document(doc, styles, vw)
+                            let styles = raikou.style.compute_styles(doc, sheets, "screen")
+                            let tree = raikou.layout.layout_document(doc, styles, vw)
                             let root_id = tree.root()
-                            let root_rect = tree.rect_at(root_id) ?? raiton.layout.Rect { x: 0, y: 0, width: vw, height: 0 }
-                            let list = raiton.paint.build_display_list(tree, doc, styles)
+                            let root_rect = tree.rect_at(root_id) ?? raikou.layout.Rect { x: 0, y: 0, width: vw, height: 0 }
+                            let list = raikou.paint.build_display_list(tree, doc, styles)
                             if cmd == "paint" {
-                                let rendered = raiton.paint.to_svg(list, root_rect.width, root_rect.height)
+                                let rendered = raikou.paint.to_svg(list, root_rect.width, root_rect.height)
                                 rendered.push("\n")
                                 std.sys.Stdio.write_out(rendered)?
                             } else if cmd == "raster" {
-                                let rw = if root_rect.width > 0 { root_rect.width.to_u64() } else { 0 }
+                                let rw = vw.to_u64()
                                 let mut_rh = root_rect.height
                                 let mb = tree.max_bottom()
                                 if mb > mut_rh { mut_rh = mb }
-                                let pfb = raiton.paint.max_fill_bottom(list)
+                                let pfb = raikou.paint.max_fill_bottom(list)
                                 if pfb > mut_rh { mut_rh = pfb }
                                 let rh = if mut_rh > 0 { mut_rh.to_u64() } else { 1 }
-                                let img = raiton.paint.rasterize(list, rw, rh)
+                                let img = raikou.paint.rasterize(list, rw, rh)
                                 let rendered = img.to_ppm()
                                 rendered.push("\n")
                                 std.sys.Stdio.write_out(rendered)?
                             } else {
-                                std.sys.Stdio.write_out(raiton.paint.serialize_debug(list))?
+                                std.sys.Stdio.write_out(raikou.paint.serialize_debug(list))?
                             }
                         }
                         _ => {
@@ -729,25 +729,25 @@ pub fn main() fails { std.sys.IoError } {
                     return
                 }
             }
-            let parsed_opt: Option<raiton.javascript.Script> = try raiton.javascript.parse_script(source)
+            let parsed_opt: Option<raikou.javascript.Script> = try raikou.javascript.parse_script(source)
             match parsed_opt {
                 Option.None => {
                     std.sys.Stdio.write_out("error: JavaScript syntax error\n")?
                     std.sys.Process.exit(1)
                 }
                 Option.Some(script) => {
-                    let bc_opt: Option<raiton.javascript.Bytecode> = try raiton.javascript.compile_script(script)
+                    let bc_opt: Option<raikou.javascript.Bytecode> = try raikou.javascript.compile_script(script)
                     match bc_opt {
                         Option.None => {
                             std.sys.Stdio.write_out("error: JavaScript compile failure\n")?
                             std.sys.Process.exit(1)
                         }
                         Option.Some(bc) => {
-                            let vm_opt: Option<raiton.javascript.Vm> = if args.len() > 2 {
+                            let vm_opt: Option<raikou.javascript.Vm> = if args.len() > 2 {
                                 let html_opt: Option<str> = try read_input(args, 2)
                                 match html_opt {
                                     Option.Some(html) => {
-                                        let doc_opt: Option<raiton.dom.Document> = try raiton.dom.parse_document(html)
+                                        let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document(html)
                                         match doc_opt {
                                             Option.Some(doc) => {
                                                 let doc_path = args[2]
@@ -757,7 +757,7 @@ pub fn main() fails { std.sys.IoError } {
                                                     "file:///${doc_path}"
                                                 }
                                                 doc.set_url(doc.root, doc_url)
-                                                try raiton.javascript.Vm.with_document(bc, doc)
+                                                try raikou.javascript.Vm.with_document(bc, doc)
                                             }
                                             Option.None => Option.None,
                                         }
@@ -765,7 +765,7 @@ pub fn main() fails { std.sys.IoError } {
                                     Option.None => Option.None,
                                 }
                             } else {
-                                try raiton.javascript.Vm.default(bc)
+                                try raikou.javascript.Vm.default(bc)
                             }
                             match vm_opt {
                                 Option.None => {
@@ -776,7 +776,7 @@ pub fn main() fails { std.sys.IoError } {
                                     if args.len() > 2 && args[2] != "-" {
                                         preload_local_css(mut vm, args[2])
                                     }
-                                    let ran: Option<raiton.javascript.Value> = try vm.run_jit()
+                                    let ran: Option<raikou.javascript.Value> = try vm.run_jit()
                                     match ran {
                                         Option.Some(result) => {
                                             let keep_fetch = true
@@ -799,10 +799,10 @@ pub fn main() fails { std.sys.IoError } {
                                                     }
                                                 }
                                             }
-                                            let reported_opt: Option<raiton.javascript.Value> = try vm.global_get("__raiton_result")
+                                            let reported_opt: Option<raikou.javascript.Value> = try vm.global_get("__raikou_result")
                                             let value = match reported_opt {
                                                 Option.Some(reported) => match reported {
-                                                    raiton.javascript.Value.Undefined => result,
+                                                    raikou.javascript.Value.Undefined => result,
                                                     _ => reported,
                                                 },
                                                 Option.None => result,
@@ -834,7 +834,7 @@ pub fn main() fails { std.sys.IoError } {
             let input: Option<str> = try read_input(args, 1)
             match input {
                 Option.Some(text) => {
-                    let tokenized: Option<Vec<raiton.html.Token>> = try raiton.html.tokenize(text)
+                    let tokenized: Option<Vec<raikou.html.Token>> = try raikou.html.tokenize(text)
                     match tokenized {
                         Option.Some(tokens) => {
                             if cmd == "tokens" {
@@ -847,7 +847,7 @@ pub fn main() fails { std.sys.IoError } {
                                 }
                                 std.sys.Stdio.write_out(out)?
                             } else {
-                                let doc = raiton.dom.build(move tokens)
+                                let doc = raikou.dom.build(move tokens)
                                 let rendered = doc.serialize(doc.root)
                                 rendered.push("\n")
                                 std.sys.Stdio.write_out(rendered)?

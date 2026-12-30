@@ -1,0 +1,396 @@
+namespace raikou.javascript
+
+// DOM bridge: NodeIterator and Document.createNodeIterator (WHATWG DOM
+// §6.1, M4d slice 49). Traversal follows the spec candidate-reference
+// algorithm, including pointer adjustment during in-flight filtering.
+// Live iterators are registered on the global object so removals apply
+// the pre-remove steps to reference and candidate pointers.
+
+priv const NI_ROOT: str = "__raikou_ni_root"
+priv const NI_REF: str = "__raikou_ni_ref"
+priv const NI_WHAT: str = "__raikou_ni_what"
+priv const NI_FILTER: str = "__raikou_ni_filter"
+priv const NI_POINTER: str = "__raikou_ni_pointer"
+priv const NI_CAND: str = "__raikou_ni_cand"
+priv const NI_CAND_PTR: str = "__raikou_ni_cand_ptr"
+priv const NI_ACTIVE: str = "__raikou_ni_active"
+priv const NI_REGISTRY: str = "__raikou_node_iterators"
+
+priv fn dom_ni_root_of(mut vm: Vm, it: Value) -> u64 fails { JsError } {
+    match vm.rt.get_property(it, NI_ROOT)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_ni_ref_of(mut vm: Vm, it: Value) -> u64 fails { JsError } {
+    match vm.rt.get_property(it, NI_REF)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_ni_cand_of(mut vm: Vm, it: Value) -> u64 fails { JsError } {
+    match vm.rt.get_property(it, NI_CAND)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+}
+
+priv fn dom_ni_pointer_of(mut vm: Vm, it: Value) -> bool fails { JsError } {
+    match vm.rt.get_property(it, NI_POINTER)? {
+        Value.Boolean(b) => b,
+        _ => false,
+    }
+}
+
+priv fn dom_ni_cand_ptr_of(mut vm: Vm, it: Value) -> bool fails { JsError } {
+    match vm.rt.get_property(it, NI_CAND_PTR)? {
+        Value.Boolean(b) => b,
+        _ => false,
+    }
+}
+
+priv fn dom_ni_is_active(mut vm: Vm, it: Value) -> bool fails { JsError } {
+    match vm.rt.get_property(it, NI_ACTIVE)? {
+        Value.Boolean(b) => b,
+        _ => false,
+    }
+}
+
+// Returns 1 = accept, 0 = everything else. NodeIterator treats reject
+// and skip alike.
+priv fn dom_ni_accept(mut vm: Vm, it: Value, node_id: u64) -> u64 fails { JsError } {
+    if dom_ni_is_active(mut vm, it)? {
+        let ex = dom_make_exception(mut vm, "InvalidStateError", "Filter is already active.")?
+        fail .Thrown { value: ex }
+    }
+    let what = match vm.rt.get_property(it, NI_WHAT)? {
+        Value.Number(n) => n.to_u64(),
+        _ => 4294967295,
+    }
+    let kind = dom_node_kind_of(mut vm, node_id)
+    let bit = dom_tw_node_bit(kind)
+    if bit == 0 || (what & bit) == 0 {
+        return 0
+    }
+    let filter = vm.rt.get_property(it, NI_FILTER)?
+    let has_filter = match filter {
+        Value.Null | Value.Undefined => false,
+        _ => true,
+    }
+    if !has_filter {
+        return 1
+    }
+    let wrapper = dom_wrap_node(mut vm, node_id)?
+    let cargs = Vec.new<Value>()
+    cargs.push(wrapper)
+    let res: Value = if vm_is_callable(filter) {
+        dom_call_filter_active(mut vm, it, NI_ACTIVE, filter, Value.Undefined, cargs)?
+    } else {
+        let accept_fn = vm_get_property(mut vm, filter, vm.rt.alloc_string("acceptNode")?)?
+        if !vm_is_callable(accept_fn) {
+            let ex = dom_type_error(mut vm, "Filter has no acceptNode.")?
+            fail .Thrown { value: ex }
+        }
+        dom_call_filter_active(mut vm, it, NI_ACTIVE, accept_fn, filter, cargs)?
+    }
+    let num = vm_to_number(mut vm, res)?
+    if num == 1.0 {
+        1
+    } else {
+        0
+    }
+}
+
+priv fn dom_ni_clear_candidate(mut vm: Vm, it: Value) -> () fails { JsError } {
+    vm_hidden_set(mut vm, it, NI_CAND, Value.Number(0.0))?
+    vm_hidden_set(mut vm, it, NI_CAND_PTR, Value.Boolean(false))?
+    ()
+}
+
+priv fn dom_ni_set_candidate(mut vm: Vm, it: Value, node: u64, before: bool) -> () fails { JsError } {
+    vm_hidden_set(mut vm, it, NI_CAND, Value.Number(node.to_f64()))?
+    vm_hidden_set(mut vm, it, NI_CAND_PTR, Value.Boolean(before))?
+    ()
+}
+
+priv fn dom_ni_traverse(mut vm: Vm, it: Value, next: bool) -> Value fails { JsError } {
+    let root = dom_ni_root_of(mut vm, it)?
+    let reference = dom_ni_ref_of(mut vm, it)?
+    let pointer = dom_ni_pointer_of(mut vm, it)?
+    dom_ni_set_candidate(mut vm, it, reference, pointer)?
+    let guard: u64 = 0
+    while guard < 1000000 {
+        let cand = dom_ni_cand_of(mut vm, it)?
+        let cptr = dom_ni_cand_ptr_of(mut vm, it)?
+        if next {
+            if !cptr {
+                match dom_ni_next_in_tree(mut vm, cand, root) {
+                    Option.None => {
+                        dom_ni_clear_candidate(mut vm, it)?
+                        return Value.Null
+                    }
+                    Option.Some(f) => {
+                        cand = f
+                    }
+                }
+            }
+            cptr = false
+        } else {
+            if cptr {
+                match dom_ni_prev_in_tree(mut vm, cand, root) {
+                    Option.None => {
+                        dom_ni_clear_candidate(mut vm, it)?
+                        return Value.Null
+                    }
+                    Option.Some(p) => {
+                        cand = p
+                    }
+                }
+            }
+            cptr = true
+        }
+        dom_ni_set_candidate(mut vm, it, cand, cptr)?
+        let node = cand
+        let res = dom_ni_accept(mut vm, it, node)?
+        if res == 1 {
+            let final_node = dom_ni_cand_of(mut vm, it)?
+            let final_ptr = dom_ni_cand_ptr_of(mut vm, it)?
+            vm_hidden_set(mut vm, it, NI_REF, Value.Number(final_node.to_f64()))?
+            vm_hidden_set(mut vm, it, NI_POINTER, Value.Boolean(final_ptr))?
+            dom_ni_clear_candidate(mut vm, it)?
+            return dom_wrap_node(mut vm, node)?
+        }
+        guard = guard + 1
+    }
+    dom_ni_clear_candidate(mut vm, it)?
+    Value.Null
+}
+
+priv fn dom_ni_method_call(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let _ = args
+    if !vm_is_object_like(this_val) || !vm.rt.has_own_property(this_val, NI_ROOT)? {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "detach" {
+        return Value.Undefined
+    }
+    if name == "nextNode" {
+        return dom_ni_traverse(mut vm, this_val, true)?
+    }
+    if name == "previousNode" {
+        return dom_ni_traverse(mut vm, this_val, false)?
+    }
+    Value.Null
+}
+
+priv fn dom_ni_attr_get(mut vm: Vm, name: str, this_val: Value) -> Value fails { JsError } {
+    if !vm_is_object_like(this_val) || !vm.rt.has_own_property(this_val, NI_ROOT)? {
+        let ex = dom_type_error(mut vm, "Illegal invocation.")?
+        fail .Thrown { value: ex }
+    }
+    if name == "root" {
+        let r = dom_ni_root_of(mut vm, this_val)?
+        return dom_wrap_node(mut vm, r)?
+    }
+    if name == "referenceNode" {
+        let r = dom_ni_ref_of(mut vm, this_val)?
+        return dom_wrap_node(mut vm, r)?
+    }
+    if name == "whatToShow" {
+        return vm.rt.get_property(this_val, NI_WHAT)?
+    }
+    if name == "filter" {
+        return vm.rt.get_property(this_val, NI_FILTER)?
+    }
+    if name == "pointerBeforeReferenceNode" {
+        return Value.Boolean(dom_ni_pointer_of(mut vm, this_val)?)
+    }
+    Value.Undefined
+}
+
+priv fn dom_ni_register(mut vm: Vm, obj: Value) -> () fails { JsError } {
+    let registry = if vm.rt.has_own_property(vm.global, NI_REGISTRY)? {
+        vm.rt.get_property(vm.global, NI_REGISTRY)?
+    } else {
+        let arr = vm_new_array(mut vm)?
+        vm_define_hidden_prop(mut vm, vm.global, NI_REGISTRY, arr)?
+        arr
+    }
+    let n = vm.rt.array_length(registry)?
+    vm.rt.array_set(registry, n, obj)?
+    ()
+}
+
+priv fn dom_create_node_iterator_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let doc_id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, doc_id, "document", "Illegal invocation.")?
+    dom_require_argc(mut vm, args, 1)?
+    let root_id = dom_require_arg_node(mut vm, args, 0)?
+    let what: u64 = match dom_arg(args, 1) {
+        Value.Undefined => 4294967295,
+        _ => {
+            let one = Vec.new<Value>()
+            one.push(dom_arg(args, 1))
+            dom_collection_index(mut vm, one)?
+        }
+    }
+    let filter = match dom_arg(args, 2) {
+        Value.Undefined | Value.Null => Value.Null,
+        _ => dom_arg(args, 2),
+    }
+    let proto = match dom_proto_lookup(vm, "NodeIterator") {
+        Option.Some(p) => p,
+        Option.None => vm.object_proto,
+    }
+    let o = vm.rt.alloc_object()?
+    vm.rt.set_prototype(o, proto)?
+    vm_define_hidden_prop(mut vm, o, NI_ROOT, Value.Number(root_id.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, NI_REF, Value.Number(root_id.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, NI_WHAT, Value.Number(what.to_f64()))?
+    vm_define_hidden_prop(mut vm, o, NI_FILTER, filter)?
+    vm_define_hidden_prop(mut vm, o, NI_POINTER, Value.Boolean(true))?
+    vm_define_hidden_prop(mut vm, o, NI_CAND, Value.Number(0.0))?
+    vm_define_hidden_prop(mut vm, o, NI_CAND_PTR, Value.Boolean(false))?
+    vm_define_hidden_prop(mut vm, o, NI_ACTIVE, Value.Boolean(false))?
+    dom_ni_register(mut vm, o)?
+    o
+}
+
+priv fn dom_ni_is_inclusive_ancestor(mut vm: Vm, anc: u64, node: u64) -> bool {
+    let cur: Option<u64> = Option.Some(node)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if id == anc {
+                    return true
+                }
+                cur = dom_parent_of(mut vm, id)
+            }
+            Option.None => break,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn dom_ni_last_descendant(mut vm: Vm, node: u64) -> u64 {
+    let cur = node
+    let guard: u64 = 0
+    while guard < 1000000 {
+        let kids = dom_children_of(mut vm, cur)
+        if kids.is_empty() {
+            return cur
+        }
+        cur = kids[kids.len() - 1]
+        guard = guard + 1
+    }
+    cur
+}
+
+priv fn dom_ni_next_in_tree(mut vm: Vm, node: u64, root: u64) -> Option<u64> {
+    match dom_tw_child_of(mut vm, node, true) {
+        Option.Some(c) => return Option.Some(c),
+        Option.None => {}
+    }
+    let n = node
+    let guard: u64 = 0
+    while n != root && n != 0 && guard < 1000000 {
+        match dom_tw_sibling_of(mut vm, n, true) {
+            Option.Some(s) => return Option.Some(s),
+            Option.None => {
+                match dom_parent_of(mut vm, n) {
+                    Option.Some(p) => {
+                        n = p
+                    }
+                    Option.None => return Option.None,
+                }
+            }
+        }
+        guard = guard + 1
+    }
+    Option.None
+}
+
+priv fn dom_ni_prev_in_tree(mut vm: Vm, node: u64, root: u64) -> Option<u64> {
+    if node == root || node == 0 {
+        return Option.None
+    }
+    match dom_tw_sibling_of(mut vm, node, false) {
+        Option.Some(s) => return Option.Some(dom_ni_last_descendant(mut vm, s)),
+        Option.None => {}
+    }
+    dom_parent_of(mut vm, node)
+}
+
+priv fn dom_ni_next_after_subtree(mut vm: Vm, removed: u64, root: u64) -> Option<u64> {
+    let n = removed
+    let guard: u64 = 0
+    while n != root && n != 0 && guard < 1000000 {
+        match dom_tw_sibling_of(mut vm, n, true) {
+            Option.Some(s) => return Option.Some(s),
+            Option.None => {
+                match dom_parent_of(mut vm, n) {
+                    Option.Some(p) => {
+                        n = p
+                    }
+                    Option.None => return Option.None,
+                }
+            }
+        }
+        guard = guard + 1
+    }
+    Option.None
+}
+
+priv fn dom_ni_adjust_pointer(mut vm: Vm, node: u64, before: bool, removed: u64, root: u64) -> (u64, bool) {
+    if !dom_ni_is_inclusive_ancestor(mut vm, removed, node) || dom_ni_is_inclusive_ancestor(mut vm, removed, root) {
+        return (node, before)
+    }
+    if before {
+        match dom_ni_next_after_subtree(mut vm, removed, root) {
+            Option.Some(nx) => return (nx, true),
+            Option.None => {}
+        }
+    }
+    match dom_tw_sibling_of(mut vm, removed, false) {
+        Option.Some(ps) => (dom_ni_last_descendant(mut vm, ps), false),
+        Option.None => {
+            match dom_parent_of(mut vm, removed) {
+                Option.Some(p) => (p, false),
+                Option.None => (0, false),
+            }
+        }
+    }
+}
+
+// NodeIterator pre-removing steps, called before `removed` leaves its tree.
+priv fn dom_ni_pre_remove(mut vm: Vm, removed: u64) -> () fails { JsError } {
+    if !vm.rt.has_own_property(vm.global, NI_REGISTRY)? {
+        return ()
+    }
+    let registry = vm.rt.get_property(vm.global, NI_REGISTRY)?
+    let n = vm.rt.array_length(registry)?
+    let i: u64 = 0
+    while i < n {
+        let it = vm.rt.array_get(registry, i)?
+        let root = dom_ni_root_of(mut vm, it)?
+        let reference = dom_ni_ref_of(mut vm, it)?
+        let pointer = dom_ni_pointer_of(mut vm, it)?
+        let a = dom_ni_adjust_pointer(mut vm, reference, pointer, removed, root)
+        vm_hidden_set(mut vm, it, NI_REF, Value.Number(a.0.to_f64()))?
+        vm_hidden_set(mut vm, it, NI_POINTER, Value.Boolean(a.1))?
+        let cand = dom_ni_cand_of(mut vm, it)?
+        if cand != 0 {
+            let cptr = dom_ni_cand_ptr_of(mut vm, it)?
+            let b = dom_ni_adjust_pointer(mut vm, cand, cptr, removed, root)
+            vm_hidden_set(mut vm, it, NI_CAND, Value.Number(b.0.to_f64()))?
+            vm_hidden_set(mut vm, it, NI_CAND_PTR, Value.Boolean(b.1))?
+        }
+        i = i + 1
+    }
+    ()
+}

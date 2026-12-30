@@ -1,0 +1,473 @@
+namespace raikou.webidl
+
+// DOM WebIDL subset used by the M4d slice 2 JavaScript host bridge
+// (engine/javascript/dom_bridge.blood). The bridge parses this source
+// with `generate` and builds its interface prototypes and dispatch
+// members from the resulting BindingTable. This is a spec-shaped subset
+// of WHATWG DOM (https://dom.spec.whatwg.org/); deviations are listed in
+// engine/webidl/CONTRACT.md and KNOWN_LIMITATIONS.md.
+
+const DOM_IDL_BASE: str = r#"
+callback EventListener = undefined (Event event);
+
+dictionary EventInit {
+  boolean bubbles = false;
+  boolean cancelable = false;
+  boolean composed = false;
+};
+
+dictionary UIEventInit : EventInit {
+  any view = null;
+  long detail = 0;
+};
+
+dictionary CustomEventInit : EventInit {
+  any detail = null;
+};
+
+dictionary MouseEventInit : UIEventInit {
+  long screenX = 0;
+  long screenY = 0;
+  long clientX = 0;
+  long clientY = 0;
+  boolean ctrlKey = false;
+  boolean shiftKey = false;
+  boolean altKey = false;
+  boolean metaKey = false;
+  unsigned short button = 0;
+  unsigned short buttons = 0;
+  any relatedTarget = null;
+  long movementX = 0;
+  long movementY = 0;
+};
+
+dictionary KeyboardEventInit : UIEventInit {
+  DOMString key = "";
+  DOMString code = "";
+  unsigned long location = 0;
+  boolean repeat = false;
+  boolean isComposing = false;
+  boolean ctrlKey = false;
+  boolean shiftKey = false;
+  boolean altKey = false;
+  boolean metaKey = false;
+};
+
+dictionary FocusEventInit : UIEventInit {
+  any relatedTarget = null;
+};
+
+dictionary CompositionEventInit : UIEventInit {
+  DOMString data = "";
+};
+
+dictionary DragEventInit : MouseEventInit {
+  any dataTransfer = null;
+};
+
+dictionary MessageEventInit : EventInit {
+  any data = null;
+  DOMString origin = "";
+  DOMString lastEventId = "";
+  any source = null;
+  any ports;
+};
+
+dictionary HashChangeEventInit : EventInit {
+  DOMString oldURL = "";
+  DOMString newURL = "";
+};
+
+dictionary StorageEventInit : EventInit {
+  DOMString? key = null;
+  DOMString? oldValue = null;
+  DOMString? newValue = null;
+  DOMString url = "";
+  any storageArea = null;
+};
+
+dictionary TextEventInit : UIEventInit {
+  DOMString data = "";
+  DOMString inputMethod = "";
+};
+
+dictionary DeviceMotionEventInit : EventInit {
+  any acceleration = null;
+  any accelerationIncludingGravity = null;
+  any rotationRate = null;
+  long interval = 0;
+};
+
+dictionary DeviceOrientationEventInit : EventInit {
+  double? alpha = null;
+  double? beta = null;
+  double? gamma = null;
+  boolean absolute = false;
+};
+
+dictionary AddEventListenerOptions {
+  boolean capture = false;
+  boolean once = false;
+};
+
+dictionary MutationObserverInit {
+  boolean childList = false;
+  boolean attributes = false;
+  boolean characterData = false;
+  boolean subtree = false;
+  boolean attributeOldValue = false;
+  boolean characterDataOldValue = false;
+  sequence<DOMString> attributeFilter;
+};
+
+interface Event {
+  constructor(DOMString type, optional EventInit eventInitDict = {});
+  readonly attribute DOMString type;
+  readonly attribute any target;
+  readonly attribute any currentTarget;
+  readonly attribute unsigned short eventPhase;
+  readonly attribute boolean bubbles;
+  readonly attribute boolean cancelable;
+  readonly attribute boolean defaultPrevented;
+  readonly attribute boolean isTrusted;
+  readonly attribute boolean composed;
+  undefined stopPropagation();
+  undefined stopImmediatePropagation();
+  undefined preventDefault();
+  sequence<any> composedPath();
+  undefined initEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false);
+};
+
+interface UIEvent : Event {
+  constructor(DOMString type, optional UIEventInit eventInitDict = {});
+  readonly attribute any view;
+  readonly attribute long detail;
+  undefined initUIEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any view = null, optional long detail = 0);
+};
+
+interface CustomEvent : Event {
+  constructor(DOMString type, optional CustomEventInit eventInitDict = {});
+  readonly attribute any detail;
+  undefined initCustomEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any detail = null);
+};
+
+interface MouseEvent : UIEvent {
+  constructor(DOMString type, optional MouseEventInit eventInitDict = {});
+  readonly attribute long screenX;
+  readonly attribute long screenY;
+  readonly attribute long clientX;
+  readonly attribute long clientY;
+  readonly attribute boolean ctrlKey;
+  readonly attribute boolean shiftKey;
+  readonly attribute boolean altKey;
+  readonly attribute boolean metaKey;
+  readonly attribute unsigned short button;
+  readonly attribute unsigned short buttons;
+  readonly attribute any relatedTarget;
+  readonly attribute long movementX;
+  readonly attribute long movementY;
+  undefined initMouseEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any view = null, optional long detail = 0, optional long screenX = 0, optional long screenY = 0, optional long clientX = 0, optional long clientY = 0, optional boolean ctrlKey = false, optional boolean shiftKey = false, optional boolean altKey = false, optional boolean metaKey = false, optional unsigned short button = 0, optional any relatedTarget = null);
+};
+
+interface KeyboardEvent : UIEvent {
+  constructor(DOMString type, optional KeyboardEventInit eventInitDict = {});
+  readonly attribute DOMString key;
+  readonly attribute DOMString code;
+  readonly attribute unsigned long location;
+  readonly attribute boolean ctrlKey;
+  readonly attribute boolean shiftKey;
+  readonly attribute boolean altKey;
+  readonly attribute boolean metaKey;
+  readonly attribute boolean repeat;
+  readonly attribute boolean isComposing;
+  undefined initKeyboardEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any view = null, optional DOMString key = "", optional unsigned long location = 0, optional DOMString modifiersList = "", optional boolean repeat = false);
+};
+
+interface FocusEvent : UIEvent {
+  constructor(DOMString type, optional FocusEventInit eventInitDict = {});
+  readonly attribute any relatedTarget;
+  undefined initFocusEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any view = null, optional long detail = 0, optional any relatedTarget = null);
+};
+
+interface CompositionEvent : UIEvent {
+  constructor(DOMString type, optional CompositionEventInit eventInitDict = {});
+  readonly attribute DOMString data;
+  undefined initCompositionEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any view = null, optional DOMString data = "");
+};
+
+interface DragEvent : MouseEvent {
+  constructor(DOMString type, optional DragEventInit eventInitDict = {});
+  readonly attribute any dataTransfer;
+  undefined initDragEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any view = null, optional long detail = 0, optional long screenX = 0, optional long screenY = 0, optional long clientX = 0, optional long clientY = 0, optional boolean ctrlKey = false, optional boolean shiftKey = false, optional boolean altKey = false, optional boolean metaKey = false, optional unsigned short button = 0, optional any relatedTarget = null, optional any dataTransfer = null);
+};
+
+interface MessageEvent : Event {
+  constructor(DOMString type, optional MessageEventInit eventInitDict = {});
+  readonly attribute any data;
+  readonly attribute DOMString origin;
+  readonly attribute DOMString lastEventId;
+  readonly attribute any source;
+  readonly attribute any ports;
+  undefined initMessageEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any data = null, optional DOMString origin = "", optional DOMString lastEventId = "", optional any source = null, optional any ports = null);
+};
+
+interface HashChangeEvent : Event {
+  constructor(DOMString type, optional HashChangeEventInit eventInitDict = {});
+  readonly attribute DOMString oldURL;
+  readonly attribute DOMString newURL;
+  undefined initHashChangeEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional DOMString oldURL = "", optional DOMString newURL = "");
+};
+
+interface StorageEvent : Event {
+  constructor(DOMString type, optional StorageEventInit eventInitDict = {});
+  readonly attribute DOMString? key;
+  readonly attribute DOMString? oldValue;
+  readonly attribute DOMString? newValue;
+  readonly attribute DOMString url;
+  readonly attribute any storageArea;
+  undefined initStorageEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional DOMString? key = null, optional DOMString? oldValue = null, optional DOMString? newValue = null, optional DOMString url = "", optional any storageArea = null);
+};
+
+interface BeforeUnloadEvent : Event {
+  constructor(DOMString type, optional EventInit eventInitDict = {});
+};
+
+interface TextEvent : UIEvent {
+  constructor(DOMString type, optional TextEventInit eventInitDict = {});
+  readonly attribute DOMString data;
+  readonly attribute DOMString inputMethod;
+  undefined initTextEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any view = null, optional DOMString data = "", optional DOMString inputMethod = "");
+};
+
+interface DeviceMotionEvent : Event {
+  constructor(DOMString type, optional DeviceMotionEventInit eventInitDict = {});
+  readonly attribute any acceleration;
+  readonly attribute any accelerationIncludingGravity;
+  readonly attribute any rotationRate;
+  readonly attribute long interval;
+  undefined initDeviceMotionEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional any acceleration = null, optional any accelerationIncludingGravity = null, optional any rotationRate = null, optional long interval = 0);
+};
+
+interface DeviceOrientationEvent : Event {
+  constructor(DOMString type, optional DeviceOrientationEventInit eventInitDict = {});
+  readonly attribute double? alpha;
+  readonly attribute double? beta;
+  readonly attribute double? gamma;
+  readonly attribute boolean absolute;
+  undefined initDeviceOrientationEvent(DOMString type, optional boolean bubbles = false, optional boolean cancelable = false, optional double? alpha = null, optional double? beta = null, optional double? gamma = null, optional boolean absolute = false);
+};
+
+interface EventTarget {
+  undefined addEventListener(DOMString type, EventListener callback, optional AddEventListenerOptions options = {});
+  undefined removeEventListener(DOMString type, EventListener callback, optional AddEventListenerOptions options = {});
+  boolean dispatchEvent(Event event);
+};
+
+interface NodeList {
+  readonly attribute unsigned long length;
+  Node? item(unsigned long index);
+};
+
+interface HTMLCollection {
+  readonly attribute unsigned long length;
+  Element? item(unsigned long index);
+  Element? namedItem(DOMString name);
+};
+
+interface DOMStringMap {
+};
+
+interface DOMTokenList {
+  readonly attribute unsigned long length;
+  attribute DOMString value;
+  DOMString? item(unsigned long index);
+  boolean contains(DOMString token);
+  undefined add(DOMString... tokens);
+  undefined remove(DOMString... tokens);
+  boolean toggle(DOMString token, optional boolean force);
+  boolean replace(DOMString token, DOMString newToken);
+  DOMString toString();
+};
+
+interface NamedNodeMap {
+  readonly attribute unsigned long length;
+  Attr? item(unsigned long index);
+  Attr? getNamedItem(DOMString name);
+  Attr? getNamedItemNS(DOMString? namespace, DOMString localName);
+  Attr? removeNamedItem(DOMString name);
+  Attr? removeNamedItemNS(DOMString? namespace, DOMString localName);
+  Attr? setNamedItem(Attr attr);
+  Attr? setNamedItemNS(Attr attr);
+};
+
+interface Node : EventTarget {
+  const unsigned short ELEMENT_NODE = 1;
+  const unsigned short ATTRIBUTE_NODE = 2;
+  const unsigned short TEXT_NODE = 3;
+  const unsigned short CDATA_SECTION_NODE = 4;
+  const unsigned short ENTITY_REFERENCE_NODE = 5;
+  const unsigned short ENTITY_NODE = 6;
+  const unsigned short PROCESSING_INSTRUCTION_NODE = 7;
+  const unsigned short COMMENT_NODE = 8;
+  const unsigned short DOCUMENT_NODE = 9;
+  const unsigned short DOCUMENT_TYPE_NODE = 10;
+  const unsigned short DOCUMENT_FRAGMENT_NODE = 11;
+  const unsigned short NOTATION_NODE = 12;
+  const unsigned short DOCUMENT_POSITION_DISCONNECTED = 0x01;
+  const unsigned short DOCUMENT_POSITION_PRECEDING = 0x02;
+  const unsigned short DOCUMENT_POSITION_FOLLOWING = 0x04;
+  const unsigned short DOCUMENT_POSITION_CONTAINS = 0x08;
+  const unsigned short DOCUMENT_POSITION_CONTAINED_BY = 0x10;
+  const unsigned short DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC = 0x20;
+  readonly attribute unsigned short nodeType;
+  readonly attribute DOMString nodeName;
+  attribute DOMString? nodeValue;
+  attribute DOMString? textContent;
+  readonly attribute any parentNode;
+  readonly attribute any parentElement;
+  readonly attribute NodeList childNodes;
+  readonly attribute any firstChild;
+  readonly attribute any lastChild;
+  readonly attribute any previousSibling;
+  readonly attribute any nextSibling;
+  readonly attribute any ownerDocument;
+  readonly attribute boolean isConnected;
+  readonly attribute DOMString baseURI;
+  Node appendChild(Node node);
+  Node insertBefore(Node node, Node? child);
+  Node removeChild(Node child);
+  Node replaceChild(Node node, Node child);
+  Node cloneNode(optional boolean deep = false);
+  undefined normalize();
+  boolean hasChildNodes();
+  boolean contains(Node? other);
+  unsigned short compareDocumentPosition(Node other);
+  boolean isSameNode(Node? other);
+  boolean isEqualNode(Node? other);
+  Node getRootNode();
+  DOMString? lookupNamespaceURI(DOMString? prefix);
+  DOMString? lookupPrefix(DOMString? namespace);
+  boolean isDefaultNamespace(DOMString? namespace);
+};
+
+interface Attr : Node {
+  readonly attribute DOMString? namespaceURI;
+  readonly attribute DOMString? prefix;
+  readonly attribute DOMString localName;
+  readonly attribute DOMString name;
+  attribute DOMString value;
+  readonly attribute Element? ownerElement;
+  readonly attribute boolean specified;
+};
+
+interface CharacterData : Node {
+  attribute DOMString data;
+  readonly attribute unsigned long length;
+  readonly attribute Element? nextElementSibling;
+  readonly attribute Element? previousElementSibling;
+  undefined before(DOMString node);
+  undefined after(DOMString node);
+  undefined replaceWith(DOMString node);
+  undefined remove();
+  undefined appendData(DOMString data);
+  undefined deleteData(unsigned long offset, unsigned long count);
+  undefined insertData(unsigned long offset, DOMString data);
+  undefined replaceData(unsigned long offset, unsigned long count, DOMString data);
+  DOMString substringData(unsigned long offset, unsigned long count);
+};
+
+interface Text : CharacterData {
+  constructor(optional DOMString data = "");
+  readonly attribute DOMString wholeText;
+  Text splitText(unsigned long offset);
+};
+
+interface Comment : CharacterData {
+  constructor(optional DOMString data = "");
+};
+
+interface ProcessingInstruction : CharacterData {
+  readonly attribute DOMString target;
+  DOMString? getAttribute(DOMString name);
+  undefined setAttribute(DOMString name, DOMString value);
+  undefined removeAttribute(DOMString name);
+  boolean hasAttribute(DOMString name);
+  boolean toggleAttribute(DOMString qualifiedName, optional boolean force);
+  boolean hasAttributes();
+  sequence<DOMString> getAttributeNames();
+};
+
+interface CDATASection : Text {
+};
+
+interface DocumentType : Node {
+  readonly attribute DOMString name;
+  readonly attribute DOMString publicId;
+  readonly attribute DOMString systemId;
+  undefined before(DOMString node);
+  undefined after(DOMString node);
+  undefined replaceWith(DOMString node);
+  undefined remove();
+};
+
+interface DocumentFragment : Node {
+  constructor();
+  readonly attribute HTMLCollection children;
+  readonly attribute Element? firstElementChild;
+  readonly attribute Element? lastElementChild;
+  readonly attribute unsigned long childElementCount;
+  undefined append(DOMString node);
+  undefined prepend(DOMString node);
+  undefined replaceChildren(DOMString node);
+  undefined moveBefore(Node node, Node? child);
+  Element? querySelector(DOMString selectors);
+  NodeList querySelectorAll(DOMString selectors);
+  Element? getElementById(DOMString elementId);
+};
+
+interface ShadowRoot : DocumentFragment {
+  readonly attribute Element host;
+  readonly attribute DOMString mode;
+  readonly attribute boolean delegatesFocus;
+  readonly attribute DOMString slotAssignment;
+  readonly attribute CustomElementRegistry? customElementRegistry;
+  readonly attribute Element? activeElement;
+  attribute DOMString innerHTML;
+  Element? elementFromPoint(double x, double y);
+  undefined setHTMLUnsafe(DOMString html);
+};
+
+interface Range {
+  constructor();
+  readonly attribute Node startContainer;
+  readonly attribute unsigned long startOffset;
+  readonly attribute Node endContainer;
+  readonly attribute unsigned long endOffset;
+  readonly attribute boolean collapsed;
+  readonly attribute Node commonAncestorContainer;
+  undefined setStart(Node node, unsigned long offset);
+  undefined setEnd(Node node, unsigned long offset);
+  undefined setStartBefore(Node node);
+  undefined setStartAfter(Node node);
+  undefined setEndBefore(Node node);
+  undefined setEndAfter(Node node);
+  undefined collapse(optional boolean toStart = false);
+  undefined selectNode(Node node);
+  undefined selectNodeContents(Node node);
+  short compareBoundaryPoints(unsigned short how, Range sourceRange);
+  boolean comparePoint(Node node, unsigned long offset);
+  boolean isPointInRange(Node node, unsigned long offset);
+  boolean intersectsNode(Node node);
+  undefined deleteContents();
+  DocumentFragment extractContents();
+  DocumentFragment cloneContents();
+  undefined insertNode(Node node);
+  undefined surroundContents(Node newParent);
+  Range cloneRange();
+  undefined detach();
+  DOMString toString();
+};
+
+"#
+
+pub const DOM_IDL: str = "${DOM_IDL_BASE}${DOM_IDL_TAIL}"

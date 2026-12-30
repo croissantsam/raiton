@@ -1,0 +1,18 @@
+namespace raikou.javascript
+
+// Tests for rope string concatenation fast path and proxy/typed-array flags.
+
+test "rope concatenation flattens correctly and survives gc" {
+    let js = "var s = ''; for (var i = 0; i < 100; i++) { s = s + 'ab'; } var t = s + 7; var out = [s.length, t.length, s.charAt(0), s.charAt(199), t.charAt(200), s === t.slice(0, 200), s.indexOf('ababab'), s.split('ab').length]; s = ''; t = ''; return out.join(',');"
+    assert vm_eval_str(js)? == "200,201,a,b,7,true,0,101"
+}
+
+test "rope concatenation with gc pressure keeps contents" {
+    let js = "var keep = ''; for (var i = 0; i < 50; i++) { keep = keep + i; } var junk = []; for (var j = 0; j < 200; j++) { junk.push('x' + j + 'y'); } return keep + '|' + keep.length;"
+    assert vm_eval_str(js)? == "012345678910111213141516171819202122232425262728293031323334353637383940414243444546474849|90"
+}
+
+test "proxy and typed array flags behave like property markers" {
+    let js = "var t = new Proxy({a: 1}, {get: function(target, key) { return key === 'a' ? 42 : target[key]; }}); var u = new Uint8Array(3); u[1] = 9; var o = {a: 1}; return t.a + ':' + u[1] + ':' + u.length + ':' + o.a;"
+    assert vm_eval_str(js)? == "42:9:3:1"
+}

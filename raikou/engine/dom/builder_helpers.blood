@@ -1,0 +1,52 @@
+namespace raikou.dom
+
+// HTML tree builder text/whitespace and child lookup helpers (M4d slice
+// 115 split from builder.blood to keep the builder below 1000 lines).
+
+priv fn builder_is_whitespace_text(d: Document, id: u64) -> bool {
+    match d.nodes[id].kind.clone() {
+        NodeKind.Text { data } => {
+            let i: u64 = 0
+            while i < data.len() {
+                let b = data.byte(i)
+                if b != 32 && b != 9 && b != 10 && b != 13 && b != 12 {
+                    return false
+                }
+                i = i + 1
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+priv fn builder_data_is_whitespace(data: str) -> bool {
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data.byte(i)
+        if b != 32 && b != 9 && b != 10 && b != 13 && b != 12 {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn first_child_element(d: Document, parent: u64, name: str) -> Option<u64> {
+    let kids = d.nodes[parent].children.clone()
+    let i = 0
+    while i < kids.len() {
+        if d.node_kind(kids[i]) == "element" {
+            match d.tag_name(kids[i]) {
+                Option.Some(t) => {
+                    if t == name {
+                        return Option.Some(kids[i])
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    Option.None
+}

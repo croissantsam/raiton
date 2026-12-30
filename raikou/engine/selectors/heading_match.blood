@@ -1,0 +1,265 @@
+namespace raikou.selectors
+
+// :heading() matching and nested :has() validation helpers (slice 136).
+
+priv fn heading_attr_u64(v: str) -> u64 {
+    let bs = std.bytes.of_str(v)
+    let out: u64 = 0
+    let ok = false
+    let i: u64 = 0
+    while i < bs.len() {
+        let b = bs[i]
+        if b >= 48 && b <= 57 {
+            out = out * 10 + (b - 48).to_u64()
+            ok = true
+        } else if b == 32 || b == 9 {
+            if ok {
+                break
+            }
+        } else {
+            return 0
+        }
+        i = i + 1
+    }
+    if ok { out } else { 0 }
+}
+
+priv fn heading_base_level(d: raikou.dom.Document, el: u64) -> u64 {
+    let tag = sel_lower(d.local_name(el) ?? (d.tag_name(el) ?? ""))
+    if tag == "h1" { return 1 }
+    if tag == "h2" { return 2 }
+    if tag == "h3" { return 3 }
+    if tag == "h4" { return 4 }
+    if tag == "h5" { return 5 }
+    if tag == "h6" { return 6 }
+    0
+}
+
+priv fn heading_level(d: raikou.dom.Document, el: u64) -> u64 {
+    let base = heading_base_level(d, el)
+    if base == 0 {
+        return 0
+    }
+    let extra: u64 = 0
+    let cur: Option<u64> = Option.Some(el)
+    while true {
+        match cur {
+            Option.Some(id) => {
+                match d.get_attribute_null_ns(id, "headingoffset") {
+                    Option.Some(v) => { extra = extra + heading_attr_u64(v) }
+                    Option.None => {}
+                }
+                if d.get_attribute_null_ns(id, "headingreset").is_some() {
+                    break
+                }
+                let next: Option<u64> = match d.parent_of(id) {
+                    Option.Some(p) => {
+                        if d.is_shadow_root(p) {
+                            d.shadow_host_of(p)
+                        } else {
+                            Option.Some(p)
+                        }
+                    }
+                    Option.None => Option.None,
+                }
+                cur = next
+            }
+            Option.None => break,
+        }
+    }
+    base + extra
+}
+
+priv fn heading_matches(d: raikou.dom.Document, el: u64, arg: Option<PseudoArg>) -> bool {
+    let lvl = heading_level(d, el)
+    if lvl == 0 {
+        return false
+    }
+    match arg {
+        Option.None => true,
+        Option.Some(PseudoArg.Heading(levels)) => {
+            let i = 0
+            while i < levels.len() {
+                if levels[i] == lvl.to_i64() {
+                    return true
+                }
+                i = i + 1
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+priv fn block_forgiven_has_complex(c: ComplexSelector) -> ComplexSelector {
+    let compounds = Vec.new<CompoundSelector>()
+    let ci = 0
+    while ci < c.compounds.len() {
+        let simples = Vec.new<SimpleSelector>()
+        let si = 0
+        while si < c.compounds[ci].simples.len() {
+            let simple = c.compounds[ci].simples[si].clone()
+            match simple.clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    if name == "is" || name == "where" || name == "not" {
+                        match arg {
+                            Option.Some(PseudoArg.SelectorList(list)) => {
+                                let out = Vec.new<ComplexSelector>()
+                                let k = 0
+                                while k < list.len() {
+                                    out.push(block_forgiven_has_complex(list[k].clone()))
+                                    k = k + 1
+                                }
+                                simples.push(SimpleSelector.PseudoClass { name: name.clone(), arg: Option.Some(PseudoArg.SelectorList(out)) })
+                            }
+                            _ => simples.push(simple),
+                        }
+                    } else {
+                        simples.push(simple)
+                    }
+                }
+                _ => simples.push(simple),
+            }
+            si = si + 1
+        }
+        compounds.push(CompoundSelector { simples: simples })
+        ci = ci + 1
+    }
+    ComplexSelector { compounds: compounds, combinators: c.combinators.clone() }
+}
+
+priv fn block_forgiven_complex(c: ComplexSelector) -> ComplexSelector {
+    let compounds = Vec.new<CompoundSelector>()
+    let ci = 0
+    while ci < c.compounds.len() {
+        let simples = Vec.new<SimpleSelector>()
+        let si = 0
+        while si < c.compounds[ci].simples.len() {
+            let simple = c.compounds[ci].simples[si].clone()
+            match simple.clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    if name == "has" {
+                        simples.push(SimpleSelector.PseudoClass { name: "has-blocked", arg: arg })
+                    } else if name == "is" || name == "where" || name == "not" {
+                        match arg {
+                            Option.Some(PseudoArg.SelectorList(list)) => {
+                                let out = Vec.new<ComplexSelector>()
+                                let k = 0
+                                while k < list.len() {
+                                    out.push(block_forgiven_complex(list[k].clone()))
+                                    k = k + 1
+                                }
+                                simples.push(SimpleSelector.PseudoClass { name: name.clone(), arg: Option.Some(PseudoArg.SelectorList(out)) })
+                            }
+                            _ => simples.push(simple),
+                        }
+                    } else {
+                        simples.push(simple)
+                    }
+                }
+                _ => simples.push(simple),
+            }
+            si = si + 1
+        }
+        compounds.push(CompoundSelector { simples: simples })
+        ci = ci + 1
+    }
+    ComplexSelector { compounds: compounds, combinators: c.combinators.clone() }
+}
+
+priv fn has_direct_nested(c: ComplexSelector) -> bool {
+    let ci = 0
+    while ci < c.compounds.len() {
+        let si = 0
+        while si < c.compounds[ci].simples.len() {
+            match c.compounds[ci].simples[si].clone() {
+                SimpleSelector.PseudoClass { name, .. } => {
+                    if name == "has" {
+                        return true
+                    }
+                }
+                _ => {}
+            }
+            si = si + 1
+        }
+        ci = ci + 1
+    }
+    false
+}
+
+priv fn validate_has_relative_list(rels: Vec<RelativeSelector>) -> Option<Vec<RelativeSelector>> {
+    let out = Vec.new<RelativeSelector>()
+    let i = 0
+    while i < rels.len() {
+        let rel = rels[i].clone()
+        if has_direct_nested(rel.complex) {
+            return Option.None
+        }
+        let stripped = strip_nested_has_complex(rel.complex)
+        let complex = block_forgiven_complex(stripped)
+        out.push(RelativeSelector { leading: rel.leading, complex: complex })
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
+pub fn selector_has_blocked_has(list: SelectorList) -> bool {
+    let i = 0
+    while i < list.selectors.len() {
+        if complex_has_blocked_has(list.selectors[i].clone()) {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn complex_has_blocked_has(c: ComplexSelector) -> bool {
+    let ci = 0
+    while ci < c.compounds.len() {
+        let si = 0
+        while si < c.compounds[ci].simples.len() {
+            match c.compounds[ci].simples[si].clone() {
+                SimpleSelector.PseudoClass { name, arg } => {
+                    if name == "has-blocked" {
+                        return true
+                    }
+                    match arg {
+                        Option.Some(PseudoArg.SelectorList(list)) => {
+                            let k = 0
+                            while k < list.len() {
+                                if complex_has_blocked_has(list[k].clone()) {
+                                    return true
+                                }
+                                k = k + 1
+                            }
+                        }
+                        Option.Some(PseudoArg.Forgiving { valid, .. }) => {
+                            let k = 0
+                            while k < valid.len() {
+                                if complex_has_blocked_has(valid[k].clone()) {
+                                    return true
+                                }
+                                k = k + 1
+                            }
+                        }
+                        Option.Some(PseudoArg.RelativeList(rels)) => {
+                            let k = 0
+                            while k < rels.len() {
+                                if complex_has_blocked_has(rels[k].complex.clone()) {
+                                    return true
+                                }
+                                k = k + 1
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                _ => {}
+            }
+            si = si + 1
+        }
+        ci = ci + 1
+    }
+    false
+}

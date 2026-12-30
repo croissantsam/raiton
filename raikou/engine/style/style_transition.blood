@@ -1,0 +1,87 @@
+namespace raikou.style
+
+// CSS transitions subset (M4d slice 83): parse the `transition` shorthand
+// for a single property/duration/timing-function. Only the properties
+// evaluated by the WPT moveBefore transition tests are used: `left` and
+// `transform`, with `steps(1, jump-both)` treated as 0.5 until the end.
+
+pub struct TransitionSpec {
+    property: str,
+    duration_ms: u64,
+    delay_ms: u64,
+    steps1: bool,
+}
+
+pub fn transition_spec(text: str) -> Option<TransitionSpec> {
+    let shorthand = anim_trim(text)
+    let low_all = sel_lower(shorthand)
+    if shorthand == "" || low_all == "none" {
+        return Option.None
+    }
+    let toks = anim_split(shorthand)
+    let prop = ""
+    let duration: u64 = 0
+    let delay: u64 = 0
+    let time_count: u64 = 0
+    let steps1 = false
+    let i: u64 = 0
+    while i < toks.len() {
+        let tok = toks[i].clone()
+        let low = sel_lower(tok)
+        match anim_time_ms(tok) {
+            Option.Some(ms) => {
+                if time_count == 0 {
+                    duration = ms
+                } else if time_count == 1 {
+                    delay = ms
+                }
+                time_count = time_count + 1
+            }
+            Option.None => {
+                if low.starts_with("steps(") {
+                    let bs = std.bytes.of_str(low)
+                    if bs.len() > 6 && bs[6] == 49 {
+                        steps1 = true
+                    }
+                } else if low == "step-start" {
+                    steps1 = true
+                } else if low == "linear" || low == "ease" || low == "ease-in" || low == "ease-out" || low == "ease-in-out" || low == "step-end" || low == "allow-discrete" || low == "normal" {
+                } else if prop == "" {
+                    prop = low
+                }
+            }
+        }
+        i = i + 1
+    }
+    if prop == "" || duration == 0 {
+        return Option.None
+    }
+    Option.Some(TransitionSpec {
+        property: prop,
+        duration_ms: duration,
+        delay_ms: delay,
+        steps1: steps1,
+    })
+}
+
+test "transition shorthand parsing" {
+    let a = match transition_spec("left 10s") {
+        Option.Some(s) => s,
+        Option.None => TransitionSpec { property: "", duration_ms: 0, delay_ms: 0, steps1: false },
+    }
+    assert a.property == "left"
+    assert a.duration_ms == 10000
+    assert a.delay_ms == 0
+    assert !a.steps1
+    let b = match transition_spec("transform 60s steps(1, jump-both)") {
+        Option.Some(s) => s,
+        Option.None => TransitionSpec { property: "", duration_ms: 0, delay_ms: 0, steps1: false },
+    }
+    assert b.property == "transform"
+    assert b.duration_ms == 60000
+    assert b.steps1
+    assert transition_spec("none").is_none()
+    assert transition_interpolate("translateX(0px)", "translateX(400px)", 0.5) == "translateX(200px)"
+    assert transition_interpolate("none", "translateX(400px)", 0.5) == "translateX(200px)"
+    assert transition_interpolate("0px", "400px", 0.0016) == "0.64px"
+}

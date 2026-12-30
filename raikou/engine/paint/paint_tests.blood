@@ -1,0 +1,409 @@
+namespace raikou.paint
+
+// Paint display-list and M3 raster/clip/stacking tests (slice 131).
+
+priv fn paint_pair(html: str, css: str, vw: i64) -> (raikou.dom.Document, raikou.layout.LayoutTree, raikou.style.ComputedStyles) {
+    let doc: raikou.dom.Document = match try raikou.dom.parse_document(html) {
+        Result.Ok(d) => d,
+        Result.Err(_) => raikou.dom.Document.new(),
+    }
+    let sheet: raikou.css.Stylesheet = match try raikou.css.parse_stylesheet(css) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raikou.css.Stylesheet { rules: Vec.new<raikou.css.Rule>(), scope_root: 0 },
+    }
+    let sheets = Vec.new<raikou.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = raikou.style.compute_styles(doc, sheets, "screen")
+    let tree = raikou.layout.layout_document(doc, styles, vw)
+    (doc, tree, styles)
+}
+
+test "display list order background border text" {
+    let pair = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{background-color:red;border-top-width:2px;border-top-style:solid;border-top-color:blue} p{color:green}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert list.len() >= 3
+    match list.items[0].clone() {
+        PaintItem.Fill { rect, color } => {
+            assert color == "red"
+            assert rect.x == 0 && rect.y == 0 && rect.width == 200 && rect.height == 22
+        }
+        _ => assert false,
+    }
+    match list.items[1].clone() {
+        PaintItem.Fill { rect, color } => {
+            assert color == "blue"
+            assert rect.y == 0 && rect.height == 2 && rect.width == 200
+        }
+        _ => assert false,
+    }
+    let debug = serialize_debug(list)
+    assert debug.contains("hi")
+    assert debug.contains("green")
+}
+
+test "transparent background emits no fill" {
+    let pair = paint_pair("<html><body><p id=b>hi</p></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let i: u64 = 0
+    while i < list.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { color, .. } => assert color != "transparent",
+            _ => {}
+        }
+        i = i + 1
+    }
+    assert list.len() >= 1
+}
+
+test "svg serialization contains rects and text" {
+    let pair = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{background-color:red}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let svg = to_svg(list, 200, 100)
+    assert svg.contains("<svg")
+    assert svg.contains("fill=\"red\"")
+    assert svg.contains(">hi</text>")
+}
+
+test "damage rect geometry diff" {
+    let p1 = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{margin-top:0px}", 200)
+    let p2 = paint_pair("<html><body><div id=a><p id=b>hi</p></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{margin-top:10px}", 200)
+    assert damage_rect(p1.1, p1.1).is_none()
+    match damage_rect(p1.1, p2.1) {
+        Option.Some(r) => {
+            assert r.y == 0
+            assert r.height >= 30
+        }
+        Option.None => assert false,
+    }
+    let small = raikou.layout.Rect { x: 0, y: 0, width: 10, height: 10 }
+    let clipped = clip_rect(raikou.layout.Rect { x: 5, y: 5, width: 20, height: 20 }, small) ?? raikou.layout.Rect { x: -1, y: -1, width: -1, height: -1 }
+    assert clipped.x == 5 && clipped.width == 5 && clipped.height == 5
+}
+
+test "currentcolor border resolves to element color" {
+    let pair = paint_pair("<html><body><div id=a>x</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{color:purple;border-top-width:1px;border-top-style:solid}", 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let debug = serialize_debug(list)
+    assert debug.contains("purple")
+}
+
+test "raster fill and color parsing" {
+    assert parse_color("red") == rgba(255, 0, 0, 255)
+    assert parse_color("#0f8f") == rgba(0, 255, 136, 255)
+    assert parse_color("rgb(0, 128, 0)") == rgba(0, 128, 0, 255)
+    assert parse_color("rgba(255, 0, 0, 0.5)") == rgba(255, 0, 0, 127)
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:20px;height:10px;background-color:rgb(0, 128, 0)}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 20, 10)
+    assert img.width() == 20 && img.height() == 10
+    assert img.pixel(5, 5) == rgba(0, 128, 0, 255)
+    assert img.pixel(-1, 0) == 0
+    let ppm = img.to_ppm()
+    assert ppm.starts_with("P3\n20 10\n255\n")
+}
+
+test "raster clipping stack restricts overflow children" {
+    let pair = paint_pair("<html><body><div id=a><div id=b></div></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:10px;overflow:hidden;background-color:blue} #b{width:20px;height:20px;background-color:red}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let debug = serialize_debug(list)
+    assert debug.contains("push-clip")
+    assert debug.contains("pop-clip")
+    let svg = to_svg(list, 40, 20)
+    assert svg.contains("<clipPath id=\"clip0\"")
+    assert svg.contains("<g clip-path=\"url(#clip0)\">")
+    let img = rasterize(list, 20, 20)
+    assert img.pixel(5, 5) == rgba(255, 0, 0, 255)
+    assert img.pixel(15, 5) == 0
+}
+
+test "raster opacity group blends with backdrop" {
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0;background-color:white} #a{width:10px;height:10px;background-color:red;opacity:0.5}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let debug = serialize_debug(list)
+    assert debug.contains("push-opacity")
+    let svg = to_svg(list, 20, 20)
+    assert svg.contains("opacity=\"")
+    let img = rasterize(list, 20, 10)
+    assert img.pixel(5, 5) == rgba(255, 128, 128, 255)
+    assert img.pixel(15, 5) == rgba(255, 255, 255, 255)
+}
+
+test "stacking context z-index orders overlapping boxes" {
+    let html = "<html><body><div id=p><div id=r></div><div id=g></div></div></body></html>"
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #p{position:relative;width:20px;height:20px;background-color:white} #r{position:absolute;left:0;top:0;width:10px;height:10px;background-color:red;z-index:2} #g{position:absolute;left:0;top:0;width:10px;height:10px;background-color:green;z-index:1}"
+    let pair = paint_pair(html, css, 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let green_seen = false
+    let red_before_green = false
+    let oi: u64 = 0
+    while oi < list.len() {
+        match list.items[oi].clone() {
+            PaintItem.Fill { color, .. } => {
+                if color == "green" {
+                    green_seen = true
+                }
+                if color == "red" && !green_seen {
+                    red_before_green = true
+                }
+            }
+            _ => {}
+        }
+        oi = oi + 1
+    }
+    assert green_seen && !red_before_green
+    let img = rasterize(list, 20, 20)
+    assert img.pixel(5, 5) == rgba(255, 0, 0, 255)
+}
+
+test "raster draws css background image and img element" {
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8DwHwyBNAg0AABJSQl4KKDbdwAAAABJRU5ErkJggg=="
+    let html = "<html><body><div id=a></div><img id=i src=\"${png}\"></body></html>"
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:2px;height:2px;background-image:url(\"${png}\")} #i{display:block;width:2px;height:2px}"
+    let pair = paint_pair(html, css, 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let debug = serialize_debug(list)
+    assert debug.contains("image (")
+    let svg = to_svg(list, 20, 20)
+    assert svg.contains("<image ")
+    assert svg.contains("href=\"data:image/png;base64,")
+    let img = rasterize(list, 4, 4)
+    assert img.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert img.pixel(1, 0) == rgba(0, 255, 0, 255)
+    assert img.pixel(0, 1) == rgba(0, 0, 255, 255)
+    assert img.pixel(1, 1) == rgba(255, 255, 255, 128)
+}
+
+test "linear gradient parses and rasterizes horizontally and in svg" {
+    match parse_linear_gradient("linear-gradient(to right, red, blue)") {
+        Option.Some(g) => assert g.angle == 90 && std.text.join(g.stops, ",") == "red,blue" && !g.radial,
+        Option.None => assert false,
+    }
+    match parse_linear_gradient("linear-gradient(180deg, #ff0000 0%, #0000ff 100%)") {
+        Option.Some(g) => assert g.angle == 180 && std.text.join(g.stops, ",") == "#ff0000|0%,#0000ff|100%",
+        Option.None => assert false,
+    }
+    assert parse_linear_gradient("url(x.png)").is_none()
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:1px;background-image:linear-gradient(to right, red, blue)}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert serialize_debug(list).contains("gradient (")
+    let svg = to_svg(list, 20, 10)
+    assert svg.contains("<linearGradient id=\"grad0\"")
+    assert svg.contains("fill=\"url(#grad0)\"")
+    let img = rasterize(list, 10, 1)
+    assert img.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert img.pixel(9, 0) == rgba(25, 0, 229, 255)
+}
+
+test "object-fit contain letterboxes image inside box" {
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8DwHwyBNAg0AABJSQl4KKDbdwAAAABJRU5ErkJggg=="
+    let pair = paint_pair("<html><body><img id=i src=\"${png}\"></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #i{display:block;width:4px;height:2px;object-fit:contain}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert serialize_debug(list).contains("fit=contain")
+    assert to_svg(list, 20, 20).contains("preserveAspectRatio=\"xMidYMid meet\"")
+    let img = rasterize(list, 4, 2)
+    assert img.pixel(0, 0) == 0 && img.pixel(3, 1) == 0
+    assert img.pixel(1, 0) == rgba(255, 0, 0, 255)
+    assert img.pixel(2, 0) == rgba(0, 255, 0, 255)
+    assert img.pixel(1, 1) == rgba(0, 0, 255, 255)
+    let cover_pair = paint_pair("<html><body><img id=i src=\"${png}\"></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #i{display:block;width:4px;height:4px;object-fit:cover}", 20)
+    let cover_list = build_display_list(cover_pair.1, cover_pair.0, cover_pair.2)
+    let cover = rasterize(cover_list, 4, 4)
+    assert cover.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert cover.pixel(3, 0) == rgba(0, 255, 0, 255)
+    assert cover.pixel(0, 3) == rgba(0, 0, 255, 255)
+}
+
+test "text shaping carries bold and letter spacing" {
+    let pair = paint_pair("<html><body><div id=a>ab</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:40px;font-weight:bold;letter-spacing:4px}", 60)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let debug = serialize_debug(list)
+    assert debug.contains(" bold")
+    assert debug.contains("ls=4")
+    let svg = to_svg(list, 60, 20)
+    assert svg.contains("font-weight=\"bold\"")
+    assert svg.contains("letter-spacing=\"4\"")
+}
+
+test "raster text fallback draws inside clipped rect" {
+    let pair = paint_pair("<html><body><div id=a>hi</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:20px;height:16px;color:black;overflow:hidden}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 20, 16)
+    let lit: u64 = 0
+    let y: u64 = 0
+    while y < 16 {
+        let x: u64 = 0
+        while x < 20 {
+            if img.pixel(x.to_i64(), y.to_i64()) != 0 {
+                lit = lit + 1
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+    assert lit > 0
+}
+
+test "ahem font uses square advance and fills glyph cells" {
+    let pair = paint_pair("<html><body><div id=a>ab</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:40px;font-family:Ahem;font-size:5px;color:black}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 20, 10)
+    assert img.pixel(2, 2) == rgba(0, 0, 0, 255)
+    assert img.pixel(7, 2) == rgba(0, 0, 0, 255)
+    assert img.pixel(12, 2) == 0
+    assert img.pixel(2, 6) == 0
+}
+
+test "text shadow paints offset copy behind text" {
+    let pair = paint_pair("<html><body><div id=a>a</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:20px;font-family:Ahem;font-size:5px;color:blue;text-shadow:2px 0px red}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 20, 10)
+    assert img.pixel(1, 1) == rgba(0, 0, 255, 255)
+    assert img.pixel(6, 1) == rgba(255, 0, 0, 255)
+    assert img.pixel(8, 1) == 0
+}
+
+test "multi-stop radial gradient and object-position paint" {
+    match parse_linear_gradient("linear-gradient(to right, red, lime, blue)") {
+        Option.Some(g) => assert g.stops.len() == 3 && std.text.join(g.stops, ",") == "red,lime,blue",
+        Option.None => assert false,
+    }
+    match parse_radial_gradient("radial-gradient(circle, red, blue)") {
+        Option.Some(g) => assert g.radial && std.text.join(g.stops, ",") == "red,blue",
+        Option.None => assert false,
+    }
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:1px;background-image:linear-gradient(to right, red, lime, blue)}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let img = rasterize(list, 10, 1)
+    assert img.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert img.pixel(5, 0) == rgba(0, 255, 0, 255)
+    assert img.pixel(9, 0) == rgba(0, 51, 204, 255)
+    let rpair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:5px;height:5px;background-image:radial-gradient(circle, red, blue)}", 20)
+    let rlist = build_display_list(rpair.1, rpair.0, rpair.2)
+    assert serialize_debug(rlist).contains("radial")
+    assert to_svg(rlist, 20, 20).contains("<radialGradient")
+    let rimg = rasterize(rlist, 5, 5)
+    assert rimg.pixel(0, 0) == rgba(0, 0, 255, 255)
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAE0lEQVR4nGP4z8DwHwyBNAg0AABJSQl4KKDbdwAAAABJRU5ErkJggg=="
+    let op = paint_pair("<html><body><img id=i src=\"${png}\"></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #i{display:block;width:4px;height:2px;object-fit:contain;object-position:left center}", 20)
+    let olist = build_display_list(op.1, op.0, op.2)
+    assert serialize_debug(olist).contains("pos=left center")
+    assert to_svg(olist, 20, 20).contains("xMinYMid meet")
+    let oimg = rasterize(olist, 4, 2)
+    assert oimg.pixel(0, 0) == rgba(255, 0, 0, 255)
+    assert oimg.pixel(1, 0) == rgba(0, 255, 0, 255)
+    assert oimg.pixel(2, 0) == 0 && oimg.pixel(3, 1) == 0
+}
+
+test "color4 named hsl hwb parsing" {
+    assert parse_color("rebeccapurple") == rgba(102, 51, 153, 255)
+    assert parse_color("hsl(120deg 100% 50%)") == rgba(0, 255, 0, 255)
+    assert parse_color("hsl(0 100% 50% / 50%)") == rgba(255, 0, 0, 127)
+    assert parse_color("hwb(120 0% 0%)") == rgba(0, 255, 0, 255)
+    assert parse_color("hwb(120 0% 0% / 0%)") == rgba(0, 255, 0, 0)
+    assert parse_color("hsl(240deg 100% 50%)") == rgba(0, 0, 255, 255)
+}
+
+test "gradient prelude center and hsl interpolation flags" {
+    match parse_conic_gradient("conic-gradient(at 25% 25%, red, blue)") {
+        Option.Some(g) => assert g.cx == 250 && g.cy == 250,
+        Option.None => assert false,
+    }
+    match parse_linear_gradient("linear-gradient(to right in hsl decreasing hue, red, blue)") {
+        Option.Some(g) => assert g.space_hsl && g.hue_mode == 3 && g.angle == 90,
+        Option.None => assert false,
+    }
+    match parse_conic_gradient("repeating-conic-gradient(black 0 25%, white 25% 50%)") {
+        Option.Some(g) => assert g.repeat && g.stops.len() == 4,
+        Option.None => assert false,
+    }
+    match parse_radial_gradient("radial-gradient(closest-side at 30% 40%, red, blue)") {
+        Option.Some(g) => assert g.closest && g.cx == 300 && g.cy == 400,
+        Option.None => assert false,
+    }
+}
+
+test "text shadow parses color anywhere and blur radius" {
+    let pair = paint_pair("<html><body><div id=a>a</div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:20px;font-family:Ahem;font-size:5px;color:blue;text-shadow:rgb(255, 0, 0) 10px 5px 4px, 2px 2px hsl(120deg 100% 50%)}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let saw_red = false
+    let saw_lime = false
+    let i: u64 = 0
+    while i < list.items.len() {
+        match list.items[i].clone() {
+            PaintItem.Text { color, blur, .. } => {
+                if color == "rgb(255, 0, 0)" && blur == 4 { saw_red = true }
+                if color == "hsl(120deg 100% 50%)" && blur == 0 { saw_lime = true }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    assert saw_red && saw_lime
+    let img = rasterize(list, 20, 10)
+    assert img.pixel(10, 5) != rgba(255, 255, 255, 255)
+}
+
+test "blurred box-shadow emits shadow-blur item and soft edge" {
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:10px;margin-top:15px;margin-left:15px;background-color:blue;box-shadow:0 0 10px black}", 40)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert serialize_debug(list).contains("shadow-blur")
+    let img = rasterize(list, 40, 40)
+    assert img.pixel(17, 17) == rgba(0, 0, 255, 255)
+    let edge = img.pixel(13, 17)
+    assert edge != 0 && edge != rgba(0, 0, 255, 255)
+}
+
+test "canvas base prepends white viewport fill" {
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:5px;height:5px;background-color:red}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let base = with_canvas_base(list, 800, 600, "white")
+    assert base.items.len() == list.items.len() + 1
+    match base.items[0].clone() {
+        PaintItem.Fill { rect, color } => {
+            assert color == "white"
+            assert rect.width == 800 && rect.height == 600
+        }
+        _ => assert false,
+    }
+}
+
+test "table border-collapse paints shared borders once" {
+    let bd = "border-top-width:1px;border-top-style:solid;border-top-color:red;border-right-width:1px;border-right-style:solid;border-right-color:red;border-bottom-width:1px;border-bottom-style:solid;border-bottom-color:red;border-left-width:1px;border-left-style:solid;border-left-color:red"
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-collapse:collapse;border-spacing:0} td{padding:0;width:10px;height:10px;${bd}}"
+    let pair = paint_pair("<html><body><table id=t><tr><td id=a></td><td id=b></td></tr></table></body></html>", css, 200)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < list.len() {
+        match list.items[i].clone() {
+            PaintItem.Fill { color, .. } => {
+                if color == "red" { n = n + 1 }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    assert n == 7
+}
+
+test "gradient single-stop prelude, degenerate repeat and shorthand background paint" {
+    match parse_radial_gradient("radial-gradient(blue 150%, red 150%)") {
+        Option.Some(g) => assert g.radial && std.text.join(g.stops, ",") == "blue|150%,red|150%",
+        Option.None => assert false,
+    }
+    match parse_linear_gradient("repeating-linear-gradient(orange 50%, blue 50%)") {
+        Option.Some(g) => assert g.repeat && std.text.join(g.stops, ",") == "orange|50%,blue|50%",
+        Option.None => assert false,
+    }
+    let pair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:10px;background:conic-gradient(red 0%, red 25%, blue 25%, blue 75%, green 75%, green 100%)}", 20)
+    let list = build_display_list(pair.1, pair.0, pair.2)
+    assert serialize_debug(list).contains("gradient (")
+    let img = rasterize(list, 10, 10)
+    assert img.pixel(0, 0) != 0
+    let rpair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:4px;height:4px;background-image:radial-gradient(blue 150%, red 150%)}", 20)
+    let rimg = rasterize(build_display_list(rpair.1, rpair.0, rpair.2), 4, 4)
+    assert rimg.pixel(0, 0) == rgba(0, 0, 255, 255)
+    let dpair = paint_pair("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:4px;height:4px;background-image:repeating-linear-gradient(orange 50%, blue 50%)}", 20)
+    let dimg = rasterize(build_display_list(dpair.1, dpair.0, dpair.2), 4, 4)
+    assert dimg.pixel(0, 0) == rgba(0, 0, 255, 255)
+}

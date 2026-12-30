@@ -1,0 +1,29 @@
+namespace raikou.javascript
+
+// Native-id dispatch for M4b runtime builtins that live in separate
+// topic files (Symbol, typed arrays, Reflect), keeping vm.blood small.
+
+priv fn vm_init_extra_builtins(mut vm: Vm, object_proto: Value) -> () fails { JsError } {
+    let _ = vm_init_symbol_builtin(mut vm, object_proto)?
+    vm_init_function_proto_poison(mut vm, vm.function_proto)?
+    ()
+}
+
+priv fn vm_extra_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    if id == NID_FUNCTION_THROW {
+        return vm_function_throw_native()?
+    }
+    if id >= 4100 && id < 4200 {
+        return vm_symbol_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
+    if id >= 4200 && id < 4300 {
+        return vm_ta_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
+    if id >= 4300 && id < 4400 {
+        return vm_reflect_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
+    if id >= 4400 && id < 4500 {
+        return vm_intl_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
+    fail .Unsupported { feature: "extra native id" }
+}

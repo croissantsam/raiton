@@ -1,0 +1,13 @@
+namespace raikou.javascript
+
+// M4d slice 108 inline tests: private brand checks and undeclared names.
+
+test "slice 108 private brand throws on wrong receiver" {
+    let src = "class A { #x = 1; #m() { return this.#x; } read(o) { return o.#x; } call(o) { return o.#m(); } getX() { return this.#x; } } let a = new A(); let o = {}; let t1 = false; let t2 = false; let t3 = false; try { a.read(o); } catch (e) { t1 = e instanceof TypeError; } try { a.call(o); } catch (e) { t2 = e instanceof TypeError; } try { o['__raikou_priv_' + '1_#x']; } catch (e) { t3 = true; } return [t1, t2, a.getX(), t3].join('|');"
+    assert vm_eval_str(src)? == "true|true|1|true"
+}
+
+test "slice 108 undeclared private name is SyntaxError" {
+    let src = "let src = 'class A { #x = 1; read() { return this.#y; } }'; let t = false; try { eval(src); } catch (e) { t = e instanceof SyntaxError; } return t;"
+    assert vm_eval_bool(src)? == true
+}

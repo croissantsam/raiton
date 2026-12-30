@@ -1,0 +1,190 @@
+namespace raikou.layout
+
+// Block flow layout with float rows, clear and BFC height (slice 161).
+
+priv fn layout_block_element(mut b: Builder, doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, el: u64, cb_x: i64, border_top_y: i64, cb_width: i64, is_root: bool) -> u64 {
+    let disp0 = display_of(styles, el)
+    if disp0 == "flex" || disp0 == "inline-flex" {
+        return layout_flex_element(mut b, doc, styles, el, cb_x, border_top_y, cb_width, is_root)
+    }
+    if disp0 == "grid" || disp0 == "inline-grid" {
+        return layout_grid_element(mut b, doc, styles, el, cb_x, border_top_y, cb_width, is_root)
+    }
+    let tag0 = lower_text(doc.tag_name(el) ?? "")
+    if tag0 == "table" || disp0 == "table" || disp0 == "inline-table" {
+        return layout_table_element(mut b, doc, styles, el, cb_x, border_top_y, cb_width, is_root)
+    }
+    let hz = resolve_horizontal(styles, doc, el, cb_width)
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_width)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_width)
+    let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
+    let content_top = border_top_y + bt + pt
+    let items = if content_visibility_of(styles, el) == "hidden" {
+        Vec.new<Item>()
+    } else {
+        container_items(doc, styles, el)
+    }
+    let collapse_top = !is_root && bt == 0 && pt == 0
+    let mut_cursor: i64 = content_top
+    let prev_bottom: i64 = 0
+    let first = true
+    let child_ids = Vec.new<u64>()
+    let float_x = content_x
+    let float_right: i64 = 0
+    let float_bottom: i64 = content_top
+    let float_row_top: i64 = content_top
+    let has_float = false
+    let ii = 0
+    while ii < items.len() {
+        let item = items[ii].clone()
+        let is_clear = match item.clone() {
+            Item.Block(child) => is_clear_break(doc, styles, child) || !clear_mode(styles, child).is_empty(),
+            Item.InlineRun(_) => false,
+        }
+        if is_clear && has_float {
+            mut_cursor = float_bottom
+            float_x = content_x
+            float_right = 0
+            float_bottom = mut_cursor
+            has_float = false
+        }
+        let is_float = match item.clone() {
+            Item.Block(child) => float_side(styles, child) != "",
+            Item.InlineRun(_) => false,
+        }
+        if is_float {
+            let child = match item.clone() {
+                Item.Block(c) => c,
+                Item.InlineRun(_) => el,
+            }
+            if !has_float {
+                float_row_top = mut_cursor
+                float_x = content_x
+                float_right = 0
+                float_bottom = float_row_top
+                has_float = true
+            }
+            let side = float_side(styles, child)
+            let outerw = float_outer_width(doc, styles, child, hz.content_width)
+            let place_x = if side == "left" { float_x } else { content_x + hz.content_width - float_right - outerw }
+            let fmt = v_margin_px(styles, doc, child, "margin-top", hz.content_width)
+            let fmb = v_margin_px(styles, doc, child, "margin-bottom", hz.content_width)
+            let child_id = layout_block_element(mut b, doc, styles, child, place_x, float_row_top + fmt, outerw, false)
+            let h = b.boxes[child_id].rect.height + fmt + fmb
+            if side == "left" {
+                float_x = place_x + outerw
+            } else {
+                float_right = float_right + outerw
+            }
+            if float_row_top + h > float_bottom {
+                float_bottom = float_row_top + h
+            }
+            child_ids.push(child_id)
+            ii = ii + 1
+            continue
+        }
+        if !is_clear {
+            match item.clone() {
+                Item.Block(_) => {
+                    if has_float {
+                        mut_cursor = float_bottom
+                        float_x = content_x
+                        float_right = 0
+                        float_bottom = mut_cursor
+                        has_float = false
+                    }
+                }
+                Item.InlineRun(_) => {}
+            }
+        }
+        let item_eff_top: i64 = match item.clone() {
+            Item.Block(child) => eff_top_margin(doc, styles, child, hz.content_width, false),
+            Item.InlineRun(_) => 0,
+        }
+        let is_block_item = match item.clone() {
+            Item.Block(_) => true,
+            Item.InlineRun(_) => false,
+        }
+        let spacing: i64 = if first {
+            if collapse_top && is_block_item {
+                0
+            } else {
+                item_eff_top
+            }
+        } else {
+            collapse_margins(prev_bottom, item_eff_top)
+        }
+        let item_top = mut_cursor + spacing
+        let (bid, item_height, item_eff_bottom): (u64, i64, i64) = match item {
+            Item.Block(child) => {
+                let child_id = layout_block_element(mut b, doc, styles, child, content_x, item_top, hz.content_width, false)
+                let h = b.boxes[child_id].rect.height
+                (child_id, h, eff_bottom_margin(doc, styles, child, hz.content_width, false))
+            }
+            Item.InlineRun(nodes) => {
+                let lx = if has_float { float_x } else { content_x }
+                let lw = if has_float { hz.content_width - (float_x - content_x) - float_right } else { hz.content_width }
+                let ww = if lw > 0 { lw } else { 0 }
+                let (anon_id, h) = layout_inline_run(mut b, doc, styles, nodes, el, lx, item_top, ww)
+                (anon_id, h, 0)
+            }
+        }
+        child_ids.push(bid)
+        mut_cursor = item_top + item_height
+        prev_bottom = item_eff_bottom
+        first = false
+        ii = ii + 1
+    }
+    let mut_ovx = lower_text(trim_ws_text(style_text(styles, el, "overflow-x")))
+    let mut_ovy = lower_text(trim_ws_text(style_text(styles, el, "overflow-y")))
+    let bfc = mut_ovx == "hidden" || mut_ovx == "auto" || mut_ovx == "scroll" || mut_ovy == "hidden" || mut_ovy == "auto" || mut_ovy == "scroll"
+    if bfc && has_float && float_bottom > mut_cursor {
+        mut_cursor = float_bottom
+    }
+    let cursor = mut_cursor
+    let specified = used_height_px(styles, doc, el, hz.content_width)
+    let content_height: i64 = match specified {
+        Option.Some(h) => h,
+        Option.None => {
+            let ch = cursor - content_top
+            let last_is_block = match items.is_empty() {
+                true => false,
+                false => match items[items.len() - 1].clone() {
+                    Item.Block(_) => true,
+                    Item.InlineRun(_) => false,
+                },
+            }
+            let collapse_bottom = !is_root && bb == 0 && pb == 0 && used_height_px(styles, doc, el, hz.content_width).is_none() && last_is_block
+            if !collapse_bottom && !items.is_empty() {
+                ch = ch + prev_bottom
+            }
+            ch
+        }
+    }
+    match max_height_px(styles, doc, el, cb_width) {
+        Option.Some(mh) => {
+            if content_height > mh {
+                content_height = mh
+            }
+        }
+        Option.None => {}
+    }
+    let min_h = min_height_px(styles, doc, el, cb_width)
+    if content_height < min_h {
+        content_height = min_h
+    }
+    let box_height = bt + pt + content_height + pb + bb
+    let tag: str = layout_box_tag(doc, styles, el)
+    let box_id = b.new_box(BoxKind.Block, Option.Some(el), tag, "")
+    b.set_rect(box_id, Rect { x: cb_x + hz.margin_left, y: border_top_y, width: hz.border_l + hz.pad_l + hz.content_width + hz.pad_r + hz.border_r, height: box_height })
+    let ci = 0
+    while ci < child_ids.len() {
+        b.add_child(box_id, child_ids[ci])
+        ci = ci + 1
+    }
+    b.place_absolute_children(doc, styles, el, box_id, content_x, cursor)
+    box_id
+}
+

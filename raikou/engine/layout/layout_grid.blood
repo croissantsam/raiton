@@ -1,0 +1,746 @@
+namespace raikou.layout
+
+// Basic CSS Grid layout subset (slice 186/187): display:grid/inline-grid with
+// grid-template-columns/rows tracks in px, percentages, fr units and repeat(),
+// auto tracks, row/column gaps, explicit placement (grid-column/row lines and
+// span) and auto row-major placement. Out of scope (documented): named lines,
+// grid-template-areas, negative lines, dense packing, alignment, subgrid.
+
+@derive(Copy)
+priv struct GridTrack {
+    kind: i64, // 0 auto, 1 px, 2 percent, 3 fr
+    value: i64,
+}
+
+priv fn grid_parse_int(raw: str) -> i64 {
+    let b = std.bytes.of_str(trim_ws_text(raw))
+    let v: i64 = 0
+    let i: u64 = 0
+    let digits: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c >= 48 && c <= 57 {
+            v = v * 10 + (c - 48).to_i64()
+            digits = digits + 1
+        } else if digits > 0 {
+            break
+        }
+        i = i + 1
+    }
+    if digits == 0 { 0 } else { v }
+}
+
+priv fn grid_tokens(raw: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let b = std.bytes.of_str(trim_ws_text(raw))
+    let i: u64 = 0
+    let start: u64 = 0
+    let depth: i64 = 0
+    while i <= b.len() {
+        let at_end = i == b.len()
+        let c: u8 = if at_end { 32 } else { b[i] }
+        let is_ws = c == 32 || c == 9 || c == 10 || c == 13
+        if !at_end && c == 40 {
+            depth = depth + 1
+        } else if !at_end && c == 41 && depth > 0 {
+            depth = depth - 1
+        }
+        if at_end || (is_ws && depth == 0) {
+            if i > start {
+                let slice = b.slice(start, i).view_of()
+                match try std.text.from_utf8_slice(slice) {
+                    Result.Ok(t) => {
+                        let tok = trim_ws_text(t)
+                        if !tok.is_empty() { out.push(tok) }
+                    }
+                    Result.Err(_) => {}
+                }
+            }
+            start = i + 1
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn grid_parse_track(tok_raw: str) -> GridTrack {
+    let tok = lower_text(trim_ws_text(tok_raw))
+    if tok == "auto" || tok.is_empty() {
+        return GridTrack { kind: 0, value: 0 }
+    }
+    if tok.ends_with("fr") {
+        let v = grid_parse_int(text_prefix(tok, tok.len() - 2))
+        return GridTrack { kind: 3, value: if v > 0 { v } else { 1 } }
+    }
+    if tok.ends_with("%") {
+        return GridTrack { kind: 2, value: grid_parse_int(text_prefix(tok, tok.len() - 1)) }
+    }
+    if tok.ends_with("px") {
+        return GridTrack { kind: 1, value: grid_parse_int(text_prefix(tok, tok.len() - 2)) }
+    }
+    if tok == "0" {
+        return GridTrack { kind: 1, value: 0 }
+    }
+    if tok.starts_with("minmax(") {
+        return GridTrack { kind: 0, value: 0 }
+    }
+    GridTrack { kind: 0, value: 0 }
+}
+
+priv fn grid_parse_tracks(raw: str) -> Vec<GridTrack> {
+    let out = Vec.new<GridTrack>()
+    let toks = grid_tokens(raw)
+    let i: u64 = 0
+    while i < toks.len() {
+        let tok = toks[i]
+        let low = lower_text(tok)
+        if low.starts_with("repeat(") && low.ends_with(")") {
+            let inner = trim_ws_text(text_prefix(text_suffix(low, 7), low.len() - 8))
+            let ib = std.bytes.of_str(inner)
+            let mut_comma: i64 = -1
+            let j: u64 = 0
+            while j < ib.len() {
+                if ib[j] == 44 && mut_comma < 0 {
+                    mut_comma = j.to_i64()
+                }
+                j = j + 1
+            }
+            if mut_comma > 0 {
+                let cu = mut_comma.to_u64()
+                let count_raw = trim_ws_text(match try std.text.from_utf8_slice(ib.slice(0, cu).view_of()) {
+                    Result.Ok(v) => v,
+                    Result.Err(_) => "1",
+                })
+                let rest = trim_ws_text(match try std.text.from_utf8_slice(ib.slice(cu + 1, ib.len()).view_of()) {
+                    Result.Ok(v) => v,
+                    Result.Err(_) => "",
+                })
+                let mut_count = grid_parse_int(count_raw)
+                if mut_count < 1 { mut_count = 1 }
+                if mut_count > 64 { mut_count = 64 }
+                let sub = grid_parse_tracks(rest)
+                let c: i64 = 0
+                while c < mut_count {
+                    let s: u64 = 0
+                    while s < sub.len() {
+                        out.push(sub[s])
+                        s = s + 1
+                    }
+                    c = c + 1
+                }
+            }
+        } else {
+            out.push(grid_parse_track(tok))
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn grid_len_px(raw: str, base: i64) -> i64 {
+    let tok = lower_text(trim_ws_text(raw))
+    if tok.is_empty() || tok == "normal" || tok == "auto" {
+        return 0
+    }
+    if tok.ends_with("%") {
+        return base * grid_parse_int(text_prefix(tok, tok.len() - 1)) / 100
+    }
+    if tok.ends_with("px") {
+        return grid_parse_int(text_prefix(tok, tok.len() - 2))
+    }
+    if tok == "0" {
+        return 0
+    }
+    grid_parse_int(tok)
+}
+
+priv fn grid_gaps(styles: raikou.style.ComputedStyles, el: u64, base: i64) -> (i64, i64) {
+    let gap_raw = lower_text(trim_ws_text(style_text(styles, el, "gap")))
+    let rg_raw = lower_text(trim_ws_text(style_text(styles, el, "row-gap")))
+    let cg_raw = lower_text(trim_ws_text(style_text(styles, el, "column-gap")))
+    let gap_toks = grid_tokens(gap_raw)
+    let mut_row: i64 = 0
+    let mut_col: i64 = 0
+    if !rg_raw.is_empty() && rg_raw != "normal" {
+        mut_row = grid_len_px(rg_raw, base)
+    } else if gap_toks.len() > 0 {
+        mut_row = grid_len_px(gap_toks[0], base)
+    }
+    if !cg_raw.is_empty() && cg_raw != "normal" {
+        mut_col = grid_len_px(cg_raw, base)
+    } else if gap_toks.len() > 1 {
+        mut_col = grid_len_px(gap_toks[1], base)
+    } else if gap_toks.len() > 0 {
+        mut_col = grid_len_px(gap_toks[0], base)
+    }
+    (mut_row, mut_col)
+}
+
+priv fn grid_item_list(doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, el: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let kids = layout_children_of(doc, styles, el)
+    let i: u64 = 0
+    while i < kids.len() {
+        let k = kids[i]
+        if doc.is_element(k) && display_of(styles, k) != "none" && !layout_is_absolute(styles, k) {
+            out.push(k)
+        }
+        i = i + 1
+    }
+    out
+}
+
+pub fn layout_grid_element(mut b: Builder, doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, el: u64, cb_x: i64, border_top_y: i64, cb_width: i64, is_root: bool) -> u64 {
+    let hz = resolve_horizontal(styles, doc, el, cb_width)
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_width)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_width)
+    let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
+    let content_top = border_top_y + bt + pt
+    let container_w = hz.content_width
+    let items = grid_item_list(doc, styles, el)
+    let col_start = Vec.new<i64>()
+    let col_span = Vec.new<i64>()
+    let row_start = Vec.new<i64>()
+    let row_span = Vec.new<i64>()
+    let item_i: u64 = 0
+    while item_i < items.len() {
+        let cs = grid_axis_span(styles, items[item_i], "grid-column", "grid-column-start", "grid-column-end")
+        let rs = grid_axis_span(styles, items[item_i], "grid-row", "grid-row-start", "grid-row-end")
+        col_start.push(cs.0)
+        col_span.push(cs.1)
+        row_start.push(rs.0)
+        row_span.push(rs.1)
+        item_i = item_i + 1
+    }
+    let areas_info = grid_parse_areas(styles, el)
+    let area_nrows = areas_info.0
+    let area_ncols = areas_info.1
+    let area_map = areas_info.2
+    item_i = 0
+    while item_i < items.len() {
+        if col_start[item_i] < 0 && row_start[item_i] < 0 {
+            let an = grid_item_area(styles, items[item_i])
+            if !an.is_empty() && an != "auto" && an != "none" {
+                match grid_area_lookup(area_map, an) {
+                    Option.Some(sp) => {
+                        row_start[item_i] = sp.0
+                        col_start[item_i] = sp.1
+                        row_span[item_i] = sp.2
+                        col_span[item_i] = sp.3
+                    }
+                    Option.None => {}
+                }
+            }
+        }
+        item_i = item_i + 1
+    }
+    let tmpl_cols = lower_text(trim_ws_text(style_text(styles, el, "grid-template-columns")))
+    let mut_tracks = grid_parse_tracks(tmpl_cols)
+    let need_cols = if area_ncols > 0 { area_ncols.to_u64() } else { 1 }
+    if mut_tracks.len() < need_cols {
+        mut_tracks.reserve(need_cols - mut_tracks.len())
+        while mut_tracks.len() < need_cols {
+            mut_tracks.push(GridTrack { kind: 0, value: 0 })
+        }
+    }
+    // Explicit column lines beyond the template create implicit auto columns.
+    item_i = 0
+    while item_i < items.len() {
+        if col_start[item_i] >= 0 {
+            let end = col_start[item_i].to_u64() + col_span[item_i].to_u64()
+            if mut_tracks.len() < end {
+                mut_tracks.reserve(end - mut_tracks.len())
+                while mut_tracks.len() < end {
+                    mut_tracks.push(GridTrack { kind: 0, value: 0 })
+                }
+            }
+        }
+        item_i = item_i + 1
+    }
+    let ncols: u64 = mut_tracks.len()
+    let gaps = grid_gaps(styles, el, container_w)
+    let row_gap = gaps.0
+    let col_gap = gaps.1
+    let total_gap: i64 = if ncols > 1 { col_gap * (ncols - 1).to_i64() } else { 0 }
+    let mut_avail = container_w - total_gap
+    if mut_avail < 0 { mut_avail = 0 }
+    let col_w = Vec.new<i64>()
+    let mut_fixed: i64 = 0
+    let mut_fr: i64 = 0
+    let mut_auto: i64 = 0
+    let t: u64 = 0
+    while t < mut_tracks.len() {
+        let tr = mut_tracks[t]
+        if tr.kind == 1 {
+            col_w.push(tr.value)
+            mut_fixed = mut_fixed + tr.value
+        } else if tr.kind == 2 {
+            let w = container_w * tr.value / 100
+            col_w.push(w)
+            mut_fixed = mut_fixed + w
+        } else if tr.kind == 3 {
+            col_w.push(0)
+            mut_fr = mut_fr + tr.value
+        } else {
+            col_w.push(0)
+            mut_auto = mut_auto + 1
+        }
+        t = t + 1
+    }
+    let mut_remaining = mut_avail - mut_fixed
+    if mut_remaining < 0 { mut_remaining = 0 }
+    if mut_fr > 0 {
+        let t2: u64 = 0
+        let mut_used_fr: i64 = 0
+        let mut_first_fr: i64 = -1
+        while t2 < mut_tracks.len() {
+            if mut_tracks[t2].kind == 3 {
+                let w = mut_remaining * mut_tracks[t2].value / mut_fr
+                col_w[t2] = w
+                mut_used_fr = mut_used_fr + w
+                if mut_first_fr < 0 { mut_first_fr = t2.to_i64() }
+            }
+            t2 = t2 + 1
+        }
+        if mut_first_fr >= 0 {
+            let fi = mut_first_fr.to_u64()
+            col_w[fi] = col_w[fi] + (mut_remaining - mut_used_fr)
+        }
+    } else if mut_auto > 0 {
+        let each = mut_remaining / mut_auto
+        let rem = mut_remaining - each * mut_auto
+        let mut_idx: i64 = 0
+        let t2: u64 = 0
+        while t2 < mut_tracks.len() {
+            if mut_tracks[t2].kind == 0 {
+                col_w[t2] = each
+                if mut_idx == 0 { col_w[t2] = col_w[t2] + rem }
+                mut_idx = mut_idx + 1
+            }
+            t2 = t2 + 1
+        }
+    }
+    let mut_col_used: i64 = total_gap
+    let t3: u64 = 0
+    while t3 < col_w.len() {
+        mut_col_used = mut_col_used + col_w[t3]
+        t3 = t3 + 1
+    }
+    let jc = lower_text(trim_ws_text(style_text(styles, el, "justify-content")))
+    let mut_xoff: i64 = 0
+    let mut_xgap: i64 = 0
+    if container_w > mut_col_used && ncols > 0 {
+        let free = container_w - mut_col_used
+        if jc == "center" {
+            mut_xoff = free / 2
+        } else if jc == "end" || jc == "flex-end" || jc == "right" {
+            mut_xoff = free
+        } else if jc == "space-between" {
+            if ncols > 1 { mut_xgap = free / (ncols - 1).to_i64() }
+        } else if jc == "space-around" || jc == "space-evenly" {
+            let unit = if jc == "space-evenly" { free / (ncols + 1).to_i64() } else { free / ncols.to_i64() }
+            if jc == "space-evenly" { mut_xoff = unit } else { mut_xoff = unit / 2 }
+            mut_xgap = unit
+        }
+    }
+    let eff_col_gap = col_gap + mut_xgap
+    let col_x = Vec.new<i64>()
+    let mut_cx = content_x + mut_xoff
+    let t4: u64 = 0
+    while t4 < col_w.len() {
+        col_x.push(mut_cx)
+        mut_cx = mut_cx + col_w[t4] + eff_col_gap
+        t4 = t4 + 1
+    }
+    // Placement: explicit row/column items first, then auto-placement.
+    let occ = Vec.new<Vec<bool>>()
+    let placed = Vec.new<bool>()
+    let p_row = Vec.new<i64>()
+    let p_col = Vec.new<i64>()
+    item_i = 0
+    while item_i < items.len() {
+        placed.push(false)
+        p_row.push(-1)
+        p_col.push(-1)
+        item_i = item_i + 1
+    }
+    item_i = 0
+    while item_i < items.len() {
+        let rs = row_span[item_i]
+        let cs = col_span[item_i]
+        if row_start[item_i] >= 0 && col_start[item_i] >= 0 {
+            let r0 = row_start[item_i].to_u64()
+            let c0 = col_start[item_i].to_u64()
+            let rr = if rs < 1 { 1 } else { rs }.to_u64()
+            let cc = if cs < 1 { 1 } else { cs }.to_u64()
+            grid_occ_mark(mut occ, r0, c0, rr, cc, ncols)
+            p_row[item_i] = r0.to_i64()
+            p_col[item_i] = c0.to_i64()
+            placed[item_i] = true
+        }
+        item_i = item_i + 1
+    }
+    // Explicit row only: find first free column.
+    item_i = 0
+    while item_i < items.len() {
+        if !placed[item_i] && row_start[item_i] >= 0 {
+            let r0 = row_start[item_i].to_u64()
+            let rr = if row_span[item_i] < 1 { 1 } else { row_span[item_i] }.to_u64()
+            let cs = col_span[item_i]
+            if cs < 1 { cs = 1 }
+            let mut_cc = cs.to_u64()
+            if mut_cc > ncols { mut_cc = ncols }
+            grid_occ_ensure(mut occ, r0 + rr - 1, ncols)
+            let mut_found = false
+            let c: u64 = 0
+            while c + mut_cc <= ncols && !mut_found {
+                if grid_occ_free(occ, r0, c, rr, mut_cc) {
+                    grid_occ_mark(mut occ, r0, c, rr, mut_cc, ncols)
+                    p_row[item_i] = r0.to_i64()
+                    p_col[item_i] = c.to_i64()
+                    col_span[item_i] = mut_cc.to_i64()
+                    placed[item_i] = true
+                    mut_found = true
+                }
+                c = c + 1
+            }
+            if !mut_found {
+                grid_occ_mark(mut occ, r0, 0, rr, mut_cc, ncols)
+                p_row[item_i] = r0.to_i64()
+                p_col[item_i] = 0
+                col_span[item_i] = mut_cc.to_i64()
+                placed[item_i] = true
+            }
+        }
+        item_i = item_i + 1
+    }
+    // Explicit column only: find first free row.
+    item_i = 0
+    while item_i < items.len() {
+        if !placed[item_i] && col_start[item_i] >= 0 {
+            let c0 = col_start[item_i].to_u64()
+            let cc = col_span[item_i]
+            if cc < 1 { cc = 1 }
+            let mut_cs = cc.to_u64()
+            if mut_cs > ncols { mut_cs = ncols }
+            let mut_rs = row_span[item_i]
+            if mut_rs < 1 { mut_rs = 1 }
+            let r: u64 = 0
+            let mut_found = false
+            let mut_r0: u64 = 0
+            while !mut_found {
+                grid_occ_ensure(mut occ, r + mut_rs.to_u64() - 1, ncols)
+                if grid_occ_free(occ, r, c0, mut_rs.to_u64(), mut_cs) {
+                    mut_r0 = r
+                    mut_found = true
+                } else {
+                    r = r + 1
+                }
+            }
+            grid_occ_mark(mut occ, mut_r0, c0, mut_rs.to_u64(), mut_cs, ncols)
+            p_row[item_i] = mut_r0.to_i64()
+            p_col[item_i] = c0.to_i64()
+            col_span[item_i] = mut_cs.to_i64()
+            row_span[item_i] = mut_rs
+            placed[item_i] = true
+        }
+        item_i = item_i + 1
+    }
+    // Fully auto items: row-major scan for first free area.
+    item_i = 0
+    while item_i < items.len() {
+        if !placed[item_i] {
+            let mut_rs = row_span[item_i]
+            if mut_rs < 1 { mut_rs = 1 }
+            let cs = col_span[item_i]
+            if cs < 1 { cs = 1 }
+            let mut_cc = cs.to_u64()
+            if mut_cc > ncols { mut_cc = ncols }
+            let r: u64 = 0
+            let mut_found = false
+            let mut_r0: u64 = 0
+            let mut_c0: u64 = 0
+            while !mut_found {
+                grid_occ_ensure(mut occ, r + mut_rs.to_u64() - 1, ncols)
+                let c: u64 = 0
+                while c + mut_cc <= ncols && !mut_found {
+                    if grid_occ_free(occ, r, c, mut_rs.to_u64(), mut_cc) {
+                        mut_r0 = r
+                        mut_c0 = c
+                        mut_found = true
+                    }
+                    c = c + 1
+                }
+                if !mut_found { r = r + 1 }
+            }
+            grid_occ_mark(mut occ, mut_r0, mut_c0, mut_rs.to_u64(), mut_cc, ncols)
+            p_row[item_i] = mut_r0.to_i64()
+            p_col[item_i] = mut_c0.to_i64()
+            col_span[item_i] = mut_cc.to_i64()
+            row_span[item_i] = mut_rs
+            placed[item_i] = true
+        }
+        item_i = item_i + 1
+    }
+    // Row tracks: grid-template-rows + implicit auto rows.
+    let tmpl_rows_raw = trim_ws_text(style_text(styles, el, "grid-template-rows"))
+    let tmpl_rows = lower_text(tmpl_rows_raw)
+    let row_tracks = Vec.new<GridTrack>()
+    if !tmpl_rows.is_empty() && tmpl_rows != "none" {
+        row_tracks = grid_parse_tracks(tmpl_rows)
+    }
+    let row_count: u64 = row_tracks.len()
+    if area_nrows > 0 && area_nrows.to_u64() > row_count { row_count = area_nrows.to_u64() }
+    item_i = 0
+    while item_i < items.len() {
+        let end = p_row[item_i].to_u64() + row_span[item_i].to_u64()
+        if end > row_count { row_count = end }
+        item_i = item_i + 1
+    }
+    let row_h = Vec.new<i64>()
+    let mut_rr: u64 = 0
+    while mut_rr < row_count {
+        row_h.push(0)
+        mut_rr = mut_rr + 1
+    }
+    let height_opt = used_height_px(styles, doc, el, container_w)
+    let has_def_h = match height_opt {
+        Option.Some(_) => true,
+        Option.None => false,
+    }
+    let def_h = match height_opt {
+        Option.Some(h) => h,
+        Option.None => 0,
+    }
+    let row_gap_total: i64 = if row_count > 1 { row_gap * (row_count - 1).to_i64() } else { 0 }
+    let mut_fixed_r: i64 = 0
+    let mut_fr_r: i64 = 0
+    let rt: u64 = 0
+    while rt < row_tracks.len() && rt < row_count {
+        let trk = row_tracks[rt]
+        if trk.kind == 1 {
+            row_h[rt] = trk.value
+            mut_fixed_r = mut_fixed_r + trk.value
+        } else if trk.kind == 2 && has_def_h {
+            let hv = def_h * trk.value / 100
+            row_h[rt] = hv
+            mut_fixed_r = mut_fixed_r + hv
+        } else if trk.kind == 3 && has_def_h {
+            mut_fr_r = mut_fr_r + trk.value
+        }
+        rt = rt + 1
+    }
+    if has_def_h && mut_fr_r > 0 {
+        let mut_rem_r = def_h - row_gap_total - mut_fixed_r
+        if mut_rem_r < 0 { mut_rem_r = 0 }
+        let mut_used_r: i64 = 0
+        let mut_first_fr: i64 = -1
+        rt = 0
+        while rt < row_tracks.len() && rt < row_count {
+            if row_tracks[rt].kind == 3 {
+                let hv = mut_rem_r * row_tracks[rt].value / mut_fr_r
+                row_h[rt] = hv
+                mut_used_r = mut_used_r + hv
+                if mut_first_fr < 0 { mut_first_fr = rt.to_i64() }
+            }
+            rt = rt + 1
+        }
+        if mut_first_fr >= 0 {
+            let fi = mut_first_fr.to_u64()
+            row_h[fi] = row_h[fi] + (mut_rem_r - mut_used_r)
+        }
+    }
+    // Layout items row by row and resolve auto row heights.
+    let item_box = Vec.new<u64>()
+    item_i = 0
+    while item_i < items.len() {
+        item_box.push(999999999)
+        item_i = item_i + 1
+    }
+    let row_y = Vec.new<i64>()
+    let span_reqs = Vec.new<(i64, i64, i64)>()
+    let ri: u64 = 0
+    while ri < row_count {
+        let sum_prev: i64 = 0
+        let py: u64 = 0
+        while py < ri {
+            sum_prev = sum_prev + row_h[py]
+            py = py + 1
+        }
+        let mut_row_y = content_top + row_gap * ri.to_i64() + sum_prev
+        row_y.push(mut_row_y)
+        let mut_row_h = row_h[ri]
+        item_i = 0
+        while item_i < items.len() {
+            if p_row[item_i].to_u64() == ri {
+                let pc = p_col[item_i].to_u64()
+                let cs = col_span[item_i]
+                if cs < 1 { cs = 1 }
+                let cspan = cs.to_u64()
+                let cw: i64 = eff_col_gap * (cspan.to_i64() - 1)
+                let q: u64 = 0
+                while q < cspan && pc + q < col_w.len() {
+                    cw = cw + col_w[pc + q]
+                    q = q + 1
+                }
+                let cid = layout_block_element(mut b, doc, styles, items[item_i], col_x[pc], mut_row_y, cw, false)
+                let ch = b.boxes[cid].rect.height
+                item_box[item_i] = cid
+                let mut_rs = row_span[item_i]
+                if mut_rs < 1 { mut_rs = 1 }
+                if mut_rs <= 1 {
+                    if ch > mut_row_h { mut_row_h = ch }
+                } else {
+                    span_reqs.push((ri.to_i64(), mut_rs, ch))
+                }
+            }
+            item_i = item_i + 1
+        }
+        row_h[ri] = mut_row_h
+        ri = ri + 1
+    }
+    let sr_i: u64 = 0
+    while sr_i < span_reqs.len() {
+        let req = span_reqs[sr_i]
+        let start = req.0.to_u64()
+        let count = req.1.to_u64()
+        let need = req.2
+        let have = row_gap * (count.to_i64() - 1)
+        let si: u64 = 0
+        while si < count {
+            let rr = start + si
+            if rr < row_h.len() { have = have + row_h[rr] }
+            si = si + 1
+        }
+        if need > have && count > 0 {
+            let last_idx = start + count - 1
+            if last_idx < row_h.len() {
+                row_h[last_idx] = row_h[last_idx] + (need - have)
+            }
+        }
+        sr_i = sr_i + 1
+    }
+    // Recompute final row positions and shift items when rows grow.
+    let ac = lower_text(trim_ws_text(style_text(styles, el, "align-content")))
+    let mut_rows_used: i64 = 0
+    let rsum: u64 = 0
+    while rsum < row_count {
+        mut_rows_used = mut_rows_used + row_h[rsum]
+        rsum = rsum + 1
+    }
+    if row_count > 1 { mut_rows_used = mut_rows_used + row_gap * (row_count - 1).to_i64() }
+    let mut_yoff: i64 = 0
+    let mut_ygap: i64 = 0
+    if has_def_h && def_h > mut_rows_used && row_count > 0 {
+        let free = def_h - mut_rows_used
+        if ac == "center" {
+            mut_yoff = free / 2
+        } else if ac == "end" || ac == "flex-end" || ac == "bottom" {
+            mut_yoff = free
+        } else if ac == "space-between" {
+            if row_count > 1 { mut_ygap = free / (row_count - 1).to_i64() }
+        } else if ac == "space-around" || ac == "space-evenly" {
+            let unit = if ac == "space-evenly" { free / (row_count + 1).to_i64() } else { free / row_count.to_i64() }
+            if ac == "space-evenly" { mut_yoff = unit } else { mut_yoff = unit / 2 }
+            mut_ygap = unit
+        }
+    }
+    let eff_row_gap = row_gap + mut_ygap
+    ri = 0
+    while ri < row_count {
+        let sum_prev: i64 = 0
+        let py: u64 = 0
+        while py < ri {
+            sum_prev = sum_prev + row_h[py]
+            py = py + 1
+        }
+        let fy = content_top + mut_yoff + eff_row_gap * ri.to_i64() + sum_prev
+        let delta = fy - row_y[ri]
+        if delta != 0 {
+            item_i = 0
+            while item_i < items.len() {
+                if p_row[item_i].to_u64() == ri && item_box[item_i] != 999999999 {
+                    table_shift_y(mut b, item_box[item_i], delta)
+                }
+                item_i = item_i + 1
+            }
+        }
+        row_y[ri] = fy
+        ri = ri + 1
+    }
+    // Per-item alignment inside its grid area (justify-items / align-items).
+    let ji_raw = lower_text(trim_ws_text(style_text(styles, el, "justify-items")))
+    let ai_raw = lower_text(trim_ws_text(style_text(styles, el, "align-items")))
+    item_i = 0
+    while item_i < items.len() {
+        let cid = item_box[item_i]
+        if cid != 999999999 {
+            let pc = p_col[item_i].to_u64()
+            let pr = p_row[item_i].to_u64()
+            let mut_cspan = col_span[item_i]
+            if mut_cspan < 1 { mut_cspan = 1 }
+            let mut_rspan = row_span[item_i]
+            if mut_rspan < 1 { mut_rspan = 1 }
+            let mut_cw: i64 = eff_col_gap * (mut_cspan - 1)
+            let qq: u64 = 0
+            while qq < mut_cspan.to_u64() && pc + qq < col_w.len() {
+                mut_cw = mut_cw + col_w[pc + qq]
+                qq = qq + 1
+            }
+            let iw = b.boxes[cid].rect.width
+            if ji_raw == "center" {
+                table_shift_x(mut b, cid, (mut_cw - iw) / 2)
+            } else if ji_raw == "end" || ji_raw == "flex-end" || ji_raw == "right" {
+                table_shift_x(mut b, cid, mut_cw - iw)
+            }
+            let mut_rh: i64 = eff_row_gap * (mut_rspan - 1)
+            let qq2: u64 = 0
+            while qq2 < mut_rspan.to_u64() && pr + qq2 < row_h.len() {
+                mut_rh = mut_rh + row_h[pr + qq2]
+                qq2 = qq2 + 1
+            }
+            let ih = b.boxes[cid].rect.height
+            if ai_raw == "center" {
+                table_shift_y(mut b, cid, (mut_rh - ih) / 2)
+            } else if ai_raw == "end" || ai_raw == "flex-end" || ai_raw == "bottom" {
+                table_shift_y(mut b, cid, mut_rh - ih)
+            }
+        }
+        item_i = item_i + 1
+    }
+    let mut_content_h: i64 = 0
+    ri = 0
+    while ri < row_count {
+        mut_content_h = mut_content_h + row_h[ri]
+        ri = ri + 1
+    }
+    if row_count > 1 {
+        mut_content_h = mut_content_h + row_gap * (row_count - 1).to_i64()
+    }
+    match used_height_px(styles, doc, el, container_w) {
+        Option.Some(h) => { mut_content_h = h }
+        Option.None => {}
+    }
+    match max_height_px(styles, doc, el, cb_width) {
+        Option.Some(mh) => {
+            if mut_content_h > mh { mut_content_h = mh }
+        }
+        Option.None => {}
+    }
+    let min_h = min_height_px(styles, doc, el, cb_width)
+    if mut_content_h < min_h { mut_content_h = min_h }
+    let box_h = bt + pt + mut_content_h + pb + bb
+    let grid_box = b.new_box(BoxKind.Block, Option.Some(el), layout_box_tag(doc, styles, el), "")
+    b.set_rect(grid_box, Rect { x: cb_x + hz.margin_left, y: border_top_y, width: hz.border_l + hz.pad_l + container_w + hz.pad_r + hz.border_r, height: box_h })
+    item_i = 0
+    while item_i < items.len() {
+        if item_box[item_i] != 999999999 {
+            b.add_child(grid_box, item_box[item_i])
+        }
+        item_i = item_i + 1
+    }
+    b.place_absolute_children(doc, styles, el, grid_box, content_x, content_top + mut_content_h)
+    grid_box
+}

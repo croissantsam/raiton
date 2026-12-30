@@ -1,0 +1,53 @@
+namespace raikou.style
+
+priv fn anim_test_styles(css: str) -> Option<(raikou.dom.Document, ComputedStyles)> {
+    let d_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document("<html><body><div id=item>x</div></body></html>")
+    match d_opt {
+        Option.Some(doc) => {
+            match try raikou.css.parse_stylesheet(css) {
+                Result.Ok(sheet) => {
+                    let sheets = Vec.new<raikou.css.Stylesheet>()
+                    sheets.push(sheet)
+                    Option.Some((doc, compute_styles(doc, sheets, "screen")))
+                }
+                Result.Err(_) => Option.None,
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn anim_run(css: str) -> str {
+    let pair = anim_test_styles(css) ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    let el = pair.0.get_element_by_id("item") ?? 9999
+    seg_lower_bg(pair.1, el)
+}
+
+priv fn seg_lower_bg(st: ComputedStyles, el: u64) -> str {
+    let low = sel_lower(st.get_text(el, "background-color") ?? "")
+    low
+}
+
+test "static animation midpoint with cubic-bezier and negative delay" {
+    assert anim_run("#item{background-color:green; animation: bgcolor 1000000s cubic-bezier(0,1,1,0) -500000s} @keyframes bgcolor{0%{background-color:rgb(0,200,0)} 100%{background-color:rgb(200,0,0)}}") == "rgb(100,100,0)"
+}
+
+test "static animation three keyframes and keyframe easing" {
+    assert anim_run("#item{background-color:green; animation: bgcolor 1000000s cubic-bezier(0,1,1,0) -500000s} @keyframes bgcolor{0%{background-color:rgb(0,200,0)} 10%{background-color:rgb(200,0,0); animation-timing-function:cubic-bezier(0,1,1,0)} 100%{background-color:rgb(0,0,200); animation-timing-function:cubic-bezier(0,1,1,0)}}") == "rgb(100,0,100)"
+}
+
+test "static animation premultiplied alpha color interpolation" {
+    assert anim_run("#item{animation: bgcolor 1000000s cubic-bezier(0,1,1,0) -500000s} @keyframes bgcolor{0%{background-color:rgba(0,200,0,1)} 100%{background-color:rgba(200,0,0,0.6)}}") == "rgba(75,125,0,0.8)"
+}
+
+test "static animation steps and custom property keyframes" {
+    assert anim_run("#item{--dark:blue; --light:green; animation: bgcolor 20s steps(2,jump-both) -10s} @keyframes bgcolor{0%{background-color:var(--dark)} 100%{background-color:var(--light)}}") == "rgb(0,85,85)"
+}
+
+test "static animation multiple animations fallback order" {
+    assert anim_run("#item{background-color:green; animation: a1 0.001s steps(2,end), a2 10s steps(2,end)} @keyframes a1{0%{background-color:rgb(0,200,0)} 100%{background-color:rgb(200,0,0)}} @keyframes a2{0%{background-color:rgb(0,0,199)} 100%{background-color:rgb(0,0,200)}}") == "rgb(0,0,199)"
+}
+
+test "static animation delay before-phase backwards fill" {
+    assert anim_run("#item{animation: bgcolor 10s steps(1,jump-start) backwards 0.2s} @keyframes bgcolor{0%{background-color:rgba(200,0,0,1)} 100%{background-color:rgba(0,200,0,1)}}") == "rgb(0,200,0)"
+}

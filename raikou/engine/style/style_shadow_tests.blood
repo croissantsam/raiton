@@ -1,0 +1,31 @@
+namespace raikou.style
+
+// M4d slice 73 inline tests: computed styles walk shadow trees.
+
+test "shadow tree elements get computed styles" {
+    let html = "<html><body><div id=host><template shadowrootmode=open><span id=s style=\"color: green\">x</span></template></div></body></html>"
+    let pair = styles_for(html, "") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    let host = d.get_element_by_id("host") ?? 9999
+    let root = match d.shadow_root_of(host) {
+        Option.Some(r) => r,
+        Option.None => 9999,
+    }
+    let s_el = d.get_element_by_id_from(root, "s") ?? 9999
+    assert styles.get_text(s_el, "color") == Option.Some("green")
+}
+
+test "shadow child inherits from shadow host" {
+    let html = "<html><body><div id=host style=\"color: blue\"><template shadowrootmode=open><span id=t>x</span></template></div></body></html>"
+    let pair = styles_for(html, "") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    let host = d.get_element_by_id("host") ?? 9999
+    let root = match d.shadow_root_of(host) {
+        Option.Some(r) => r,
+        Option.None => 9999,
+    }
+    let t_el = d.get_element_by_id_from(root, "t") ?? 9999
+    assert styles.get_text(t_el, "color") == Option.Some("blue")
+}

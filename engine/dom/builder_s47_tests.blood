@@ -1,9 +1,0 @@
-namespace raiton.dom
-
-// M4d slice 47 inline test: p elements close before table and an unmatched
-// </p> creates an empty p element.
-
-test "s47 html parser closes p before table and synthesizes missing p" {
-    let d = parse_document("<div id=\"container\"><p id=\"p1\"><table><tbody><tr><td><p id=\"p2\"></p></td></tr></tbody></table></p><p id=\"p3\"></p></div>")?
-    assert d.serialize(d.root) == "<html><head></head><body><div id=\"container\"><p id=\"p1\"></p><table><tbody><tr><td><p id=\"p2\"></p></td></tr></tbody></table><p></p><p id=\"p3\"></p></div></body></html>"
-}

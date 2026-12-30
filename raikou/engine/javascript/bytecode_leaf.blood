@@ -1,0 +1,38 @@
+namespace raikou.javascript
+
+// A leaf function chunk never lets its call environment escape: it creates no
+// nested functions, enters no block/with scope, uses no direct eval, and has
+// no generator/async suspension or try handlers. The VM can recycle its env
+// object immediately when the frame returns.
+priv fn comp_chunk_leaf(code: Vec<Instr>, constants: Vec<Constant>, kind: str) -> bool {
+    if kind == "generator" || kind == "async-function" || kind == "async-arrow" || kind == "generator-arrow" || kind == "script" || kind == "eval-body" || kind == "" {
+        return false
+    }
+    let ci: u64 = 0
+    while ci < constants.len() {
+        match constants[ci] {
+            Constant.Function(_) => return false,
+            _ => (),
+        }
+        ci = ci + 1
+    }
+    let i: u64 = 0
+    while i < code.len() {
+        let unsafe = match code[i] {
+            Instr.DeclareFunction { name: _, chunk: _ } => true,
+            Instr.EnterScope => true,
+            Instr.EnterWith => true,
+            Instr.EnterBodyScope => true,
+            Instr.PushCatch { catch_ip: _ } => true,
+            Instr.GetName(n) => n == "eval",
+            Instr.GetNameBase(n) => n == "eval",
+            Instr.DeleteName(n) => n == "eval",
+            _ => false,
+        }
+        if unsafe {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}

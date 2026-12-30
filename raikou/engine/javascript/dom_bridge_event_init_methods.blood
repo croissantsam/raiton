@@ -1,0 +1,318 @@
+namespace raikou.javascript
+
+// M4d slice 22: Document.createEvent aliases and legacy Event init
+// methods (DOM/UI Events/HTML specs).
+
+priv fn dom_ev_arg_num(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
+    if idx < args.len() {
+        vm_to_number(mut vm, args[idx])?
+    } else {
+        0.0
+    }
+}
+
+priv fn dom_ev_arg_bool(mut vm: Vm, args: Vec<Value>, idx: u64) -> bool fails { JsError } {
+    if idx < args.len() {
+        vm_truthy(vm, args[idx])?
+    } else {
+        false
+    }
+}
+
+priv fn dom_ev_arg_str(mut vm: Vm, args: Vec<Value>, idx: u64) -> str fails { JsError } {
+    if idx < args.len() {
+        vm_to_key(vm, args[idx])?
+    } else {
+        ""
+    }
+}
+
+priv fn dom_ev_arg_any(args: Vec<Value>, idx: u64) -> Value {
+    if idx < args.len() {
+        match args[idx] {
+            Value.Undefined => Value.Null,
+            v => v,
+        }
+    } else {
+        Value.Null
+    }
+}
+
+priv fn dom_ev_arg_nullable_str(mut vm: Vm, args: Vec<Value>, idx: u64) -> Value fails { JsError } {
+    if idx >= args.len() {
+        return Value.Null
+    }
+    match args[idx] {
+        Value.Null => Value.Null,
+        Value.Undefined => Value.Null,
+        v => {
+            let s = vm_to_key(vm, v)?
+            vm.rt.alloc_string(s)?
+        }
+    }
+}
+
+priv fn dom_ev_arg_nullable_num(mut vm: Vm, args: Vec<Value>, idx: u64) -> Value fails { JsError } {
+    if idx >= args.len() {
+        return Value.Null
+    }
+    match args[idx] {
+        Value.Null => Value.Null,
+        Value.Undefined => Value.Null,
+        v => Value.Number(vm_to_number(mut vm, v)?),
+    }
+}
+
+priv fn dom_ev_set_bool(mut vm: Vm, ev: Value, key: str, b: bool) -> () fails { JsError } {
+    vm_hidden_set(mut vm, ev, key, Value.Boolean(b))?
+    ()
+}
+
+priv fn dom_ev_set_num(mut vm: Vm, ev: Value, key: str, n: f64) -> () fails { JsError } {
+    vm_hidden_set(mut vm, ev, key, Value.Number(n))?
+    ()
+}
+
+priv fn dom_ev_set_str(mut vm: Vm, ev: Value, key: str, s: str) -> () fails { JsError } {
+    let sv = vm.rt.alloc_string(s)?
+    vm_hidden_set(mut vm, ev, key, sv)?
+    ()
+}
+
+priv fn dom_event_init_reset(mut vm: Vm, ev: Value, t: str, bubbles: bool, cancelable: bool) -> () fails { JsError } {
+    dom_ev_set_str(mut vm, ev, EV_TYPE, t)?
+    dom_ev_set_bool(mut vm, ev, EV_BUBBLES, bubbles)?
+    dom_ev_set_bool(mut vm, ev, EV_CANCELABLE, cancelable)?
+    dom_ev_set_bool(mut vm, ev, EV_DEFAULT, false)?
+    dom_ev_set_bool(mut vm, ev, EV_STOP, false)?
+    dom_ev_set_bool(mut vm, ev, EV_STOP_IMM, false)?
+    ()
+}
+
+priv fn dom_document_create_event(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    dom_require_kind_id(mut vm, id, "document", "Illegal invocation.")?
+    let raw = dom_arg_str(mut vm, args, 0)?
+    let lower = dom_ascii_lower(raw)
+    let iface = if lower == "event" || lower == "events" || lower == "htmlevents" || lower == "svgevents" {
+        "Event"
+    } else if lower == "uievent" || lower == "uievents" {
+        "UIEvent"
+    } else if lower == "mouseevent" || lower == "mouseevents" {
+        "MouseEvent"
+    } else if lower == "customevent" {
+        "CustomEvent"
+    } else if lower == "keyboardevent" {
+        "KeyboardEvent"
+    } else if lower == "messageevent" {
+        "MessageEvent"
+    } else if lower == "beforeunloadevent" {
+        "BeforeUnloadEvent"
+    } else if lower == "compositionevent" {
+        "CompositionEvent"
+    } else if lower == "devicemotionevent" {
+        "DeviceMotionEvent"
+    } else if lower == "deviceorientationevent" {
+        "DeviceOrientationEvent"
+    } else if lower == "dragevent" {
+        "DragEvent"
+    } else if lower == "focusevent" {
+        "FocusEvent"
+    } else if lower == "hashchangeevent" {
+        "HashChangeEvent"
+    } else if lower == "storageevent" {
+        "StorageEvent"
+    } else if lower == "textevent" {
+        "TextEvent"
+    } else {
+        ""
+    }
+    if iface == "" {
+        let ex = dom_make_exception(mut vm, "NotSupportedError", "The event interface is not supported.")?
+        fail .Thrown { value: ex }
+    }
+    dom_event_alloc(mut vm, iface, "")?
+}
+
+priv fn dom_event_legacy_init_method(mut vm: Vm, iface: str, name: str, this_val: Value, args: Vec<Value>) -> Option<Value> fails { JsError } {
+    if name == "initEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initUIEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        let view = dom_ev_arg_any(args, 3)
+        let detail = dom_ev_arg_num(mut vm, args, 4)?
+        vm_hidden_set(mut vm, ev, EV_VIEW, view)?
+        dom_ev_set_num(mut vm, ev, EV_DETAIL, detail)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initCustomEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        let detail = dom_ev_arg_any(args, 3)
+        vm_hidden_set(mut vm, ev, EV_CUSTOM_DETAIL, detail)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initMouseEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        let view = dom_ev_arg_any(args, 3)
+        vm_hidden_set(mut vm, ev, EV_VIEW, view)?
+        dom_ev_set_num(mut vm, ev, EV_DETAIL, dom_ev_arg_num(mut vm, args, 4)?)?
+        dom_ev_set_num(mut vm, ev, EV_SCREEN_X, dom_ev_arg_num(mut vm, args, 5)?)?
+        dom_ev_set_num(mut vm, ev, EV_SCREEN_Y, dom_ev_arg_num(mut vm, args, 6)?)?
+        dom_ev_set_num(mut vm, ev, EV_CLIENT_X, dom_ev_arg_num(mut vm, args, 7)?)?
+        dom_ev_set_num(mut vm, ev, EV_CLIENT_Y, dom_ev_arg_num(mut vm, args, 8)?)?
+        dom_ev_set_bool(mut vm, ev, EV_CTRL, dom_ev_arg_bool(mut vm, args, 9)?)?
+        dom_ev_set_bool(mut vm, ev, EV_SHIFT, dom_ev_arg_bool(mut vm, args, 10)?)?
+        dom_ev_set_bool(mut vm, ev, EV_ALT, dom_ev_arg_bool(mut vm, args, 11)?)?
+        dom_ev_set_bool(mut vm, ev, EV_META, dom_ev_arg_bool(mut vm, args, 12)?)?
+        dom_ev_set_num(mut vm, ev, EV_BUTTON, dom_ev_arg_num(mut vm, args, 13)?)?
+        vm_hidden_set(mut vm, ev, EV_RELATED, dom_ev_arg_any(args, 14))?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initFocusEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_VIEW, dom_ev_arg_any(args, 3))?
+        dom_ev_set_num(mut vm, ev, EV_DETAIL, dom_ev_arg_num(mut vm, args, 4)?)?
+        vm_hidden_set(mut vm, ev, EV_RELATED, dom_ev_arg_any(args, 5))?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initCompositionEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_VIEW, dom_ev_arg_any(args, 3))?
+        dom_ev_set_str(mut vm, ev, EV_COMP_DATA, dom_ev_arg_str(mut vm, args, 4)?)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initDragEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_VIEW, dom_ev_arg_any(args, 3))?
+        dom_ev_set_num(mut vm, ev, EV_DETAIL, dom_ev_arg_num(mut vm, args, 4)?)?
+        dom_ev_set_num(mut vm, ev, EV_SCREEN_X, dom_ev_arg_num(mut vm, args, 5)?)?
+        dom_ev_set_num(mut vm, ev, EV_SCREEN_Y, dom_ev_arg_num(mut vm, args, 6)?)?
+        dom_ev_set_num(mut vm, ev, EV_CLIENT_X, dom_ev_arg_num(mut vm, args, 7)?)?
+        dom_ev_set_num(mut vm, ev, EV_CLIENT_Y, dom_ev_arg_num(mut vm, args, 8)?)?
+        dom_ev_set_bool(mut vm, ev, EV_CTRL, dom_ev_arg_bool(mut vm, args, 9)?)?
+        dom_ev_set_bool(mut vm, ev, EV_SHIFT, dom_ev_arg_bool(mut vm, args, 10)?)?
+        dom_ev_set_bool(mut vm, ev, EV_ALT, dom_ev_arg_bool(mut vm, args, 11)?)?
+        dom_ev_set_bool(mut vm, ev, EV_META, dom_ev_arg_bool(mut vm, args, 12)?)?
+        dom_ev_set_num(mut vm, ev, EV_BUTTON, dom_ev_arg_num(mut vm, args, 13)?)?
+        vm_hidden_set(mut vm, ev, EV_RELATED, dom_ev_arg_any(args, 14))?
+        vm_hidden_set(mut vm, ev, EV_TRANSFER, dom_ev_arg_any(args, 15))?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initKeyboardEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_VIEW, dom_ev_arg_any(args, 3))?
+        dom_ev_set_str(mut vm, ev, EV_KEY, dom_ev_arg_str(mut vm, args, 4)?)?
+        dom_ev_set_num(mut vm, ev, EV_LOCATION, dom_ev_arg_num(mut vm, args, 5)?)?
+        dom_ev_set_bool(mut vm, ev, EV_REPEAT, dom_ev_arg_bool(mut vm, args, 7)?)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initMessageEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_MSG_DATA, dom_ev_arg_any(args, 3))?
+        dom_ev_set_str(mut vm, ev, EV_ORIGIN, dom_ev_arg_str(mut vm, args, 4)?)?
+        dom_ev_set_str(mut vm, ev, EV_LAST_ID, dom_ev_arg_str(mut vm, args, 5)?)?
+        vm_hidden_set(mut vm, ev, EV_SOURCE, dom_ev_arg_any(args, 6))?
+        if args.len() > 7 {
+            vm_hidden_set(mut vm, ev, EV_PORTS, args[7])?
+        }
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initHashChangeEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        dom_ev_set_str(mut vm, ev, EV_OLD_URL, dom_ev_arg_str(mut vm, args, 3)?)?
+        dom_ev_set_str(mut vm, ev, EV_NEW_URL, dom_ev_arg_str(mut vm, args, 4)?)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initStorageEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_STORAGE_KEY, dom_ev_arg_nullable_str(mut vm, args, 3)?)?
+        vm_hidden_set(mut vm, ev, EV_OLD_VALUE, dom_ev_arg_nullable_str(mut vm, args, 4)?)?
+        vm_hidden_set(mut vm, ev, EV_NEW_VALUE, dom_ev_arg_nullable_str(mut vm, args, 5)?)?
+        dom_ev_set_str(mut vm, ev, EV_STORAGE_URL, dom_ev_arg_str(mut vm, args, 6)?)?
+        vm_hidden_set(mut vm, ev, EV_STORAGE_AREA, dom_ev_arg_any(args, 7))?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initTextEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_VIEW, dom_ev_arg_any(args, 3))?
+        dom_ev_set_str(mut vm, ev, EV_TEXT_DATA, dom_ev_arg_str(mut vm, args, 4)?)?
+        dom_ev_set_str(mut vm, ev, EV_INPUT_METHOD, dom_ev_arg_str(mut vm, args, 5)?)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initDeviceMotionEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_ACCEL, dom_ev_arg_any(args, 3))?
+        vm_hidden_set(mut vm, ev, EV_ACCEL_G, dom_ev_arg_any(args, 4))?
+        vm_hidden_set(mut vm, ev, EV_ROTATION, dom_ev_arg_any(args, 5))?
+        dom_ev_set_num(mut vm, ev, EV_INTERVAL, dom_ev_arg_num(mut vm, args, 6)?)?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "initDeviceOrientationEvent" {
+        let ev = dom_require_this_event(mut vm, this_val)?
+        let t = dom_ev_arg_str(mut vm, args, 0)?
+        let b = dom_ev_arg_bool(mut vm, args, 1)?
+        let c = dom_ev_arg_bool(mut vm, args, 2)?
+        dom_event_init_reset(mut vm, ev, t, b, c)?
+        vm_hidden_set(mut vm, ev, EV_ALPHA, dom_ev_arg_nullable_num(mut vm, args, 3)?)?
+        vm_hidden_set(mut vm, ev, EV_BETA, dom_ev_arg_nullable_num(mut vm, args, 4)?)?
+        vm_hidden_set(mut vm, ev, EV_GAMMA, dom_ev_arg_nullable_num(mut vm, args, 5)?)?
+        dom_ev_set_bool(mut vm, ev, EV_ABSOLUTE, dom_ev_arg_bool(mut vm, args, 6)?)?
+        return Option.Some(Value.Undefined)
+    }
+    let _ = iface
+    Option.None
+}

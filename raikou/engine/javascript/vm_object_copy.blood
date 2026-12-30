@@ -1,0 +1,194 @@
+namespace raikou.javascript
+
+// CopyDataProperties (object spread and object rest). Split from vm.blood
+// to keep the touched code in a small topic file (project file-size rule).
+
+priv fn vm_copy_list_has(items: Vec<str>, needle: str) -> bool {
+    let i: u64 = 0
+    while i < items.len() {
+        if items[i] == needle {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn vm_copy_key_value(mut vm: Vm, key: str) -> Value fails { JsError } {
+    let bytes = std.bytes.of_str(key)
+    if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
+        let table = vm.rt.get_property(vm.global, "__raikou_symbol_table")?
+        if vm.rt.has_own_property(table, key)? {
+            let sv = vm.rt.get_property(table, key)?
+            if vm_symbol_is(vm, sv)? {
+                return sv
+            }
+        }
+    }
+    vm.rt.alloc_string(key)?
+}
+
+priv fn vm_copy_ordered_keys(mut vm: Vm, src: Value) -> Vec<str> fails { JsError } {
+    let raw = vm.rt.own_property_keys(src)?
+    let indices = Vec.new<str>()
+    let rest = Vec.new<str>()
+    for k in raw {
+        match vm_array_index(k) {
+            Option.Some(_) => indices.push(k.clone()),
+            Option.None => rest.push(k.clone()),
+        }
+    }
+    let i: u64 = 1
+    while i < indices.len() {
+        let j = i
+        let moving = true
+        while j > 0 && moving {
+            let a = match vm_array_index(indices[j - 1]) {
+                Option.Some(v) => v,
+                Option.None => 0,
+            }
+            let b = match vm_array_index(indices[j]) {
+                Option.Some(v) => v,
+                Option.None => 0,
+            }
+            if a > b {
+                let tmp = indices[j - 1].clone()
+                indices[j - 1] = indices[j].clone()
+                indices[j] = tmp
+                j = j - 1
+            } else {
+                moving = false
+            }
+        }
+        i = i + 1
+    }
+    let out = Vec.new<str>()
+    for k in indices {
+        out.push(k.clone())
+    }
+    for k in rest {
+        out.push(k.clone())
+    }
+    let syms = vm.rt.own_symbol_keys(src)?
+    for sk in syms {
+        out.push(sk.clone())
+    }
+    out
+}
+
+priv fn vm_copy_own_descriptor(mut vm: Vm, src: Value, key: str) -> Option<PropertyRecord> fails { JsError } {
+    if vm_proxy_is_ref(mut vm, src)? {
+        if vm_proxy_is_revoked(mut vm, src)? {
+            fail .TypeError
+        }
+        let target = vm_proxy_target_of(mut vm, src)?
+        match vm_proxy_trap(mut vm, src, "getOwnPropertyDescriptor")? {
+            Option.Some(trap) => {
+                if !vm_is_callable(trap) {
+                    fail .TypeError
+                }
+                let handler = vm_proxy_handler_of(mut vm, src)?
+                let a = Vec.new<Value>()
+                a.push(target)
+                a.push(vm_copy_key_value(mut vm, key)?)
+                let r = vm_call_sync(mut vm, trap, handler, a)?
+                let is_undef = match r {
+                    Value.Undefined => true,
+                    _ => false,
+                }
+                if is_undef {
+                    return vm_own_descriptor_for(mut vm, target, key)?
+                }
+                if !vm_is_object_like(r) {
+                    fail .TypeError
+                }
+                let ev = vm_get_property(mut vm, r, vm.rt.alloc_string("enumerable")?)?
+                let en = vm_truthy(vm, ev)?
+                return Option.Some(PropertyRecord {
+                    value: Value.Undefined,
+                    getter: Value.Undefined,
+                    setter: Value.Undefined,
+                    accessor: false,
+                    writable: false,
+                    enumerable: en,
+                    configurable: false,
+                })
+            }
+            Option.None => return vm_own_descriptor_for(mut vm, target, key)?
+        }
+    }
+    vm_own_descriptor_for(mut vm, src, key)?
+}
+
+priv fn vm_copy_enumerable(mut vm: Vm, target: Value, src: Value, excluded: Vec<str>) -> () fails { JsError } {
+    match src {
+        Value.Null => return (),
+        Value.Undefined => return (),
+        _ => (),
+    }
+    if vm.rt.is_array(src) {
+        let len = vm.rt.array_length(src)?
+        let i: u64 = 0
+        while i < len {
+            let ks = vm_num_str(i.to_f64())
+            if !vm_copy_list_has(excluded, ks) && vm.rt.array_has_index(src, i)? {
+                let v = vm.rt.array_get(src, i)?
+                vm_set_property(mut vm, target, Value.Number(i.to_f64()), v)?
+            }
+            i = i + 1
+        }
+        return ()
+    }
+    match src {
+        Value.Object(_) | Value.Function(_) => {
+            let keys = if vm_proxy_is_ref(mut vm, src)? {
+                vm_own_property_keys(mut vm, src)?
+            } else {
+                vm_copy_ordered_keys(mut vm, src)?
+            }
+            for k in keys {
+                if !vm_copy_list_has(excluded, k) {
+                    match vm_copy_own_descriptor(mut vm, src, k.clone())? {
+                        Option.Some(d) => {
+                            if d.enumerable {
+                                let kval = vm_copy_key_value(mut vm, k)?
+                                let v = vm_get_property(mut vm, src, kval)?
+                                vm_set_property(mut vm, target, kval, v)?
+                            }
+                        }
+                        Option.None => (),
+                    }
+                }
+            }
+        }
+        Value.String(_) => {
+            let s = vm_to_key(vm, src)?
+            let data = std.bytes.of_str(s)
+            let i: u64 = 0
+            while i < data.len() {
+                let ks = vm_num_str(i.to_f64())
+                if !vm_copy_list_has(excluded, ks) {
+                    let v = vm_get_property(mut vm, src, Value.Number(i.to_f64()))?
+                    vm_set_property(mut vm, target, Value.Number(i.to_f64()), v)?
+                }
+                i = i + 1
+            }
+        }
+        _ => (),
+    }
+}
+
+priv fn vm_keys_to_strs(mut vm: Vm, arr: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    if !vm.rt.is_array(arr) {
+        return out
+    }
+    let n = vm.rt.array_length(arr)?
+    let i: u64 = 0
+    while i < n {
+        let v = vm.rt.array_get(arr, i)?
+        out.push(vm_to_key(vm, v)?)
+        i = i + 1
+    }
+    out
+}

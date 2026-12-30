@@ -1,9 +1,0 @@
-namespace raiton.javascript
-
-// M4d slice 72 inline tests: modal dialog and popover open state.
-
-test "modal dialog and popover open state survive moveBefore" {
-    let js = "let out = []; let d = document.getElementById('d'); out.push(String(d.matches(':modal'))); d.showModal(); out.push(String(d.open)); out.push(String(d.matches(':modal'))); let p = document.getElementById('p'); out.push(String(document.querySelector(':popover-open'))); p.showPopover(); out.push(String(document.querySelector(':popover-open') === p)); out.push(String(p.matches(':popover-open'))); document.body.moveBefore(d, null); document.body.moveBefore(p, null); out.push(String(d.matches(':modal'))); out.push(String(document.querySelector(':popover-open') === p)); d.close(); out.push(String(d.matches(':modal'))); p.hidePopover(); out.push(String(document.querySelector(':popover-open'))); out.push(String(p.matches(':popover-open'))); p.showPopover(); out.push(String(p.togglePopover())); out.push(String(p.matches(':popover-open'))); p.togglePopover(true); out.push(String(p.matches(':popover-open'))); p.togglePopover(false); out.push(String(p.matches(':popover-open'))); return out.join('|');"
-    let (r, _vm) = dom_eval("<html><body><dialog id=d></dialog><div id=p popover>pop</div></body></html>", js)?
-    assert r == "false|true|true|null|true|true|true|true|false|null|false|false|false|true|false"
-}

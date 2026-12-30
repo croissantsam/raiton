@@ -1,0 +1,154 @@
+namespace raikou.style
+
+// Generated ::before/::after pseudo-element nodes (slice 184).
+// Pseudo styles are computed from the owner's cascade with pseudo-element
+// selector matching and get synthetic node ids beyond the DOM node count.
+// Layout and paint treat these ids like elements: layout inserts them as
+// first/last children of the owner, and painting uses the same properties.
+
+priv fn gen_pseudo_apply_flats(doc: raikou.dom.Document, owner: u64, flats: Vec<FlatRule>, origin: u64, pseudo_name: str, by_node: Vec<Vec<(u64, Vec<raikou.css.ComponentValue>)>>, interner: raikou.core.Interner, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raikou.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raikou.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raikou.css.ComponentValue>)>) {
+    let fi = 0
+    while fi < flats.len() {
+        let cond_ok = if flats[fi].container.len() == 0 {
+            true
+        } else {
+            container_conditions_match_nodes(doc, owner, flats[fi].container.clone(), by_node, interner, defs)
+        }
+        if cond_ok && style_scope_allows(doc, owner, flats[fi].scope_root) {
+            let enforce = flats[fi].scope_root != 0
+            match raikou.selectors.match_specificity_pseudo_mode(doc, owner, flats[fi].selectors, pseudo_name, enforce) {
+                Option.Some(spec) => {
+                    let dj = 0
+                    while dj < flats[fi].decls.len() {
+                        let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
+                        apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                        dj = dj + 1
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        fi = fi + 1
+    }
+}
+
+priv fn gen_computed_text(interner: raikou.core.Interner, computed: Vec<(u64, Vec<raikou.css.ComponentValue>)>, prop: str) -> str {
+    let i = 0
+    let target = sel_lower(prop)
+    while i < computed.len() {
+        let (pid, val) = computed[i].clone()
+        match try interner.get(pid) {
+            Result.Ok(name) => {
+                if sel_eq_ci(name, target) {
+                    return raikou.css.serialize_components(val)
+                }
+            }
+            Result.Err(_) => {}
+        }
+        i = i + 1
+    }
+    ""
+}
+
+priv fn gen_pseudo_style(doc: raikou.dom.Document, owner: u64, pseudo_name: str, ua_flats: Vec<FlatRule>, author_flats: Vec<FlatRule>, defs: Vec<PropDef>, initials: Vec<Vec<raikou.css.ComponentValue>>, mut interner: raikou.core.Interner, by_node: Vec<Vec<(u64, Vec<raikou.css.ComponentValue>)>>) -> Vec<(u64, Vec<raikou.css.ComponentValue>)> {
+    let best_keys = Vec.new<Option<CandidateKey>>()
+    let best_vals = Vec.new<Vec<raikou.css.ComponentValue>>()
+    let ua_vals = Vec.new<Option<Vec<raikou.css.ComponentValue>>>()
+    let bi = 0
+    while bi < defs.len() {
+        best_keys.push(Option.None)
+        best_vals.push(Vec.new<raikou.css.ComponentValue>())
+        ua_vals.push(Option.None)
+        bi = bi + 1
+    }
+    let custom_winners = Vec.new<(str, CandidateKey, Vec<raikou.css.ComponentValue>)>()
+    gen_pseudo_apply_flats(doc, owner, ua_flats, 0, pseudo_name, by_node, interner, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+    gen_pseudo_apply_flats(doc, owner, author_flats, 1, pseudo_name, by_node, interner, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+
+    let raw_customs = Vec.new<(str, Vec<raikou.css.ComponentValue>)>()
+    let invalid_customs = Vec.new<str>()
+    let parent_props = by_node[owner].clone()
+    let ci2 = 0
+    while ci2 < parent_props.len() {
+        let (pid, pval) = parent_props[ci2].clone()
+        let pname: str = match try interner.get(pid) {
+            Result.Ok(s) => s,
+            Result.Err(_) => "",
+        }
+        if pname.starts_with("--") {
+            raw_customs.push((pname, pval))
+        }
+        ci2 = ci2 + 1
+    }
+    let wi = 0
+    while wi < custom_winners.len() {
+        let (wname, _wkey, wval) = custom_winners[wi].clone()
+        match css_wide_keyword(wval) {
+            Option.Some(k) => {
+                if k == "initial" {
+                    let kept = Vec.new<(str, Vec<raikou.css.ComponentValue>)>()
+                    let ri = 0
+                    while ri < raw_customs.len() {
+                        if raw_customs[ri].0 != wname {
+                            kept.push(raw_customs[ri].clone())
+                        }
+                        ri = ri + 1
+                    }
+                    raw_customs = kept
+                    invalid_customs.push(wname.clone())
+                }
+            }
+            Option.None => {
+                set_named_custom(mut raw_customs, wname, wval.clone())
+            }
+        }
+        wi = wi + 1
+    }
+    let resolver = VarResolver.new(raw_customs.clone(), invalid_customs.clone())
+    let computed = Vec.new<(u64, Vec<raikou.css.ComponentValue>)>()
+    let pi = 0
+    while pi < defs.len() {
+        let def = defs[pi]
+        let value = resolve_property(pi, def, initials[pi], best_keys[pi], best_vals[pi], ua_vals[pi], Option.Some(owner), interner, by_node, defs, mut resolver)
+        let pid = interner.intern(def.name)
+        computed.push((pid, value))
+        pi = pi + 1
+    }
+    let ri2 = 0
+    while ri2 < raw_customs.len() {
+        let cname = raw_customs[ri2].0.clone()
+        match resolver.resolve_custom(cname) {
+            Option.Some(v) => {
+                let cid = interner.intern(cname)
+                set_custom(mut computed, cid, v)
+            }
+            Option.None => {}
+        }
+        ri2 = ri2 + 1
+    }
+    computed
+}
+
+pub fn compute_generated_pseudos(doc: raikou.dom.Document, order: Vec<u64>, ua_flats: Vec<FlatRule>, author_flats: Vec<FlatRule>, defs: Vec<PropDef>, initials: Vec<Vec<raikou.css.ComponentValue>>, mut interner: raikou.core.Interner, mut by_node: Vec<Vec<(u64, Vec<raikou.css.ComponentValue>)>>, mut pseudo_owners: Vec<(u64, u64, str)>) {
+    let base = doc.node_count()
+    let oi = 0
+    while oi < order.len() {
+        let owner = order[oi]
+        if doc.is_element(owner) {
+            let mut_which: u64 = 0
+            while mut_which < 2 {
+                let pname = if mut_which == 0 { "before" } else { "after" }
+                let computed = gen_pseudo_style(doc, owner, pname, ua_flats, author_flats, defs, initials, mut interner, by_node)
+                let content_raw = gen_computed_text(interner, computed.clone(), "content")
+                let low = sel_lower(content_raw.trim())
+                if !low.is_empty() && low != "none" && low != "normal" {
+                    let pid = base + by_node.len() - base
+                    by_node.push(computed)
+                    pseudo_owners.push((owner, pid, pname))
+                }
+                mut_which = mut_which + 1
+            }
+        }
+        oi = oi + 1
+    }
+}

@@ -1,0 +1,1216 @@
+namespace raikou.css
+
+// CSS tokenizer (CSS Syntax Module Level 3, §4), instruction §2.3/§3.2.
+// Produces the token stream consumed by `parser.blood`.
+//
+// Contract summary (full: CONTRACT.md):
+// - tokenize/tokenize_limited/tokenize_unicode_ranges are total over
+//   input bytes: malformed constructs produce <bad-string-token> /
+//   <bad-url-token> exactly as the spec algorithms prescribe; the
+//   only failure is the input-size limit (TokenizeError.TooLarge).
+// - Preprocessing per §3: CRLF/CR/FF become LF, U+0000 becomes U+FFFD.
+// - Comments are consumed between tokens and produce no token (§4.3.1
+//   step 1); unterminated comments end at EOF.
+
+pub const DEFAULT_LIMIT: u64 = 16777216
+
+@derive(Copy)
+pub enum TokenizeError {
+    TooLarge { limit: u64, actual: u64 },
+}
+
+pub enum Token {
+    Whitespace(str),
+    Comment(str),
+    Ident(str),
+    Function(str),
+    AtKeyword(str),
+    Hash { value: str, id: bool },
+    String(str, u8),
+    BadString,
+    Url(str),
+    BadUrl,
+    Number { value: f64, repr: str, integer: bool },
+    Percentage { value: f64, repr: str },
+    Dimension { value: f64, repr: str, integer: bool, unit: str },
+    UnicodeRange { start: u32, end: u32 },
+    Colon,
+    Semicolon,
+    Comma,
+    LeftParen,
+    RightParen,
+    LeftSquare,
+    RightSquare,
+    LeftCurly,
+    RightCurly,
+    Cdo,
+    Cdc,
+    Delim(u32),
+    Eof,
+}
+
+// ---------- code point helpers (input is valid UTF-8 after preprocessing) ----------
+
+priv fn decode_cp(data: [u8], at: u64) -> (u32, u64) {
+    if at >= data.len() {
+        return (0, 0)
+    }
+    let b0 = data[at]
+    if b0 < 128 {
+        return ((b0).to_u32(), 1)
+    }
+    if b0 >= 194 && b0 < 224 && at + 1 < data.len() {
+        let b1 = data[at + 1]
+        if b1 >= 128 && b1 < 192 {
+            return (((b0.to_u32() & 31) * 64) + (b1.to_u32() & 63), 2)
+        }
+        return (65533, 1)
+    }
+    if b0 >= 224 && b0 < 240 && at + 2 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        if b1 >= 128 && b1 < 192 && b2 >= 128 && b2 < 192 {
+            return (((b0.to_u32() & 15) * 4096) + ((b1.to_u32() & 63) * 64) + (b2.to_u32() & 63), 3)
+        }
+        return (65533, 1)
+    }
+    if b0 >= 240 && b0 < 245 && at + 3 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        let b3 = data[at + 3]
+        if b1 >= 128 && b1 < 192 && b2 >= 128 && b2 < 192 && b3 >= 128 && b3 < 192 {
+            return (((b0.to_u32() & 7) * 262144) + ((b1.to_u32() & 63) * 4096) + ((b2.to_u32() & 63) * 64) + (b3.to_u32() & 63), 4)
+        }
+        return (65533, 1)
+    }
+    (65533, 1)
+}
+
+priv fn peek_cp(data: [u8], at: u64, skip: u64) -> Option<u32> {
+    let p = at
+    let k: u64 = 0
+    while k < skip {
+        if p >= data.len() {
+            return Option.None
+        }
+        let (_, len) = decode_cp(data, p)
+        if len == 0 {
+            return Option.None
+        }
+        p = p + len
+        k = k + 1
+    }
+    if p >= data.len() {
+        return Option.None
+    }
+    let (cp, _) = decode_cp(data, p)
+    Option.Some(cp)
+}
+
+priv fn encode_cp_into(mut out: std.bytes.Bytes, cp: u32) {
+    if cp < 128 {
+        out.push_byte(cp.to_u8())
+    } else if cp < 2048 {
+        out.push_byte(192 + (cp / 64).to_u8())
+        out.push_byte(128 + (cp % 64).to_u8())
+    } else if cp < 65536 {
+        out.push_byte(224 + (cp / 4096).to_u8())
+        out.push_byte(128 + ((cp / 64) % 64).to_u8())
+        out.push_byte(128 + (cp % 64).to_u8())
+    } else {
+        out.push_byte(240 + (cp / 262144).to_u8())
+        out.push_byte(128 + ((cp / 4096) % 64).to_u8())
+        out.push_byte(128 + ((cp / 64) % 64).to_u8())
+        out.push_byte(128 + (cp % 64).to_u8())
+    }
+}
+
+priv fn text_of(data: [u8]) -> str {
+    match try std.text.from_utf8_slice(data) {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn is_digit_cp(cp: u32) -> bool {
+    cp >= 48 && cp <= 57
+}
+
+priv fn is_hex_cp(cp: u32) -> bool {
+    (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 70) || (cp >= 97 && cp <= 102)
+}
+
+priv fn hex_digit_val(cp: u32) -> u64 {
+    if cp >= 48 && cp <= 57 {
+        return (cp - 48).to_u64()
+    }
+    if cp >= 65 && cp <= 70 {
+        return (cp - 55).to_u64()
+    }
+    (cp - 87).to_u64()
+}
+
+priv fn is_letter_cp(cp: u32) -> bool {
+    (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122)
+}
+
+priv fn is_nonascii_ident(cp: u32) -> bool {
+    // CSS Syntax "non-ASCII code point": U+0080 and greater.
+    cp >= 128
+}
+
+priv fn is_ident_start_cp(cp: u32) -> bool {
+    is_letter_cp(cp) || cp == 95 || is_nonascii_ident(cp)
+}
+
+priv fn is_ident_cp(cp: u32) -> bool {
+    is_ident_start_cp(cp) || is_digit_cp(cp) || cp == 45
+}
+
+priv fn is_ws_cp(cp: u32) -> bool {
+    cp == 32 || cp == 9 || cp == 10 || cp == 12 || cp == 13
+}
+
+priv fn is_non_printable(cp: u32) -> bool {
+    cp <= 8 || cp == 11 || (cp >= 14 && cp <= 31) || cp == 127
+}
+
+priv fn byte_at(data: [u8], at: u64) -> Option<u8> {
+    if at < data.len() {
+        Option.Some(data[at])
+    } else {
+        Option.None
+    }
+}
+
+priv fn starts_at(data: [u8], at: u64, pat: [u8]) -> bool {
+    if at + pat.len() > data.len() {
+        return false
+    }
+    let i = 0
+    while i < pat.len() {
+        if data[at + i] != pat[i] {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+priv fn valid_escape_at(data: [u8], at: u64) -> bool {
+    if byte_at(data, at) != Option.Some(92) {
+        return false
+    }
+    match peek_cp(data, at + 1, 0) {
+        Option.Some(10) => false,
+        _ => true,
+    }
+}
+
+priv fn would_start_ident_at(data: [u8], at: u64) -> bool {
+    match peek_cp(data, at, 0) {
+        Option.None => false,
+        Option.Some(cp) => {
+            if cp == 45 {
+                match peek_cp(data, at, 1) {
+                    Option.Some(cp2) => {
+                        if is_ident_start_cp(cp2) || cp2 == 45 {
+                            return true
+                        }
+                        if cp2 == 92 {
+                            match peek_cp(data, at, 2) {
+                                Option.Some(10) => false,
+                                _ => true,
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                    Option.None => false,
+                }
+            } else if is_ident_start_cp(cp) {
+                true
+            } else if cp == 92 {
+                match peek_cp(data, at, 1) {
+                    Option.Some(10) => false,
+                    _ => true,
+                }
+            } else {
+                false
+            }
+        }
+    }
+}
+
+priv fn would_start_number_at(data: [u8], at: u64) -> bool {
+    match peek_cp(data, at, 0) {
+        Option.Some(cp) => {
+            if is_digit_cp(cp) {
+                return true
+            }
+            if cp == 43 || cp == 45 {
+                match peek_cp(data, at, 1) {
+                    Option.Some(cp2) => {
+                        if is_digit_cp(cp2) {
+                            return true
+                        }
+                        if cp2 == 46 {
+                            match peek_cp(data, at, 2) {
+                                Option.Some(cp3) => is_digit_cp(cp3),
+                                Option.None => false,
+                            }
+                        } else {
+                            false
+                        }
+                    }
+                    Option.None => false,
+                }
+            } else if cp == 46 {
+                match peek_cp(data, at, 1) {
+                    Option.Some(cp2) => is_digit_cp(cp2),
+                    Option.None => false,
+                }
+            } else {
+                false
+            }
+        }
+        Option.None => false,
+    }
+}
+
+priv fn would_start_unicode_range_at(data: [u8], at: u64) -> bool {
+    match (peek_cp(data, at, 0), peek_cp(data, at, 1), peek_cp(data, at, 2)) {
+        (Option.Some(cp1), Option.Some(cp2), Option.Some(cp3)) => {
+            (cp1 == 85 || cp1 == 117) && cp2 == 43 && (cp3 == 63 || is_hex_cp(cp3))
+        }
+        _ => false,
+    }
+}
+
+priv fn eq_ci(a: str, b: str) -> bool {
+    let ab = std.bytes.of_str(a)
+    let bb = std.bytes.of_str(b)
+    if ab.len() != bb.len() {
+        return false
+    }
+    let i = 0
+    while i < ab.len() {
+        let x = ab[i]
+        let y = bb[i]
+        let xl = if x >= 65 && x <= 90 { x + 32 } else { x }
+        let yl = if y >= 65 && y <= 90 { y + 32 } else { y }
+        if xl != yl {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}
+
+// §3 input preprocessing at byte level (CR/LF/CRLF/FF -> LF, NUL -> U+FFFD).
+priv fn preprocess(data: Vec<u8>) -> Vec<u8> {
+    let out = Vec.new<u8>()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b == 13 {
+            if i + 1 < data.len() && data[i + 1] == 10 {
+                i = i + 1
+            }
+            out.push(10)
+        } else if b == 12 {
+            out.push(10)
+        } else if b == 0 {
+            out.push(239)
+            out.push(191)
+            out.push(189)
+        } else if b == 238 && i + 2 < data.len() && data[i + 1] >= 132 && data[i + 1] <= 163 && data[i + 2] >= 128 && data[i + 2] <= 191 {
+            // JS lone-surrogate sentinel scalars (U+E100..U+E8FF) are
+            // lone surrogates at the CSS input stream boundary; CSS
+            // preprocessing maps them to U+FFFD.
+            let c1 = data[i + 1]
+            let c2 = data[i + 2]
+            let cp = ((b.to_u32() & 15) * 4096) + (((c1).to_u32() & 63) * 64) + ((c2).to_u32() & 63)
+            if cp >= 57600 && cp <= 59647 {
+                out.push(239)
+                out.push(191)
+                out.push(189)
+                i = i + 3
+                continue
+            }
+            out.push(b)
+        } else {
+            out.push(b)
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv struct Scanner {
+    data: Vec<u8>,
+    pos: u64,
+    allow_unicode_ranges: bool,
+}
+
+priv fn Scanner.skip_ws(mut s: Scanner) {
+    while s.pos < s.data.len() {
+        let (cp, len) = decode_cp(s.data.view_of(), s.pos)
+        if is_ws_cp(cp) {
+            s.pos = s.pos + len
+        } else {
+            break
+        }
+    }
+}
+
+priv fn Scanner.consume_comments(mut s: Scanner) {
+    while starts_at(s.data.view_of(), s.pos, std.bytes.of_str("/*").view_of()) {
+        s.pos = s.pos + 2
+        let done = false
+        while s.pos + 1 < s.data.len() {
+            if s.data[s.pos] == 42 && s.data[s.pos + 1] == 47 {
+                s.pos = s.pos + 2
+                done = true
+                break
+            }
+            s.pos = s.pos + 1
+        }
+        if !done {
+            s.pos = s.data.len()
+        }
+    }
+}
+
+priv fn Scanner.consume_escaped_cp(mut s: Scanner) -> u32 {
+    // s.pos is at the backslash.
+    s.pos = s.pos + 1
+    if s.pos >= s.data.len() {
+        return 65533
+    }
+    let (cp, _) = decode_cp(s.data.view_of(), s.pos)
+    if is_hex_cp(cp) {
+        let v: u64 = 0
+        let count: u64 = 0
+        while s.pos < s.data.len() && count < 6 {
+            let (c, l) = decode_cp(s.data.view_of(), s.pos)
+            if !is_hex_cp(c) {
+                break
+            }
+            v = v * 16 + hex_digit_val(c)
+            s.pos = s.pos + l
+            count = count + 1
+        }
+        if s.pos < s.data.len() {
+            let (w, wl) = decode_cp(s.data.view_of(), s.pos)
+            if is_ws_cp(w) {
+                s.pos = s.pos + wl
+            }
+        }
+        if v == 0 || (v >= 55296 && v <= 57343) || v > 1114111 {
+            return 65533
+        }
+        return v.to_u32()
+    }
+    let (cp2, len2) = decode_cp(s.data.view_of(), s.pos)
+    s.pos = s.pos + len2
+    cp2
+}
+
+priv fn Scanner.consume_ident_sequence(mut s: Scanner) -> str {
+    let out = std.bytes.Bytes.new()
+    while s.pos < s.data.len() {
+        if valid_escape_at(s.data.view_of(), s.pos) {
+            let e = s.consume_escaped_cp()
+            encode_cp_into(mut out, e)
+            continue
+        }
+        let (cp, len) = decode_cp(s.data.view_of(), s.pos)
+        if is_ident_cp(cp) {
+            encode_cp_into(mut out, cp)
+            s.pos = s.pos + len
+        } else {
+            break
+        }
+    }
+    text_of(out.view_of())
+}
+
+priv fn Scanner.consume_number_parts(mut s: Scanner) -> (f64, bool, str) {
+    let start = s.pos
+    let sign: f64 = 1.0
+    let integer = true
+    if s.pos < s.data.len() && (s.data[s.pos] == 43 || s.data[s.pos] == 45) {
+        if s.data[s.pos] == 45 {
+            sign = -1.0
+        }
+        s.pos = s.pos + 1
+    }
+    let value: f64 = 0.0
+    while s.pos < s.data.len() && s.data[s.pos] >= 48 && s.data[s.pos] <= 57 {
+        value = value * 10.0 + (s.data[s.pos] - 48).to_f64()
+        s.pos = s.pos + 1
+    }
+    if s.pos + 1 < s.data.len() && s.data[s.pos] == 46 && s.data[s.pos + 1] >= 48 && s.data[s.pos + 1] <= 57 {
+        integer = false
+        s.pos = s.pos + 1
+        let divisor: f64 = 10.0
+        while s.pos < s.data.len() && s.data[s.pos] >= 48 && s.data[s.pos] <= 57 {
+            value = value + (s.data[s.pos] - 48).to_f64() / divisor
+            divisor = divisor * 10.0
+            s.pos = s.pos + 1
+        }
+    }
+    if s.pos < s.data.len() && (s.data[s.pos] == 101 || s.data[s.pos] == 69) {
+        let j = s.pos + 1
+        if j < s.data.len() && (s.data[j] == 43 || s.data[j] == 45) {
+            j = j + 1
+        }
+        if j < s.data.len() && s.data[j] >= 48 && s.data[j] <= 57 {
+            integer = false
+            let exp_sign: i64 = 1
+            s.pos = s.pos + 1
+            if s.pos < s.data.len() && (s.data[s.pos] == 43 || s.data[s.pos] == 45) {
+                if s.data[s.pos] == 45 {
+                    exp_sign = -1
+                }
+                s.pos = s.pos + 1
+            }
+            let exp: i64 = 0
+            while s.pos < s.data.len() && s.data[s.pos] >= 48 && s.data[s.pos] <= 57 {
+                exp = exp * 10 + (s.data[s.pos] - 48).to_i64()
+                s.pos = s.pos + 1
+            }
+            exp = exp * exp_sign
+            let steps: i64 = exp
+            if steps < 0 {
+                steps = -steps
+            }
+            let k: i64 = 0
+            while k < steps && k < 400 {
+                if exp >= 0 {
+                    value = value * 10.0
+                } else {
+                    value = value / 10.0
+                }
+                k = k + 1
+            }
+        }
+    }
+    let repr = text_of(s.data.slice(start, s.pos).view_of())
+    (sign * value, integer, repr)
+}
+
+priv fn Scanner.consume_numeric_token(mut s: Scanner) -> Token {
+    let parts = s.consume_number_parts()
+    let value = parts.0
+    let integer = parts.1
+    let repr = parts.2
+    if would_start_ident_at(s.data.view_of(), s.pos) {
+        let unit = s.consume_ident_sequence()
+        return Token.Dimension { value: value, repr: repr, integer: integer, unit: unit }
+    }
+    if byte_at(s.data.view_of(), s.pos) == Option.Some(37) {
+        s.pos = s.pos + 1
+        return Token.Percentage { value: value, repr: repr }
+    }
+    Token.Number { value: value, repr: repr, integer: integer }
+}
+
+priv fn Scanner.consume_string_token(mut s: Scanner) -> Token {
+    let quote = s.data[s.pos]
+    s.pos = s.pos + 1
+    let out = std.bytes.Bytes.new()
+    while s.pos < s.data.len() {
+        let (cp, len) = decode_cp(s.data.view_of(), s.pos)
+        if cp == (quote).to_u32() {
+            s.pos = s.pos + len
+            return Token.String(text_of(out.view_of()), quote)
+        }
+        if cp == 10 {
+            return Token.BadString
+        }
+        if cp == 92 {
+            if s.pos + 1 >= s.data.len() {
+                s.pos = s.pos + 1
+                continue
+            }
+            let (ncp, nlen) = decode_cp(s.data.view_of(), s.pos + 1)
+            if ncp == 10 {
+                s.pos = s.pos + 1 + nlen
+                continue
+            }
+            let e = s.consume_escaped_cp()
+            encode_cp_into(mut out, e)
+            continue
+        }
+        encode_cp_into(mut out, cp)
+        s.pos = s.pos + len
+    }
+    Token.String(text_of(out.view_of()), quote)
+}
+
+priv fn Scanner.consume_bad_url_remnants(mut s: Scanner) {
+    while s.pos < s.data.len() {
+        if valid_escape_at(s.data.view_of(), s.pos) {
+            let e = s.consume_escaped_cp()
+            let _ = e
+            continue
+        }
+        let (cp, len) = decode_cp(s.data.view_of(), s.pos)
+        s.pos = s.pos + len
+        if cp == 41 {
+            return
+        }
+    }
+}
+
+priv fn Scanner.consume_url_token(mut s: Scanner) -> Token {
+    s.skip_ws()
+    let out = std.bytes.Bytes.new()
+    while s.pos < s.data.len() {
+        let (cp, len) = decode_cp(s.data.view_of(), s.pos)
+        if cp == 41 {
+            s.pos = s.pos + len
+            return Token.Url(text_of(out.view_of()))
+        }
+        if is_ws_cp(cp) {
+            s.skip_ws()
+            if s.pos >= s.data.len() {
+                return Token.Url(text_of(out.view_of()))
+            }
+            let (ncp, nlen) = decode_cp(s.data.view_of(), s.pos)
+            if ncp == 41 {
+                s.pos = s.pos + nlen
+                return Token.Url(text_of(out.view_of()))
+            }
+            s.consume_bad_url_remnants()
+            return Token.BadUrl
+        }
+        if cp == 34 || cp == 39 || cp == 40 || is_non_printable(cp) {
+            s.consume_bad_url_remnants()
+            return Token.BadUrl
+        }
+        if cp == 92 {
+            if valid_escape_at(s.data.view_of(), s.pos) {
+                let e = s.consume_escaped_cp()
+                encode_cp_into(mut out, e)
+                continue
+            }
+            s.consume_bad_url_remnants()
+            return Token.BadUrl
+        }
+        encode_cp_into(mut out, cp)
+        s.pos = s.pos + len
+    }
+    Token.Url(text_of(out.view_of()))
+}
+
+priv fn Scanner.consume_ident_like(mut s: Scanner) -> Token {
+    let name = s.consume_ident_sequence()
+    if eq_ci(name, "url") && byte_at(s.data.view_of(), s.pos) == Option.Some(40) {
+        s.pos = s.pos + 1
+        s.skip_ws()
+        match byte_at(s.data.view_of(), s.pos) {
+            Option.Some(34) => return Token.Function(name),
+            Option.Some(39) => return Token.Function(name),
+            _ => {}
+        }
+        return s.consume_url_token()
+    }
+    if byte_at(s.data.view_of(), s.pos) == Option.Some(40) {
+        s.pos = s.pos + 1
+        return Token.Function(name)
+    }
+    Token.Ident(name)
+}
+
+priv fn Scanner.consume_unicode_range(mut s: Scanner) -> Token {
+    // Consume 'u' and '+' (both ASCII).
+    s.pos = s.pos + 2
+    let seg = Vec.new<u8>()
+    let count: u64 = 0
+    while s.pos < s.data.len() && count < 6 {
+        let b = s.data[s.pos]
+        let cp = (b).to_u32()
+        if !is_hex_cp(cp) {
+            break
+        }
+        seg.push(b)
+        s.pos = s.pos + 1
+        count = count + 1
+    }
+    let total = count
+    while s.pos < s.data.len() && total < 6 && s.data[s.pos] == 63 {
+        seg.push(63)
+        s.pos = s.pos + 1
+        total = total + 1
+    }
+    let has_q = seg.contains(63)
+    let start_v: u64 = 0
+    let i: u64 = 0
+    while i < seg.len() {
+        let b = seg[i]
+        let d = if b == 63 { 0 } else { hex_digit_val((b).to_u32()) }
+        start_v = start_v * 16 + d
+        i = i + 1
+    }
+    if has_q {
+        let end_v: u64 = 0
+        let j: u64 = 0
+        while j < seg.len() {
+            let b = seg[j]
+            let d = if b == 63 { 15 } else { hex_digit_val((b).to_u32()) }
+            end_v = end_v * 16 + d
+            j = j + 1
+        }
+        return Token.UnicodeRange { start: start_v.to_u32(), end: end_v.to_u32() }
+    }
+    if s.pos + 1 < s.data.len() && s.data[s.pos] == 45 && is_hex_cp((s.data[s.pos + 1]).to_u32()) {
+        s.pos = s.pos + 1
+        let end_v: u64 = 0
+        let c2: u64 = 0
+        while s.pos < s.data.len() && c2 < 6 {
+            let b = s.data[s.pos]
+            if !is_hex_cp((b).to_u32()) {
+                break
+            }
+            end_v = end_v * 16 + hex_digit_val((b).to_u32())
+            s.pos = s.pos + 1
+            c2 = c2 + 1
+        }
+        return Token.UnicodeRange { start: start_v.to_u32(), end: end_v.to_u32() }
+    }
+    Token.UnicodeRange { start: start_v.to_u32(), end: start_v.to_u32() }
+}
+
+priv fn Scanner.next_token(mut s: Scanner) -> Token {
+    if s.pos >= s.data.len() {
+        return Token.Eof
+    }
+    let b = s.data[s.pos]
+    let data_view = s.data.view_of()
+    if b == 32 || b == 9 || b == 10 || b == 12 || b == 13 {
+        let start = s.pos
+        s.skip_ws()
+        return Token.Whitespace(text_of(s.data.slice(start, s.pos).view_of()))
+    }
+    if b == 34 || b == 39 {
+        return s.consume_string_token()
+    }
+    if b == 35 {
+        let next_is_ident = match peek_cp(data_view, s.pos + 1, 0) {
+            Option.Some(cp) => is_ident_cp(cp),
+            Option.None => false,
+        }
+        if next_is_ident || valid_escape_at(data_view, s.pos + 1) {
+            s.pos = s.pos + 1
+            let is_id = would_start_ident_at(data_view, s.pos)
+            let value = s.consume_ident_sequence()
+            return Token.Hash { value: value, id: is_id }
+        }
+        s.pos = s.pos + 1
+        return Token.Delim(35)
+    }
+    if b == 40 {
+        s.pos = s.pos + 1
+        return Token.LeftParen
+    }
+    if b == 41 {
+        s.pos = s.pos + 1
+        return Token.RightParen
+    }
+    if b == 43 {
+        if would_start_number_at(data_view, s.pos) {
+            return s.consume_numeric_token()
+        }
+        s.pos = s.pos + 1
+        return Token.Delim(43)
+    }
+    if b == 44 {
+        s.pos = s.pos + 1
+        return Token.Comma
+    }
+    if b == 45 {
+        if would_start_number_at(data_view, s.pos) {
+            return s.consume_numeric_token()
+        }
+        if starts_at(data_view, s.pos, std.bytes.of_str("-->").view_of()) {
+            s.pos = s.pos + 3
+            return Token.Cdc
+        }
+        if would_start_ident_at(data_view, s.pos) {
+            return s.consume_ident_like()
+        }
+        s.pos = s.pos + 1
+        return Token.Delim(45)
+    }
+    if b == 46 {
+        if would_start_number_at(data_view, s.pos) {
+            return s.consume_numeric_token()
+        }
+        s.pos = s.pos + 1
+        return Token.Delim(46)
+    }
+    if b == 58 {
+        s.pos = s.pos + 1
+        return Token.Colon
+    }
+    if b == 59 {
+        s.pos = s.pos + 1
+        return Token.Semicolon
+    }
+    if b == 60 {
+        if starts_at(data_view, s.pos, std.bytes.of_str("<!--").view_of()) {
+            s.pos = s.pos + 4
+            return Token.Cdo
+        }
+        s.pos = s.pos + 1
+        return Token.Delim(60)
+    }
+    if b == 64 {
+        if would_start_ident_at(data_view, s.pos + 1) {
+            s.pos = s.pos + 1
+            let name = s.consume_ident_sequence()
+            return Token.AtKeyword(name)
+        }
+        s.pos = s.pos + 1
+        return Token.Delim(64)
+    }
+    if b == 91 {
+        s.pos = s.pos + 1
+        return Token.LeftSquare
+    }
+    if b == 92 {
+        if valid_escape_at(data_view, s.pos) {
+            return s.consume_ident_like()
+        }
+        s.pos = s.pos + 1
+        return Token.Delim(92)
+    }
+    if b == 93 {
+        s.pos = s.pos + 1
+        return Token.RightSquare
+    }
+    if b == 123 {
+        s.pos = s.pos + 1
+        return Token.LeftCurly
+    }
+    if b == 125 {
+        s.pos = s.pos + 1
+        return Token.RightCurly
+    }
+    let (cp, len) = decode_cp(data_view, s.pos)
+    if is_digit_cp(cp) {
+        return s.consume_numeric_token()
+    }
+    if (cp == 85 || cp == 117) && s.allow_unicode_ranges && would_start_unicode_range_at(data_view, s.pos) {
+        return s.consume_unicode_range()
+    }
+    if is_ident_start_cp(cp) {
+        return s.consume_ident_like()
+    }
+    s.pos = s.pos + len
+    Token.Delim(cp)
+}
+
+priv fn tokenize_inner(input: str, allow_unicode_ranges: bool, keep_comments: bool) -> Vec<Token> {
+    let data = preprocess(std.bytes.of_str(input))
+    let tokens = Vec.new<Token>()
+    let s = Scanner { data: data, pos: 0, allow_unicode_ranges: allow_unicode_ranges }
+    loop {
+        if keep_comments && starts_at(s.data.view_of(), s.pos, std.bytes.of_str("/*").view_of()) {
+            let start = s.pos
+            s.consume_comments()
+            tokens.push(Token.Comment(text_of(s.data.slice(start, s.pos).view_of())))
+            continue
+        }
+        if !keep_comments {
+            s.consume_comments()
+        }
+        if s.pos >= s.data.len() {
+            tokens.push(Token.Eof)
+            break
+        }
+        let t = s.next_token()
+        tokens.push(t)
+    }
+    tokens
+}
+
+pub fn tokenize(input: str) -> Vec<Token> fails { TokenizeError } {
+    tokenize_limited(input, DEFAULT_LIMIT)?
+}
+
+pub fn tokenize_limited(input: str, limit: u64) -> Vec<Token> fails { TokenizeError } {
+    let size = std.bytes.of_str(input).len()
+    if size > limit {
+        fail .TooLarge { limit: limit, actual: size }
+    }
+    tokenize_inner(input, false, false)
+}
+
+pub fn tokenize_preserving_comments(input: str) -> Vec<Token> fails { TokenizeError } {
+    tokenize_limited_preserving_comments(input, DEFAULT_LIMIT)?
+}
+
+pub fn tokenize_limited_preserving_comments(input: str, limit: u64) -> Vec<Token> fails { TokenizeError } {
+    let size = std.bytes.of_str(input).len()
+    if size > limit {
+        fail .TooLarge { limit: limit, actual: size }
+    }
+    tokenize_inner(input, false, true)
+}
+
+pub fn tokenize_unicode_ranges(input: str) -> Vec<Token> fails { TokenizeError } {
+    let size = std.bytes.of_str(input).len()
+    if size > DEFAULT_LIMIT {
+        fail .TooLarge { limit: DEFAULT_LIMIT, actual: size }
+    }
+    tokenize_inner(input, true, false)
+}
+
+// ---------- serialization (§9, subset documented in CONTRACT.md) ----------
+
+priv fn push_hex(mut out: std.bytes.Bytes, v: u32, upper: bool) {
+    let digits = std.bytes.of_str(if upper { "0123456789ABCDEF" } else { "0123456789abcdef" })
+    if v == 0 {
+        out.push_byte(48)
+        return
+    }
+    let buf = Vec.new<u8>()
+    let x = v
+    while x > 0 {
+        buf.push(digits[(x % 16).to_u64()])
+        x = x / 16
+    }
+    let i = buf.len()
+    while i > 0 {
+        out.push_byte(buf[i - 1])
+        i = i - 1
+    }
+}
+
+pub fn serialize_ident(value: str) -> str {
+    let data = std.bytes.of_str(value)
+    let cps = Vec.new<u32>()
+    let gi = 0
+    while gi < data.len() {
+        let (cp, len) = decode_cp(data.view_of(), gi)
+        cps.push(cp)
+        gi = gi + len
+    }
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < cps.len() {
+        let cp = cps[i]
+        if cp == 0 {
+            encode_cp_into(mut out, 65533)
+        } else if (cp >= 1 && cp <= 31) || cp == 127 || (i == 0 && is_digit_cp(cp)) || (i == 1 && is_digit_cp(cp) && cps[0] == 45) {
+            out.push_byte(92)
+            push_hex(mut out, cp, false)
+            out.push_byte(32)
+        } else if i == 0 && cp == 45 && cps.len() == 1 {
+            out.push_str("\\-")
+        } else if cp >= 128 || is_letter_cp(cp) || is_digit_cp(cp) || cp == 45 || cp == 95 {
+            encode_cp_into(mut out, cp)
+        } else {
+            out.push_byte(92)
+            encode_cp_into(mut out, cp)
+        }
+        i = i + 1
+    }
+    text_of(out.view_of())
+}
+
+pub fn serialize_string(value: str) -> str {
+    serialize_string_with_quote(value, 34)
+}
+
+pub fn serialize_string_with_quote(value: str, quote: u8) -> str {
+    let data = std.bytes.of_str(value)
+    let out = std.bytes.Bytes.new()
+    out.push_byte(quote)
+    let i = 0
+    while i < data.len() {
+        let (cp, len) = decode_cp(data.view_of(), i)
+        if cp == (quote).to_u32() {
+            out.push_byte(92)
+            out.push_byte(quote)
+        } else if cp == 92 {
+            out.push_str("\\\\")
+        } else if cp < 32 || cp == 127 {
+            out.push_byte(92)
+            push_hex(mut out, cp, false)
+            out.push_byte(32)
+        } else {
+            encode_cp_into(mut out, cp)
+        }
+        i = i + len
+    }
+    out.push_byte(quote)
+    text_of(out.view_of())
+}
+
+pub fn serialize_token(t: Token) -> str {
+    let out = std.bytes.Bytes.new()
+    match t {
+        Token.Whitespace(_) => out.push_byte(32),
+        Token.Comment(v) => out.push_str(v),
+        Token.Ident(v) => out.push_str(serialize_ident(v)),
+        Token.Function(v) => {
+            out.push_str(serialize_ident(v))
+            out.push_byte(40)
+        }
+        Token.AtKeyword(v) => {
+            out.push_byte(64)
+            out.push_str(serialize_ident(v))
+        }
+        Token.Hash { value, id: _ } => {
+            out.push_byte(35)
+            out.push_str(value)
+        }
+        Token.String(v, _) => out.push_str(serialize_string(v)),
+        Token.BadString => {}
+        Token.Url(v) => {
+            out.push_str("url(")
+            out.push_str(serialize_string(v))
+            out.push_byte(41)
+        }
+        Token.BadUrl => {}
+        Token.Number { repr, .. } => out.push_str(repr),
+        Token.Percentage { repr, .. } => {
+            out.push_str(repr)
+            out.push_byte(37)
+        }
+        Token.Dimension { repr, unit, .. } => {
+            out.push_str(repr)
+            out.push_str(serialize_ident(unit))
+        }
+        Token.UnicodeRange { start, end } => {
+            out.push_str("U+")
+            push_hex(mut out, start, true)
+            if end != start {
+                out.push_byte(45)
+                push_hex(mut out, end, true)
+            }
+        }
+        Token.Colon => out.push_byte(58),
+        Token.Semicolon => out.push_byte(59),
+        Token.Comma => out.push_byte(44),
+        Token.LeftParen => out.push_byte(40),
+        Token.RightParen => out.push_byte(41),
+        Token.LeftSquare => out.push_byte(91),
+        Token.RightSquare => out.push_byte(93),
+        Token.LeftCurly => out.push_byte(123),
+        Token.RightCurly => out.push_byte(125),
+        Token.Cdo => out.push_str("<!--"),
+        Token.Cdc => out.push_str("-->"),
+        Token.Delim(cp) => encode_cp_into(mut out, cp),
+        Token.Eof => {}
+    }
+    text_of(out.view_of())
+}
+
+
+test "idents escapes and hash flags" {
+    let ts = tokenize("--foo -webkit-x \\31 23 a\\62 c")?
+    match ts.get(0)? {
+        Token.Ident(v) => assert v == "--foo",
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.Ident(v) => assert v == "-webkit-x",
+        _ => assert false,
+    }
+    match ts.get(4)? {
+        Token.Ident(v) => assert v == "123",
+        _ => assert false,
+    }
+    match ts.get(6)? {
+        Token.Ident(v) => assert v == "abc",
+        _ => assert false,
+    }
+    let hs = tokenize("#id #123 @media <!-- -->")?
+    match hs.get(0)? {
+        Token.Hash { value, id } => {
+            assert value == "id"
+            assert id == true
+        }
+        _ => assert false,
+    }
+    match hs.get(2)? {
+        Token.Hash { value, id } => {
+            assert value == "123"
+            assert id == false
+        }
+        _ => assert false,
+    }
+    match hs.get(4)? {
+        Token.AtKeyword(v) => assert v == "media",
+        _ => assert false,
+    }
+    match hs.get(6)? {
+        Token.Cdo => assert true,
+        _ => assert false,
+    }
+    match hs.get(8)? {
+        Token.Cdc => assert true,
+        _ => assert false,
+    }
+}
+
+test "strings escapes continuation and bad string" {
+    let ts = tokenize("\"a\\62 c\" 'x\\'y' \"line1\\\nline2\" \"bad\n\"")?
+    match ts.get(0)? {
+        Token.String(v) => assert v == "abc",
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.String(v) => assert v == "x'y",
+        _ => assert false,
+    }
+    match ts.get(4)? {
+        Token.String(v) => assert v == "line1line2",
+        _ => assert false,
+    }
+}
+
+test "numbers dimensions percentages" {
+    let ts = tokenize("1 +1.5 .5e2 12e 1px 50% -5")?
+    match ts.get(0)? {
+        Token.Number { value, integer, .. } => {
+            assert value == 1.0
+            assert integer == true
+        }
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.Number { value, integer, .. } => {
+            assert value == 1.5
+            assert integer == false
+        }
+        _ => assert false,
+    }
+    match ts.get(4)? {
+        Token.Number { value, repr, .. } => {
+            assert value == 50.0
+            assert repr == ".5e2"
+        }
+        _ => assert false,
+    }
+    match ts.get(6)? {
+        Token.Dimension { value, repr, unit, .. } => {
+            assert value == 12.0
+            assert repr == "12"
+            assert unit == "e"
+        }
+        _ => assert false,
+    }
+    match ts.get(8)? {
+        Token.Dimension { value, integer, unit, .. } => {
+            assert value == 1.0
+            assert integer == true
+            assert unit == "px"
+        }
+        _ => assert false,
+    }
+    match ts.get(10)? {
+        Token.Percentage { value, .. } => assert value == 50.0,
+        _ => assert false,
+    }
+    match ts.get(12)? {
+        Token.Number { value, repr, .. } => {
+            assert value == -5.0
+            assert repr == "-5"
+        }
+        _ => assert false,
+    }
+}
+
+test "url tokens quoted unquoted and bad" {
+    let ts = tokenize("url(foo.png) url(\"a b.png\") url(a b) url(a\\)b)")?
+    match ts.get(0)? {
+        Token.Url(v) => assert v == "foo.png",
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.Function(v) => assert v == "url",
+        _ => assert false,
+    }
+    match ts.get(3)? {
+        Token.String(v) => assert v == "a b.png",
+        _ => assert false,
+    }
+    match ts.get(6)? {
+        Token.BadUrl => assert true,
+        _ => assert false,
+    }
+    match ts.get(8)? {
+        Token.Url(v) => assert v == "a)b",
+        _ => assert false,
+    }
+}
+
+test "comments are skipped and CR normalizes to LF" {
+    let ts = tokenize("a/*x*/b\rc\nd")?
+    match ts.get(0)? {
+        Token.Ident(v) => assert v == "a",
+        _ => assert false,
+    }
+    match ts.get(1)? {
+        Token.Ident(v) => assert v == "b",
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.Whitespace(_) => assert true,
+        _ => assert false,
+    }
+    match ts.get(3)? {
+        Token.Ident(v) => assert v == "c",
+        _ => assert false,
+    }
+    match ts.get(5)? {
+        Token.Ident(v) => assert v == "d",
+        _ => assert false,
+    }
+}
+
+test "unicode range tokens only when enabled" {
+    let plain = tokenize("U+0025")?
+    match plain.get(0)? {
+        Token.Ident(v) => assert v == "U",
+        _ => assert false,
+    }
+    let ts = tokenize_unicode_ranges("U+0025-00FF U+4??")?
+    match ts.get(0)? {
+        Token.UnicodeRange { start, end } => {
+            assert start == 37
+            assert end == 255
+        }
+        _ => assert false,
+    }
+    match ts.get(2)? {
+        Token.UnicodeRange { start, end } => {
+            assert start == 1024
+            assert end == 1279
+        }
+        _ => assert false,
+    }
+}
+
+test "serialize ident and string escapes" {
+    assert serialize_ident("123") == "\\31 23"
+    assert serialize_ident("-x") == "-x"
+    assert serialize_ident("--x") == "--x"
+    assert serialize_string("a\"b\\c") == "\"a\\\"b\\\\c\""
+}
+
+pub fn bench_tokenize_css(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    while b.step() {
+        let ts = tokenize_inner("a:hover { color: #f00; margin: 0 auto /*x*/; background: url(x.png) }", false, false)
+        acc = acc.wrapping_add(ts.len())
+    }
+    acc.black_box()
+}

@@ -1,0 +1,29 @@
+namespace raikou.style
+
+// M4d slice 76 inline tests: @container width conditions.
+
+test "container width condition applies to matching ancestor only" {
+    let html = "<html><body><div id=c1 style=\"container-type: inline-size; width: 400px\"><p id=p1>x</p></div><div id=c2 style=\"container-type: inline-size; width: 200px\"><p id=p2>x</p></div></body></html>"
+    let css = "@container (width = 400px) { p { color: rgb(0, 128, 0); } }"
+    let pair = styles_for(html, css) ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    let p1 = d.get_element_by_id("p1") ?? 9999
+    let p2 = d.get_element_by_id("p2") ?? 9999
+    assert styles.get_text(p1, "color") == Option.Some("rgb(0, 128, 0)")
+    assert styles.get_text(p2, "color") == Option.Some("canvastext")
+}
+
+test "container width comparison operators and non-container ancestor" {
+    let html = "<html><body><div id=c1 style=\"container-type: inline-size; width: 399px\"><p id=p1>x</p></div><div id=plain style=\"width: 400px\"><p id=p2>x</p></div></body></html>"
+    let css = "@container (width >= 400px) { p { font-weight: bold; } } @container (width < 400px) { p { font-style: italic; } }"
+    let pair = styles_for(html, css) ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    let p1 = d.get_element_by_id("p1") ?? 9999
+    let p2 = d.get_element_by_id("p2") ?? 9999
+    assert styles.get_text(p1, "font-weight") == Option.Some("normal")
+    assert styles.get_text(p1, "font-style") == Option.Some("italic")
+    assert styles.get_text(p2, "font-weight") == Option.Some("normal")
+    assert styles.get_text(p2, "font-style") == Option.Some("normal")
+}

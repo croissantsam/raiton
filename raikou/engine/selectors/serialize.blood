@@ -1,0 +1,236 @@
+namespace raikou.selectors
+
+// Selector serialization (Selectors Level 4 §17 / CSS Syntax §9.2).
+// Used by CSSOM selectorText getters/setters and tests. An+B values are
+// normalized (`odd` -> `2n+1`, `+n` -> `n`, zero B omitted).
+
+priv fn ser_text_of(out: std.bytes.Bytes) -> str {
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn ser_join_list(items: Vec<str>, sep: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < items.len() {
+        if i > 0 {
+            out.push_str(sep)
+        }
+        out.push_str(items[i].clone())
+        i = i + 1
+    }
+    ser_text_of(out)
+}
+
+pub fn serialize_anb(ab: AnPlusB) -> str {
+    let core = if ab.a == 0 {
+        "${ab.b}"
+    } else if ab.a == 1 {
+        if ab.b == 0 { "n" } else if ab.b > 0 { "n+${ab.b}" } else { "n-${0 - ab.b}" }
+    } else if ab.a == -1 {
+        if ab.b == 0 { "-n" } else if ab.b > 0 { "-n+${ab.b}" } else { "-n-${0 - ab.b}" }
+    } else {
+        if ab.b == 0 { "${ab.a}n" } else if ab.b > 0 { "${ab.a}n+${ab.b}" } else { "${ab.a}n-${0 - ab.b}" }
+    }
+    match ab.of {
+        Option.Some(sel) => "${core} of ${ser_complex_list(sel)}",
+        Option.None => core,
+    }
+}
+
+priv fn ser_namespace(ns: Option<Namespace>) -> str {
+    match ns {
+        Option.None => "",
+        Option.Some(Namespace.Any) => "*|",
+        Option.Some(Namespace.Empty) => "|",
+        Option.Some(Namespace.Named(n)) => "${raikou.css.serialize_ident(n)}|",
+        Option.Some(Namespace.Uri { prefix, .. }) => "${raikou.css.serialize_ident(prefix)}|",
+    }
+}
+
+priv fn ser_attr_op(op: AttrOp) -> str {
+    match op {
+        AttrOp.Exists => "",
+        AttrOp.Equals => "=",
+        AttrOp.Includes => "~=",
+        AttrOp.Dash => "|=",
+        AttrOp.Prefix => "^=",
+        AttrOp.Suffix => "$=",
+        AttrOp.Substring => "*=",
+    }
+}
+
+priv fn ser_attr(a: AttrSelector) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("[")
+    match a.ns {
+        Option.Some(Namespace.Empty) => {}
+        _ => out.push_str(ser_namespace(a.ns)),
+    }
+    out.push_str(raikou.css.serialize_ident(a.name))
+    out.push_str(ser_attr_op(a.op))
+    match a.value {
+        Option.Some(v) => {
+            out.push_str(raikou.css.serialize_string(v))
+            if a.case_insensitive {
+                out.push_str(" i")
+            } else if a.case_sensitive {
+                out.push_str(" s")
+            }
+        }
+        Option.None => {}
+    }
+    out.push_str("]")
+    ser_text_of(out)
+}
+
+priv fn ser_pseudo_arg(name: str, arg: PseudoArg) -> str {
+    match arg {
+        PseudoArg.AnPlusB(ab) => ":${name}(${serialize_anb(ab)})",
+        PseudoArg.SelectorList(list) => ":${name}(${ser_complex_list(list)})",
+        PseudoArg.Forgiving { raw, .. } => ":${name}(${raw})",
+        PseudoArg.RelativeList(rels) => {
+            let parts = Vec.new<str>()
+            let i: u64 = 0
+            while i < rels.len() {
+                parts.push(ser_relative(rels[i]))
+                i = i + 1
+            }
+            ":${name}(${ser_join_list(parts, ", ")})"
+        }
+        PseudoArg.LangValue(v) => {
+            if name == "lang" {
+                ":${name}(${raikou.css.serialize_ident(v)})"
+            } else {
+                ":${name}(${v})"
+            }
+        }
+        PseudoArg.DirValue(v) => ":${name}(${v})",
+        PseudoArg.StateValue(v) => ":${name}(${raikou.css.serialize_ident(v)})",
+        PseudoArg.Heading(levels) => {
+            let parts = Vec.new<str>()
+            let i: u64 = 0
+            while i < levels.len() {
+                parts.push("${levels[i]}")
+                i = i + 1
+            }
+            ":${name}(${ser_join_list(parts, ", ")})"
+        }
+    }
+}
+
+priv fn ser_simple(s: SimpleSelector) -> str {
+    match s {
+        SimpleSelector.Type { ns, name } => "${ser_namespace(ns)}${raikou.css.serialize_ident(name)}",
+        SimpleSelector.Universal { ns } => match ns {
+            Option.Some(Namespace.Empty) => "|*",
+            Option.Some(Namespace.Named(n)) => "${raikou.css.serialize_ident(n)}|*",
+            Option.Some(Namespace.Uri { prefix, .. }) => "${raikou.css.serialize_ident(prefix)}|*",
+            _ => "*",
+        },
+        SimpleSelector.Class(name) => ".${raikou.css.serialize_ident(name)}",
+        SimpleSelector.ClassPrefix(name) => ".${raikou.css.serialize_ident(name)}*",
+        SimpleSelector.Id(name) => "#${raikou.css.serialize_ident(name)}",
+        SimpleSelector.Attr(a) => ser_attr(a),
+        SimpleSelector.PseudoClass { name, arg } => {
+            let out_name = if name == "has-blocked" { "has" } else { name }
+            match arg {
+                Option.Some(a) => ser_pseudo_arg(out_name, a),
+                Option.None => ":${out_name}",
+            }
+        },
+        SimpleSelector.PseudoElement { name, arg } => match arg {
+            Option.Some(contents) => "::${name}(${raikou.css.serialize_components(contents)})",
+            Option.None => match name {
+                "before" => "::before",
+                "after" => "::after",
+                "first-line" => "::first-line",
+                "first-letter" => "::first-letter",
+                other => "::${raikou.css.serialize_ident(other)}",
+            },
+        },
+    }
+}
+
+priv fn ser_compound(c: CompoundSelector) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < c.simples.len() {
+        let simple = c.simples[i].clone()
+        // Canonical serialization omits a universal selector when the compound
+        // has other simple selectors (e.g. `*:has(.a)` -> `:has(.a)`).
+        let omit = c.simples.len() > 1 && match simple {
+            SimpleSelector.Universal { ns } => match ns {
+                Option.None => true,
+                Option.Some(Namespace.Any) => true,
+                _ => false,
+            },
+            _ => false,
+        }
+        if !omit {
+            out.push_str(ser_simple(simple))
+        }
+        i = i + 1
+    }
+    ser_text_of(out)
+}
+
+priv fn ser_combinator(c: Combinator) -> str {
+    match c {
+        Combinator.Child => " > ",
+        Combinator.Descendant => " ",
+        Combinator.AdjacentSibling => " + ",
+        Combinator.GeneralSibling => " ~ ",
+    }
+}
+
+pub fn serialize_complex(c: ComplexSelector) -> str {
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < c.compounds.len() {
+        if i > 0 {
+            if i - 1 < c.combinators.len() {
+                out.push_str(ser_combinator(c.combinators[i - 1]))
+            } else {
+                out.push_byte(32)
+            }
+        }
+        out.push_str(ser_compound(c.compounds[i].clone()))
+        i = i + 1
+    }
+    ser_text_of(out)
+}
+
+pub fn ser_relative(r: RelativeSelector) -> str {
+    let lead = match r.leading {
+        Option.None => "",
+        Option.Some(Combinator.Child) => "> ",
+        Option.Some(Combinator.AdjacentSibling) => "+ ",
+        Option.Some(Combinator.GeneralSibling) => "~ ",
+        Option.Some(Combinator.Descendant) => "",
+    }
+    "${lead}${serialize_complex(r.complex)}"
+}
+
+pub fn ser_complex_list(list: Vec<ComplexSelector>) -> str {
+    let parts = Vec.new<str>()
+    let i: u64 = 0
+    while i < list.len() {
+        parts.push(serialize_complex(list[i].clone()))
+        i = i + 1
+    }
+    ser_join_list(parts, ", ")
+}
+
+pub fn serialize_selector_list(list: SelectorList) -> str {
+    ser_complex_list(list.selectors)
+}
+
+pub fn serialize_selector_str(input: str) -> Option<str> {
+    match parse_selector_list_str(input) {
+        Option.Some(list) => Option.Some(serialize_selector_list(list)),
+        Option.None => Option.None,
+    }
+}

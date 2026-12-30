@@ -1,0 +1,1009 @@
+namespace raikou.layout
+
+// Layout: box generation and block/inline layout (CSS 2.1 visual
+// formatting model subset), instruction §9. Consumes raikou.dom +
+// raikou.style computed styles; produces a box tree with border-box
+// rects for the paint stage.
+//
+// Scope (CONTRACT.md): block-level layout in normal flow with
+// margin collapsing (CSS 2.1 §8.3.1, root margins excepted),
+// anonymous block boxes for inline runs (§9.2.1.1), greedy line
+// breaking over a deterministic text-measurement stub (real font
+// shaping is a later milestone). Out of scope: floats, positioning
+// (relative offsets ignored; absolute/fixed boxes are laid out as
+// static blocks — documented), table internal layout (treated as
+// blocks), flex/grid, fragmentation, incremental layout.
+
+@derive(Copy, Eq, Show)
+pub struct Rect {
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum BoxKind {
+    Block,
+    Inline,
+    Text,
+    AnonymousBlock,
+}
+
+pub struct Box {
+    kind: BoxKind,
+    element: Option<u64>,
+    tag: str,
+    text: str,
+    rect: Rect,
+    children: Vec<u64>,
+}
+
+pub struct LayoutTree {
+    boxes: Vec<Box>,
+    root: u64,
+}
+
+pub fn LayoutTree.root(t: LayoutTree) -> u64 {
+    t.root
+}
+
+pub fn LayoutTree.box_count(t: LayoutTree) -> u64 {
+    t.boxes.len()
+}
+
+pub fn LayoutTree.max_bottom(t: LayoutTree) -> i64 {
+    let mut_m: i64 = 0
+    let i: u64 = 0
+    while i < t.boxes.len() {
+        let r = t.boxes[i].rect
+        let bot = r.y + r.height
+        if bot > mut_m {
+            mut_m = bot
+        }
+        i = i + 1
+    }
+    mut_m
+}
+
+pub fn LayoutTree.rect_at(t: LayoutTree, id: u64) -> Option<Rect> {
+    if id < t.boxes.len() {
+        Option.Some(t.boxes[id].rect)
+    } else {
+        Option.None
+    }
+}
+
+priv fn hit_walk(t: LayoutTree, id: u64, x: i64, y: i64, inherited: Option<u64>) -> Option<u64> {
+    if id >= t.boxes.len() {
+        return Option.None
+    }
+    let box = t.boxes[id].clone()
+    if x < box.rect.x || y < box.rect.y || x >= box.rect.x + box.rect.width || y >= box.rect.y + box.rect.height {
+        return Option.None
+    }
+    let cur = match box.element {
+        Option.Some(e) => Option.Some(e),
+        Option.None => inherited,
+    }
+    let i = box.children.len()
+    while i > 0 {
+        i = i - 1
+        match hit_walk(t, box.children[i], x, y, cur) {
+            Option.Some(hit) => return Option.Some(hit),
+            Option.None => {}
+        }
+    }
+    cur
+}
+
+// Deepest element box containing the viewport point (hit testing for
+// pointer input). Returns None when the point is outside all boxes.
+pub fn LayoutTree.hit_test(t: LayoutTree, x: i64, y: i64) -> Option<u64> {
+    if t.boxes.is_empty() {
+        return Option.None
+    }
+    hit_walk(t, t.root, x, y, Option.None)
+}
+
+pub fn LayoutTree.find_by_element(t: LayoutTree, el: u64) -> Vec<u64> {
+    let out = Vec.new<u64>()
+    let i = 0
+    while i < t.boxes.len() {
+        match t.boxes[i].element {
+            Option.Some(e) => {
+                if e == el {
+                    out.push(i)
+                }
+            }
+            Option.None => {}
+        }
+        i = i + 1
+    }
+    out
+}
+
+// ---------- length resolution (integer px layout space) ----------
+
+@derive(Copy)
+priv enum Len {
+    Auto,
+    Length(i64),
+    Percent(i64),
+}
+
+priv fn trim_ws_text(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn lower_text(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn ends_with_text(s: str, suffix: str) -> bool {
+    s.ends_with(suffix)
+}
+
+priv fn text_prefix(s: str, byte_len: u64) -> str {
+    let b = std.bytes.of_str(s)
+    if byte_len >= b.len() {
+        return s.clone()
+    }
+    match try std.text.from_utf8_slice(b.slice(0, byte_len).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Manual decimal parse of a (possibly signed) CSS number token text.
+priv fn number_value(s: str) -> f64 {
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    let sign: f64 = 1.0
+    if i < b.len() && (b[i] == 43 || b[i] == 45) {
+        if b[i] == 45 {
+            sign = -1.0
+        }
+        i = i + 1
+    }
+    let v: f64 = 0.0
+    while i < b.len() && b[i] >= 48 && b[i] <= 57 {
+        v = v * 10.0 + (b[i] - 48).to_f64()
+        i = i + 1
+    }
+    if i < b.len() && b[i] == 46 {
+        i = i + 1
+        let divisor: f64 = 10.0
+        while i < b.len() && b[i] >= 48 && b[i] <= 57 {
+            v = v + (b[i] - 48).to_f64() / divisor
+            divisor = divisor * 10.0
+            i = i + 1
+        }
+    }
+    if i < b.len() && (b[i] == 101 || b[i] == 69) {
+        let j = i + 1
+        let esign: i64 = 1
+        if j < b.len() && (b[j] == 43 || b[j] == 45) {
+            if b[j] == 45 {
+                esign = -1
+            }
+            j = j + 1
+        }
+        if j < b.len() && b[j] >= 48 && b[j] <= 57 {
+            let e: i64 = 0
+            while j < b.len() && b[j] >= 48 && b[j] <= 57 {
+                e = e * 10 + (b[j] - 48).to_i64()
+                j = j + 1
+            }
+            e = e * esign
+            let steps: i64 = e
+            if steps < 0 {
+                steps = -steps
+            }
+            let k: i64 = 0
+            while k < steps && k < 400 {
+                if e >= 0 {
+                    v = v * 10.0
+                } else {
+                    v = v / 10.0
+                }
+                k = k + 1
+            }
+        }
+    }
+    sign * v
+}
+
+priv fn style_text(styles: raikou.style.ComputedStyles, el: u64, prop: str) -> str {
+    match styles.get_text(el, prop) {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+}
+
+priv fn parent_element(doc: raikou.dom.Document, el: u64) -> Option<u64> {
+    match doc.parent_of(el) {
+        Option.Some(p) => {
+            if doc.is_element(p) {
+                Option.Some(p)
+            } else {
+                Option.None
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+// Deterministic font-size resolution (documented stub table).
+priv fn font_size_px(doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_ws_text(style_text(styles, el, "font-size")))
+    if raw == "xx-small" {
+        return 9
+    }
+    if raw == "x-small" {
+        return 10
+    }
+    if raw == "small" {
+        return 13
+    }
+    if raw == "large" {
+        return 18
+    }
+    if raw == "x-large" {
+        return 24
+    }
+    if raw == "xx-large" {
+        return 32
+    }
+    let parent_base: i64 = match parent_element(doc, el) {
+        Option.Some(p) => font_size_px(doc, styles, p),
+        Option.None => 16,
+    }
+    if raw == "larger" {
+        return parent_base * 6 / 5
+    }
+    if raw == "smaller" {
+        return parent_base * 5 / 6
+    }
+    if ends_with_text(raw, "rem") {
+        let v = number_value(text_prefix(raw.clone(), raw.len() - 3))
+        return (v * 16.0).to_i64()
+    }
+    if ends_with_text(raw, "em") {
+        let v = number_value(text_prefix(raw.clone(), raw.len() - 2))
+        return (v * parent_base.to_f64()).to_i64()
+    }
+    if ends_with_text(raw, "%") {
+        let v = number_value(text_prefix(raw.clone(), raw.len() - 1))
+        return (parent_base.to_f64() * v / 100.0).to_i64()
+    }
+    if ends_with_text(raw, "px") {
+        return number_value(text_prefix(raw, raw.len() - 2)).to_i64()
+    }
+    // medium, plain numbers, anything else: 16 (CSS2.1 medium suggestion).
+    if raw.is_empty() {
+        return 16
+    }
+    let v = number_value(raw)
+    if v == 0.0 {
+        16
+    } else {
+        v.to_i64()
+    }
+}
+
+priv fn line_height_px(doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, el: u64) -> i64 {
+    let font = font_size_px(doc, styles, el)
+    let raw = lower_text(trim_ws_text(style_text(styles, el, "line-height")))
+    if raw == "normal" || raw.is_empty() {
+        return font * 5 / 4
+    }
+    if ends_with_text(raw, "px") {
+        return number_value(text_prefix(raw, raw.len() - 2)).to_i64()
+    }
+    if ends_with_text(raw, "%") {
+        let v = number_value(text_prefix(raw, raw.len() - 1))
+        return (font.to_f64() * v / 100.0).to_i64()
+    }
+    if ends_with_text(raw, "em") {
+        let v = number_value(text_prefix(raw, raw.len() - 2))
+        return (font.to_f64() * v).to_i64()
+    }
+    let v = number_value(raw)
+    (font.to_f64() * v).to_i64()
+}
+
+priv fn char_width_px(font_px: i64) -> i64 {
+    let w = font_px / 2
+    if w < 1 {
+        1
+    } else {
+        w
+    }
+}
+
+priv fn text_width_px(text: str, font_px: i64, ahem: bool) -> i64 {
+    let b = std.bytes.of_str(text)
+    let count: i64 = 0
+    let i = 0
+    while i < b.len() {
+        if (b[i] & 192) != 128 {
+            count = count + 1
+        }
+        i = i + 1
+    }
+    if ahem {
+        return count * font_px
+    }
+    count * char_width_px(font_px)
+}
+
+priv fn is_ahem_font(styles: raikou.style.ComputedStyles, el: u64) -> bool {
+    let fam = lower_text(trim_ws_text(style_text(styles, el, "font-family")))
+    fam.contains("ahem")
+}
+
+priv fn layout_calc_px(raw: str, font_px: i64) -> i64 {
+    layout_eval_calc(raw, font_px)
+}
+
+priv fn parse_len(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, text_raw: str) -> Len {
+    let text = lower_text(trim_ws_text(text_raw))
+    if text == "auto" || text.is_empty() {
+        return Len.Auto
+    }
+    if text.starts_with("calc(") {
+        return Len.Length(layout_calc_px(text_raw, font_size_px(doc, styles, el)))
+    }
+    if ends_with_text(text, "%") {
+        let v = number_value(text_prefix(text, text.len() - 1))
+        return Len.Percent((v * 100.0).to_i64())
+    }
+    if ends_with_text(text, "rem") {
+        let v = number_value(text_prefix(text, text.len() - 3))
+        return Len.Length((v * 16.0).to_i64())
+    }
+    if ends_with_text(text, "em") {
+        let v = number_value(text_prefix(text, text.len() - 2))
+        return Len.Length((v * font_size_px(doc, styles, el).to_f64()).to_i64())
+    }
+    if ends_with_text(text, "px") {
+        return Len.Length(number_value(text_prefix(text, text.len() - 2)).to_i64())
+    }
+    match styles.get_text(el, "font-size") {
+        Option.Some(_) => Len.Length(number_value(text).to_i64()),
+        Option.None => Len.Length(number_value(text).to_i64()),
+    }
+}
+
+priv fn resolve_len_value(len: Len, cb_width: i64) -> i64 {
+    match len {
+        Len.Auto => 0,
+        Len.Length(v) => v,
+        Len.Percent(p) => cb_width * p / 10000,
+    }
+}
+
+priv fn border_width_px(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, prop: str) -> i64 {
+    // Used border width is zero when the style is none/hidden (§8.5.2).
+    let style_prop = match prop {
+        "border-top-width" => "border-top-style",
+        "border-right-width" => "border-right-style",
+        "border-bottom-width" => "border-bottom-style",
+        _ => "border-left-style",
+    }
+    let bstyle = lower_text(trim_ws_text(style_text(styles, el, style_prop)))
+    if bstyle == "none" || bstyle == "hidden" {
+        return 0
+    }
+    let text = lower_text(trim_ws_text(style_text(styles, el, prop)))
+    if text == "thin" {
+        return 1
+    }
+    if text == "medium" {
+        return 3
+    }
+    if text == "thick" {
+        return 5
+    }
+    match parse_len(styles, doc, el, text) {
+        Len.Length(v) => v,
+        _ => 0,
+    }
+}
+
+@derive(Copy)
+priv struct HEdges {
+    margin_left: i64,
+    margin_right: i64,
+    border_l: i64,
+    border_r: i64,
+    pad_l: i64,
+    pad_r: i64,
+    content_width: i64,
+}
+
+priv fn clamp_width(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, content: i64, cb_width: i64) -> i64 {
+    let max_text = lower_text(trim_ws_text(style_text(styles, el, "max-width")))
+    let w = content
+    if max_text != "none" && !max_text.is_empty() {
+        let maxv = resolve_len_value(prop_len(styles, doc, el, "max-width"), cb_width)
+        if w > maxv {
+            w = maxv
+        }
+    }
+    let minv = resolve_len_value(prop_len(styles, doc, el, "min-width"), cb_width)
+    if w < minv {
+        w = minv
+    }
+    if w < 0 {
+        w = 0
+    }
+    w
+}
+
+priv fn resolve_horizontal(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, cb_width: i64) -> HEdges {
+    let ml = prop_len(styles, doc, el, "margin-left")
+    let mr = prop_len(styles, doc, el, "margin-right")
+    let bl = border_width_px(styles, doc, el, "border-left-width")
+    let br = border_width_px(styles, doc, el, "border-right-width")
+    let pl = resolve_len_value(prop_len(styles, doc, el, "padding-left"), cb_width)
+    let pr = resolve_len_value(prop_len(styles, doc, el, "padding-right"), cb_width)
+    let width_len = prop_len(styles, doc, el, "width")
+    let margin_left: i64 = 0
+    let margin_right: i64 = 0
+    let content_width: i64 = 0
+    match width_len {
+        Len.Auto => {
+            margin_left = resolve_len_value(ml, cb_width)
+            margin_right = resolve_len_value(mr, cb_width)
+            content_width = cb_width - margin_left - margin_right - bl - br - pl - pr
+            content_width = clamp_width(styles, doc, el, content_width, cb_width)
+            if content_width < 0 {
+                content_width = 0
+            }
+        }
+        _ => {
+            content_width = clamp_width(styles, doc, el, resolve_len_value(width_len, cb_width), cb_width)
+            let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+            if sizing == "border-box" {
+                content_width = content_width - bl - br - pl - pr
+                if content_width < 0 {
+                    content_width = 0
+                }
+            }
+            let leftover = cb_width - (bl + br + pl + pr + content_width)
+            match (ml, mr) {
+                (Len.Auto, Len.Auto) => {
+                    margin_left = leftover / 2
+                    margin_right = leftover - margin_left
+                }
+                (Len.Auto, _) => {
+                    margin_right = resolve_len_value(mr, cb_width)
+                    margin_left = leftover - margin_right
+                }
+                (_, Len.Auto) => {
+                    margin_left = resolve_len_value(ml, cb_width)
+                    margin_right = leftover - margin_left
+                }
+                _ => {
+                    margin_left = resolve_len_value(ml, cb_width)
+                    margin_right = leftover - margin_left
+                }
+            }
+        }
+    }
+    HEdges { margin_left: margin_left, margin_right: margin_right, border_l: bl, border_r: br, pad_l: pl, pad_r: pr, content_width: content_width }
+}
+
+priv fn v_margin_px(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, prop: str, cb_width: i64) -> i64 {
+    resolve_len_value(prop_len(styles, doc, el, prop), cb_width)
+}
+
+priv fn specified_height(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64) -> Option<i64> {
+    match prop_len(styles, doc, el, "height") {
+        Len.Length(v) => {
+            let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+            if sizing == "border-box" {
+                let bt = border_width_px(styles, doc, el, "border-top-width")
+                let bb = border_width_px(styles, doc, el, "border-bottom-width")
+                let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), 0)
+                let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), 0)
+                let mut_h = v - bt - bb - pt - pb
+                if mut_h < 0 {
+                    mut_h = 0
+                }
+                Option.Some(mut_h)
+            } else {
+                Option.Some(v)
+            }
+        }
+        _ => Option.None,
+    }
+}
+
+priv fn text_suffix(s: str, start: u64) -> str {
+    let b = std.bytes.of_str(s)
+    if start >= b.len() {
+        return ""
+    }
+    match try std.text.from_utf8_slice(b.slice(start, b.len()).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+// Aspect-ratio height for a definite width and auto height.
+priv fn aspect_height_px(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, content_width: i64) -> Option<i64> {
+    let raw = lower_text(trim_ws_text(style_text(styles, el, "aspect-ratio")))
+    if raw.is_empty() || raw == "auto" {
+        return Option.None
+    }
+    let raw2 = if raw.starts_with("auto ") {
+        trim_ws_text(text_suffix(raw, 5))
+    } else {
+        raw
+    }
+    let width_text = lower_text(trim_ws_text(style_text(styles, el, "width")))
+    if width_text.is_empty() || width_text == "auto" {
+        return Option.None
+    }
+    let slash = raw2.find("/") ?? raw2.len()
+    let wnum = number_value(trim_ws_text(text_prefix(raw2.clone(), slash)))
+    let hnum = if slash < raw2.len() {
+        number_value(trim_ws_text(text_suffix(raw2.clone(), slash + 1)))
+    } else {
+        wnum
+    }
+    if wnum <= 0.0 || hnum <= 0.0 {
+        return Option.None
+    }
+    let h = (content_width.to_f64() * hnum / wnum).to_i64()
+    if h < 0 { Option.Some(0) } else { Option.Some(h) }
+}
+
+priv fn used_height_px(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, content_width: i64) -> Option<i64> {
+    match specified_height(styles, doc, el) {
+        Option.Some(h) => Option.Some(h),
+        Option.None => aspect_height_px(styles, doc, el, content_width),
+    }
+}
+
+priv fn min_height_px(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, cb_width: i64) -> i64 {
+    match prop_len(styles, doc, el, "min-height") {
+        Len.Length(v) => v,
+        _ => resolve_len_value(prop_len(styles, doc, el, "min-height"), cb_width),
+    }
+}
+
+priv fn max_height_px(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, cb_width: i64) -> Option<i64> {
+    let text = lower_text(trim_ws_text(style_text(styles, el, "max-height")))
+    if text == "none" || text.is_empty() {
+        return Option.None
+    }
+    match prop_len(styles, doc, el, "max-height") {
+        Len.Length(v) => Option.Some(v),
+        Len.Percent(p) => Option.Some(cb_width * p / 10000),
+        Len.Auto => Option.None,
+    }
+}
+
+priv fn collapse_margins(a: i64, b: i64) -> i64 {
+    let pos: i64 = 0
+    if a > pos {
+        pos = a
+    }
+    if b > pos {
+        pos = b
+    }
+    let neg: i64 = 0
+    if a < neg {
+        neg = a
+    }
+    if b < neg {
+        neg = b
+    }
+    pos + neg
+}
+
+// ---------- box tree building ----------
+
+pub struct Builder {
+    boxes: Vec<Box>,
+}
+
+priv fn blank_box(kind: BoxKind, element: Option<u64>, tag: str, text: str) -> Box {
+    Box { kind: kind, element: element, tag: tag.clone(), text: text.clone(), rect: Rect { x: 0, y: 0, width: 0, height: 0 }, children: Vec.new<u64>() }
+}
+
+pub fn Builder.new_box(mut b: Builder, kind: BoxKind, element: Option<u64>, tag: str, text: str) -> u64 {
+    let id = b.boxes.len()
+    b.boxes.push(blank_box(kind, element, tag, text))
+    id
+}
+
+pub fn Builder.set_rect(mut b: Builder, id: u64, rect: Rect) {
+    b.boxes[id].rect = rect
+}
+
+pub fn Builder.add_child(mut b: Builder, parent: u64, child: u64) {
+    b.boxes[parent].children.push(child)
+}
+
+priv fn display_of(styles: raikou.style.ComputedStyles, el: u64) -> str {
+    lower_text(trim_ws_text(style_text(styles, el, "display")))
+}
+
+priv fn content_visibility_of(styles: raikou.style.ComputedStyles, el: u64) -> str {
+    lower_text(trim_ws_text(style_text(styles, el, "content-visibility")))
+}
+
+priv fn is_block_level(display: str) -> bool {
+    display == "flex" || display == "inline-flex" || display == "block" || display == "list-item" || display == "table" || display == "table-row" || display == "table-row-group" || display == "table-header-group" || display == "table-footer-group" || display == "table-cell" || display == "table-column" || display == "table-column-group" || display == "table-caption" || display == "flow-root" || display == "grid" || display == "inline-grid" || display == "inline-table"
+}
+
+// Item enum and container_items live in layout_items.blood.
+
+priv fn eff_top_margin(doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, el: u64, cb_width: i64, is_root: bool) -> i64 {
+    let mt = v_margin_px(styles, doc, el, "margin-top", cb_width)
+    if is_root {
+        return mt
+    }
+    let hz = resolve_horizontal(styles, doc, el, cb_width)
+    if border_width_px(styles, doc, el, "border-top-width") > 0 {
+        return mt
+    }
+    if resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_width) > 0 {
+        return mt
+    }
+    let items = if content_visibility_of(styles, el) == "hidden" {
+        Vec.new<Item>()
+    } else {
+        container_items(doc, styles, el)
+    }
+    if items.is_empty() {
+        let self_collapses = match used_height_px(styles, doc, el, cb_width) {
+            Option.Some(_) => false,
+            Option.None => min_height_px(styles, doc, el, cb_width) == 0,
+        }
+        if self_collapses {
+            return collapse_margins(mt, v_margin_px(styles, doc, el, "margin-bottom", cb_width))
+        }
+        return mt
+    }
+    match items[0].clone() {
+        Item.Block(child) => if float_side(styles, child) != "" { mt } else { collapse_margins(mt, eff_top_margin(doc, styles, child, hz.content_width, false)) },
+        Item.InlineRun(_) => mt,
+    }
+}
+
+priv fn eff_bottom_margin(doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, el: u64, cb_width: i64, is_root: bool) -> i64 {
+    let mb = v_margin_px(styles, doc, el, "margin-bottom", cb_width)
+    if is_root {
+        return mb
+    }
+    if used_height_px(styles, doc, el, cb_width).is_some() {
+        return mb
+    }
+    if border_width_px(styles, doc, el, "border-bottom-width") > 0 {
+        return mb
+    }
+    if resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_width) > 0 {
+        return mb
+    }
+    let hz = resolve_horizontal(styles, doc, el, cb_width)
+    let items = if content_visibility_of(styles, el) == "hidden" {
+        Vec.new<Item>()
+    } else {
+        container_items(doc, styles, el)
+    }
+    if items.is_empty() {
+        if min_height_px(styles, doc, el, cb_width) == 0 {
+            return collapse_margins(mb, v_margin_px(styles, doc, el, "margin-top", cb_width))
+        }
+        return mb
+    }
+    match items[items.len() - 1].clone() {
+        Item.Block(child) => if float_side(styles, child) != "" { mb } else { collapse_margins(mb, eff_bottom_margin(doc, styles, child, hz.content_width, false)) },
+        Item.InlineRun(_) => mb,
+    }
+}
+
+// Inline formatting (Atom, Piece, collect_atoms, split_runs, break_lines,
+// build_line_level, layout_inline_run) lives in layout_inline.blood.
+
+// ---------- block layout ----------
+
+pub fn layout_document(doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, viewport_width: i64) -> LayoutTree {
+    layout_document_root(doc, doc.root(), styles, viewport_width)
+}
+
+priv fn gs_box_content_h(styles: raikou.style.ComputedStyles, doc: raikou.dom.Document, el: u64, r: Rect) -> i64 {
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), 0)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), 0)
+    let h = r.height - bt - bb - pt - pb
+    if h < 0 { 0 } else { h }
+}
+
+priv fn resolve_pct_heights(mut b: Builder, doc: raikou.dom.Document, styles: raikou.style.ComputedStyles, id: u64, parent_h: i64, parent_definite: bool, is_root: bool) {
+    if id >= b.boxes.len() {
+        return
+    }
+    let box0 = b.boxes[id].clone()
+    let r = box0.rect
+    let mut_self_h = gs_box_content_h(styles, doc, match box0.element { Option.Some(e) => e, Option.None => 0 }, r)
+    let mut_definite = false
+    match box0.element {
+        Option.Some(el) => {
+            match prop_len(styles, doc, el, "height") {
+                Len.Length(_) => { mut_definite = true }
+                Len.Percent(p) => {
+                    let base = if is_root { 600 } else { parent_h }
+                    if is_root || (parent_definite && parent_h > 0) {
+                        if base > 0 {
+                            let ch = base * p / 10000
+                            let bt = border_width_px(styles, doc, el, "border-top-width")
+                            let bb = border_width_px(styles, doc, el, "border-bottom-width")
+                            let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), 0)
+                            let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), 0)
+                            let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+                            let bh = if sizing == "border-box" { ch } else { ch + bt + bb + pt + pb }
+                            b.set_rect(id, Rect { x: r.x, y: r.y, width: r.width, height: bh })
+                            mut_self_h = ch
+                            mut_definite = true
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Option.None => {}
+    }
+    let kids = b.boxes[id].clone().children
+    let ki: u64 = 0
+    while ki < kids.len() {
+        resolve_pct_heights(mut b, doc, styles, kids[ki], mut_self_h, mut_definite, false)
+        ki = ki + 1
+    }
+}
+
+pub fn layout_document_root(doc: raikou.dom.Document, doc_id: u64, styles: raikou.style.ComputedStyles, viewport_width: i64) -> LayoutTree {
+    let b = Builder { boxes: Vec.new<Box>() }
+    match doc.document_element_of(doc_id) {
+        Option.Some(root_el) => {
+            if display_of(styles, root_el) == "none" {
+                let rid = b.new_box(BoxKind.AnonymousBlock, Option.None, "", "")
+                b.set_rect(rid, Rect { x: 0, y: 0, width: viewport_width, height: 0 })
+                return LayoutTree { boxes: b.boxes, root: rid }
+            }
+            let root_id = layout_block_element(mut b, doc, styles, root_el, 0, 0, viewport_width, true)
+            resolve_pct_heights(mut b, doc, styles, root_id, 0, false, true)
+            let tree = LayoutTree { boxes: b.boxes, root: root_id }
+            apply_relative_offsets(mut tree, doc, styles)
+            tree
+        }
+        Option.None => {
+            let rid = b.new_box(BoxKind.AnonymousBlock, Option.None, "", "")
+            b.set_rect(rid, Rect { x: 0, y: 0, width: viewport_width, height: 0 })
+            LayoutTree { boxes: b.boxes, root: rid }
+        }
+    }
+}
+
+priv fn kind_label(k: BoxKind) -> str {
+    match k {
+        BoxKind.Block => "block",
+        BoxKind.Inline => "inline",
+        BoxKind.Text => "text",
+        BoxKind.AnonymousBlock => "anon-block",
+    }
+}
+
+priv fn serialize_into(t: LayoutTree, id: u64, mut out: std.bytes.Bytes, depth: u64) {
+    let b = t.boxes[id].clone()
+    let d = 0
+    while d < depth {
+        out.push_str("  ")
+        d = d + 1
+    }
+    out.push_str(kind_label(b.kind))
+    if b.tag != "" {
+        out.push_byte(60)
+        out.push_str(b.tag)
+        out.push_byte(62)
+    }
+    out.push_str(" (")
+    out.push_i64(b.rect.x)
+    out.push_byte(44)
+    out.push_i64(b.rect.y)
+    out.push_str(" ")
+    out.push_i64(b.rect.width)
+    out.push_byte(120)
+    out.push_i64(b.rect.height)
+    out.push_byte(41)
+    if b.kind == BoxKind.Text {
+        out.push_str(" \"")
+        out.push_str(b.text)
+        out.push_byte(34)
+    }
+    out.push_byte(10)
+    let ci = 0
+    while ci < b.children.len() {
+        serialize_into(t, b.children[ci], mut out, depth + 1)
+        ci = ci + 1
+    }
+}
+
+pub fn LayoutTree.serialize(t: LayoutTree) -> str {
+    let out = std.bytes.Bytes.new()
+    if !t.boxes.is_empty() {
+        serialize_into(t, t.root, mut out, 0)
+    }
+    match try out.to_str() {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+pub fn bench_layout(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document("<html><body><div id=a><p>hello world again and again</p><p>second para text here</p></div></body></html>")
+    let sheet_opt: Option<raikou.css.Stylesheet> = try raikou.css.parse_stylesheet("div{margin-top:10px} p{margin-top:5px}")
+    match (doc_opt, sheet_opt) {
+        (Option.Some(doc), Option.Some(sheet)) => {
+            let sheets = Vec.new<raikou.css.Stylesheet>()
+            sheets.push(sheet)
+            let styles = raikou.style.compute_styles(doc, sheets, "screen")
+            while b.step() {
+                let tree = layout_document(doc, styles, 800)
+                acc = acc.wrapping_add(tree.box_count())
+            }
+        }
+        _ => {
+            while b.step() {
+                acc = acc.wrapping_add(1)
+            }
+        }
+    }
+    acc.black_box()
+}
+
+priv fn layout_pair(html: str, css: str, vw: i64) -> (raikou.dom.Document, LayoutTree) {
+    let doc: raikou.dom.Document = match try raikou.dom.parse_document(html) {
+        Result.Ok(d) => d,
+        Result.Err(_) => raikou.dom.Document.new(),
+    }
+    let sheet: raikou.css.Stylesheet = match try raikou.css.parse_stylesheet(css) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raikou.css.Stylesheet { rules: Vec.new<raikou.css.Rule>(), scope_root: 0 },
+    }
+    let sheets = Vec.new<raikou.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = raikou.style.compute_styles(doc, sheets, "screen")
+    let tree = layout_document(doc, styles, vw)
+    (doc, tree)
+}
+
+priv fn rect_for(t: LayoutTree, doc: raikou.dom.Document, id_name: str) -> Rect {
+    let el = doc.get_element_by_id(id_name) ?? 9999
+    let ids = t.find_by_element(el)
+    if ids.is_empty() {
+        Rect { x: -1, y: -1, width: -1, height: -1 }
+    } else {
+        t.boxes[ids[0]].rect
+    }
+}
+
+priv const BODY_ZERO: str = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} "
+
+test "stacked blocks with sibling margin collapse" {
+    let pair = layout_pair("<html><body><div id=a><div id=b></div><div id=c></div></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #b{height:10px;margin-bottom:20px} #c{height:5px;margin-top:30px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 0 && rb.y == 0 && rb.width == 200 && rb.height == 10
+    let rc = rect_for(t, d, "c")
+    assert rc.y == 40 && rc.height == 5
+    let ra = rect_for(t, d, "a")
+    assert ra.height == 45
+}
+
+test "parent and first child margins collapse" {
+    let pair = layout_pair("<html><body><div id=a><div id=b></div></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{margin-top:20px} #b{margin-top:30px;height:5px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    assert rect_for(t, d, "a").y == 30
+    assert rect_for(t, d, "b").y == 30
+}
+
+test "fixed width auto margins center" {
+    let pair = layout_pair("<html><body><div id=a></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:100px;margin-left:auto;margin-right:auto;height:10px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let r = rect_for(t, d, "a")
+    assert r.x == 50 && r.width == 100 && r.height == 10
+}
+
+test "auto width fills containing block minus edges" {
+    let pair = layout_pair("<html><body><div id=a></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{margin-left:10px;margin-right:10px;padding-left:5px;padding-right:5px;border-left-width:2px;border-right-width:2px;border-left-style:solid;border-right-style:solid;height:10px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let r = rect_for(t, d, "a")
+    assert r.x == 10 && r.width == 180 && r.height == 10
+}
+
+test "percentage width and max-width clamp" {
+    let pair = layout_pair("<html><body><div id=a></div><div id=b></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:50%;height:10px} #b{width:300px;max-width:120px;height:10px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    assert rect_for(t, d, "a").width == 100
+    assert rect_for(t, d, "b").width == 120
+}
+
+test "text wraps to two lines" {
+    let pair = layout_pair("<html><body><p id=t>hello world again</p></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{width:100px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let r = rect_for(t, d, "t")
+    assert r.width == 100
+    assert r.height == 40
+    assert t.box_count() >= 6
+}
+
+test "display none removes subtree" {
+    let pair = layout_pair("<html><body><div id=a><p id=x>gone</p><p id=b>here</p></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #x{display:none}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let x_el = d.get_element_by_id("x") ?? 9999
+    assert t.find_by_element(x_el).is_empty()
+    assert rect_for(t, d, "a").height == 20
+}
+
+test "inline element fragment rect" {
+    let pair = layout_pair("<html><body><p id=t>x <b id=u>bold</b> y</p></body></html>", BODY_ZERO, 200)
+    let d = pair.0
+    let t = pair.1
+    let u_el = d.get_element_by_id("u") ?? 9999
+    let ids = t.find_by_element(u_el)
+    assert ids.len() == 2
+    let found = Rect { x: -1, y: -1, width: -1, height: -1 }
+    let i = 0
+    while i < ids.len() {
+        match t.boxes[ids[i]].kind {
+            BoxKind.Inline => found = t.boxes[ids[i]].rect,
+            _ => {}
+        }
+        i = i + 1
+    }
+    assert found.width == 32
+    assert found.height == 20
+}

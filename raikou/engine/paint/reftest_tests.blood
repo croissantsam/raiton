@@ -1,0 +1,62 @@
+namespace raikou.paint
+
+// M3 slice 148: pixel reftest comparison tests.
+
+priv fn reftest_render(html: str, css: str, w: u64, h: u64) -> RasterImage {
+    let doc: raikou.dom.Document = match try raikou.dom.parse_document(html) {
+        Result.Ok(d) => d,
+        Result.Err(_) => raikou.dom.Document.new(),
+    }
+    let sheet: raikou.css.Stylesheet = match try raikou.css.parse_stylesheet(css) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raikou.css.Stylesheet { rules: Vec.new<raikou.css.Rule>(), scope_root: 0 },
+    }
+    let sheets = Vec.new<raikou.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = raikou.style.compute_styles(doc, sheets, "screen")
+    let tree = raikou.layout.layout_document(doc, styles, w.to_i64())
+    let list = build_display_list(tree, doc, styles)
+    rasterize(list, w, h)
+}
+
+test "pixel comparison identical images match" {
+    let a = reftest_render("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:8px;height:8px;background-color:red}", 8, 8)
+    let b = reftest_render("<html><body><div id=b></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #b{width:8px;height:8px;background-color:#ff0000}", 8, 8)
+    let d = compare_images(a, b, 0)
+    assert d.matches
+    assert d.diff_pixels == 0
+    assert d.total_pixels == 64
+    assert d.max_channel_diff == 0
+    assert d.percent_equal() == 100.0
+}
+
+test "pixel comparison counts differing pixels and channel delta" {
+    let a = reftest_render("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:4px;height:4px;background-color:red}", 4, 4)
+    let b = reftest_render("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:4px;height:4px;background-color:blue}", 4, 4)
+    let d = compare_images(a, b, 0)
+    assert !d.matches
+    assert d.diff_pixels == 16
+    assert d.max_channel_diff == 255
+    assert d.percent_equal() == 0.0
+    let half = compare_images(a, b, 128)
+    assert !half.matches
+    let no_diff = compare_images(a, a, 0)
+    assert no_diff.matches
+}
+
+test "pixel comparison rejects mismatched dimensions" {
+    let a = reftest_render("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:4px;height:4px;background-color:red}", 4, 4)
+    let b = reftest_render("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:4px;height:3px;background-color:red}", 4, 3)
+    let d = compare_images(a, b, 255)
+    assert !d.matches
+    assert d.max_channel_diff == 255
+}
+
+test "pixel comparison measures gradient stop mismatch" {
+    let a = reftest_render("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:1px;background-image:linear-gradient(to right, red, blue)}", 10, 1)
+    let b = reftest_render("<html><body><div id=a></div></body></html>", "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #a{width:10px;height:1px;background-image:linear-gradient(to right, red, green)}", 10, 1)
+    let d = compare_images(a, b, 0)
+    assert !d.matches
+    assert d.diff_pixels >= 5
+    assert d.max_channel_diff > 0
+}

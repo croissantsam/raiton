@@ -1,0 +1,10 @@
+Package {
+    name: "raikou"
+    version: "0.1.0"
+    entry: "raikou.main"
+    ffi: Ffi {
+        symbols: ["mmap", "mprotect", "munmap", "memcpy", "memset", "ffi_prep_cif", "ffi_call", "ffi_type_uint64", "ffi_type_double", "ffi_type_pointer", "fmod", "pow", "sqrt", "floor", "sin", "cos", "round"]
+        macos: Link { libs: ["ffi"] }
+        linux: Link { libs: ["ffi"] }
+    }
+}

@@ -1,0 +1,26 @@
+namespace raikou.javascript
+
+// M4d slice 102 inline tests: destructured parameter defaults and async
+// method shorthand in object literals and classes.
+
+test "slice 102 destructured parameter defaults" {
+    let obj = "function f({a = 1, b = 2} = {}) { return a + b; } return f() + ',' + f({a: 5}) + ',' + f(undefined) + ',' + f({a: 1, b: 2});"
+    assert vm_eval_str(obj)? == "3,7,3,3"
+    let arr = "let g = function ([x, y] = [3, 4]) { return x * y; }; return g() + ',' + g([2, 2]) + ',' + g(undefined);"
+    assert vm_eval_str(arr)? == "12,4,12"
+    let method = "let o = { m({k} = {k: 9}) { return k; } }; return o.m() + ',' + o.m({k: 1}) + ',' + o.m({});"
+    assert vm_eval_str(method)? == "9,1,undefined"
+    let nested = "function h({x: {y = 5} = {}} = {}) { return y; } return h() + ',' + h({x: {}}) + ',' + h({x: {y: 8}});"
+    assert vm_eval_str(nested)? == "5,5,8"
+}
+
+test "slice 102 async methods in object literals and classes" {
+    let lit = "var result = 'pending'; let o = { v: 5, async double() { return this.v * 2; } }; o.double().then(function(v) { result = String(v); }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", lit)?
+    assert vm.string_value(vm.global_get("result")?)? == "10"
+    let cls = "var result = 'pending'; class A { constructor() { this.v = 3; } async twice() { return this.v * 2; } static async tag() { return 's'; } } let a = new A(); a.twice().then(function(v) { return A.tag().then(function(t) { result = v + ':' + t; }); }); return 0;"
+    let vm2 = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", cls)?
+    assert vm2.string_value(vm2.global_get("result")?)? == "6:s"
+    let keys = "let o = { async: 1, get: 2, async m() { return 3; } }; return Object.keys(o).join(',') + ':' + o.async + ':' + o.get + ':' + typeof o.m;"
+    assert vm_eval_str(keys)? == "async,get,m:1:2:function"
+}

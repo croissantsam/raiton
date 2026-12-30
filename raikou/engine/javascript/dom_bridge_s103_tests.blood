@@ -1,0 +1,34 @@
+namespace raikou.javascript
+
+// M4d slice 103 inline tests: class/static getters and setters and
+// CustomElementRegistry.whenDefined.
+
+test "slice 103 class getters and setters" {
+    let cls = "class A { constructor() { this._v = 2; } get v() { return this._v * 10; } set v(n) { this._v = n; } static get tag() { return 't'; } } let a = new A(); a.v = 5; let d = Object.getOwnPropertyDescriptor(A.prototype, 'v'); return a.v + ',' + a._v + ',' + A.tag + ',' + (typeof d.get) + ',' + (typeof d.set) + ',' + d.enumerable + ',' + d.configurable;"
+    assert vm_eval_str(cls)? == "50,5,t,function,function,false,true"
+    let keys = "let o = { get a() { return 1; }, get: 2, set() { return 3; } }; class B { get() { return 4; } get value() { return 5; } set x(v) { this._x = v; } } let b = new B(); return o.a + ',' + o.get + ',' + o.set() + ',' + b.get() + ',' + b.value + ',' + typeof Object.getOwnPropertyDescriptor(B.prototype, 'value').get;"
+    assert vm_eval_str(keys)? == "1,2,3,4,5,function"
+    let sub = "class Base { get val() { return 1; } } class Sub extends Base { get val() { return 10; } set val(x) { this._x = x; } } let s = new Sub(); s.val = 7; return s.val + ',' + s._x;"
+    assert vm_eval_str(sub)? == "10,7"
+}
+
+test "slice 103 form-associated custom elements in form.elements and validity" {
+    let js = "let out = []; let invalid = 0; class Fc extends HTMLElement { static formAssociated = true; } customElements.define('fa-s103', Fc); let form = document.createElement('form'); document.body.append(form); let c = document.createElement('fa-s103'); c.setAttribute('name', 'field'); form.append(c); let internals = c.attachInternals(); out.push(form.elements.length); out.push(form.elements[0] === c); out.push(form.elements.namedItem('field') === c); out.push(form.checkValidity()); c.addEventListener('invalid', function(e) { invalid++; out.push(e.type + ':' + e.cancelable + ':' + e.bubbles + ':' + e.isTrusted); }); internals.setValidity({ valueMissing: true }, 'missing'); out.push(form.checkValidity()); out.push(invalid); out.push(internals.checkValidity()); out.push(invalid); internals.setValidity({}); out.push(form.checkValidity()); out.push(invalid); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "1|true|true|true|invalid:true:false:true|false|1|invalid:true:false:true|false|2|true|2"
+}
+
+test "slice 103 whenDefined resolves with the constructor" {
+    let js = "var out = ''; var p = customElements.whenDefined('x-s103'); class X extends HTMLElement {} customElements.define('x-s103', X); p.then(function(c) { out = 'resolved:' + (c === X); }); return 0;"
+    let vm = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", js)?
+    assert vm.string_value(vm.global_get("out")?)? == "resolved:true"
+    let once = "var out = 'pending'; class Y extends HTMLElement {} customElements.define('x-s103b', Y); customElements.whenDefined('x-s103b').then(function(c) { out = String(c === Y); }); return 0;"
+    let vm2 = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", once)?
+    assert vm2.string_value(vm2.global_get("out")?)? == "true"
+    let multi = "var out = ''; let r = new CustomElementRegistry(); let p1 = r.whenDefined('x-two'); let p2 = r.whenDefined('x-two'); class Z extends HTMLElement {} r.define('x-two', Z); p1.then(function(c) { out += 'a' + (c === Z); }); p2.then(function(c) { out += 'b' + (c === Z); }); return 0;"
+    let vm3 = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", multi)?
+    assert vm3.string_value(vm3.global_get("out")?)? == "atruebtrue"
+    let bad = "var out = ''; customElements.whenDefined('bad name').catch(function(e) { out = e.name + ':' + (e instanceof DOMException); }); return 0;"
+    let vm4 = dom_eval_vm("<!DOCTYPE html><html><body></body></html>", bad)?
+    assert vm4.string_value(vm4.global_get("out")?)? == "SyntaxError:true"
+}

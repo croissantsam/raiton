@@ -1,0 +1,39 @@
+namespace raikou.javascript
+
+// Slice 136 DOM bridge tests: named colors, class-prefix quirks,
+// heading reflection, insertAdjacentHTML, history stub, input/select
+// states, dialog requestClose and ElementInternals custom states.
+
+test "slice 136 named colors and quirks class prefix in computed style" {
+    let js = "let st = document.createElement('style'); st.textContent = '.foo-* { color: rebeccapurple; background-color: lightgoldenrodyellow; }'; document.head.append(st); let d = document.createElement('div'); d.className = 'foo-bar'; document.body.append(d); return getComputedStyle(d).color + '|' + getComputedStyle(d).backgroundColor;"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><head></head><body></body></html>", js)?
+    assert r == "rgb(102, 51, 153)|rgb(250, 250, 210)"
+    let qjs = "let d = document.createElement('div'); d.className = 'Foo-Bar'; document.body.append(d); return d.matches('.foo-*') + '|' + document.compatMode;"
+    let (qr, _qm) = dom_eval("<html><body></body></html>", qjs)?
+    assert qr == "true|BackCompat"
+}
+
+test "slice 136 heading reflection and selector" {
+    let js = "let h = document.createElement('h2'); document.body.append(h); h.headingOffset = 1; let out = [h.headingOffset, h.getAttribute('headingoffset'), h.matches(':heading(3)')]; h.headingReset = true; out.push(h.hasAttribute('headingreset')); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "1|1|true|true"
+}
+
+test "slice 136 insertAdjacentHTML order and history stub" {
+    let js = "let d = document.createElement('div'); d.innerHTML = '<i id=a></i>'; document.body.append(d); d.insertAdjacentHTML('afterbegin', '<b id=b></b><u id=c></u>'); d.insertAdjacentHTML('beforeend', '<s id=s></s>'); history.replaceState({}, '', '#x'); return d.innerHTML + '|' + history.length;"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "<b id=\"b\"></b><u id=\"c\"></u><i id=\"a\"></i><s id=\"s\"></s>|0"
+}
+
+test "slice 136 input indeterminate, progress and disabled option inheritance" {
+    let html = "<!DOCTYPE html><html><body><input id='c' type='checkbox'><progress id='p'></progress><select id='s' disabled><option id='o'>x</option></select></body></html>"
+    let js = "let c = document.getElementById('c'); let o = document.getElementById('o'); let p = document.getElementById('p'); let out = [c.matches(':indeterminate')]; c.indeterminate = true; out.push(c.matches(':indeterminate')); c.indeterminate = false; out.push(c.matches(':indeterminate')); out.push(p.matches(':indeterminate')); p.setAttribute('value', '5'); out.push(p.matches(':indeterminate')); out.push(o.matches(':disabled')); return out.join('|');"
+    let (r, _vm) = dom_eval(html, js)?
+    assert r == "false|true|false|true|false|true"
+}
+
+test "slice 136 dialog requestClose and ElementInternals states" {
+    let js = "let out = []; let d = document.createElement('dialog'); document.body.append(d); d.show(); out.push(d.open); d.requestClose(); out.push(d.open); class X extends HTMLElement {}; customElements.define('x-state', X); let x = document.createElement('x-state'); document.body.append(x); let i = x.attachInternals(); i.states.add('--green'); out.push(i.states.contains('--green')); out.push(x.matches(':state(--green)')); i.states.delete('--green'); out.push(x.matches(':state(--green)')); i.states.add('--blue'); i.states.clear(); out.push(i.states.contains('--blue')); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|false|true|true|false|false"
+}

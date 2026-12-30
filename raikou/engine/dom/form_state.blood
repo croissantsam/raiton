@@ -1,0 +1,27 @@
+namespace raikou.dom
+
+// Per-element user-interaction state for :user-valid / :user-invalid
+// (M4d slice 135). Set when the user edits a control or activates it,
+// and cleared on form reset.
+
+pub fn Document.set_user_interacted(mut d: Document, el: u64) {
+    if !d.user_interacted.contains(el) {
+        d.user_interacted.push(el)
+    }
+}
+
+pub fn Document.clear_user_interacted(mut d: Document, el: u64) {
+    let i: u64 = 0
+    while i < d.user_interacted.len() {
+        if d.user_interacted[i] == el {
+            let removed: Option<u64> = try d.user_interacted.remove(i)
+            let _ = removed
+            return ()
+        }
+        i = i + 1
+    }
+}
+
+pub fn Document.is_user_interacted(d: Document, el: u64) -> bool {
+    d.user_interacted.contains(el)
+}

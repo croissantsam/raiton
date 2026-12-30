@@ -1,0 +1,47 @@
+namespace raikou.dom
+
+test "namespace lookup on elements, documents and inheritance" {
+    let d = Document.new()
+    let html = d.create_element_ns("http://www.w3.org/1999/xhtml", "html")
+    d.append_child(d.root(), html)?
+    let parent = d.create_element_ns("http://www.w3.org/1999/xhtml", "prefix:parent")
+    d.append_child(html, parent)?
+    let child = d.create_element_ns("childNamespace", "child")
+    d.append_child(parent, child)?
+    let comment = d.create_comment("x")
+    d.append_child(parent, comment)?
+    d.set_attribute_ns(parent, "http://www.w3.org/2000/xmlns/", "xmlns", "bazURI")?
+    d.set_attribute_ns(parent, "http://www.w3.org/2000/xmlns/", "xmlns:bar", "barURI")?
+    d.set_attribute_ns(parent, "http://www.w3.org/2000/xmlns/", "xmlns:p", "parentNS")?
+    d.set_attribute_ns(parent, "http://foo", "q:a", "v")?
+    let prefixed = d.create_element_ns("fooNamespace", "prefix:elem")
+    assert d.lookup_namespace_uri(parent, Option.None) == Option.Some("bazURI")
+    assert d.lookup_namespace_uri(parent, Option.Some("")) == Option.Some("bazURI")
+    assert d.lookup_namespace_uri(parent, Option.Some("xml")) == Option.Some("http://www.w3.org/XML/1998/namespace")
+    assert d.lookup_namespace_uri(parent, Option.Some("xmlns")) == Option.Some("http://www.w3.org/2000/xmlns/")
+    assert d.lookup_namespace_uri(parent, Option.Some("bar")) == Option.Some("barURI")
+    assert d.lookup_namespace_uri(parent, Option.Some("bogus")) == Option.None
+    assert d.lookup_namespace_uri(child, Option.Some("")) == Option.Some("childNamespace")
+    assert d.lookup_namespace_uri(comment, Option.Some("bar")) == Option.Some("barURI")
+    assert d.lookup_namespace_uri(comment, Option.Some("p")) == Option.Some("parentNS")
+    assert d.lookup_namespace_uri(prefixed, Option.Some("prefix")) == Option.Some("fooNamespace")
+    assert d.lookup_namespace_uri(prefixed, Option.Some("")) == Option.None
+    assert d.lookup_namespace_uri(d.root(), Option.Some("")) == Option.Some("http://www.w3.org/1999/xhtml")
+    assert d.is_default_namespace(d.root(), Option.None) == false
+    assert d.is_default_namespace(d.root(), Option.Some("http://www.w3.org/1999/xhtml")) == true
+    assert d.is_default_namespace(parent, Option.Some("bazURI")) == true
+    assert d.is_default_namespace(child, Option.Some("bazURI")) == false
+    assert d.is_default_namespace(child, Option.Some("childNamespace")) == true
+    assert d.lookup_prefix(parent, Option.Some("parentNS")) == Option.Some("p")
+    assert d.lookup_prefix(d.root(), Option.Some("bazURI")) == Option.None
+    assert d.lookup_prefix(d.root(), Option.None) == Option.None
+    assert d.lookup_prefix(comment, Option.Some("parentNS")) == Option.Some("p")
+    let doc2 = Document.new()
+    let attr = doc2.create_attribute_ns("", "foo")
+    assert doc2.lookup_namespace_uri(attr, Option.Some("xml")) == Option.None
+    let el2 = doc2.create_element("el")
+    doc2.append_child(doc2.root(), el2)?
+    let _ = doc2.set_attribute_node(el2, attr, false)?
+    assert doc2.lookup_namespace_uri(attr, Option.Some("xml")) == Option.Some("http://www.w3.org/XML/1998/namespace")
+    ()
+}

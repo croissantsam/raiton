@@ -1,0 +1,97 @@
+namespace raikou.javascript
+
+// ECMAScript String.prototype.trim whitespace and line terminator set.
+
+priv fn js_trim_decode(data: [u8], at: u64) -> (u32, u64) {
+    if at >= data.len() {
+        return (0, 0)
+    }
+    let b0 = data[at]
+    if b0 < 128 {
+        return (b0.to_u32(), 1)
+    }
+    if b0 >= 194 && b0 < 224 && at + 1 < data.len() {
+        let b1 = data[at + 1]
+        if b1 >= 128 && b1 < 192 {
+            return (((b0.to_u32() & 31) * 64) + (b1.to_u32() & 63), 2)
+        }
+        return (65533, 1)
+    }
+    if b0 >= 224 && b0 < 240 && at + 2 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        if b1 >= 128 && b1 < 192 && b2 >= 128 && b2 < 192 {
+            return (((b0.to_u32() & 15) * 4096) + ((b1.to_u32() & 63) * 64) + (b2.to_u32() & 63), 3)
+        }
+        return (65533, 1)
+    }
+    if b0 >= 240 && b0 < 245 && at + 3 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        let b3 = data[at + 3]
+        if b1 >= 128 && b1 < 192 && b2 >= 128 && b2 < 192 && b3 >= 128 && b3 < 192 {
+            return (((b0.to_u32() & 7) * 262144) + ((b1.to_u32() & 63) * 4096) + ((b2.to_u32() & 63) * 64) + (b3.to_u32() & 63), 4)
+        }
+        return (65533, 1)
+    }
+    (65533, 1)
+}
+
+priv fn js_trim_cp(cp: u32) -> bool {
+    if cp == 9 || cp == 10 || cp == 11 || cp == 12 || cp == 13 || cp == 32 {
+        return true
+    }
+    if cp == 160 || cp == 5760 || cp == 8232 || cp == 8233 || cp == 8239 || cp == 8287 || cp == 12288 || cp == 65279 {
+        return true
+    }
+    if cp >= 8192 && cp <= 8202 {
+        return true
+    }
+    false
+}
+
+pub fn vm_js_trim(s: str, do_start: bool, do_end: bool) -> str {
+    let data = std.bytes.of_str(s)
+    let n = data.len()
+    let b: u64 = 0
+    let e: u64 = n
+    if do_start {
+        let running = true
+        while running && b < e {
+            let d = js_trim_decode(data, b)
+            let cp = d.0
+            let step = d.1
+            if step == 0 || !js_trim_cp(cp) {
+                running = false
+            } else {
+                b = b + step
+            }
+        }
+    }
+    if do_end {
+        let running = true
+        while running && e > b {
+            let start = e - 1
+            let back = true
+            while back && start > b && (data[start] & 192) == 128 {
+                let moved = start - 1
+                start = moved
+                if start == b {
+                    back = false
+                }
+            }
+            let d = js_trim_decode(data, start)
+            let cp = d.0
+            let step = d.1
+            if step == 0 || start + step != e || !js_trim_cp(cp) {
+                running = false
+            } else {
+                e = start
+            }
+        }
+    }
+    match try std.text.from_utf8_slice(data[b..e]) {
+        Result.Ok(out) => out,
+        Result.Err(_) => "",
+    }
+}

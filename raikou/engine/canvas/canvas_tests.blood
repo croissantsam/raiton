@@ -1,0 +1,449 @@
+namespace raikou.canvas
+
+// Slice 187 Canvas 2D unit and pixel comparison tests.
+
+test "canvas fillRect clearRect and strokeRect" {
+    let c = Canvas2D.new(10, 10)
+    c.set_fill_style("red")
+    c.fill_rect(0, 0, 5, 5)
+    assert c.pixel(0, 0) == 0xFF0000FF
+    assert c.pixel(4, 4) == 0xFF0000FF
+    assert c.pixel(5, 5) == 0
+    c.set_fill_style("rgb(0, 255, 0)")
+    c.fill_rect(5, 0, 5, 5)
+    assert c.pixel(5, 0) == 0x00FF00FF
+    c.clear_rect(0, 0, 2, 2)
+    assert c.pixel(0, 0) == 0
+    assert c.pixel(2, 2) == 0xFF0000FF
+    c.set_stroke_style("#0000ff")
+    c.set_line_width(2.0)
+    c.stroke_rect(2, 2, 6, 6)
+    assert c.pixel(2, 2) == 0x0000FFFF
+    assert c.pixel(8, 5) == 0x0000FFFF
+    assert c.pixel(5, 5) == 0
+}
+
+test "canvas solid styles and gradients" {
+    assert canvas_parse_color("green") == 0x008000FF
+    assert canvas_parse_color("#f00") == 0xFF0000FF
+    assert canvas_parse_color("rgba(255, 0, 0, 1)") == 0xFF0000FF
+    let c = Canvas2D.new(4, 8)
+    let g = c.create_linear_gradient(0, 0, 0, 8)
+    g.add_color_stop(0.0, "red")
+    g.add_color_stop(1.0, "black")
+    c.set_fill_gradient(g)
+    c.fill_rect(0, 0, 4, 8)
+    let top = c.pixel(1, 0)
+    let bottom = c.pixel(1, 7)
+    let tr = (top >> 24) & 255
+    let br = (bottom >> 24) & 255
+    assert tr > 200
+    assert br < 40
+    assert (top & 255) == 255
+    let rg = c.create_radial_gradient(2, 4, 0, 2, 4, 4)
+    rg.add_color_stop(0.0, "white")
+    rg.add_color_stop(1.0, "black")
+    c.set_fill_gradient(rg)
+    c.fill_rect(0, 0, 4, 8)
+    let center = c.pixel(2, 4)
+    assert ((center >> 24) & 255) > 200
+}
+
+test "canvas path fill and stroke with arc" {
+    let c = Canvas2D.new(8, 8)
+    c.set_fill_style("red")
+    c.begin_path()
+    c.move_to(0, 0)
+    c.line_to(8, 0)
+    c.line_to(0, 8)
+    c.close_path()
+    c.fill()
+    assert c.pixel(0, 0) == 0xFF0000FF
+    assert c.pixel(7, 7) == 0
+    let s = Canvas2D.new(10, 4)
+    s.set_stroke_style("blue")
+    s.set_line_width(2.0)
+    s.begin_path()
+    s.move_to(0, 2)
+    s.line_to(10, 2)
+    s.stroke()
+    assert s.pixel(5, 2) == 0x0000FFFF
+    assert s.pixel(5, 0) == 0
+    let a = Canvas2D.new(11, 11)
+    a.set_fill_style("#00ff00")
+    a.begin_path()
+    a.arc(5, 5, 4, 0.0, 6.283185307179586)
+    a.close_path()
+    a.fill()
+    assert a.pixel(5, 5) == 0x00FF00FF
+    assert a.pixel(0, 0) == 0
+    assert a.pixel(8, 5) == 0x00FF00FF
+}
+
+test "canvas globalAlpha blends source over destination" {
+    let c = Canvas2D.new(2, 2)
+    c.set_fill_style("red")
+    c.fill_rect(0, 0, 2, 2)
+    c.set_global_alpha(0.5)
+    c.set_fill_style("blue")
+    c.fill_rect(0, 0, 2, 2)
+    let p = c.pixel(1, 1)
+    let r = (p >> 24) & 255
+    let g = (p >> 16) & 255
+    let b = (p >> 8) & 255
+    let a = p & 255
+    assert r >= 120 && r <= 135
+    assert g == 0
+    assert b >= 120 && b <= 135
+    assert a == 255
+}
+
+test "canvas drawImage scales and blends image pixels" {
+    let img = match raikou.images.Image.solid(2, 2, 0, 255, 0, 255) {
+        Option.Some(v) => v,
+        Option.None => return,
+    }
+    let c = Canvas2D.new(4, 4)
+    c.draw_image_scaled(img, 0, 0, 4, 4)
+    assert c.pixel(0, 0) == 0x00FF00FF
+    assert c.pixel(3, 3) == 0x00FF00FF
+    let d = Canvas2D.new(4, 4)
+    d.draw_image(img, 1, 1)
+    assert d.pixel(1, 1) == 0x00FF00FF
+    assert d.pixel(2, 2) == 0x00FF00FF
+    assert d.pixel(0, 0) == 0
+    let pxv = Vec.new<u8>()
+    pxv.push(255)
+    pxv.push(0)
+    pxv.push(0)
+    pxv.push(255)
+    pxv.push(0)
+    pxv.push(0)
+    pxv.push(255)
+    pxv.push(255)
+    let strip = match raikou.images.Image.from_rgba(2, 1, pxv) {
+        Option.Some(v) => v,
+        Option.None => return,
+    }
+    let e = Canvas2D.new(4, 1)
+    e.draw_image_scaled(strip, 0, 0, 4, 1)
+    assert e.pixel(0, 0) == 0xFF0000FF
+    assert e.pixel(1, 0) == 0xFF0000FF
+    assert e.pixel(2, 0) == 0x0000FFFF
+    assert e.pixel(3, 0) == 0x0000FFFF
+}
+
+test "canvas getImageData putImageData roundtrip" {
+    let c = Canvas2D.new(4, 4)
+    c.set_fill_style("red")
+    c.fill_rect(0, 0, 2, 2)
+    let data = c.get_image_data(0, 0, 2, 2)
+    assert data.width() == 2 && data.height() == 2
+    let raw = data.data()
+    assert raw.len() == 16
+    assert raw[0] == 255 && raw[3] == 255
+    c.clear_rect(0, 0, 4, 4)
+    c.put_image_data(data, 2, 2)
+    assert c.pixel(2, 2) == 0xFF0000FF
+    assert c.pixel(0, 0) == 0
+}
+
+test "canvas PNG data URI roundtrips through image decoder" {
+    let c = Canvas2D.new(2, 2)
+    c.set_fill_style("#ff0000")
+    c.fill_rect(0, 0, 2, 2)
+    let uri = c.to_png_data_uri()
+    assert uri.starts_with("data:image/png;base64,")
+    let img = match raikou.images.decode_data_uri(uri) {
+        Option.Some(v) => v,
+        Option.None => {
+            assert false
+            return
+        }
+    }
+    assert img.width() == 2 && img.height() == 2
+    assert img.pixel(0, 0) == 0xFF0000FF
+}
+
+priv fn canvas_test_render(html: str, css: str, w: u64, h: u64) -> raikou.paint.RasterImage {
+    let doc: raikou.dom.Document = match try raikou.dom.parse_document(html) {
+        Result.Ok(d) => d,
+        Result.Err(_) => raikou.dom.Document.new(),
+    }
+    let sheet: raikou.css.Stylesheet = match try raikou.css.parse_stylesheet(css) {
+        Result.Ok(s) => s,
+        Result.Err(_) => raikou.css.Stylesheet { rules: Vec.new<raikou.css.Rule>(), scope_root: 0 },
+    }
+    let sheets = Vec.new<raikou.css.Stylesheet>()
+    sheets.push(sheet)
+    let styles = raikou.style.compute_styles(doc, sheets, "screen")
+    let tree = raikou.layout.layout_document(doc, styles, w.to_i64())
+    let list = raikou.paint.build_display_list(tree, doc, styles)
+    raikou.paint.rasterize(list, w, h)
+}
+
+test "canvas script render matches CSS red box pixel comparison" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} canvas{display:block} #ref{width:4px;height:4px;background-color:red}"
+    let canvas_html = "<html><body><canvas id=c width=4 height=4></canvas><script>var ctx = document.getElementById('c').getContext('2d'); ctx.fillStyle = 'red'; ctx.fillRect(0, 0, 4, 4);</script></body></html>"
+    let ref_html = "<html><body><div id=ref></div></body></html>"
+    let a = canvas_test_render(canvas_html, css, 4, 4)
+    let b = canvas_test_render(ref_html, css, 4, 4)
+    let d = raikou.paint.compare_images(a, b, 0)
+    assert d.matches
+    assert a.pixel(0, 0) == 0xFF0000FF
+}
+
+test "canvas script gradient renders through paint raster" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} canvas{display:block}"
+    let html = "<html><body><canvas id=c width=4 height=8></canvas><script>var ctx = document.getElementById('c').getContext('2d'); var g = ctx.createLinearGradient(0, 0, 0, 8); g.addColorStop(0, 'red'); g.addColorStop(1, 'black'); ctx.fillStyle = g; ctx.fillRect(0, 0, 4, 8);</script></body></html>"
+    let out = canvas_test_render(html, css, 4, 8)
+    let top = out.pixel(1, 0)
+    let bottom = out.pixel(1, 7)
+    let tr = (top >> 24) & 255
+    let br = (bottom >> 24) & 255
+    assert tr > 200
+    assert br < 40
+}
+
+test "canvas transforms translate scale rotate setTransform" {
+    let c = Canvas2D.new(8, 8)
+    c.set_fill_style("red")
+    c.translate(2.0, 3.0)
+    c.fill_rect(0, 0, 2, 2)
+    assert c.pixel(2, 3) == 0xFF0000FF
+    assert c.pixel(0, 0) == 0
+    let s = Canvas2D.new(6, 4)
+    s.set_fill_style("blue")
+    s.scale(2.0, 2.0)
+    s.fill_rect(0, 0, 2, 1)
+    assert s.pixel(0, 0) == 0x0000FFFF
+    assert s.pixel(3, 1) == 0x0000FFFF
+    assert s.pixel(0, 2) == 0
+    let t = Canvas2D.new(6, 6)
+    t.set_fill_style("lime")
+    t.set_transform(2.0, 0.0, 0.0, 2.0, 1.0, 1.0)
+    t.fill_rect(0, 0, 2, 2)
+    assert t.pixel(1, 1) == 0x00FF00FF
+    assert t.pixel(4, 4) == 0x00FF00FF
+    assert t.pixel(0, 0) == 0
+    t.reset_transform()
+    t.set_fill_style("red")
+    t.fill_rect(0, 0, 1, 1)
+    assert t.pixel(0, 0) == 0xFF0000FF
+    let r = Canvas2D.new(11, 11)
+    r.set_fill_style("red")
+    r.translate(5.0, 5.0)
+    r.rotate(1.5707963267948966)
+    r.fill_rect(-1, -1, 2, 2)
+    assert r.pixel(5, 5) == 0xFF0000FF
+}
+
+test "canvas clip restricts fills and paths" {
+    let c = Canvas2D.new(5, 5)
+    c.set_fill_style("red")
+    c.clip_rect(1, 1, 2, 2)
+    c.fill_rect(0, 0, 5, 5)
+    assert c.pixel(1, 1) == 0xFF0000FF
+    assert c.pixel(2, 2) == 0xFF0000FF
+    assert c.pixel(0, 0) == 0
+    assert c.pixel(3, 3) == 0
+    let d = Canvas2D.new(5, 5)
+    d.set_fill_style("blue")
+    d.begin_path()
+    d.rect(1, 1, 2, 2)
+    d.clip()
+    d.fill_rect(0, 0, 5, 5)
+    assert d.pixel(2, 2) == 0x0000FFFF
+    assert d.pixel(0, 0) == 0
+}
+
+test "canvas Path2D fill and quadratic/bezier curves" {
+    let c = Canvas2D.new(6, 6)
+    c.set_fill_style("red")
+    let p = CanvasPath2D.new()
+    p.rect(1, 1, 3, 3)
+    c.fill_path(p)
+    assert c.pixel(1, 1) == 0xFF0000FF
+    assert c.pixel(3, 3) == 0xFF0000FF
+    assert c.pixel(0, 0) == 0
+    let q = Canvas2D.new(12, 8)
+    q.set_stroke_style("blue")
+    q.set_line_width(2.0)
+    q.begin_path()
+    q.move_to(0, 6)
+    q.quadratic_curve_to(6, -2, 12, 6)
+    q.stroke()
+    let mut_qhit = false
+    let qx: i64 = 0
+    while qx < 12 {
+        let qy: i64 = 0
+        while qy < 8 {
+            if q.pixel(qx, qy) == 0x0000FFFF { mut_qhit = true }
+            qy = qy + 1
+        }
+        qx = qx + 1
+    }
+    assert mut_qhit
+    let b = Canvas2D.new(12, 8)
+    b.set_stroke_style("red")
+    b.set_line_width(2.0)
+    b.begin_path()
+    b.move_to(0, 6)
+    b.bezier_curve_to(0, 0, 12, 0, 12, 6)
+    b.stroke()
+    let mut_bhit = false
+    let bx: i64 = 0
+    while bx < 12 {
+        let by: i64 = 0
+        while by < 8 {
+            if b.pixel(bx, by) == 0xFF0000FF { mut_bhit = true }
+            by = by + 1
+        }
+        bx = bx + 1
+    }
+    assert mut_bhit
+}
+
+test "canvas lineCap butt round square and lineJoin modes" {
+    let butt = Canvas2D.new(12, 11)
+    butt.set_stroke_style("blue")
+    butt.set_line_width(4.0)
+    butt.set_line_cap("butt")
+    butt.begin_path()
+    butt.move_to(2, 5)
+    butt.line_to(8, 5)
+    butt.stroke()
+    assert butt.pixel(1, 5) == 0
+    assert butt.pixel(5, 5) == 0x0000FFFF
+    let round = Canvas2D.new(12, 11)
+    round.set_stroke_style("blue")
+    round.set_line_width(4.0)
+    round.set_line_cap("round")
+    round.begin_path()
+    round.move_to(2, 5)
+    round.line_to(8, 5)
+    round.stroke()
+    assert round.pixel(1, 5) == 0x0000FFFF
+    assert round.pixel(0, 5) == 0x0000FFFF
+    let sq = Canvas2D.new(12, 11)
+    sq.set_stroke_style("blue")
+    sq.set_line_width(4.0)
+    sq.set_line_cap("square")
+    sq.begin_path()
+    sq.move_to(2, 5)
+    sq.line_to(8, 5)
+    sq.stroke()
+    assert sq.pixel(0, 5) == 0x0000FFFF
+    let rj = Canvas2D.new(10, 10)
+    rj.set_stroke_style("red")
+    rj.set_line_width(4.0)
+    rj.set_line_cap("butt")
+    rj.set_line_join("round")
+    rj.begin_path()
+    rj.move_to(2, 8)
+    rj.line_to(2, 2)
+    rj.line_to(8, 2)
+    rj.stroke()
+    assert rj.pixel(1, 1) == 0xFF0000FF
+    let bj = Canvas2D.new(10, 10)
+    bj.set_stroke_style("red")
+    bj.set_line_width(4.0)
+    bj.set_line_cap("butt")
+    bj.set_line_join("bevel")
+    bj.begin_path()
+    bj.move_to(2, 8)
+    bj.line_to(2, 2)
+    bj.line_to(8, 2)
+    bj.stroke()
+    assert bj.pixel(1, 1) == 0
+}
+
+test "canvas shadowColor offset and shadowBlur" {
+    let c = Canvas2D.new(6, 6)
+    c.set_fill_style("blue")
+    c.set_shadow_color("red")
+    c.set_shadow_offset_x(2.0)
+    c.set_shadow_offset_y(2.0)
+    c.fill_rect(0, 0, 2, 2)
+    assert c.pixel(0, 0) == 0x0000FFFF
+    assert c.pixel(2, 2) == 0xFF0000FF
+    assert c.pixel(3, 3) == 0xFF0000FF
+    assert c.pixel(4, 4) == 0
+    let d = Canvas2D.new(6, 6)
+    d.set_fill_style("blue")
+    d.set_shadow_color("red")
+    d.set_shadow_blur(1.0)
+    d.fill_rect(1, 1, 2, 2)
+    let p = d.pixel(0, 1)
+    assert (p & 255) > 0
+    assert ((p >> 24) & 255) > 200
+}
+
+test "canvas fillText strokeText font and measureText" {
+    let c = Canvas2D.new(30, 14)
+    c.set_font("10px sans-serif")
+    let m = c.measure_text("AB")
+    assert m.width() > 0.0
+    c.set_fill_style("red")
+    c.fill_text("AB", 0, 10)
+    let mut_fill_n: i64 = 0
+    let x: i64 = 0
+    while x < 30 {
+        let y: i64 = 0
+        while y < 14 {
+            if c.pixel(x, y) == 0xFF0000FF { mut_fill_n = mut_fill_n + 1 }
+            y = y + 1
+        }
+        x = x + 1
+    }
+    assert mut_fill_n > 10
+    let s = Canvas2D.new(30, 14)
+    s.set_font("10px sans-serif")
+    s.set_stroke_style("blue")
+    s.stroke_text("A", 0, 10)
+    let mut_stroke_n: i64 = 0
+    let sx: i64 = 0
+    while sx < 30 {
+        let sy: i64 = 0
+        while sy < 14 {
+            if s.pixel(sx, sy) == 0x0000FFFF { mut_stroke_n = mut_stroke_n + 1 }
+            sy = sy + 1
+        }
+        sx = sx + 1
+    }
+    assert mut_stroke_n > 0
+    let big = Canvas2D.new(10, 10)
+    big.set_font("20px sans-serif")
+    assert big.measure_text("A").width() > c.measure_text("A").width()
+    big.set_global_composite_operation("source-over")
+    assert big.width() == 10
+}
+
+test "canvas script adapter handles transforms clip Path2D and text" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} canvas{display:block}"
+    let html = "<html><body><canvas id=c width=8 height=8></canvas><script>var ctx = document.getElementById('c').getContext('2d'); ctx.fillStyle = 'red'; ctx.translate(2, 2); var p = new Path2D(); p.rect(0, 0, 2, 2); ctx.fill(p); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.save;</script></body></html>"
+    let out = canvas_test_render(html, css, 8, 8)
+    assert out.pixel(2, 2) == 0xFF0000FF
+    assert out.pixel(3, 3) == 0xFF0000FF
+    assert out.pixel(0, 0) == 0
+    let html2 = "<html><body><canvas id=c width=12 height=12></canvas><script>var ctx = document.getElementById('c').getContext('2d'); ctx.fillStyle = 'blue'; ctx.beginPath(); ctx.rect(2, 2, 3, 3); ctx.clip(); ctx.fillRect(0, 0, 12, 12); ctx.fillStyle = 'red'; ctx.font = '8px sans-serif'; ctx.fillText('A', 0, 11);</script></body></html>"
+    let out2 = canvas_test_render(html2, css, 12, 12)
+    assert out2.pixel(2, 2) == 0x0000FFFF
+    assert out2.pixel(0, 0) == 0
+}
+
+test "canvas script style size expression keeps buffer size separate" {
+    let html = "<html><body><canvas id=c width=40 height=20></canvas><script>var canvas = document.getElementById('c'); canvas.style.width = (canvas.width / 2) + 'px'; canvas.style.height = (canvas.height / 2) + 'px'; var ctx = canvas.getContext('2d'); ctx.scale(2, 2); ctx.fillStyle = 'red'; ctx.fillRect(0, 0, 10, 5);</script></body></html>"
+    let doc: raikou.dom.Document = match try raikou.dom.parse_document(html) {
+        Result.Ok(d) => d,
+        Result.Err(_) => raikou.dom.Document.new(),
+    }
+    let el = doc.get_element_by_id("c") ?? 0
+    let sz = canvas_intrinsic_size(doc, el)
+    assert sz.0 == 20 && sz.1 == 10
+    let bs = canvas_buffer_size(doc, el)
+    assert bs.0 == 40 && bs.1 == 20
+    let c = canvas_render_element(doc, el)
+    assert c.pixel(19, 9) == 0xFF0000FF
+    assert c.pixel(20, 9) == 0
+}

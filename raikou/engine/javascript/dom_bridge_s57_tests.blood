@@ -1,0 +1,39 @@
+namespace raikou.javascript
+
+// M4d slice 57 inline tests: await suspension on pending Promises and
+// resumed async continuations at the microtask checkpoint.
+
+test "dom bridge await suspends on pending Promise and resumes" {
+    let js = "var log = ''; var resolveLater = null; var p = new Promise(function(r) { resolveLater = r; }); var f = async function() { var v = await p; log = log + 'got:' + v + '|'; return v + 1; }; var q = f(); log = log + 'after|'; q.then(function(v) { log = log + 'then:' + v; }); Promise.resolve().then(function() { resolveLater(5); }); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let log = vm.global_get("log")?
+    assert vm.string_value(log)? == "after|got:5|then:6"
+}
+
+test "dom bridge async function survives multiple pending awaits" {
+    let js = "var log = ''; var r1 = null; var r2 = null; var p1 = new Promise(function(r) { r1 = r; }); var p2 = new Promise(function(r) { r2 = r; }); async function g() { var a = await p1; var b = await p2; log = log + a + ':' + b; } g(); log = log + 'start|'; Promise.resolve().then(function() { r1(1); }); Promise.resolve().then(function() { r2(2); }); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let log = vm.global_get("log")?
+    assert vm.string_value(log)? == "start|1:2"
+}
+
+test "dom bridge pending await rejection is catchable in async function" {
+    let js = "var out = ''; var rej = null; var p = new Promise(function(ok, no) { rej = no; }); async function f() { try { await p; out = 'no'; } catch (e) { out = 'caught:' + e; } } f(); Promise.resolve().then(function() { rej('bad'); }); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let out = vm.global_get("out")?
+    assert vm.string_value(out)? == "caught:bad"
+}
+
+test "dom bridge pending await chains async functions" {
+    let js = "var out = ''; var res = null; var p = new Promise(function(r) { res = r; }); async function a() { return (await p) * 2; } async function b() { return (await a()) + 1; } b().then(function(v) { out = 'v:' + v; }); Promise.resolve().then(function() { res(4); }); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let out = vm.global_get("out")?
+    assert vm.string_value(out)? == "v:9"
+}
+
+test "dom bridge pending await throw rejects async chain" {
+    let js = "var out = ''; var res = null; var p = new Promise(function(ok) { res = ok; }); async function f() { var v = await p; throw 'x:' + v; } var q = f(); var h = async function() { try { await q; } catch (e) { out = String(e); } }; h(); Promise.resolve().then(function() { res(3); }); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let out = vm.global_get("out")?
+    assert vm.string_value(out)? == "x:3"
+}

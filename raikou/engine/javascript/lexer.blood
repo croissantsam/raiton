@@ -1,0 +1,510 @@
+namespace raikou.javascript
+
+// ECMAScript lexer (ECMA-262 17th edition / ES2026, clause 12), M4a.
+//
+// Spec-first notes, supported subset, and Test262 targets are in
+// engine/javascript/CONTRACT.md and KNOWN_LIMITATIONS.md. Summary:
+// - Total over any `str` source; failures are JsError.SyntaxError with a
+//   byte offset (or ResourceLimit when source exceeds the limit).
+// - Comments (//, /* */, leading #!) are skipped and set the
+//   line_terminator_before flag used for Automatic Semicolon Insertion.
+// - Identifiers/keywords: ASCII + $/_ plus >= U+0080 (documented subset
+//   of Unicode ID_Start/ID_Continue); \u escapes accepted. Keywords are
+//   emitted as Identifier text; helpers classify reserved/contextual
+//   words for the parser.
+// - Numeric literals: decimal (fraction/exponent), numeric separators,
+//   0x/0b/0o prefixes. Legacy octal is parsed as decimal (documented
+//   deviation); BigInt `n` suffix is rejected as unsupported.
+// - String literals with escapes (\n, \xHH, \uHHHH, \u{...}, line
+//   continuation, sloppy legacy octal). Lone surrogates use sentinel
+//   scalars (lexer_unicode.blood; documented).
+// - Template literals: no-substitution/head/middle/tail tokens with raw
+//   (CR/CRLF normalized to LF) and cooked (None when an escape is
+//   malformed, per spec TV/TRV semantics).
+// - RegExp literals are lexed only when the caller passes
+//   allow_regex = true (parser context); the pattern text is kept raw
+//   and flags are collected as IdentifierPart characters. Duplicate or
+//   invalid flags are a parser early error.
+// - Punctuators use longest-match; `?.` followed by a digit lexes as `?`.
+// - Braces inside template substitutions are tracked here so the
+//   template continuation `}` token resumes TemplateMiddle/Tail.
+
+pub const DEFAULT_SOURCE_LIMIT: u64 = 16777216
+
+pub enum TokenKind {
+    Identifier(str),
+    Number { value: f64, raw: str },
+    BigInt(str),
+    String(str),
+    TemplateNoSubstitution { raw: str, cooked: Option<str> },
+    TemplateHead { raw: str, cooked: Option<str> },
+    TemplateMiddle { raw: str, cooked: Option<str> },
+    TemplateTail { raw: str, cooked: Option<str> },
+    RegExp { pattern: str, flags: str },
+    Punctuator(str),
+    Eof,
+}
+
+pub struct Token {
+    kind: TokenKind,
+    start: u64,
+    end: u64,
+    line_terminator_before: bool,
+}
+
+pub fn Token.kind(t: Token) -> TokenKind {
+    t.kind.clone()
+}
+
+pub fn Token.start(t: Token) -> u64 {
+    t.start
+}
+
+pub fn Token.end(t: Token) -> u64 {
+    t.end
+}
+
+pub fn Token.line_terminator_before(t: Token) -> bool {
+    t.line_terminator_before
+}
+
+pub struct Lexer {
+    source: str,
+    pos: u64,
+    template_braces: Vec<u64>,
+}
+
+pub fn Lexer.new(source: str, max_source_bytes: u64) -> Lexer fails { JsError } {
+    let len: u64 = std.bytes.of_str(source).len()
+    if len > max_source_bytes {
+        fail .ResourceLimit { kind: "source", limit: max_source_bytes }
+    }
+    Lexer { source: source.clone(), pos: 0, template_braces: Vec.new<u64>() }
+}
+
+pub fn Lexer.offset(l: Lexer) -> u64 {
+    l.pos
+}
+
+// ---------- word classification helpers for the parser ----------
+
+pub fn is_keyword(word: str) -> bool {
+    word == "break" || word == "case" || word == "catch" || word == "class" || word == "const" || word == "continue" || word == "debugger" || word == "default" || word == "delete" || word == "do" || word == "else" || word == "enum" || word == "export" || word == "extends" || word == "false" || word == "finally" || word == "for" || word == "function" || word == "if" || word == "import" || word == "in" || word == "instanceof" || word == "new" || word == "null" || word == "return" || word == "super" || word == "switch" || word == "this" || word == "throw" || word == "true" || word == "try" || word == "typeof" || word == "var" || word == "void" || word == "while" || word == "with"
+}
+
+pub fn is_strict_reserved(word: str) -> bool {
+    word == "implements" || word == "interface" || word == "let" || word == "package" || word == "private" || word == "protected" || word == "public" || word == "static" || word == "yield"
+}
+
+pub fn is_contextual_word(word: str) -> bool {
+    word == "async" || word == "await" || word == "of" || word == "get" || word == "set" || word == "from" || word == "as" || word == "target" || word == "meta" || word == "let"
+}
+
+// ---------- code point helpers ----------
+
+priv fn decode_cp(data: [u8], at: u64) -> (u32, u64) {
+    if at >= data.len() {
+        return (0, 0)
+    }
+    let b0 = data[at]
+    if b0 < 128 {
+        return (b0.to_u32(), 1)
+    }
+    if b0 >= 194 && b0 < 224 && at + 1 < data.len() {
+        let b1 = data[at + 1]
+        if b1 >= 128 && b1 < 192 {
+            return (((b0.to_u32() & 31) * 64) + (b1.to_u32() & 63), 2)
+        }
+        return (65533, 1)
+    }
+    if b0 >= 224 && b0 < 240 && at + 2 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        if b1 >= 128 && b1 < 192 && b2 >= 128 && b2 < 192 {
+            return (((b0.to_u32() & 15) * 4096) + ((b1.to_u32() & 63) * 64) + (b2.to_u32() & 63), 3)
+        }
+        return (65533, 1)
+    }
+    if b0 >= 240 && b0 < 245 && at + 3 < data.len() {
+        let b1 = data[at + 1]
+        let b2 = data[at + 2]
+        let b3 = data[at + 3]
+        if b1 >= 128 && b1 < 192 && b2 >= 128 && b2 < 192 && b3 >= 128 && b3 < 192 {
+            return (((b0.to_u32() & 7) * 262144) + ((b1.to_u32() & 63) * 4096) + ((b2.to_u32() & 63) * 64) + (b3.to_u32() & 63), 4)
+        }
+        return (65533, 1)
+    }
+    (65533, 1)
+}
+
+priv fn slice_str(data: [u8], a: u64, b: u64) -> str {
+    if b <= a || a >= data.len() {
+        return ""
+    }
+    let end = if b > data.len() { data.len() } else { b }
+    match try std.text.from_utf8_slice(data[a..end]) {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn is_line_terminator_cp(cp: u32) -> bool {
+    cp == 10 || cp == 13 || cp == 8232 || cp == 8233
+}
+
+priv fn is_whitespace_cp(cp: u32) -> bool {
+    if cp == 9 || cp == 11 || cp == 12 || cp == 32 || cp == 160 || cp == 5760 || cp == 65279 {
+        return true
+    }
+    if cp >= 8192 && cp <= 8202 {
+        return true
+    }
+    cp == 8239 || cp == 8287 || cp == 12288
+}
+
+priv fn is_id_start_cp(cp: u32) -> bool {
+    if cp >= 65 && cp <= 90 {
+        return true
+    }
+    if cp >= 97 && cp <= 122 {
+        return true
+    }
+    if cp == 36 || cp == 95 {
+        return true
+    }
+    if cp < 128 || is_whitespace_cp(cp) || is_line_terminator_cp(cp) {
+        return false
+    }
+    cp >= 128
+}
+
+priv fn is_id_part_cp(cp: u32) -> bool {
+    if is_id_start_cp(cp) {
+        return true
+    }
+    if is_whitespace_cp(cp) || is_line_terminator_cp(cp) {
+        return false
+    }
+    if cp >= 48 && cp <= 57 {
+        return true
+    }
+    cp == 8204 || cp == 8205
+}
+
+priv fn hex_val(b: u8) -> Option<u64> {
+    if b >= 48 && b <= 57 {
+        return Option.Some((b - 48).to_u64())
+    }
+    if b >= 97 && b <= 102 {
+        return Option.Some((b - 87).to_u64())
+    }
+    if b >= 65 && b <= 70 {
+        return Option.Some((b - 55).to_u64())
+    }
+    Option.None
+}
+
+priv fn octal_val(b: u8) -> Option<u64> {
+    if b >= 48 && b <= 55 {
+        return Option.Some((b - 48).to_u64())
+    }
+    Option.None
+}
+
+priv fn digit_valid(b: u8, base: u64) -> bool {
+    if base == 16 {
+        return hex_val(b).is_some()
+    }
+    if base == 10 {
+        return b >= 48 && b <= 57
+    }
+    if base == 8 {
+        return b >= 48 && b <= 55
+    }
+    b == 48 || b == 49
+}
+
+priv fn digit_value(b: u8) -> u64 {
+    if b >= 48 && b <= 57 {
+        return (b - 48).to_u64()
+    }
+    if b >= 97 && b <= 102 {
+        return (b - 87).to_u64()
+    }
+    if b >= 65 && b <= 70 {
+        return (b - 55).to_u64()
+    }
+    0
+}
+
+priv fn bytes_to_str(out: std.bytes.Bytes) -> Option<str> {
+    let res: Option<str> = try out.to_str()
+    res
+}
+
+priv fn read_hex_digits(data: [u8], start: u64, count: u64) -> (u32, u64) fails { JsError } {
+    let pos = start
+    let value: u32 = 0
+    let i: u64 = 0
+    while i < count {
+        if pos >= data.len() {
+            fail .SyntaxError { offset: pos }
+        }
+        match hex_val(data[pos]) {
+            Option.Some(d) => {
+                value = value * 16 + d.to_u32()
+            }
+            Option.None => fail .SyntaxError { offset: pos }
+        }
+        pos = pos + 1
+        i = i + 1
+    }
+    (value, pos)
+}
+
+// ---------- literals ----------
+
+priv fn scan_digit_run(data: [u8], start: u64, base: u64) -> (u64, u64) fails { JsError } {
+    let pos = start
+    let count: u64 = 0
+    let prev_digit = false
+    while pos < data.len() {
+        let b = data[pos]
+        if digit_valid(b, base) {
+            count = count + 1
+            prev_digit = true
+            pos = pos + 1
+        } else if b == 95 {
+            if !prev_digit {
+                fail .SyntaxError { offset: pos }
+            }
+            if pos + 1 >= data.len() || !digit_valid(data[pos + 1], base) {
+                fail .SyntaxError { offset: pos }
+            }
+            prev_digit = false
+            pos = pos + 1
+        } else {
+            break
+        }
+    }
+    (pos, count)
+}
+
+priv fn strip_underscores(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        if data[i] != 95 {
+            out.push_byte(data[i])
+        }
+        i = i + 1
+    }
+    bytes_to_str(out) ?? ""
+}
+
+priv fn scan_number(mut l: Lexer) -> Token fails { JsError } {
+    let data = std.bytes.of_str(l.source)
+    let start = l.pos
+    let len = data.len()
+    let is_float = false
+    // Radix-prefixed integer literals.
+    if data[l.pos] == 48 && l.pos + 1 < len {
+        let c = data[l.pos + 1]
+        if c == 120 || c == 88 || c == 98 || c == 66 || c == 111 || c == 79 {
+            let base: u64 = if c == 120 || c == 88 {
+                16
+            } else if c == 98 || c == 66 {
+                2
+            } else {
+                8
+            }
+            let after_prefix = l.pos + 2
+            if after_prefix >= len || !digit_valid(data[after_prefix], base) {
+                fail .SyntaxError { offset: start }
+            }
+            let run = scan_digit_run(data, after_prefix, base)?
+            let end = run.0
+            let value: f64 = 0.0
+            let i = after_prefix
+            while i < end {
+                let b = data[i]
+                if b != 95 {
+                    value = value * base.to_f64() + digit_value(b).to_f64()
+                }
+                i = i + 1
+            }
+            if end < len && data[end] == 110 {
+                let bend = end + 1
+                l.pos = bend
+                let braw = slice_str(data, start, bend)
+                return Token { kind: TokenKind.BigInt(bi_canon_literal(braw)), start: start, end: bend, line_terminator_before: false }
+            }
+            l.pos = end
+            let raw = slice_str(data, start, end)
+            return Token { kind: TokenKind.Number { value: value, raw: raw }, start: start, end: end, line_terminator_before: false }
+        }
+    }
+    // Decimal literal.
+    if data[l.pos] == 46 {
+        l.pos = l.pos + 1
+        let frac = scan_digit_run(data, l.pos, 10)?
+        if frac.1 == 0 {
+            fail .SyntaxError { offset: start }
+        }
+        l.pos = frac.0
+        is_float = true
+    } else {
+        let int_part = scan_digit_run(data, l.pos, 10)?
+        l.pos = int_part.0
+        if l.pos < len && data[l.pos] == 46 {
+            l.pos = l.pos + 1
+            let frac = scan_digit_run(data, l.pos, 10)?
+            l.pos = frac.0
+            is_float = true
+        }
+    }
+    if l.pos < len && (data[l.pos] == 101 || data[l.pos] == 69) {
+        l.pos = l.pos + 1
+        if l.pos < len && (data[l.pos] == 43 || data[l.pos] == 45) {
+            l.pos = l.pos + 1
+        }
+        let exp = scan_digit_run(data, l.pos, 10)?
+        if exp.1 == 0 {
+            fail .SyntaxError { offset: l.pos }
+        }
+        l.pos = exp.0
+        is_float = true
+    }
+    if !is_float && l.pos < len && data[l.pos] == 110 {
+        let bend = l.pos + 1
+        l.pos = bend
+        let braw = slice_str(data, start, bend)
+        return Token { kind: TokenKind.BigInt(bi_canon_literal(braw)), start: start, end: bend, line_terminator_before: false }
+    }
+    let raw = slice_str(data, start, l.pos)
+    let clean = strip_underscores(raw)
+    let parsed: Option<f64> = try std.num.parse_f64(clean)
+    let value: f64 = match parsed {
+        Option.Some(v) => v,
+        Option.None => fail .SyntaxError { offset: start },
+    }
+    Token { kind: TokenKind.Number { value: value, raw: raw }, start: start, end: l.pos, line_terminator_before: false }
+}
+
+// Decodes the escape whose first character is at `start` (just after the
+// backslash) for a string literal. Returns (codepoint, new position).
+priv fn string_escape(data: [u8], start: u64) -> (u32, u64) fails { JsError } {
+    let pos = start
+    let (cp, n) = decode_cp(data, pos)
+    if cp == 110 {
+        return (10, pos + n)
+    }
+    if cp == 114 {
+        return (13, pos + n)
+    }
+    if cp == 116 {
+        return (9, pos + n)
+    }
+    if cp == 98 {
+        return (8, pos + n)
+    }
+    if cp == 102 {
+        return (12, pos + n)
+    }
+    if cp == 118 {
+        return (11, pos + n)
+    }
+    if cp == 120 {
+        let r = read_hex_digits(data, pos + n, 2)?
+        return (r.0, r.1)
+    }
+    if cp == 117 {
+        return read_unicode_after_u(data, pos + n)?
+    }
+    if cp >= 48 && cp <= 55 {
+        // Legacy octal escape (Annex B, sloppy mode): up to 3 digits.
+        // \0 not followed by a decimal digit is NUL.
+        if cp == 48 {
+            let next_is_digit = pos + n < data.len() && data[pos + n] >= 48 && data[pos + n] <= 57
+            if !next_is_digit {
+                return (0, pos + n)
+            }
+            if data[pos + n] == 56 || data[pos + n] == 57 {
+                // \08 -> NUL then '8' as separate characters: return NUL
+                // and leave '8' to the next iteration.
+                return (0, pos + n)
+            }
+        }
+        let value: u32 = (cp - 48)
+        let mutpos = pos + n
+        let digits: u64 = 1
+        while digits < 3 && mutpos < data.len() {
+            match octal_val(data[mutpos]) {
+                Option.Some(d) => {
+                    value = value * 8 + d.to_u32()
+                    mutpos = mutpos + 1
+                    digits = digits + 1
+                }
+                Option.None => break,
+            }
+        }
+        return (value, mutpos)
+    }
+    if cp == 56 || cp == 57 {
+        // Annex B \8 and \9 are the digit itself.
+        return (cp, pos + n)
+    }
+    (cp, pos + n)
+}
+
+priv fn scan_string(mut l: Lexer, quote: u8) -> Token fails { JsError } {
+    let data = std.bytes.of_str(l.source)
+    let start = l.pos
+    l.pos = l.pos + 1
+    let out = std.bytes.Bytes.new()
+    let closed = false
+    while l.pos < data.len() {
+        let (cp, n) = decode_cp(data, l.pos)
+        if cp == quote.to_u32() {
+            l.pos = l.pos + n
+            closed = true
+            break
+        }
+        if is_line_terminator_cp(cp) {
+            fail .SyntaxError { offset: l.pos }
+        }
+        if cp == 92 {
+            let esc_start = l.pos
+            l.pos = l.pos + n
+            if l.pos >= data.len() {
+                fail .SyntaxError { offset: esc_start }
+            }
+            let (ecp, en) = decode_cp(data, l.pos)
+            if is_line_terminator_cp(ecp) {
+                if ecp == 13 && l.pos + 1 < data.len() && data[l.pos + 1] == 10 {
+                    l.pos = l.pos + 2
+                } else {
+                    l.pos = l.pos + en
+                }
+                continue
+            }
+            let r = string_escape(data, l.pos)?
+            append_cp(mut out, r.0)
+            l.pos = r.1
+            continue
+        }
+        let k = 0
+        while k < n {
+            out.push_byte(data[l.pos + k])
+            k = k + 1
+        }
+        l.pos = l.pos + n
+    }
+    if !closed {
+        fail .SyntaxError { offset: start }
+    }
+    let cooked = bytes_to_str(out) ?? ""
+    Token { kind: TokenKind.String(cooked), start: start, end: l.pos, line_terminator_before: false }
+}
+

@@ -1,0 +1,133 @@
+namespace raikou.javascript
+
+// Minimal HTMLMediaElement state for selectors media pseudo-classes (slice 137).
+
+priv fn dom_media_cache_cb(mut vm: Vm) -> Value fails { JsError } {
+    let existing = vm.rt.get_property(vm.global, "__raikou_media_dispatch")?
+    if vm_is_callable(existing) {
+        return existing
+    }
+    let idx = dom_add_member(mut vm, "__raikou_media", "dispatch")
+    let f = vm_make_native(mut vm, dom_member_nid(idx, DOM_KIND_METHOD))?
+    vm_define_hidden_prop(mut vm, vm.global, "__raikou_media_dispatch", f)?
+    f
+}
+
+priv fn dom_media_schedule_event(mut vm: Vm, id: u64, typ: str) -> () fails { JsError } {
+    let cb = dom_media_cache_cb(mut vm)?
+    let targs = Vec.new<Value>()
+    targs.push(cb)
+    targs.push(Value.Number(0.0))
+    targs.push(Value.Number(id.to_f64()))
+    targs.push(vm.rt.alloc_string(typ)?)
+    let _ = vm_schedule_timer(mut vm, targs, false)?
+    ()
+}
+
+pub fn dom_media_dispatch_apply(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+    let id = match dom_arg(args, 0) {
+        Value.Number(n) => n.to_u64(),
+        _ => 0,
+    }
+    let typ = dom_arg_str(mut vm, args, 1)?
+    if id != 0 {
+        let w = dom_wrap_node(mut vm, id)?
+        let ev = dom_event_alloc(mut vm, "Event", typ)?
+        let _ = dom_dispatch_event(mut vm, w, ev)?
+    }
+    Value.Undefined
+}
+
+priv fn dom_media_attr_bool(mut vm: Vm, id: u64, attr: str) -> bool {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let b = d.get_attribute_null_ns(id, attr).is_some()
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            b
+        }
+        Option.None => false,
+    }
+}
+
+pub fn dom_media_attr_get(mut vm: Vm, name: str, this_val: Value, id: u64) -> Option<Value> fails { JsError } {
+    if name == "muted" {
+        return Option.Some(Value.Boolean(dom_media_attr_bool(mut vm, id, "muted")))
+    }
+    if name == "paused" {
+        return Option.Some(Value.Boolean(!dom_media_attr_bool(mut vm, id, "__raikou_media_playing")))
+    }
+    if name == "seeking" {
+        return Option.Some(Value.Boolean(dom_media_attr_bool(mut vm, id, "__raikou_media_seeking")))
+    }
+    if name == "currentSrc" {
+        return Option.Some(vm.rt.alloc_string("")?)
+    }
+    if name == "currentTime" {
+        let v = dom_hidden_or(mut vm, this_val, "__raikou_media_time", Value.Number(0.0))?
+        return Option.Some(v)
+    }
+    if name == "src" {
+        let s = dom_html_attr_string(mut vm, id, "src")
+        return Option.Some(vm.rt.alloc_string(s)?)
+    }
+    Option.None
+}
+
+pub fn dom_media_attr_set(mut vm: Vm, name: str, this_val: Value, args: Vec<Value>, id: u64) -> bool fails { JsError } {
+    if name == "muted" {
+        let v = vm_truthy(vm, dom_arg(args, 0))?
+        if v {
+            dom_html_set_bool(mut vm, id, "muted", true)?
+        } else {
+            dom_op_remove_attribute(mut vm, id, "muted")?
+        }
+        return true
+    }
+    if name == "currentTime" {
+        let n = vm_to_number(mut vm, dom_arg(args, 0))?
+        let nv = Value.Number(n)
+        vm_hidden_set(mut vm, this_val, "__raikou_media_time", nv)?
+        dom_html_set_bool(mut vm, id, "__raikou_media_seeking", true)?
+        dom_media_schedule_event(mut vm, id, "seeking")?
+        return true
+    }
+    if name == "src" {
+        let s = dom_arg_str(mut vm, args, 0)?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_playing")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_seeking")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_stalled")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_buffering")?
+        dom_html_set_attr(mut vm, id, "src", s)?
+        dom_media_schedule_event(mut vm, id, "canplay")?
+        dom_media_schedule_event(mut vm, id, "stalled")?
+        return true
+    }
+    false
+}
+
+pub fn dom_media_method(mut vm: Vm, name: str, this_val: Value, id: u64) -> Option<Value> fails { JsError } {
+    if name == "play" {
+        dom_html_set_bool(mut vm, id, "__raikou_media_playing", true)?
+        dom_html_set_bool(mut vm, id, "__raikou_media_stalled", true)?
+        dom_html_set_bool(mut vm, id, "__raikou_media_buffering", true)?
+        dom_media_schedule_event(mut vm, id, "playing")?
+        let p = vm_promise_new(mut vm)?
+        vm_promise_resolve_internal(mut vm, p, Value.Undefined)?
+        return Option.Some(p)
+    }
+    if name == "pause" {
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_playing")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_stalled")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_buffering")?
+        return Option.Some(Value.Undefined)
+    }
+    if name == "load" {
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_playing")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_seeking")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_stalled")?
+        let _ = dom_op_remove_attribute(mut vm, id, "__raikou_media_buffering")?
+        vm_hidden_set(mut vm, this_val, "__raikou_media_time", Value.Number(0.0))?
+        return Option.Some(Value.Undefined)
+    }
+    Option.None
+}

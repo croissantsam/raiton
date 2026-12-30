@@ -9,6 +9,15 @@ and `AGENTS.md`: specification-first, contract-first, WPT-validated,
 benchmark-measured. Nothing is documented as implemented unless tests
 prove it (see `KNOWN_LIMITATIONS.md`).
 
+## JavaScript engine (Raikou)
+
+The JavaScript engine and its DOM bridge now live in `raikou/` as a Blood
+workspace package named Raikou (entry `raikou.main`, binary `raikou`). This
+browser repository depends on it through `workspace.blood` and `package.blood`.
+The `raiton js` command below remains the browser CLI and WPT harness entry
+point; the standalone engine binary is built from `raikou/` and reports its
+active ARM64 JIT or interpreter path with `raikou info`.
+
 ## Status
 
 Global project progress: [docs/PROGRESS.md](docs/PROGRESS.md) (labelled estimate, last updated slice 140).

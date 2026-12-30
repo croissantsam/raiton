@@ -1,0 +1,58 @@
+namespace raikou.javascript
+
+// M4d slice 53 inline tests: URL components, setters, static methods,
+// and URLSearchParams (including live URL.searchParams binding).
+
+test "dom bridge URL components" {
+    let js = "let u = new URL('https://user:pass@example.com:8443/a/b?x=1#frag'); let out = []; out.push(u.protocol); out.push(u.username); out.push(u.password); out.push(u.host); out.push(u.hostname); out.push(u.port); out.push(u.origin); out.push(u.pathname); out.push(u.search); out.push(u.hash); out.push(u.toJSON()); out.push(Object.keys(u).length); let d = new URL('http://example.com:80/'); out.push(d.port); out.push(d.origin); let e = new URL('http://example.com/?'); out.push(e.search); out.push(e.href); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "https:|user|pass|example.com:8443|example.com|8443|https://example.com:8443|/a/b|?x=1|#frag|https://user:pass@example.com:8443/a/b?x=1#frag|0||http://example.com||http://example.com/?"
+}
+
+test "dom bridge URL components with empty defaults" {
+    let js = "let u = new URL('about:blank'); let out = []; out.push(u.protocol); out.push(u.username === ''); out.push(u.password === ''); out.push(u.host === ''); out.push(u.hostname === ''); out.push(u.port === ''); out.push(u.origin); out.push(u.pathname); out.push(u.search === ''); out.push(u.hash === ''); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "about:|true|true|true|true|true|null|blank|true|true"
+}
+
+test "dom bridge URL setters" {
+    let js = "let u = new URL('https://example.com/path?q=1#h'); u.protocol = 'http'; let out = []; out.push(u.href); u.hostname = 'other.org'; out.push(u.host); u.host = 'host.test:8080'; out.push(u.host); u.port = ''; out.push(u.host); u.pathname = '/new path'; out.push(u.pathname); u.search = 'a=1#b'; out.push(u.search); out.push(u.hash); u.hash = 'x y'; out.push(u.hash); u.username = 'u'; u.password = 'p@ss'; out.push(u.username); out.push(u.password); u.port = '99999'; out.push(u.port); u.hostname = 'bad host'; out.push(u.hostname); u.href = '/rel'; out.push(u.href); u.href = 'http://[bad'; out.push(u.href); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "http://example.com/path?q=1#h|other.org|host.test:8080|host.test|/new%20path|?a=1%23b|#h|#x%20y|u|p%40ss||host.test|http://u:p%40ss@host.test/rel|http://u:p%40ss@host.test/rel"
+}
+
+test "dom bridge URL static canParse and parse" {
+    let js = "let out = []; out.push(URL.canParse('https://example.com/a')); out.push(URL.canParse('/a')); out.push(URL.canParse('/a', 'https://example.com/b')); out.push(URL.canParse('x', 'nope')); out.push(URL.canParse()); let p = URL.parse('/a', 'https://example.com/b'); out.push(p.href); out.push(p instanceof URL); out.push(URL.parse('bogus') === null); out.push(URL.parse('https://example.com/x').hostname); out.push(URL.canParse.length); out.push(URL.parse.length); out.push(URL.parse('/x', 'bad base') === null); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|false|true|false|false|https://example.com/a|true|true|example.com|1|1|true"
+}
+
+test "dom bridge URL brand checks" {
+    let js = "let out = []; let g = Object.getOwnPropertyDescriptor(URL.prototype, 'href').get; try { g.call({}); } catch (e) { out.push(e.name); } let s = Object.getOwnPropertyDescriptor(URL.prototype, 'href').set; try { s.call({}, 'https://x/'); } catch (e) { out.push(e.name); } let u = new URL('https://a/'); out.push(u.href); out.push(u instanceof URL); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "TypeError|TypeError|https://a/|true"
+}
+
+test "dom bridge URLSearchParams basic methods" {
+    let js = "let p = new URLSearchParams('a=1&b=2&a=3'); let out = []; out.push(p.size); out.push(p.get('a')); out.push(p.getAll('a').join(',')); out.push(p.has('b')); out.push(p.has('a', '2')); out.push(p.has('a', '3')); out.push(p.get('zzz') === null); p.append('c', 'hello world'); out.push(p.toString()); p.set('a', 'x'); out.push(p.getAll('a').join(',')); p.delete('a'); out.push(p.toString()); p.delete('b', '2'); out.push(p.toString()); out.push(new URLSearchParams('a=hello+world&b=%2F').get('a')); out.push(new URLSearchParams('a=hello+world&b=%2F').get('b')); out.push(new URLSearchParams('?x=1').toString()); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "3|1|1,3|true|false|true|true|a=1&b=2&a=3&c=hello+world|x|b=2&c=hello+world|c=hello+world|hello world|/|x=1"
+}
+
+test "dom bridge URLSearchParams init, sort, iteration" {
+    let js = "let p = new URLSearchParams({x: '1', y: '2'}); let out = []; out.push(p.toString()); let q = new URLSearchParams([['b', '2'], ['a', '1'], ['b', '0']]); q.sort(); out.push(q.toString()); out.push(Array.from(q.keys()).join(',')); out.push(Array.from(q.values()).join(',')); let es = ''; for (const pair of q.entries()) { es += pair[0] + '=' + pair[1] + ';'; } out.push(es); let it = ''; for (const pair of q) { it += pair[0] + '=' + pair[1] + ';'; } out.push(it); let fs = ''; q.forEach(function(v, k) { fs += k + ':' + v + ','; }); out.push(fs); let empty = new URLSearchParams(); out.push(empty.size); out.push(empty.toString()); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "x=1&y=2|a=1&b=2&b=0|a,b,b|1,2,0|a=1;b=2;b=0;|a=1;b=2;b=0;|a:1,b:2,b:0,|0|"
+}
+
+test "dom bridge URLSearchParams live binding" {
+    let js = "let u = new URL('https://example.com/?a=1#h'); let sp = u.searchParams; let out = []; out.push(u.searchParams === sp); sp.append('b', '2'); out.push(u.href); out.push(u.search); sp.set('a', '9'); out.push(u.href); sp.delete('a'); sp.delete('b'); out.push(u.href); out.push(u.search === ''); u.search = 'z=5'; out.push(u.searchParams === sp); out.push(sp.get('z')); out.push(sp.size); sp.append('w', '1'); out.push(u.href); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "true|https://example.com/?a=1&b=2#h|?a=1&b=2|https://example.com/?a=9&b=2#h|https://example.com/#h|true|true|5|1|https://example.com/?z=5&w=1#h"
+}
+
+test "dom bridge URLSearchParams brand check and length" {
+    let js = "let out = []; try { URLSearchParams.prototype.get.call({}); } catch (e) { out.push(e.name); } try { URLSearchParams.prototype.append.call({}, 'a', 'b'); } catch (e) { out.push(e.name); } let p = new URLSearchParams(); out.push(p instanceof URLSearchParams); out.push(URLSearchParams.length); out.push(p.append.length); out.push(p.get.length); out.push(p.forEach.length); return out.join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "TypeError|TypeError|true|0|2|1|1"
+}

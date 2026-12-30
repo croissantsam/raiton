@@ -1,0 +1,28 @@
+namespace raikou.javascript
+
+// DOM bridge: Node.isEqualNode (M4d slice 33).
+// Split from dom_bridge_methods.blood to keep files small.
+
+priv fn dom_is_equal_node_method(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
+    let id = dom_require_this_node(mut vm, this_val)?
+    let other = dom_arg(args, 0)
+    match other {
+        Value.Null => return Value.Boolean(false),
+        Value.Undefined => return Value.Boolean(false),
+        _ => {}
+    }
+    match dom_node_id(mut vm, other)? {
+        Option.Some(other_id) => {
+            let eq = match std.mem.replace(mut vm.dom_doc, Option.None) {
+                Option.Some(d) => {
+                    let v = d.nodes_equal(id, other_id)
+                    let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+                    v
+                }
+                Option.None => false,
+            }
+            Value.Boolean(eq)
+        }
+        Option.None => Value.Boolean(false),
+    }
+}

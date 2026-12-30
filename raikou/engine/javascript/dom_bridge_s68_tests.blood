@@ -1,0 +1,11 @@
+namespace raikou.javascript
+
+// M4d slice 68 inline tests: HTMLDetailsElement.open reflection and
+// asynchronous coalesced toggle events for null-namespace open changes.
+
+test "dom bridge details open reflection and toggle event" {
+    let js = "let out = []; let d = document.createElement('details'); document.body.appendChild(d); out.push(String(d.open)); out.push(String(d instanceof HTMLDetailsElement)); d.addEventListener('toggle', function(e) { out.push('toggle:' + e.type + ':' + d.open); }); d.open = true; out.push('sync:' + d.open); d.removeAttribute('open'); out.push('after:' + d.open); d.setAttributeNS(null, 'open', ''); out.push('nullns:' + d.open); let ns = document.createElement('details'); let nsv = document.createElement('details'); ns.appendChild(nsv); let nsCount = 0; ns.addEventListener('toggle', function() { nsCount++; }); ns.setAttributeNS('urn:x', 'open', ''); out.push('ns:' + ns.open); setTimeout(function() { out.push('events:' + nsCount); __result = out.join('|'); }, 0); return 0;"
+    let vm = dom_eval_vm("<html><body></body></html>", js)?
+    let _ = vm.advance_time(10)?
+    assert vm.string_value(vm.global_get("__result")?)? == "false|true|sync:true|after:false|nullns:true|ns:false|toggle:toggle:true|events:0"
+}

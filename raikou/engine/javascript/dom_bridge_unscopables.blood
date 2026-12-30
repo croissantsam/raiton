@@ -1,0 +1,61 @@
+namespace raikou.javascript
+
+// Symbol.unscopables definitions for DOM ChildNode/ParentNode members
+// (M4d slice 34). The VM Symbol namespace uses marker strings, so the key
+// is the value of Symbol.unscopables ("@@unscopables"). Inline event
+// handlers do not use with-scopes in this engine; this keeps
+// Element.prototype[Symbol.unscopables] and related prototypes spec-shaped.
+
+priv fn dom_unscopables_obj(mut vm: Vm, names: Vec<str>) -> Value fails { JsError } {
+    let obj = dom_blank_object(mut vm)?
+    let i: u64 = 0
+    while i < names.len() {
+        vm_define_hidden_prop(mut vm, obj, names[i].clone(), Value.Boolean(true))?
+        i = i + 1
+    }
+    obj
+}
+
+priv fn dom_put_unscopables(mut vm: Vm, iface: str, names: Vec<str>) -> () fails { JsError } {
+    let proto = match dom_proto_lookup(vm, iface) {
+        Option.Some(p) => p,
+        Option.None => return (),
+    }
+    let sym = vm.rt.get_property(vm.global, "Symbol")?
+    let key = match vm.rt.get_property(sym, "unscopables")? {
+        Value.Undefined => return (),
+        v => vm_to_key(vm, v)?,
+    }
+    let obj = dom_unscopables_obj(mut vm, names)?
+    vm_define_hidden_prop(mut vm, proto, key, obj)?
+    ()
+}
+
+priv fn dom_init_unscopables(mut vm: Vm) -> () fails { JsError } {
+    let child_names = Vec.new<str>()
+    child_names.push("before")
+    child_names.push("after")
+    child_names.push("replaceWith")
+    child_names.push("remove")
+    let element_names = Vec.new<str>()
+    element_names.push("before")
+    element_names.push("after")
+    element_names.push("replaceWith")
+    element_names.push("remove")
+    element_names.push("append")
+    element_names.push("prepend")
+    element_names.push("replaceChildren")
+    let parent_names = Vec.new<str>()
+    parent_names.push("append")
+    parent_names.push("prepend")
+    parent_names.push("replaceChildren")
+    dom_put_unscopables(mut vm, "Element", element_names)?
+    dom_put_unscopables(mut vm, "Document", parent_names)?
+    dom_put_unscopables(mut vm, "DocumentFragment", parent_names)?
+    dom_put_unscopables(mut vm, "CharacterData", child_names)?
+    dom_put_unscopables(mut vm, "Text", child_names)?
+    dom_put_unscopables(mut vm, "Comment", child_names)?
+    dom_put_unscopables(mut vm, "ProcessingInstruction", child_names)?
+    dom_put_unscopables(mut vm, "DocumentType", child_names)?
+    ()
+}

@@ -1,0 +1,880 @@
+namespace raikou.style
+
+// Style engine: cascade + computed values (CSS Cascade 5 core
+// algorithm subset), instruction §9. Consumes raikou.dom trees,
+// raikou.css stylesheets and raikou.selectors matching.
+//
+// Scope (CONTRACT.md): origins UA/author/inline with !important
+// tiers, specificity then source order; supported longhand property
+// set with inherited/initial values; CSS-wide keywords (inherit,
+// initial, unset, revert; revert-layer treated as unset); `all`
+// shorthand for CSS-wide keywords; custom properties stored and
+// inherited (var() substitution is a follow-up — values are stored
+// unsubstituted); @media evaluation against a single medium name
+// (conditions in parentheses treated as true); @supports treated
+// as true; @layer ordering ignored (flattened in source order);
+// CSS nesting flattened by :is(parent) substitution. Shorthand
+// properties other than `all` are not expanded.
+
+pub struct ComputedStyles {
+    interner: raikou.core.Interner,
+    by_node: Vec<Vec<(u64, Vec<raikou.css.ComponentValue>)>>,
+    // Generated pseudo-element nodes: (owner node id, synthetic node id, name).
+    pseudo_owners: Vec<(u64, u64, str)>,
+}
+
+// PropDef and property_defs live in style_props.blood.
+
+pub fn supported_properties() -> Vec<str> {
+    let defs = property_defs()
+    let out = Vec.new<str>()
+    let i = 0
+    while i < defs.len() {
+        out.push(defs[i].name.clone())
+        i = i + 1
+    }
+    out
+}
+
+priv fn sel_lower(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn sel_eq_ci(a: str, b: str) -> bool {
+    sel_lower(a) == sel_lower(b)
+}
+
+priv fn initial_components(text: str) -> Vec<raikou.css.ComponentValue> {
+    match try raikou.css.parse_component_values(text) {
+        Result.Ok(v) => v,
+        Result.Err(_) => Vec.new<raikou.css.ComponentValue>(),
+    }
+}
+
+
+priv const UA_CSS: str = r#"html,body,div,p,ul,ol,dl,dt,dd,h1,h2,h3,h4,h5,h6,figure,figcaption,blockquote,pre,form,fieldset,table,thead,tbody,tfoot,tr,td,th,section,article,nav,header,footer,main,aside,address,hr,summary,details { display: block }
+head,title,meta,link,style,script { display: none }
+ul,ol { list-style-type: disc }
+li { display: list-item }
+b,strong { font-weight: bold }
+i,em { font-style: italic }
+h1 { font-size: 2em }
+h2 { font-size: 1.5em }
+h3 { font-size: 1.17em }
+h4 { font-size: 1em }
+h5 { font-size: 0.83em }
+h6 { font-size: 0.67em }
+a:link { color: linktext }
+a { text-decoration-line: underline }
+body { margin-top: 8px; margin-right: 8px; margin-bottom: 8px; margin-left: 8px }
+:focus-visible { outline: auto }"#;
+
+priv fn tier_for(origin: u64, important: bool) -> i64 {
+    // origin: 0 UA, 1 author, 2 inline
+    if origin == 0 {
+        if important { 5 } else { 0 }
+    } else if origin == 1 {
+        if important { 3 } else { 1 }
+    } else {
+        if important { 4 } else { 2 }
+    }
+}
+
+@derive(Copy)
+priv struct CandidateKey {
+    tier: i64,
+    spec: (u64, u64, u64),
+    order: u64,
+}
+
+priv fn key_better(a: CandidateKey, b: CandidateKey) -> bool {
+    if a.tier != b.tier {
+        return a.tier > b.tier
+    }
+    let cmp = raikou.selectors.compare_specificity(a.spec, b.spec)
+    if cmp != 0 {
+        return cmp > 0
+    }
+    a.order > b.order
+}
+
+// Returns the CSS-wide keyword if the value's single non-whitespace
+// component is an ident inherit/initial/unset/revert/revert-layer.
+priv fn css_wide_keyword(value: Vec<raikou.css.ComponentValue>) -> Option<str> {
+    let found: Option<str> = Option.None
+    let count: u64 = 0
+    let i = 0
+    while i < value.len() {
+        match value[i].clone() {
+            raikou.css.ComponentValue.Token(raikou.css.Token.Whitespace(_)) => {}
+            raikou.css.ComponentValue.Token(raikou.css.Token.Ident(v)) => {
+                count = count + 1
+                found = Option.Some(sel_lower(v))
+            }
+            _ => {
+                count = count + 1
+                found = Option.None
+            }
+        }
+        i = i + 1
+    }
+    if count != 1 {
+        return Option.None
+    }
+    match found {
+        Option.Some(k) => {
+            if k == "inherit" || k == "initial" || k == "unset" || k == "revert" || k == "revert-layer" {
+                Option.Some(k)
+            } else {
+                Option.None
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn find_def(defs: Vec<PropDef>, name: str) -> Option<u64> {
+    let i = 0
+    while i < defs.len() {
+        if defs[i].name == name {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+pub fn compute_styles(doc: raikou.dom.Document, author_sheets: Vec<raikou.css.Stylesheet>, medium: str) -> ComputedStyles {
+    compute_styles_for_root(doc, doc.root(), author_sheets, medium)
+}
+
+
+// ---------- var() substitution (CSS Variables §3) ----------
+
+pub struct VarResolver {
+    raw: Vec<(str, Vec<raikou.css.ComponentValue>)>,
+    invalid: Vec<str>,
+    cyclic: Vec<str>,
+    memo: Vec<(str, Option<Vec<raikou.css.ComponentValue>>)>,
+}
+
+priv fn collect_var_refs(tokens: Vec<raikou.css.ComponentValue>, mut out: Vec<str>) {
+    let i = 0
+    while i < tokens.len() {
+        match tokens[i].clone() {
+            raikou.css.ComponentValue.Function { name, contents } => {
+                if sel_eq_ci(name, "var") {
+                    let j: u64 = 0
+                    while j < contents.len() && comp_is_ws(contents[j].clone()) {
+                        j = j + 1
+                    }
+                    if j < contents.len() {
+                        match contents[j].clone() {
+                            raikou.css.ComponentValue.Token(raikou.css.Token.Ident(v)) => {
+                                if v.starts_with("--") {
+                                    out.push(v)
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                collect_var_refs(contents, mut out)
+            }
+            raikou.css.ComponentValue.SimpleBlock { contents, .. } => {
+                collect_var_refs(contents, mut out)
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+}
+
+priv fn VarResolver.find_raw(r: VarResolver, name: str) -> Option<Vec<raikou.css.ComponentValue>> {
+    let i = 0
+    while i < r.raw.len() {
+        if r.raw[i].0 == name {
+            return Option.Some(r.raw[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn VarResolver.compute_cyclic(r: VarResolver) -> Vec<str> {
+    let cyclic = Vec.new<str>()
+    let ni = 0
+    while ni < r.raw.len() {
+        let start_name = r.raw[ni].0.clone()
+        let stack = Vec.new<str>()
+        let seen = Vec.new<str>()
+        match r.find_raw(start_name) {
+            Option.Some(toks) => {
+                let refs = Vec.new<str>()
+                collect_var_refs(toks, mut refs)
+                let ri = 0
+                while ri < refs.len() {
+                    stack.push(refs[ri].clone())
+                    ri = ri + 1
+                }
+            }
+            Option.None => {}
+        }
+        let on_cycle = false
+        while !stack.is_empty() {
+            let popped: Option<str> = try stack.pop()
+            match popped {
+                Option.Some(cur_name) => {
+                    if cur_name == start_name {
+                        on_cycle = true
+                        break
+                    }
+                    if seen.contains(cur_name.clone()) {
+                        continue
+                    }
+                    seen.push(cur_name.clone())
+                    match r.find_raw(cur_name) {
+                        Option.Some(toks) => {
+                            let refs2 = Vec.new<str>()
+                            collect_var_refs(toks, mut refs2)
+                            let rj = 0
+                            while rj < refs2.len() {
+                                match r.find_raw(refs2[rj].clone()) {
+                                    Option.Some(_) => stack.push(refs2[rj].clone()),
+                                    Option.None => {}
+                                }
+                                rj = rj + 1
+                            }
+                        }
+                        Option.None => {}
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        if on_cycle {
+            cyclic.push(start_name)
+        }
+        ni = ni + 1
+    }
+    cyclic
+}
+
+pub fn VarResolver.new(move raw: Vec<(str, Vec<raikou.css.ComponentValue>)>, move invalid: Vec<str>) -> VarResolver {
+    let r = VarResolver { raw: raw, invalid: invalid, cyclic: Vec.new<str>(), memo: Vec.new<(str, Option<Vec<raikou.css.ComponentValue>>)>() }
+    let cyc = r.compute_cyclic()
+    r.cyclic = cyc
+    r
+}
+
+priv fn VarResolver.memo_get(r: VarResolver, name: str) -> Option<Option<Vec<raikou.css.ComponentValue>>> {
+    let i = 0
+    while i < r.memo.len() {
+        if r.memo[i].0 == name {
+            return Option.Some(r.memo[i].1.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+priv fn VarResolver.memo_set(mut r: VarResolver, name: str, move value: Option<Vec<raikou.css.ComponentValue>>) {
+    let i = 0
+    while i < r.memo.len() {
+        if r.memo[i].0 == name {
+            r.memo[i] = (name.clone(), value)
+            return
+        }
+        i = i + 1
+    }
+    r.memo.push((name.clone(), value))
+}
+
+priv fn VarResolver.substitute_tokens(mut r: VarResolver, tokens: Vec<raikou.css.ComponentValue>) -> Option<Vec<raikou.css.ComponentValue>> {
+    let out = Vec.new<raikou.css.ComponentValue>()
+    let i = 0
+    while i < tokens.len() {
+        match tokens[i].clone() {
+            raikou.css.ComponentValue.Function { name, contents } => {
+                if sel_eq_ci(name, "var") {
+                    let j: u64 = 0
+                    while j < contents.len() && comp_is_ws(contents[j].clone()) {
+                        j = j + 1
+                    }
+                    let custom_name: str = if j < contents.len() {
+                        match contents[j].clone() {
+                            raikou.css.ComponentValue.Token(raikou.css.Token.Ident(v)) => v,
+                            _ => return Option.None,
+                        }
+                    } else {
+                        return Option.None
+                    }
+                    if !custom_name.starts_with("--") {
+                        return Option.None
+                    }
+                    j = j + 1
+                    while j < contents.len() && comp_is_ws(contents[j].clone()) {
+                        j = j + 1
+                    }
+                    let fallback: Option<Vec<raikou.css.ComponentValue>> = if j >= contents.len() {
+                        Option.None
+                    } else {
+                        match contents[j].clone() {
+                            raikou.css.ComponentValue.Token(raikou.css.Token.Comma) => {
+                                Option.Some(contents.slice(j + 1, contents.len()))
+                            }
+                            _ => return Option.None,
+                        }
+                    }
+                    match r.resolve_custom(custom_name) {
+                        Option.Some(vals) => {
+                            let vi = 0
+                            while vi < vals.len() {
+                                out.push(vals[vi].clone())
+                                vi = vi + 1
+                            }
+                        }
+                        Option.None => {
+                            match fallback {
+                                Option.Some(fb) => {
+                                    match r.substitute_tokens(fb) {
+                                        Option.Some(v) => {
+                                            let vi = 0
+                                            while vi < v.len() {
+                                                out.push(v[vi].clone())
+                                                vi = vi + 1
+                                            }
+                                        }
+                                        Option.None => return Option.None,
+                                    }
+                                }
+                                Option.None => return Option.None,
+                            }
+                        }
+                    }
+                } else {
+                    match r.substitute_tokens(contents) {
+                        Option.Some(inner) => out.push(raikou.css.ComponentValue.Function { name: name, contents: inner }),
+                        Option.None => return Option.None,
+                    }
+                }
+            }
+            raikou.css.ComponentValue.SimpleBlock { opening, contents } => {
+                match r.substitute_tokens(contents) {
+                    Option.Some(inner) => out.push(raikou.css.ComponentValue.SimpleBlock { opening: opening, contents: inner }),
+                    Option.None => return Option.None,
+                }
+            }
+            comp => out.push(comp),
+        }
+        i = i + 1
+    }
+    Option.Some(out)
+}
+
+pub fn VarResolver.resolve_custom(mut r: VarResolver, name: str) -> Option<Vec<raikou.css.ComponentValue>> {
+    match r.memo_get(name) {
+        Option.Some(memo) => return memo,
+        Option.None => {}
+    }
+    if r.cyclic.contains(name) || r.invalid.contains(name) {
+        r.memo_set(name, Option.None)
+        return Option.None
+    }
+    let raw: Vec<raikou.css.ComponentValue> = match r.find_raw(name) {
+        Option.Some(v) => v,
+        Option.None => {
+            r.memo_set(name, Option.None)
+            return Option.None
+        }
+    }
+    let had_var = style_has_var_function(raw)
+    let result = r.substitute_tokens(raw)
+    let final_res = match result {
+        Option.Some(v) => Option.Some(if had_var { style_strip_comments(v) } else { v }),
+        Option.None => Option.None,
+    }
+    r.memo_set(name, final_res.clone())
+    final_res
+}
+
+priv fn style_has_var_function(tokens: Vec<raikou.css.ComponentValue>) -> bool {
+    let i: u64 = 0
+    while i < tokens.len() {
+        match tokens[i].clone() {
+            raikou.css.ComponentValue.Function { name, contents } => {
+                if sel_eq_ci(name, "var") {
+                    return true
+                }
+                if style_has_var_function(contents) {
+                    return true
+                }
+            }
+            raikou.css.ComponentValue.SimpleBlock { contents, .. } => {
+                if style_has_var_function(contents) {
+                    return true
+                }
+            }
+            _ => {}
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn style_strip_comments(tokens: Vec<raikou.css.ComponentValue>) -> Vec<raikou.css.ComponentValue> {
+    let out = Vec.new<raikou.css.ComponentValue>()
+    let i: u64 = 0
+    while i < tokens.len() {
+        match tokens[i].clone() {
+            raikou.css.ComponentValue.Token(raikou.css.Token.Comment(_)) => {}
+            raikou.css.ComponentValue.Function { name, contents } => {
+                out.push(raikou.css.ComponentValue.Function { name: name, contents: style_strip_comments(contents) })
+            }
+            raikou.css.ComponentValue.SimpleBlock { opening, contents } => {
+                out.push(raikou.css.ComponentValue.SimpleBlock { opening: opening, contents: style_strip_comments(contents) })
+            }
+            other => out.push(other),
+        }
+        i = i + 1
+    }
+    out
+}
+
+priv fn trim_components(values: Vec<raikou.css.ComponentValue>) -> Vec<raikou.css.ComponentValue> {
+    let lo: u64 = 0
+    while lo < values.len() && comp_is_ws(values[lo].clone()) {
+        lo = lo + 1
+    }
+    let hi: u64 = values.len()
+    while hi > lo && comp_is_ws(values[hi - 1].clone()) {
+        hi = hi - 1
+    }
+    values.slice(lo, hi)
+}
+
+
+priv fn set_named_custom(mut props: Vec<(str, Vec<raikou.css.ComponentValue>)>, name: str, move value: Vec<raikou.css.ComponentValue>) {
+    let i = 0
+    while i < props.len() {
+        if props[i].0 == name {
+            props[i] = (name.clone(), value)
+            return
+        }
+        i = i + 1
+    }
+    props.push((name.clone(), value))
+}
+
+priv fn set_custom(mut props: Vec<(u64, Vec<raikou.css.ComponentValue>)>, id: u64, move value: Vec<raikou.css.ComponentValue>) {
+    let i = 0
+    while i < props.len() {
+        if props[i].0 == id {
+            props[i] = (id, value)
+            return
+        }
+        i = i + 1
+    }
+    props.push((id, value))
+}
+
+priv fn style_node_in_scope(doc: raikou.dom.Document, el: u64, scope_root: u64) -> bool {
+    let cur: Option<u64> = Option.Some(el)
+    let guard: u64 = 0
+    while guard < 1000000 {
+        match cur {
+            Option.Some(id) => {
+                if id == scope_root {
+                    return true
+                }
+                cur = doc.parent_of(id)
+            }
+            Option.None => return false,
+        }
+        guard = guard + 1
+    }
+    false
+}
+
+priv fn style_scope_allows(doc: raikou.dom.Document, el: u64, scope_root: u64) -> bool {
+    if scope_root == 0 {
+        return true
+    }
+    match doc.shadow_host_of(scope_root) {
+        Option.Some(h) => {
+            if h == el {
+                return true
+            }
+        }
+        Option.None => {}
+    }
+    if style_node_in_scope(doc, el, scope_root) {
+        return true
+    }
+    match doc.assigned_slot_of(el) {
+        Option.Some(slot) => style_node_in_scope(doc, slot, scope_root),
+        Option.None => false,
+    }
+}
+
+priv fn apply_origin_flats(doc: raikou.dom.Document, el: u64, flats: Vec<FlatRule>, origin: u64, by_node: Vec<Vec<(u64, Vec<raikou.css.ComponentValue>)>>, interner: raikou.core.Interner, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raikou.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raikou.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raikou.css.ComponentValue>)>) {
+    let fi = 0
+    while fi < flats.len() {
+        let cond_ok = if flats[fi].container.len() == 0 {
+            true
+        } else {
+            container_conditions_match_nodes(doc, el, flats[fi].container.clone(), by_node, interner, defs)
+        }
+        if cond_ok && style_scope_allows(doc, el, flats[fi].scope_root) {
+            let enforce = flats[fi].scope_root != 0
+            match raikou.selectors.match_specificity_mode(doc, el, flats[fi].selectors, enforce) {
+                Option.Some(spec) => {
+                    let dj = 0
+                    while dj < flats[fi].decls.len() {
+                        let key = CandidateKey { tier: tier_for(origin, flats[fi].decls[dj].decl.important), spec: spec, order: flats[fi].decls[dj].order }
+                        apply_candidate(flats[fi].decls[dj].decl, move key, origin, defs, mut best_keys, mut best_vals, mut ua_vals, mut custom_winners)
+                        dj = dj + 1
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        fi = fi + 1
+    }
+}
+
+priv fn sel_has_neg_res(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i + 2 < b.len() {
+        if b[i] == 45 {
+            let j = i + 1
+            let saw = false
+            while j < b.len() && b[j] >= 48 && b[j] <= 57 {
+                saw = true
+                j = j + 1
+            }
+            if j < b.len() && b[j] == 46 {
+                j = j + 1
+                while j < b.len() && b[j] >= 48 && b[j] <= 57 {
+                    saw = true
+                    j = j + 1
+                }
+            }
+            if saw && j < b.len() && b[j] == 120 {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn apply_candidate(decl: raikou.css.Declaration, move key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raikou.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raikou.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raikou.css.ComponentValue>)>) {
+    let raw_name = decl.name.clone()
+    if raw_name.starts_with("--") {
+        let replaced = false
+        let i = 0
+        while i < custom_winners.len() {
+            if custom_winners[i].0 == raw_name {
+                if key_better(key, custom_winners[i].1) {
+                    custom_winners[i] = (raw_name.clone(), key, decl.value.clone())
+                }
+                replaced = true
+                break
+            }
+            i = i + 1
+        }
+        if !replaced {
+            custom_winners.push((raw_name, key, decl.value.clone()))
+        }
+        return
+    }
+    let name = sel_lower(raw_name)
+    let raw_vals = raikou.css.serialize_components(decl.value)
+    let low_vals = sel_lower(raw_vals)
+    if name == "box-shadow" && low_vals.contains(",") && low_vals.contains("none") {
+        return
+    }
+    if name == "background-image" && low_vals.contains("image-set(") && sel_has_neg_res(low_vals.clone()) {
+        return
+    }
+    if apply_named_shorthand(decl, name, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals) {
+        return
+    }
+    if name == "all" {
+        match css_wide_keyword(decl.value) {
+            Option.Some(_) => {
+                let i = 0
+                while i < defs.len() {
+                    consider(i, decl, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+                    i = i + 1
+                }
+            }
+            Option.None => {}
+        }
+        return
+    }
+    match find_def(defs, name) {
+        Option.Some(idx) => {
+            consider(idx, decl, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+        }
+        Option.None => {}
+    }
+}
+
+priv fn consider(idx: u64, decl: raikou.css.Declaration, move key: CandidateKey, origin: u64, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raikou.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raikou.css.ComponentValue>>>) {
+    if origin == 0 {
+        ua_vals[idx] = Option.Some(decl.value.clone())
+    }
+    match best_keys[idx] {
+        Option.Some(cur) => {
+            if key_better(key, cur) {
+                best_keys[idx] = Option.Some(key)
+                best_vals[idx] = decl.value.clone()
+            }
+        }
+        Option.None => {
+            best_keys[idx] = Option.Some(key)
+            best_vals[idx] = decl.value.clone()
+        }
+    }
+}
+
+priv fn parent_value(interner: raikou.core.Interner, by_node: Vec<Vec<(u64, Vec<raikou.css.ComponentValue>)>>, parent_el: Option<u64>, def_name: str, move initial: Vec<raikou.css.ComponentValue>) -> Vec<raikou.css.ComponentValue> {
+    match parent_el {
+        Option.None => initial,
+        Option.Some(p) => {
+            match interner.lookup(def_name) {
+                Option.Some(pid) => {
+                    let props = by_node[p].clone()
+                    let i = 0
+                    while i < props.len() {
+                        if props[i].0 == pid {
+                            return props[i].1.clone()
+                        }
+                        i = i + 1
+                    }
+                    initial
+                }
+                Option.None => initial,
+            }
+        }
+    }
+}
+
+priv fn resolve_property(idx: u64, def: PropDef, initial: Vec<raikou.css.ComponentValue>, best_key: Option<CandidateKey>, best_vals: Vec<raikou.css.ComponentValue>, ua_val: Option<Vec<raikou.css.ComponentValue>>, parent_el: Option<u64>, interner: raikou.core.Interner, by_node: Vec<Vec<(u64, Vec<raikou.css.ComponentValue>)>>, defs: Vec<PropDef>, mut resolver: VarResolver) -> Vec<raikou.css.ComponentValue> {
+    let _ = idx
+    let _ = defs
+    match best_key {
+        Option.None => {
+            if def.inherited {
+                parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+            } else {
+                initial
+            }
+        }
+        Option.Some(_) => {
+            match css_wide_keyword(best_vals) {
+                Option.Some(k) => {
+                    if k == "inherit" {
+                        parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                    } else if k == "initial" {
+                        initial
+                    } else if k == "unset" {
+                        if def.inherited {
+                            parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                        } else {
+                            initial
+                        }
+                    } else {
+                        // revert / revert-layer
+                        match ua_val {
+                            Option.Some(ua) => {
+                                match css_wide_keyword(ua) {
+                                    Option.Some(_) => {
+                                        if def.inherited {
+                                            parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                        } else {
+                                            initial
+                                        }
+                                    }
+                                    Option.None => {
+                                        match resolver.substitute_tokens(ua) {
+                                            Option.Some(v) => {
+                                                let trimmed = trim_components(v)
+                                                if trimmed.is_empty() {
+                                                    if def.inherited {
+                                                        parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                                    } else {
+                                                        initial.clone()
+                                                    }
+                                                } else {
+                                                    trimmed
+                                                }
+                                            }
+                                            Option.None => {
+                                                if def.inherited {
+                                                    parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                                } else {
+                                                    initial.clone()
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Option.None => {
+                                if def.inherited {
+                                    parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                } else {
+                                    initial
+                                }
+                            }
+                        }
+                    }
+                }
+                Option.None => {
+                    match resolver.substitute_tokens(best_vals) {
+                        Option.Some(v) => {
+                            let trimmed = trim_components(v)
+                            if trimmed.is_empty() {
+                                if def.inherited {
+                                    parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                                } else {
+                                    initial.clone()
+                                }
+                            } else {
+                                trimmed
+                            }
+                        }
+                        Option.None => {
+                            if def.inherited {
+                                parent_value(interner, by_node, parent_el, def.name, move initial.clone())
+                            } else {
+                                initial.clone()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub enum SheetSource {
+    Inline(str),
+    External(str),
+}
+
+priv fn media_attr_ok(doc: raikou.dom.Document, el: u64, medium: str) -> bool {
+    match doc.get_attribute_null_ns(el, "media") {
+        Option.None => true,
+        Option.Some(m) => {
+            let low = sel_lower(m)
+            low == "" || low == "all" || low == medium
+        }
+    }
+}
+
+// Stylesheets referenced by the document itself, in document order:
+// <style> element contents and <link rel=stylesheet href> targets
+// (media-filtered against `medium`). Pure: external targets are
+// returned as hrefs for the caller to load.
+pub fn document_stylesheets(doc: raikou.dom.Document, medium: str) -> Vec<SheetSource> {
+    let out = Vec.new<SheetSource>()
+    let order = doc.shadow_including_preorder(doc.root())
+    let i = 0
+    while i < order.len() {
+        let el = order[i]
+        if doc.is_element(el) {
+            match doc.tag_name(el) {
+                Option.Some(tag) => {
+                    if tag == "style" && media_attr_ok(doc, el, medium) {
+                        let text = doc.text_content(el)
+                        if text != "" {
+                            out.push(SheetSource.Inline(text))
+                        }
+                    } else if tag == "link" {
+                        let rel_hit = match doc.get_attribute_null_ns(el, "rel") {
+                            Option.Some(rel) => {
+                                let low = sel_lower(rel)
+                                let parts = low.split(" ")
+                                let found = false
+                                let pi = 0
+                                while pi < parts.len() {
+                                    if parts[pi] == "stylesheet" {
+                                        found = true
+                                    }
+                                    pi = pi + 1
+                                }
+                                found
+                            }
+                            Option.None => false,
+                        }
+                        if rel_hit && media_attr_ok(doc, el, medium) {
+                            match doc.get_attribute_null_ns(el, "href") {
+                                Option.Some(href) => {
+                                    if href != "" {
+                                        out.push(SheetSource.External(href))
+                                    }
+                                }
+                                Option.None => {}
+                            }
+                        }
+                    }
+                }
+                Option.None => {}
+            }
+        }
+        i = i + 1
+    }
+    out
+}
+
+// document_stylesheets with external targets loaded through `loader`
+// (href -> contents) and everything parsed; unloadable or unparsable
+// sheets are skipped (CSS error handling drops bad sheets).
+pub fn collect_stylesheets(doc: raikou.dom.Document, medium: str, loader: (str) -> Option<str>) -> Vec<raikou.css.Stylesheet> {
+    let out = Vec.new<raikou.css.Stylesheet>()
+    let sources = document_stylesheets(doc, medium)
+    let i = 0
+    while i < sources.len() {
+        match sources[i].clone() {
+            SheetSource.Inline(text) => {
+                match try raikou.css.parse_stylesheet(text) {
+                    Result.Ok(sheet) => out.push(sheet),
+                    Result.Err(_) => {}
+                }
+            }
+            SheetSource.External(href) => {
+                match loader(href.clone()) {
+                    Option.Some(text) => {
+                        match try raikou.css.parse_stylesheet(text) {
+                            Result.Ok(sheet) => out.push(sheet),
+                            Result.Err(_) => {}
+                        }
+                    }
+                    Option.None => {}
+                }
+            }
+        }
+        i = i + 1
+    }
+    out
+}

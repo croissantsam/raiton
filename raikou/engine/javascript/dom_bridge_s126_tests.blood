@@ -1,0 +1,16 @@
+namespace raikou.javascript
+
+// M4d slice 126 inline tests: flat-tree layout through slots, unslotted
+// light children and declarative manual slot assignment.
+
+test "slice 126 slot assignment controls layout children" {
+    let js = "let out = []; let c = document.createElement('div'); c.setHTMLUnsafe('<div id=\"host\"><template shadowrootmode=\"open\"><slot></slot></template><span id=\"slotted\">S</span></div><div id=\"slotless\"><template shadowrootmode=\"open\"><div>Shadow</div></template></div><span id=\"hidden\">H</span>'); document.body.append(c); let host = c.querySelector('#host'); let slotted = c.querySelector('#slotted'); let slotless = c.querySelector('#slotless'); let hidden = c.querySelector('#hidden'); out.push(slotted.getBoundingClientRect().width > 0); slotless.moveBefore(hidden, null); out.push(hidden.getBoundingClientRect().width === 0); out.push(hidden.parentNode === slotless); return out.join('|');"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "true|true|true"
+}
+
+test "slice 126 declarative manual shadow slot assignment" {
+    let js = "let c = document.createElement('div'); c.setHTMLUnsafe('<div id=\"host\"><template shadowrootmode=\"open\" shadowrootslotassignment=\"manual\"><slot id=\"s\"></slot></template><span id=\"item\">I</span></div>'); document.body.append(c); let host = c.querySelector('#host'); let item = c.querySelector('#item'); let root = host.shadowRoot; return root.slotAssignment + '|' + item.assignedSlot + '|' + root.querySelector('#s').assignedNodes().length + '|' + item.getBoundingClientRect().width;"
+    let (r, _vm) = dom_eval("<!DOCTYPE html><html><body></body></html>", js)?
+    assert r == "manual|null|0|0"
+}

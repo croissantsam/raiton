@@ -1,0 +1,135 @@
+namespace raikou.layout
+
+// CSS calc() length evaluation for layout lengths (split from layout.blood):
+// supports + - * /, parentheses, unary signs, and px/em/rem units. Percent
+// terms stay unresolved numeric values, matching the existing layout path.
+
+priv fn lc_skip_ws(b: Vec<u8>, i: u64) -> u64 {
+    let mut_i = i
+    while mut_i < b.len() && (b[mut_i] == 32 || b[mut_i] == 9 || b[mut_i] == 10 || b[mut_i] == 13) {
+        mut_i = mut_i + 1
+    }
+    mut_i
+}
+
+priv fn lc_factor(b: Vec<u8>, i0: u64, font_px: i64) -> (f64, u64, bool) {
+    let i = lc_skip_ws(b, i0)
+    if i >= b.len() {
+        return (0.0, i, false)
+    }
+    if b[i] == 40 {
+        let (v, j, ok) = lc_expr(b, i + 1, font_px)
+        let k = lc_skip_ws(b, j)
+        if !ok || k >= b.len() || b[k] != 41 {
+            return (0.0, k, false)
+        }
+        return (v, k + 1, true)
+    }
+    let mut_start = i
+    let mut_j = i
+    if mut_j < b.len() && (b[mut_j] == 43 || b[mut_j] == 45) {
+        mut_j = mut_j + 1
+    }
+    let mut_digits: u64 = 0
+    while mut_j < b.len() && b[mut_j] >= 48 && b[mut_j] <= 57 {
+        mut_digits = mut_digits + 1
+        mut_j = mut_j + 1
+    }
+    if mut_j < b.len() && b[mut_j] == 46 {
+        mut_j = mut_j + 1
+        while mut_j < b.len() && b[mut_j] >= 48 && b[mut_j] <= 57 {
+            mut_digits = mut_digits + 1
+            mut_j = mut_j + 1
+        }
+    }
+    if mut_digits == 0 {
+        return (0.0, mut_start, false)
+    }
+    let num_txt = match try std.text.from_utf8_slice(b.slice(mut_start, mut_j).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "0",
+    }
+    let mut_mul: f64 = 1.0
+    if mut_j + 2 <= b.len() && b[mut_j] == 112 && b[mut_j + 1] == 120 {
+        mut_j = mut_j + 2
+    } else if mut_j + 2 <= b.len() && b[mut_j] == 101 && b[mut_j + 1] == 109 {
+        mut_mul = font_px.to_f64()
+        mut_j = mut_j + 2
+    } else if mut_j + 3 <= b.len() && b[mut_j] == 114 && b[mut_j + 1] == 101 && b[mut_j + 2] == 109 {
+        mut_mul = 16.0
+        mut_j = mut_j + 3
+    }
+    (number_value(num_txt) * mut_mul, mut_j, true)
+}
+
+priv fn lc_term(b: Vec<u8>, i0: u64, font_px: i64) -> (f64, u64, bool) {
+    let (mut_acc, mut_i, mut_ok) = lc_factor(b, i0, font_px)
+    if !mut_ok {
+        return (0.0, mut_i, false)
+    }
+    while true {
+        let j = lc_skip_ws(b, mut_i)
+        if j >= b.len() {
+            return (mut_acc, j, true)
+        }
+        let op = b[j]
+        if op != 42 && op != 47 {
+            return (mut_acc, j, true)
+        }
+        let (rhs, nj, ok2) = lc_factor(b, j + 1, font_px)
+        if !ok2 {
+            return (0.0, nj, false)
+        }
+        if op == 42 {
+            mut_acc = mut_acc * rhs
+        } else if rhs != 0.0 {
+            mut_acc = mut_acc / rhs
+        }
+        mut_i = nj
+    }
+    (mut_acc, mut_i, true)
+}
+
+priv fn lc_expr(b: Vec<u8>, i0: u64, font_px: i64) -> (f64, u64, bool) {
+    let (mut_acc, mut_i, mut_ok) = lc_term(b, i0, font_px)
+    if !mut_ok {
+        return (0.0, mut_i, false)
+    }
+    while true {
+        let j = lc_skip_ws(b, mut_i)
+        if j >= b.len() {
+            return (mut_acc, j, true)
+        }
+        let op = b[j]
+        if op != 43 && op != 45 {
+            return (mut_acc, j, true)
+        }
+        let (rhs, nj, ok2) = lc_term(b, j + 1, font_px)
+        if !ok2 {
+            return (0.0, nj, false)
+        }
+        if op == 43 {
+            mut_acc = mut_acc + rhs
+        } else {
+            mut_acc = mut_acc - rhs
+        }
+        mut_i = nj
+    }
+    (mut_acc, mut_i, true)
+}
+
+pub fn layout_eval_calc(raw: str, font_px: i64) -> i64 {
+    let t = lower_text(trim_ws_text(raw))
+    let b = std.bytes.of_str(t)
+    let mut_start: u64 = 0
+    if b.len() >= 6 && b[0] == 99 && b[1] == 97 && b[2] == 108 && b[3] == 99 && b[4] == 40 {
+        mut_start = 5
+    }
+    let mut_end = b.len()
+    if mut_end > mut_start && b[mut_end - 1] == 41 {
+        mut_end = mut_end - 1
+    }
+    let slice = b.slice(0, mut_end)
+    let (v, _j, _ok) = lc_expr(slice, mut_start, font_px)
+    v.to_i64()
+}

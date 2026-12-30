@@ -1,0 +1,185 @@
+namespace raikou.style
+
+// Style engine inline tests split from style.blood (slice 128).
+
+test "document stylesheets collected in order with media filter" {
+    let d = raikou.dom.parse_document("<html><head><style>p{color:red}</style><link rel=stylesheet href=a.css><link rel=stylesheet media=print href=b.css><link rel=icon href=f.ico></head><body><p>x</p></body></html>")?
+    let sources = document_stylesheets(d, "screen")
+    assert sources.len() == 2
+    match sources[0].clone() {
+        SheetSource.Inline(t) => assert t.contains("color:red"),
+        _ => assert false,
+    }
+    match sources[1].clone() {
+        SheetSource.External(h) => assert h == "a.css",
+        _ => assert false,
+    }
+    let loaded = collect_stylesheets(d, "screen", { (href) -> Option<str> => {
+        if href == "a.css" {
+            Option.Some("p{font-weight:bold}")
+        } else {
+            Option.None
+        }
+    } })
+    assert loaded.len() == 2
+}
+
+pub fn bench_compute_styles(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    while b.step() {
+        let doc_opt: Option<raikou.dom.Document> = try raikou.dom.parse_document("<html><body><div id=a class=x><p id=b>hi<span id=c>deep</span></p><p>two</p></div></body></html>")
+        let sheet_opt: Option<raikou.css.Stylesheet> = try raikou.css.parse_stylesheet(":root{--c: red} div{color:red} .x{color:blue} #a{color:green} p{font-weight:bold; color: var(--c)} div p{margin-top:1px}")
+        match (doc_opt, sheet_opt) {
+            (Option.Some(doc), Option.Some(sheet)) => {
+                let styles = compute_styles(doc, Vec.filled<raikou.css.Stylesheet>(1, sheet), "screen")
+                match styles.get_text(doc.root(), "color") {
+                    Option.Some(_) => acc = acc.wrapping_add(1),
+                    Option.None => acc = acc.wrapping_add(2),
+                }
+            }
+            _ => acc = acc.wrapping_add(3),
+        }
+    }
+    acc.black_box()
+}
+
+priv fn styles_for(html: str, css: str) -> Option<(raikou.dom.Document, ComputedStyles)> {
+    let doc: Option<raikou.dom.Document> = try raikou.dom.parse_document(html)
+    match doc {
+        Option.Some(d) => {
+            match try raikou.css.parse_stylesheet(css) {
+                Result.Ok(sheet) => {
+                    let sheets = Vec.new<raikou.css.Stylesheet>()
+                    sheets.push(sheet)
+                    Option.Some((d.clone(), compute_styles(d, sheets, "screen")))
+                }
+                Result.Err(_) => Option.None,
+            }
+        }
+        Option.None => Option.None,
+    }
+}
+
+priv fn text_of(styles: ComputedStyles, d: raikou.dom.Document, id_name: str, prop: str) -> str {
+    let el = d.get_element_by_id(id_name) ?? 9999
+    match styles.get_text(el, prop) {
+        Option.Some(v) => v,
+        Option.None => "<none>",
+    }
+}
+
+test "specificity and inheritance in the cascade" {
+    let pair = styles_for("<html><body><div id=a class=x><p id=b>hi<span id=c>deep</span></p></div></body></html>", "div{color:red} .x{color:blue} #a{color:green} p{font-weight:bold} div p{color:purple} span{color:inherit}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    assert text_of(styles, d, "a", "color") == "green"
+    assert text_of(styles, d, "b", "color") == "purple"
+    assert text_of(styles, d, "c", "color") == "purple"
+    assert text_of(styles, d, "c", "font-weight") == "bold"
+    assert text_of(styles, d, "b", "display") == "block"
+    assert text_of(styles, d, "c", "display") == "inline"
+}
+
+test "important tiers and source order" {
+    let pair = styles_for("<html><body><p id=b style=\"color: blue\">x</p></body></html>", "#b{color:red !important}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "red"
+    let pair2 = styles_for("<html><body><p id=b style=\"color: blue !important\">x</p></body></html>", "#b{color:red !important}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "blue"
+    let pair3 = styles_for("<html><body><p id=b>x</p></body></html>", "p{color:red} p{color:teal}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "b", "color") == "teal"
+}
+
+test "css-wide keywords unset initial revert" {
+    let pair = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color:unset}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "olive"
+    let pair2 = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color:initial}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "canvastext"
+    let pair3 = styles_for("<html><body><div id=a>x</div></body></html>", "div{display:inline} div{display:revert}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "a", "display") == "block"
+}
+
+test "custom properties inherit and var substitutes" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--c: red} p{--d: blue; color: var(--c)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "--c") == "red"
+    assert text_of(pair.1, pair.0, "b", "--d") == "blue"
+    assert text_of(pair.1, pair.0, "b", "color") == "red"
+}
+
+test "media medium filtering and invalid rules dropped" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", "@media screen { p{color: pink} } @media print { p{color: gray} }") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "pink"
+    let pair2 = styles_for("<html><body><p id=b>x</p></body></html>", "p::before span{color:red} p{unknown-prop: x; color: teal}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "teal"
+    assert text_of(pair2.1, pair2.0, "b", "unknown-prop") == "<none>"
+}
+
+test "nested rules apply with parent selector" {
+    let pair = styles_for("<html><body><div id=a><p id=b>x</p></div></body></html>", "div{color:red; &:hover{color:blue} p{font-style:italic}}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "a", "color") == "red"
+    assert text_of(pair.1, pair.0, "b", "font-style") == "italic"
+    assert text_of(pair.1, pair.0, "b", "color") == "red"
+}
+
+test "every element gets the supported property set" {
+    let pair = styles_for("<html><body><div><p>x</p></div></body></html>", "") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    let d = pair.0
+    let styles = pair.1
+    let props = supported_properties()
+    assert props.len() == 127
+    let order = d.preorder(d.root())
+    let i = 0
+    while i < order.len() {
+        if d.is_element(order[i]) {
+            let j = 0
+            while j < props.len() {
+                assert styles.get(order[i], props[j].clone()).is_some()
+                j = j + 1
+            }
+        }
+        i = i + 1
+    }
+}
+
+test "var fallback and undefined invalid-at-computed-time" {
+    let pair = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color: var(--missing, blue)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "blue"
+    let pair2 = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", "p{color: var(--missing)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "olive"
+    let pair3 = styles_for("<html><body><p id=b>x</p></body></html>", "p{display: var(--missing)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "b", "display") == "inline"
+    let pair4 = styles_for("<html><body><p id=b>x</p></body></html>", "p{margin-top: var(--missing,)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair4.1, pair4.0, "b", "margin-top") == "0"
+}
+
+test "var nested fallbacks and custom referencing custom" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--b: teal; --a: var(--b)} p{color: var(--a); margin-top: var(--missing, var(--b))}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "teal"
+    assert text_of(pair.1, pair.0, "b", "margin-top") == "teal"
+}
+
+test "var cycles are guaranteed-invalid" {
+    let pair = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", ":root{--x: var(--y); --y: var(--x)} p{color: var(--x, orange)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "orange"
+    let pair2 = styles_for("<html><body><div id=a style=\"color: olive\"><p id=b>x</p></div></body></html>", ":root{--x: var(--y); --y: var(--x)} p{color: var(--x)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair2.1, pair2.0, "b", "color") == "olive"
+    let pair3 = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--s: var(--s, red)} p{color: var(--s, blue)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair3.1, pair3.0, "b", "color") == "blue"
+}
+
+test "custom property names are case sensitive" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--C: red} p{color: var(--c, blue)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "blue"
+    assert text_of(pair.1, pair.0, "b", "--C") == "red"
+}
+
+test "initial keyword makes custom property guaranteed-invalid" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--c: red} p{--c: initial; color: var(--c, green)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "color") == "green"
+    assert text_of(pair.1, pair.0, "b", "--c") == "<none>"
+}
+
+test "var inside multi-token values" {
+    let pair = styles_for("<html><body><p id=b>x</p></body></html>", ":root{--w: 3px; --s: solid} p{margin-top: var(--w); border-top-width: var(--w); border-top-style: var(--s)}") ?? (raikou.dom.Document.new(), compute_styles(raikou.dom.Document.new(), Vec.new<raikou.css.Stylesheet>(), "screen"))
+    assert text_of(pair.1, pair.0, "b", "margin-top") == "3px"
+    assert text_of(pair.1, pair.0, "b", "border-top-width") == "3px"
+}

@@ -1,0 +1,26 @@
+namespace raikou.javascript
+
+// DOM bridge: Document.URL/documentURI and Node.baseURI (M4d slice 33).
+// Split from dom_bridge_members.blood to keep files small.
+
+priv fn dom_document_url_of(mut vm: Vm, doc: u64) -> str {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.url_of(doc)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => "about:blank",
+    }
+}
+
+priv fn dom_base_url_of(mut vm: Vm, id: u64) -> str {
+    match std.mem.replace(mut vm.dom_doc, Option.None) {
+        Option.Some(d) => {
+            let v = d.base_url(id)
+            let _ = std.mem.replace(mut vm.dom_doc, Option.Some(d))
+            v
+        }
+        Option.None => "about:blank",
+    }
+}

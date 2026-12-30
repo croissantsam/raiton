@@ -1,0 +1,546 @@
+namespace raikou.javascript
+
+// UTF-16-aware String.prototype helpers (M4d slice 95), split out of
+// vm.blood. Indices and lengths are UTF-16 code units, as ECMA-262
+// specifies; raikou.dom.slice_utf16 handles splitting surrogate pairs
+// into lone-surrogate sentinel scalars.
+
+priv fn vm_str_slice(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let len = raikou.dom.utf16_len_of_str(s).to_i64()
+    let start = vm_slice_bound(mut vm, args, 0, 0.0, len)?.to_i64()
+    let end = vm_slice_bound(mut vm, args, 1, len.to_f64(), len)?.to_i64()
+    if start >= end {
+        return vm.rt.alloc_string("")?
+    }
+    let part = raikou.dom.slice_utf16(s, start.to_u64(), end.to_u64())
+    vm.rt.alloc_string(part)?
+}
+
+priv fn vm_str_split(mut vm: Vm, s: str, sep_opt: Option<str>, limit: u64) -> Value fails { JsError } {
+    let out = vm_new_array(mut vm)?
+    let out_idx: u64 = 0
+    match sep_opt {
+        Option.None => {
+            let sv = vm.rt.alloc_string(s)?
+            vm.rt.array_set(out, 0, sv)?
+            return out
+        }
+        Option.Some(sep) => {
+            if sep == "" {
+                let total = raikou.dom.utf16_len_of_str(s)
+                let i: u64 = 0
+                while i < total && out_idx < limit {
+                    let piece = raikou.dom.slice_utf16(s, i, i + 1)
+                    let pv = vm.rt.alloc_string(piece)?
+                    vm.rt.array_set(out, out_idx, pv)?
+                    out_idx = out_idx + 1
+                    i = i + 1
+                }
+                return out
+            }
+            let seplen = std.bytes.of_str(sep).len()
+            let pos: u64 = 0
+            let done = false
+            while !done && out_idx < limit {
+                match vm_find_bytes(s, sep, pos) {
+                    Option.Some(idx) => {
+                        let piece = s[pos..idx].clone()
+                        let pv = vm.rt.alloc_string(piece)?
+                        vm.rt.array_set(out, out_idx, pv)?
+                        out_idx = out_idx + 1
+                        pos = idx + seplen
+                    }
+                    Option.None => {
+                        let piece = s[pos..s.len()].clone()
+                        let pv = vm.rt.alloc_string(piece)?
+                        vm.rt.array_set(out, out_idx, pv)?
+                        out_idx = out_idx + 1
+                        done = true
+                    }
+                }
+            }
+            out
+        }
+    }
+}
+
+priv fn vm_str_indexof(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let needle = vm_arg_string(mut vm, args, 0)?
+    let slen = raikou.dom.utf16_len_of_str(s)
+    let start_i: i64 = if args.len() > 1 {
+        vm_slice_bound(mut vm, args, 1, 0.0, slen.to_i64())?.to_i64()
+    } else {
+        0
+    }
+    if start_i < 0 {
+        return Value.Number(-1.0)
+    }
+    let start = start_i.to_u64()
+    let tail = raikou.dom.slice_utf16(s, start, slen)
+    match vm_find_bytes(tail, needle, 0) {
+        Option.Some(idx) => {
+            let prefix = tail[0..idx].clone()
+            let at = start + raikou.dom.utf16_len_of_str(prefix)
+            return Value.Number(at.to_f64())
+        }
+        Option.None => return Value.Number(-1.0),
+    }
+}
+
+priv fn vm_str_lastindexof(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let needle = vm_arg_string(mut vm, args, 0)?
+    let slen = raikou.dom.utf16_len_of_str(s)
+    let pos: i64 = if args.len() > 1 {
+        match args[1] {
+            Value.Undefined => slen.to_i64(),
+            _ => {
+                let pp = vm_to_primitive(mut vm, args[1], "number")?
+                let n = vm_to_number(mut vm, pp)?
+                if std.f64.is_nan(n) || n <= 0.0 {
+                    0
+                } else if n >= slen.to_f64() {
+                    slen.to_i64()
+                } else {
+                    std.f64.trunc(n).to_i64()
+                }
+            }
+        }
+    } else {
+        slen.to_i64()
+    }
+    if pos < 0 {
+        return Value.Number(-1.0)
+    }
+    let nlen = raikou.dom.utf16_len_of_str(needle)
+    if needle == "" {
+        return Value.Number(pos.to_f64())
+    }
+    if nlen > slen {
+        return Value.Number(-1.0)
+    }
+    let cap_i = pos + nlen.to_i64()
+    let cap: u64 = if cap_i > slen.to_i64() { slen } else { cap_i.to_u64() }
+    let prefix = raikou.dom.slice_utf16(s, 0, cap)
+    let pb = std.bytes.of_str(prefix)
+    let nb = std.bytes.of_str(needle)
+    if nb.len() > pb.len() {
+        return Value.Number(-1.0)
+    }
+    let cur: u64 = pb.len() - nb.len()
+    let scanning = true
+    let found: Option<u64> = Option.None
+    while scanning && found.is_none() {
+        let ok = true
+        let j: u64 = 0
+        while j < nb.len() && ok {
+            if pb[cur + j] != nb[j] {
+                ok = false
+            }
+            j = j + 1
+        }
+        if ok {
+            let before = prefix[0..cur].clone()
+            let at = raikou.dom.utf16_len_of_str(before)
+            if at <= pos.to_u64() {
+                found = Option.Some(at)
+            }
+        }
+        if cur == 0 {
+            scanning = false
+        } else {
+            cur = cur - 1
+        }
+    }
+    match found {
+        Option.Some(v) => Value.Number(v.to_f64()),
+        Option.None => Value.Number(-1.0),
+    }
+}
+
+priv fn vm_str_charat(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let len = raikou.dom.utf16_len_of_str(s)
+    let raw = if args.len() > 0 {
+        match args[0] {
+            Value.Undefined => 0.0,
+            _ => vm_to_number(mut vm, args[0])?,
+        }
+    } else {
+        0.0
+    }
+    let idx_i: i64 = if std.f64.is_nan(raw) { 0 } else { std.f64.trunc(raw).to_i64() }
+    if idx_i < 0 || idx_i.to_u64() >= len {
+        return vm.rt.alloc_string("")?
+    }
+    let idx = idx_i.to_u64()
+    let piece = raikou.dom.slice_utf16(s, idx, idx + 1)
+    vm.rt.alloc_string(piece)?
+}
+
+priv fn vm_str_at(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let len = raikou.dom.utf16_len_of_str(s).to_i64()
+    let raw = if args.len() > 0 {
+        match args[0] {
+            Value.Undefined => 0.0,
+            _ => vm_to_number(mut vm, args[0])?,
+        }
+    } else {
+        0.0
+    }
+    let rel: i64 = if std.f64.is_nan(raw) { 0 } else { std.f64.trunc(raw).to_i64() }
+    let idx: i64 = if rel < 0 { len + rel } else { rel }
+    if idx < 0 || idx >= len {
+        return Value.Undefined
+    }
+    let piece = raikou.dom.slice_utf16(s, idx.to_u64(), idx.to_u64() + 1)
+    vm.rt.alloc_string(piece)?
+}
+
+priv fn vm_str_substring(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let slen = raikou.dom.utf16_len_of_str(s).to_i64()
+    let raw_s = if args.len() > 0 {
+        match args[0] {
+            Value.Undefined => 0.0,
+            _ => vm_to_number(mut vm, args[0])?,
+        }
+    } else {
+        0.0
+    }
+    let raw_e = if args.len() > 1 {
+        match args[1] {
+            Value.Undefined => slen.to_f64(),
+            _ => vm_to_number(mut vm, args[1])?,
+        }
+    } else {
+        slen.to_f64()
+    }
+    let a_i: i64 = if std.f64.is_nan(raw_s) || raw_s <= 0.0 {
+        0
+    } else if raw_s >= slen.to_f64() {
+        slen
+    } else {
+        std.f64.trunc(raw_s).to_i64()
+    }
+    let b_i: i64 = if std.f64.is_nan(raw_e) || raw_e <= 0.0 {
+        0
+    } else if raw_e >= slen.to_f64() {
+        slen
+    } else {
+        std.f64.trunc(raw_e).to_i64()
+    }
+    let lo = if a_i <= b_i { a_i } else { b_i }
+    let hi = if a_i <= b_i { b_i } else { a_i }
+    if lo >= hi {
+        return vm.rt.alloc_string("")?
+    }
+    let piece = raikou.dom.slice_utf16(s, lo.to_u64(), hi.to_u64())
+    vm.rt.alloc_string(piece)?
+}
+
+priv fn vm_str_substr(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let slen = raikou.dom.utf16_len_of_str(s).to_i64()
+    let raw_s = if args.len() > 0 {
+        match args[0] {
+            Value.Undefined => 0.0,
+            _ => vm_to_number(mut vm, args[0])?,
+        }
+    } else {
+        0.0
+    }
+    let start_i: i64 = if std.f64.is_nan(raw_s) { 0 } else { std.f64.trunc(raw_s).to_i64() }
+    let start: i64 = if start_i < 0 {
+        let v = slen + start_i
+        if v < 0 { 0 } else { v }
+    } else if start_i > slen {
+        slen
+    } else {
+        start_i
+    }
+    let count: i64 = if args.len() > 1 {
+        match args[1] {
+            Value.Undefined => slen - start,
+            _ => {
+                let n = vm_to_number(mut vm, args[1])?
+                if std.f64.is_nan(n) { 0 } else { std.f64.trunc(n).to_i64() }
+            }
+        }
+    } else {
+        slen - start
+    }
+    if count <= 0 || start >= slen {
+        return vm.rt.alloc_string("")?
+    }
+    let end_i = start + count
+    let end: i64 = if end_i > slen { slen } else { end_i }
+    let piece = raikou.dom.slice_utf16(s, start.to_u64(), end.to_u64())
+    vm.rt.alloc_string(piece)?
+}
+
+priv fn vm_str_includes_kind(mut vm: Vm, s: str, args: Vec<Value>, id: u64) -> Value fails { JsError } {
+    let needle = vm_arg_string(mut vm, args, 0)?
+    let slen = raikou.dom.utf16_len_of_str(s)
+    let nlen = raikou.dom.utf16_len_of_str(needle)
+    if id == NID_STRING_INCLUDES {
+        let pos_i: i64 = if args.len() > 1 {
+            vm_slice_bound(mut vm, args, 1, 0.0, slen.to_i64())?.to_i64()
+        } else {
+            0
+        }
+        let pos: u64 = if pos_i < 0 { 0 } else if pos_i.to_u64() > slen { slen } else { pos_i.to_u64() }
+        let tail = raikou.dom.slice_utf16(s, pos, slen)
+        match vm_find_bytes(tail, needle, 0) {
+            Option.Some(_) => return Value.Boolean(true),
+            Option.None => return Value.Boolean(false),
+        }
+    }
+    if id == NID_STRING_STARTSWITH {
+        let pos_i: i64 = if args.len() > 1 {
+            vm_slice_bound(mut vm, args, 1, 0.0, slen.to_i64())?.to_i64()
+        } else {
+            0
+        }
+        let pos: u64 = if pos_i < 0 { 0 } else if pos_i > slen.to_i64() { slen } else { pos_i.to_u64() }
+        if pos + nlen > slen {
+            return Value.Boolean(false)
+        }
+        let piece = raikou.dom.slice_utf16(s, pos, pos + nlen)
+        return Value.Boolean(piece == needle)
+    }
+    let end_i: i64 = if args.len() > 1 {
+        match args[1] {
+            Value.Undefined => slen.to_i64(),
+            _ => vm_slice_bound(mut vm, args, 1, slen.to_f64(), slen.to_i64())?.to_i64(),
+        }
+    } else {
+        slen.to_i64()
+    }
+    let end: u64 = if end_i < 0 { 0 } else if end_i.to_u64() > slen { slen } else { end_i.to_u64() }
+    if nlen > end {
+        return Value.Boolean(false)
+    }
+    let piece = raikou.dom.slice_utf16(s, end - nlen, end)
+    Value.Boolean(piece == needle)
+}
+
+priv fn vm_expand_replacement(repl: str, subject: str, m: RegexMatch, groups: u64) -> str {
+    let out = ""
+    let rb = std.bytes.of_str(repl)
+    let i: u64 = 0
+    while i < rb.len() {
+        let b = rb[i]
+        if b == 36 && i + 1 < rb.len() {
+            let n = rb[i + 1]
+            if n == 36 {
+                out.push("$")
+                i = i + 2
+            } else if n == 38 {
+                let piece = subject[m.start..m.end].clone()
+                out.push(piece)
+                i = i + 2
+            } else if n >= 49 && n <= 57 {
+                let g = (n - 48).to_u64()
+                if g <= groups {
+                    let slot = g * 2
+                    if slot + 1 < m.captures.len() {
+                        let cs = m.captures[slot]
+                        let ce = m.captures[slot + 1]
+                        if cs >= 0 && ce >= 0 && ce >= cs {
+                            let piece = subject[cs.to_u64()..ce.to_u64()].clone()
+                            out.push(piece)
+                        }
+                    }
+                } else {
+                    out.push("$")
+                    out.push("${n}")
+                }
+                i = i + 2
+            } else {
+                out.push("$")
+                i = i + 1
+            }
+        } else {
+            let end = i + vm_utf8_char_len(b)
+            let stop = if end > rb.len() { rb.len() } else { end }
+            let piece = repl[i..stop].clone()
+            out.push(piece)
+            i = stop
+        }
+    }
+    out
+}
+
+priv fn vm_replacement_call(mut vm: Vm, s: str, m: RegexMatch, groups: u64, repl_val: Value) -> str fails { JsError } {
+    let cargs = Vec.new<Value>()
+    let whole = s[m.start..m.end].clone()
+    let wv = vm.rt.alloc_string(whole)?
+    cargs.push(wv)
+    let g: u64 = 1
+    while g <= groups {
+        let slot = g * 2
+        let cv: Value = if slot + 1 < m.captures.len() {
+            let cs = m.captures[slot]
+            let ce = m.captures[slot + 1]
+            if cs >= 0 && ce >= 0 && ce >= cs {
+                vm.rt.alloc_string(s[cs.to_u64()..ce.to_u64()].clone())?
+            } else {
+                Value.Undefined
+            }
+        } else {
+            Value.Undefined
+        }
+        cargs.push(cv)
+        g = g + 1
+    }
+    let before = s[0..m.start].clone()
+    let off = raikou.dom.utf16_len_of_str(before)
+    cargs.push(Value.Number(off.to_f64()))
+    cargs.push(vm.rt.alloc_string(s)?)
+    let rv = vm_call_sync(mut vm, repl_val, Value.Undefined, cargs)?
+    let sv = vm_to_string_value(mut vm, rv)?
+    vm_to_key(vm, sv)?
+}
+
+priv fn vm_string_replace(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let search = if args.len() > 0 { args[0] } else { Value.Undefined }
+    let repl_val = if args.len() > 1 { args[1] } else { Value.Undefined }
+    let callable = vm_is_callable(repl_val)
+    let repl = if callable {
+        ""
+    } else {
+        match repl_val {
+            Value.Undefined => "undefined",
+            _ => vm_to_key(vm, repl_val)?,
+        }
+    }
+    let out = ""
+    if vm.rt.is_regexp(search) {
+        let prog = vm_regexp_program(mut vm, search)?
+        let global = prog.global
+        let groups = prog.groups
+        let len = std.bytes.of_str(s).len()
+        let last: u64 = 0
+        let pos: u64 = 0
+        let running = true
+        while running && pos <= len {
+            match regex_find(prog, s, pos)? {
+                Option.Some(m) => {
+                    let before = s[last..m.start].clone()
+                    out.push(before)
+                    let rep = if callable {
+                        vm_replacement_call(mut vm, s, m, groups, repl_val)?
+                    } else {
+                        vm_expand_replacement(repl, s, m, groups)
+                    }
+                    out.push(rep)
+                    if !global {
+                        last = m.end
+                        running = false
+                    } else if m.end == m.start {
+                        if m.end >= len {
+                            last = len
+                            running = false
+                        } else {
+                            let next = vm_utf8_next(s, m.end)
+                            let skip = s[m.end..next].clone()
+                            out.push(skip)
+                            last = next
+                            pos = next
+                        }
+                    } else {
+                        last = m.end
+                        pos = m.end
+                    }
+                }
+                Option.None => running = false,
+            }
+        }
+        let tail = s[last..len].clone()
+        out.push(tail)
+        if global {
+            vm.rt.set_property(search, "lastIndex", Value.Number(0.0))?
+        }
+        return vm.rt.alloc_string(out)?
+    }
+    let pat = match search {
+        Value.Undefined => "undefined",
+        _ => vm_to_key(vm, search)?,
+    }
+    let plen = std.bytes.of_str(pat).len()
+    match vm_find_bytes(s, pat, 0) {
+        Option.Some(idx) => {
+            let before = s[0..idx].clone()
+            out.push(before)
+            let m = RegexMatch { start: idx, end: idx + plen, captures: Vec.new<i64>() }
+            let rep = if callable {
+                vm_replacement_call(mut vm, s, m, 0, repl_val)?
+            } else {
+                vm_expand_replacement(repl, s, m, 0)
+            }
+            out.push(rep)
+            let tail = s[idx + plen..s.len()].clone()
+            out.push(tail)
+        }
+        Option.None => out.push(s),
+    }
+    vm.rt.alloc_string(out)?
+}
+
+priv fn vm_str_replaceall(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
+    let search = if args.len() > 0 { args[0] } else { Value.Undefined }
+    if vm.rt.is_regexp(search) {
+        let prog = vm_regexp_program(mut vm, search)?
+        if !prog.global {
+            fail .TypeError
+        }
+        return vm_string_replace(mut vm, s, args)?
+    }
+    let pat = match search {
+        Value.Undefined => "undefined",
+        _ => vm_to_key(vm, search)?,
+    }
+    let repl_val = if args.len() > 1 { args[1] } else { Value.Undefined }
+    let callable = vm_is_callable(repl_val)
+    let repl = if callable {
+        ""
+    } else {
+        match repl_val {
+            Value.Undefined => "undefined",
+            _ => vm_to_key(vm, repl_val)?,
+        }
+    }
+    let out = ""
+    if pat == "" {
+        let total = raikou.dom.utf16_len_of_str(s)
+        out.push(repl)
+        let i: u64 = 0
+        while i < total {
+            let piece = raikou.dom.slice_utf16(s, i, i + 1)
+            out.push(piece)
+            out.push(repl)
+            i = i + 1
+        }
+        return vm.rt.alloc_string(out)?
+    }
+    let plen = std.bytes.of_str(pat).len()
+    let pos: u64 = 0
+    let running = true
+    while running {
+        match vm_find_bytes(s, pat, pos) {
+            Option.Some(idx) => {
+                let before = s[pos..idx].clone()
+                out.push(before)
+                let rep = if callable {
+                    let m = RegexMatch { start: idx, end: idx + plen, captures: Vec.new<i64>() }
+                    vm_replacement_call(mut vm, s, m, 0, repl_val)?
+                } else {
+                    repl
+                }
+                out.push(rep)
+                pos = idx + plen
+            }
+            Option.None => running = false,
+        }
+    }
+    let tail = s[pos..s.len()].clone()
+    out.push(tail)
+    vm.rt.alloc_string(out)?
+}

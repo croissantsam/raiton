@@ -1,0 +1,13 @@
+namespace raikou.javascript
+
+// M4d slice 111 inline tests: compound/update super properties and static super.
+
+test "slice 111 super compound assignment and update" {
+    let src = "class Base { constructor() { this._n = 4; } get n() { return this._n; } set n(v) { this._n = v; } } class Sub extends Base { run() { super.n += 3; let a = super.n++; let b = ++super.n; super.n *= 2; let c = super.n--; let d = --super.n; return [a, b, c, d, super.n].join('|'); } } return new Sub().run();"
+    assert vm_eval_str(src)? == "7|9|18|16|16"
+}
+
+test "slice 111 static super get set and method" {
+    let src = "class Base { static f = 1; static get g() { return this._g || 10; } static set g(v) { this._g = v; } static m(x) { return x + 1; } } class Sub extends Base { static read() { return super.f; } static bump() { super.f += 2; super.g += 5; return [super.f, super.g, super.m(4)].join(','); } } return Sub.read() + '|' + Sub.bump() + '|' + Sub.f;"
+    assert vm_eval_str(src)? == "1|1,15,5|3"
+}

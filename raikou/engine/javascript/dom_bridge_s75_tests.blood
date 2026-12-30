@@ -1,0 +1,10 @@
+namespace raikou.javascript
+
+// M4d slice 75 inline test: getComputedStyle with pseudo-element argument.
+
+test "dom bridge pseudo-element computed style" {
+    let html = "<!DOCTYPE html><html><head><style>.fl::first-letter { font-size: 32px; color: rgb(255, 0, 0); }</style></head><body><p id=p class=fl style=\"font-weight: bold\">Hello</p></body></html>"
+    let js = "let p = document.getElementById('p'); let s = getComputedStyle(p, '::first-letter'); return s.color + '|' + s.fontSize + '|' + s.fontWeight + '|' + getComputedStyle(p).color;"
+    let (r, _vm) = dom_eval(html, js)?
+    assert r == "rgb(255, 0, 0)|32px|bold|rgb(0, 0, 0)"
+}

@@ -1,0 +1,61 @@
+namespace raikou.javascript
+
+// VM exception dispatch (M4b slice 3), split from vm.blood in M4d
+// slice 94. Unsupported features are catchable JS errors; uncaught ones
+// still propagate as JsError.Unsupported.
+
+priv fn vm_handle_error(mut vm: Vm, e: JsError) -> Option<Value> fails { JsError } {
+    match e {
+        JsError.Thrown { value } => {
+            if vm_unwind(mut vm, value) {
+                Option.None
+            } else {
+                fail .Thrown { value: value }
+            }
+        }
+        JsError.TypeError => {
+            let errv = vm_make_error(mut vm, "TypeError", "")?
+            if vm_unwind(mut vm, errv) {
+                Option.None
+            } else {
+                fail .TypeError
+            }
+        }
+        JsError.ReferenceError => {
+            let errv = vm_make_error(mut vm, "ReferenceError", "")?
+            if vm_unwind(mut vm, errv) {
+                Option.None
+            } else {
+                fail .ReferenceError
+            }
+        }
+        JsError.RangeError => {
+            let errv = vm_make_error(mut vm, "RangeError", "")?
+            if vm_unwind(mut vm, errv) {
+                Option.None
+            } else {
+                fail .RangeError
+            }
+        }
+        JsError.SyntaxError { offset } => {
+            let errv = vm_make_error(mut vm, "SyntaxError", "")?
+            if vm_unwind(mut vm, errv) {
+                Option.None
+            } else {
+                fail .SyntaxError { offset: offset }
+            }
+        },
+        JsError.ResourceLimit { kind, limit } => fail .ResourceLimit { kind: kind.clone(), limit: limit },
+        JsError.HostError { code } => fail .HostError { code: code },
+        JsError.InvalidHandle => fail .InvalidHandle,
+        JsError.Unsupported { feature } => {
+            let errv = vm_make_error(mut vm, "Error", feature)?
+            if vm_unwind(mut vm, errv) {
+                Option.None
+            } else {
+                fail .Unsupported { feature: feature.clone() }
+            }
+        },
+    }
+}
+

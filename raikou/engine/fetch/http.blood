@@ -1,0 +1,425 @@
+namespace raikou.fetch
+
+// M5 slice 146: HTTP/1.1 client over a real TCP socket.
+// Writes a request line and headers, reads the response until the peer
+// closes, parses status, headers and Content-Length or chunked bodies,
+// and follows 301/302/303/307/308 redirects with Location.
+
+@derive(Copy)
+pub enum FetchError {
+    InvalidUrl,
+    UnsupportedScheme,
+    TooManyRedirects,
+    Network,
+}
+
+pub struct Header {
+    name: str,
+    value: str,
+}
+
+pub struct Response {
+    status: u64,
+    status_text: str,
+    headers: Vec<Header>,
+    body: Vec<u8>,
+    url: str,
+    redirected: bool,
+}
+
+fn ascii_up(s: str) -> str {
+    let out = ""
+    let i = 0
+    let d = std.bytes.of_str(s)
+    while i < d.len() {
+        let b = d[i]
+        if b >= 97 && b <= 122 {
+            out.push_byte(b - 32)
+        } else if b < 128 {
+            out.push_byte(b)
+        } else {
+            out.push_byte(63)
+        }
+        i = i + 1
+    }
+    out
+}
+
+fn find_str(s: str, needle: str) -> Option<u64> {
+    let found: Option<u64> = try std.text.find(s, needle)
+    found
+}
+
+fn parse_u64_opt(s: str) -> Option<u64> {
+    let v: Option<u64> = try std.num.parse_u64(s)
+    v
+}
+
+pub fn header_get(headers: Vec<Header>, name: str) -> Option<str> {
+    let low = std.text.lower(name)
+    let i = 0
+    while i < headers.len() {
+        if headers[i].name == low {
+            return Option.Some(headers[i].value.clone())
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+fn header_set(mut headers: Vec<Header>, name: str, value: str) {
+    let low = std.text.lower(name)
+    let i = 0
+    while i < headers.len() {
+        if headers[i].name == low {
+            headers[i].value = value.clone()
+            return ()
+        }
+        i = i + 1
+    }
+    headers.push(Header { name: low, value: value.clone() })
+}
+
+pub fn headers_to_vec(pairs: Vec<str>) -> Vec<Header> {
+    let out = Vec.new<Header>()
+    let i: u64 = 0
+    while i + 1 < pairs.len() {
+        header_set(mut out, pairs[i], pairs[i + 1])
+        i = i + 2
+    }
+    out
+}
+
+pub fn find_bytes(data: Vec<u8>, start: u64, needle: Vec<u8>) -> Option<u64> {
+    if needle.len() == 0 || data.len() < needle.len() {
+        return Option.None
+    }
+    let i = start
+    while i + needle.len() <= data.len() {
+        let j = 0
+        let ok = true
+        while j < needle.len() {
+            if data[i + j] != needle[j] {
+                ok = false
+                break
+            }
+            j = j + 1
+        }
+        if ok {
+            return Option.Some(i)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+fn bytes_text(data: Vec<u8>, start: u64, end: u64) -> str {
+    if end < start || end > data.len() {
+        return ""
+    }
+    let out: Option<str> = try std.text.from_utf8_slice(data.slice(start, end).view_of())
+    match out {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+}
+
+fn bytes_contains_ci(data: Vec<u8>, start: u64, end: u64, lower: str) -> bool {
+    let needle = std.bytes.of_str(lower)
+    if needle.len() == 0 || end < start || end - start < needle.len() {
+        return false
+    }
+    let i = start
+    while i + needle.len() <= end {
+        let j = 0
+        let ok = true
+        while j < needle.len() {
+            let b = data[i + j]
+            let low = if b >= 65 && b <= 90 { b + 32 } else { b }
+            if low != needle[j] {
+                ok = false
+                break
+            }
+            j = j + 1
+        }
+        if ok {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+fn hex_val(b: u8) -> i64 {
+    if b >= 48 && b <= 57 {
+        return (b - 48).to_i64()
+    }
+    if b >= 65 && b <= 70 {
+        return (b - 55).to_i64()
+    }
+    if b >= 97 && b <= 102 {
+        return (b - 87).to_i64()
+    }
+    -1
+}
+
+pub fn decode_chunked(body: Vec<u8>) -> Option<Vec<u8>> {
+    let out = Vec.new<u8>()
+    let pos: u64 = 0
+    while pos < body.len() {
+        let line_end = match find_bytes(body, pos, std.bytes.of_str("\r\n")) {
+            Option.Some(v) => v,
+            Option.None => return Option.None,
+        }
+        let mut_size: i64 = 0
+        let k = pos
+        let digits: u64 = 0
+        while k < line_end {
+            let b = body[k]
+            if b == 59 {
+                break
+            }
+            let h = hex_val(b)
+            if h < 0 {
+                return Option.None
+            }
+            mut_size = mut_size * 16 + h
+            k = k + 1
+            digits = digits + 1
+        }
+        if digits == 0 || mut_size < 0 {
+            return Option.None
+        }
+        let size = mut_size.to_u64()
+        pos = line_end + 2
+        if size == 0 {
+            return Option.Some(out)
+        }
+        if pos + size + 2 > body.len() {
+            return Option.None
+        }
+        let i: u64 = 0
+        while i < size {
+            out.push(body[pos + i])
+            i = i + 1
+        }
+        pos = pos + size + 2
+    }
+    Option.Some(out)
+}
+
+pub fn parse_response(raw: Vec<u8>, url: str) -> Option<Response> {
+    let sep = match find_bytes(raw, 0, std.bytes.of_str("\r\n\r\n")) {
+        Option.Some(v) => v,
+        Option.None => return Option.None,
+    }
+    let header_text = bytes_text(raw, 0, sep)
+    if !header_text.starts_with("HTTP/") {
+        return Option.None
+    }
+    let lines = header_text.split("\r\n")
+    if lines.len() == 0 {
+        return Option.None
+    }
+    let status_line = lines[0]
+    let first_sp = match find_str(status_line, " ") {
+        Option.Some(v) => v,
+        Option.None => return Option.None,
+    }
+    let rest = status_line[first_sp + 1..].clone()
+    let second_sp = match find_str(rest, " ") {
+        Option.Some(v) => v,
+        Option.None => rest.len(),
+    }
+    let code_text = rest[0..second_sp].clone()
+    let status = match parse_u64_opt(code_text) {
+        Option.Some(v) => v,
+        Option.None => return Option.None,
+    }
+    let reason = if second_sp < rest.len() {
+        rest[second_sp + 1..].clone()
+    } else {
+        ""
+    }
+    let headers = Vec.new<Header>()
+    let li = 1
+    while li < lines.len() {
+        let line = lines[li]
+        match find_str(line, ":") {
+            Option.Some(c) => {
+                let name = std.text.lower(line[0..c].trim())
+                let value = line[c + 1..].trim().clone()
+                header_set(mut headers, name, value)
+            }
+            Option.None => {}
+        }
+        li = li + 1
+    }
+    let body_start = sep + 4
+    let body: Vec<u8> = if bytes_contains_ci(raw, 0, sep, "transfer-encoding: chunked") {
+        decode_chunked(raw.slice(body_start, raw.len())) ?? Vec.new<u8>()
+    } else {
+        let mut_end = raw.len()
+        match header_get(headers, "content-length") {
+            Option.Some(text) => match parse_u64_opt(text.trim()) {
+                Option.Some(n) => {
+                    let candidate = body_start + n
+                    if candidate < raw.len() {
+                        mut_end = candidate
+                    }
+                }
+                Option.None => {}
+            },
+            Option.None => {}
+        }
+        raw.slice(body_start, mut_end)
+    }
+    Option.Some(Response {
+        status: status,
+        status_text: reason,
+        headers: headers,
+        body: body,
+        url: url.clone(),
+        redirected: false,
+    })
+}
+
+pub fn serialize_request(method: str, parsed: raikou.url.Url, headers: Vec<Header>, body: Vec<u8>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str(method)
+    out.push_str(" ")
+    let path = parsed.pathname()
+    if path.is_empty() {
+        out.push_str("/")
+    } else {
+        out.push_str(path)
+    }
+    out.push_str(parsed.search())
+    out.push_str(" HTTP/1.1\r\n")
+    out.push_str("Host: ")
+    out.push_str(parsed.host())
+    out.push_str("\r\n")
+    let has_close = false
+    let i = 0
+    while i < headers.len() {
+        let name = headers[i].name.clone()
+        if name.is_empty() || name.contains("\r") || name.contains("\n") || headers[i].value.contains("\r") || headers[i].value.contains("\n") {
+            i = i + 1
+            continue
+        }
+        if name == "connection" {
+            has_close = true
+        }
+        out.push_str(name)
+        out.push_str(": ")
+        out.push_str(headers[i].value)
+        out.push_str("\r\n")
+        i = i + 1
+    }
+    let _ = has_close
+    if !has_close {
+        out.push_str("Connection: close\r\n")
+    }
+    if body.len() > 0 {
+        out.push_str("Content-Length: ")
+        out.push_u64(body.len())
+        out.push_str("\r\n")
+    }
+    out.push_str("\r\n")
+    out.push_bytes(body)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+fn split_host_port(parsed: raikou.url.Url) -> (str, u16) {
+    let host = parsed.hostname()
+    let port: u64 = match parsed.port_value() {
+        Option.Some(p) => p,
+        Option.None => match raikou.url.default_port(parsed.scheme) {
+            Option.Some(p) => p,
+            Option.None => 80,
+        },
+    }
+    (host, port.to_u16())
+}
+
+fn resolve_addr(host: str, port: u16) -> Option<std.sys.SocketAddr> needs { std.sys.Dns } {
+    let parsed_ip: Option<std.sys.SocketAddr> = try std.sys.SocketAddr.parse_ip(host, port)
+    match parsed_ip {
+        Option.Some(a) => return Option.Some(a),
+        Option.None => {}
+    }
+    let hosts: Option<Vec<str>> = try std.sys.Dns.resolve(host)
+    let list = hosts ?? Vec.new<str>()
+    if list.len() == 0 {
+        return Option.None
+    }
+    let from_dns: Option<std.sys.SocketAddr> = try std.sys.SocketAddr.parse_ip(list[0], port)
+    from_dns
+}
+
+fn exchange(method: str, parsed: raikou.url.Url, headers: Vec<Header>, body: Vec<u8>) -> Vec<u8> needs { std.sys.Net, std.sys.Dns } fails { std.sys.IoError, FetchError } {
+    if parsed.scheme != "http" {
+        fail .UnsupportedScheme
+    }
+    let host = parsed.hostname()
+    if host.is_empty() {
+        fail .InvalidUrl
+    }
+    let pair = split_host_port(parsed)
+    let addr = match resolve_addr(pair.0, pair.1) {
+        Option.Some(a) => a,
+        Option.None => fail .Network,
+    }
+    let fd = std.sys.Net.connect(addr, Option.None)?
+    defer std.sys.Net.close_quiet(move fd)
+    let wire = serialize_request(method, parsed, headers, body)
+    std.sys.Net.send(fd, wire)?
+    let rx = std.bytes.Bytes.with_capacity(4096)
+    while std.sys.Net.recv_upto(fd, mut rx, 65536)? > 0 {}
+    std.bytes.Bytes.into_vec(move rx)
+}
+
+pub fn http_request(method: str, url: str, headers: Vec<Header>, body: Vec<u8>) -> Response needs { std.sys.Net, std.sys.Dns } fails { std.sys.IoError, FetchError } {
+    let parsed_opt: Option<raikou.url.Url> = try raikou.url.parse(url)
+    let parsed = match parsed_opt {
+        Option.Some(u) => u,
+        Option.None => fail .InvalidUrl,
+    }
+    http_request_hop(ascii_up(method), parsed, headers, body, 0)?
+}
+
+fn http_request_hop(method: str, cur: raikou.url.Url, headers: Vec<Header>, body: Vec<u8>, hops: u64) -> Response needs { std.sys.Net, std.sys.Dns } fails { std.sys.IoError, FetchError } {
+    if hops > 5 {
+        fail .TooManyRedirects
+    }
+    let mut_method = method.clone()
+    let mut_body = body.clone()
+    let raw = exchange(mut_method, cur, headers, mut_body)?
+    let resp = match parse_response(raw, cur.serialize()) {
+        Option.Some(r) => r,
+        Option.None => fail .Network,
+    }
+    if resp.status == 301 || resp.status == 302 || resp.status == 303 || resp.status == 307 || resp.status == 308 {
+        match header_get(resp.headers, "location") {
+            Option.Some(loc) => {
+                let next_opt: Option<raikou.url.Url> = try raikou.url.resolve(cur, loc)
+                let next_url = match next_opt {
+                    Option.Some(u) => u,
+                    Option.None => fail .InvalidUrl,
+                }
+                if resp.status == 301 || resp.status == 302 || resp.status == 303 {
+                    if mut_method == "POST" {
+                        mut_method = "GET"
+                        mut_body = Vec.new<u8>()
+                    }
+                }
+                let followed = http_request_hop(mut_method, next_url, headers, mut_body, hops + 1)?
+                let mut_out = followed
+                mut_out.redirected = true
+                return mut_out
+            }
+            Option.None => return resp,
+        }
+    }
+    resp
+}

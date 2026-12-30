@@ -1,0 +1,9 @@
+namespace raikou.javascript
+
+// M4d slice 92 inline tests: data URL/encoding label charset lookup.
+
+test "dom bridge characterSet normalizes encoding label" {
+    let js = "let f = document.createElement('iframe'); f.src = 'encoding.py?label=latin1'; document.body.appendChild(f); return [f.contentDocument.characterSet, f.contentDocument.charset, f.contentDocument.inputEncoding].join('|');"
+    let (r, _vm) = dom_eval("<html><body></body></html>", js)?
+    assert r == "windows-1252|windows-1252|windows-1252"
+}

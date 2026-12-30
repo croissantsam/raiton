@@ -1,0 +1,189 @@
+namespace raikou.javascript
+
+// M4d slice 22: legacy event constructors and event-init dictionary
+// conversion. Member getters and shared state live in
+// dom_bridge_events.blood.
+
+priv fn dom_event_init_field(mut vm: Vm, init: Value, name: str) -> Option<Value> fails { JsError } {
+    if !vm_is_object_like(init) {
+        return Option.None
+    }
+    if !vm.rt.has_property(init, name)? {
+        return Option.None
+    }
+    let key = vm.rt.alloc_string(name)?
+    let v = vm_get_property(mut vm, init, key)?
+    match v {
+        Value.Undefined => Option.None,
+        _ => Option.Some(v),
+    }
+}
+
+priv fn dom_event_init_bool(mut vm: Vm, o: Value, init: Value, name: str, key: str) -> () fails { JsError } {
+    match dom_event_init_field(mut vm, init, name)? {
+        Option.Some(v) => {
+            let b = vm_truthy(vm, v)?
+            vm_hidden_set(mut vm, o, key, Value.Boolean(b))?
+        }
+        Option.None => {}
+    }
+    ()
+}
+
+priv fn dom_event_init_num(mut vm: Vm, o: Value, init: Value, name: str, key: str) -> () fails { JsError } {
+    match dom_event_init_field(mut vm, init, name)? {
+        Option.Some(v) => {
+            let n = vm_to_number(mut vm, v)?
+            vm_hidden_set(mut vm, o, key, Value.Number(n))?
+        }
+        Option.None => {}
+    }
+    ()
+}
+
+priv fn dom_event_init_str(mut vm: Vm, o: Value, init: Value, name: str, key: str) -> () fails { JsError } {
+    match dom_event_init_field(mut vm, init, name)? {
+        Option.Some(v) => {
+            let s = vm_to_key(vm, v)?
+            let sv = vm.rt.alloc_string(s)?
+            vm_hidden_set(mut vm, o, key, sv)?
+        }
+        Option.None => {}
+    }
+    ()
+}
+
+priv fn dom_event_init_nullable_str(mut vm: Vm, o: Value, init: Value, name: str, key: str) -> () fails { JsError } {
+    match dom_event_init_field(mut vm, init, name)? {
+        Option.Some(v) => match v {
+            Value.Null => vm_hidden_set(mut vm, o, key, Value.Null)?,
+            _ => {
+                let s = vm_to_key(vm, v)?
+                let sv = vm.rt.alloc_string(s)?
+                vm_hidden_set(mut vm, o, key, sv)?
+            }
+        },
+        Option.None => {}
+    }
+    ()
+}
+
+priv fn dom_event_init_any(mut vm: Vm, o: Value, init: Value, name: str, key: str) -> () fails { JsError } {
+    match dom_event_init_field(mut vm, init, name)? {
+        Option.Some(v) => match v {
+            Value.Null => vm_hidden_set(mut vm, o, key, Value.Null)?,
+            _ => vm_hidden_set(mut vm, o, key, v)?,
+        },
+        Option.None => {}
+    }
+    ()
+}
+
+priv fn dom_event_init_nullable_num(mut vm: Vm, o: Value, init: Value, name: str, key: str) -> () fails { JsError } {
+    match dom_event_init_field(mut vm, init, name)? {
+        Option.Some(v) => match v {
+            Value.Null => vm_hidden_set(mut vm, o, key, Value.Null)?,
+            _ => {
+                let n = vm_to_number(mut vm, v)?
+                vm_hidden_set(mut vm, o, key, Value.Number(n))?
+            }
+        },
+        Option.None => {}
+    }
+    ()
+}
+
+priv fn dom_event_apply_init(mut vm: Vm, o: Value, iface: str, init: Value) -> () fails { JsError } {
+    dom_event_init_bool(mut vm, o, init, "bubbles", EV_BUBBLES)?
+    dom_event_init_bool(mut vm, o, init, "cancelable", EV_CANCELABLE)?
+    dom_event_init_bool(mut vm, o, init, "composed", EV_COMPOSED)?
+    if dom_event_has_ui(iface) {
+        dom_event_init_any(mut vm, o, init, "view", EV_VIEW)?
+        dom_event_init_num(mut vm, o, init, "detail", EV_DETAIL)?
+    }
+    if iface == "CustomEvent" {
+        dom_event_init_any(mut vm, o, init, "detail", EV_CUSTOM_DETAIL)?
+    }
+    if dom_event_has_mouse(iface) {
+        dom_event_init_any(mut vm, o, init, "view", EV_VIEW)?
+        dom_event_init_num(mut vm, o, init, "detail", EV_DETAIL)?
+        dom_event_init_num(mut vm, o, init, "screenX", EV_SCREEN_X)?
+        dom_event_init_num(mut vm, o, init, "screenY", EV_SCREEN_Y)?
+        dom_event_init_num(mut vm, o, init, "clientX", EV_CLIENT_X)?
+        dom_event_init_num(mut vm, o, init, "clientY", EV_CLIENT_Y)?
+        dom_event_init_bool(mut vm, o, init, "ctrlKey", EV_CTRL)?
+        dom_event_init_bool(mut vm, o, init, "shiftKey", EV_SHIFT)?
+        dom_event_init_bool(mut vm, o, init, "altKey", EV_ALT)?
+        dom_event_init_bool(mut vm, o, init, "metaKey", EV_META)?
+        dom_event_init_num(mut vm, o, init, "button", EV_BUTTON)?
+        dom_event_init_num(mut vm, o, init, "buttons", EV_BUTTONS)?
+        dom_event_init_any(mut vm, o, init, "relatedTarget", EV_RELATED)?
+        dom_event_init_num(mut vm, o, init, "movementX", EV_MOVEMENT_X)?
+        dom_event_init_num(mut vm, o, init, "movementY", EV_MOVEMENT_Y)?
+    }
+    if iface == "DragEvent" {
+        dom_event_init_any(mut vm, o, init, "dataTransfer", EV_TRANSFER)?
+    }
+    if iface == "KeyboardEvent" {
+        dom_event_init_any(mut vm, o, init, "view", EV_VIEW)?
+        dom_event_init_num(mut vm, o, init, "detail", EV_DETAIL)?
+        dom_event_init_str(mut vm, o, init, "key", EV_KEY)?
+        dom_event_init_str(mut vm, o, init, "code", EV_CODE)?
+        dom_event_init_num(mut vm, o, init, "location", EV_LOCATION)?
+        dom_event_init_bool(mut vm, o, init, "ctrlKey", EV_CTRL)?
+        dom_event_init_bool(mut vm, o, init, "shiftKey", EV_SHIFT)?
+        dom_event_init_bool(mut vm, o, init, "altKey", EV_ALT)?
+        dom_event_init_bool(mut vm, o, init, "metaKey", EV_META)?
+        dom_event_init_bool(mut vm, o, init, "repeat", EV_REPEAT)?
+        dom_event_init_bool(mut vm, o, init, "isComposing", EV_IS_COMPOSING)?
+    }
+    if iface == "FocusEvent" {
+        dom_event_init_any(mut vm, o, init, "relatedTarget", EV_RELATED)?
+    }
+    if iface == "CompositionEvent" {
+        dom_event_init_str(mut vm, o, init, "data", EV_COMP_DATA)?
+    }
+    if iface == "MessageEvent" {
+        dom_event_init_any(mut vm, o, init, "data", EV_MSG_DATA)?
+        dom_event_init_str(mut vm, o, init, "origin", EV_ORIGIN)?
+        dom_event_init_str(mut vm, o, init, "lastEventId", EV_LAST_ID)?
+        dom_event_init_any(mut vm, o, init, "source", EV_SOURCE)?
+        dom_event_init_any(mut vm, o, init, "ports", EV_PORTS)?
+    }
+    if iface == "HashChangeEvent" {
+        dom_event_init_str(mut vm, o, init, "oldURL", EV_OLD_URL)?
+        dom_event_init_str(mut vm, o, init, "newURL", EV_NEW_URL)?
+    }
+    if iface == "StorageEvent" {
+        dom_event_init_nullable_str(mut vm, o, init, "key", EV_STORAGE_KEY)?
+        dom_event_init_nullable_str(mut vm, o, init, "oldValue", EV_OLD_VALUE)?
+        dom_event_init_nullable_str(mut vm, o, init, "newValue", EV_NEW_VALUE)?
+        dom_event_init_str(mut vm, o, init, "url", EV_STORAGE_URL)?
+        dom_event_init_any(mut vm, o, init, "storageArea", EV_STORAGE_AREA)?
+    }
+    if iface == "TextEvent" {
+        dom_event_init_str(mut vm, o, init, "data", EV_TEXT_DATA)?
+        dom_event_init_str(mut vm, o, init, "inputMethod", EV_INPUT_METHOD)?
+    }
+    if iface == "DeviceMotionEvent" {
+        dom_event_init_any(mut vm, o, init, "acceleration", EV_ACCEL)?
+        dom_event_init_any(mut vm, o, init, "accelerationIncludingGravity", EV_ACCEL_G)?
+        dom_event_init_any(mut vm, o, init, "rotationRate", EV_ROTATION)?
+        dom_event_init_num(mut vm, o, init, "interval", EV_INTERVAL)?
+    }
+    if iface == "DeviceOrientationEvent" {
+        dom_event_init_nullable_num(mut vm, o, init, "alpha", EV_ALPHA)?
+        dom_event_init_nullable_num(mut vm, o, init, "beta", EV_BETA)?
+        dom_event_init_nullable_num(mut vm, o, init, "gamma", EV_GAMMA)?
+        dom_event_init_bool(mut vm, o, init, "absolute", EV_ABSOLUTE)?
+    }
+    ()
+}
+
+priv fn dom_event_construct(mut vm: Vm, iface: str, args: Vec<Value>) -> Value fails { JsError } {
+    let typ = dom_arg_str(mut vm, args, 0)?
+    let o = dom_event_alloc(mut vm, iface, typ)?
+    let init = dom_arg(args, 1)
+    dom_event_apply_init(mut vm, o, iface, init)?
+    o
+}

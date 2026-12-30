@@ -1,0 +1,106 @@
+namespace raikou.dom
+
+// Minimal top-layer open state for modal dialogs and popovers (M4d slice 72).
+// State is keyed by node id in the document arena so moveBefore preserves it
+// and selector matching can evaluate :modal and :popover-open.
+
+priv fn remove_id(mut ids: Vec<u64>, id: u64) {
+    let i: u64 = 0
+    while i < ids.len() {
+        if ids[i] == id {
+            let removed: Option<u64> = try ids.remove(i)
+            let _ = removed
+            return ()
+        }
+        i = i + 1
+    }
+}
+
+priv fn add_id(mut ids: Vec<u64>, id: u64) {
+    if !ids.contains(id) {
+        ids.push(id)
+    }
+}
+
+pub fn Document.set_modal_dialog(mut d: Document, el: u64, on: bool) {
+    if on {
+        add_id(mut d.modal_dialogs, el)
+    } else {
+        remove_id(mut d.modal_dialogs, el)
+    }
+}
+
+pub fn Document.is_modal_dialog(d: Document, el: u64) -> bool {
+    d.modal_dialogs.contains(el)
+}
+
+pub fn Document.set_popover_open(mut d: Document, el: u64, on: bool) {
+    if on {
+        add_id(mut d.open_popovers, el)
+    } else {
+        remove_id(mut d.open_popovers, el)
+    }
+}
+
+pub fn Document.is_popover_open(d: Document, el: u64) -> bool {
+    d.open_popovers.contains(el)
+}
+
+pub fn Document.set_fullscreen_element(mut d: Document, doc: u64, el: Option<u64>) {
+    let kept = Vec.new<(u64, u64)>()
+    let i: u64 = 0
+    while i < d.fullscreen_elements.len() {
+        if d.fullscreen_elements[i].0 != doc {
+            kept.push(d.fullscreen_elements[i])
+        }
+        i = i + 1
+    }
+    match el {
+        Option.Some(e) => kept.push((doc, e)),
+        Option.None => {}
+    }
+    d.fullscreen_elements = kept.clone()
+}
+
+pub fn Document.fullscreen_element(d: Document, doc: u64) -> Option<u64> {
+    let i: u64 = 0
+    while i < d.fullscreen_elements.len() {
+        if d.fullscreen_elements[i].0 == doc {
+            return Option.Some(d.fullscreen_elements[i].1)
+        }
+        i = i + 1
+    }
+    Option.None
+}
+
+// Pointer interaction chains for :hover and :active (M4d slice 122).
+pub fn Document.set_hovered_elements(mut d: Document, ids: Vec<u64>) {
+    d.hovered_elements = ids.clone()
+}
+
+pub fn Document.is_hovered(d: Document, el: u64) -> bool {
+    d.hovered_elements.contains(el)
+}
+
+pub fn Document.set_active_elements(mut d: Document, ids: Vec<u64>) {
+    d.active_elements = ids.clone()
+}
+
+pub fn Document.hovered_elements(d: Document) -> Vec<u64> {
+    d.hovered_elements.clone()
+}
+
+pub fn Document.clear_top_layer_in_subtree(mut d: Document, node: u64) {
+    let order = d.preorder(node)
+    let i = 0
+    while i < order.len() {
+        let id = order[i]
+        remove_id(mut d.modal_dialogs, id)
+        remove_id(mut d.open_popovers, id)
+        i = i + 1
+    }
+}
+
+pub fn Document.is_active(d: Document, el: u64) -> bool {
+    d.active_elements.contains(el)
+}

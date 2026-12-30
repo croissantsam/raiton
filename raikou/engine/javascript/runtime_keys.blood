@@ -1,0 +1,189 @@
+namespace raikou.javascript
+
+// M4d slice 13: own-property key enumeration for Runtime objects.
+// Split from runtime.blood to keep it under the file limit and to
+// exclude bridge/host internal slots (`__raikou_*`) from JavaScript
+// enumeration APIs. Bridge code reads and writes those slots directly
+// through Runtime.get_property / Runtime.define_property.
+
+priv fn rt_is_internal_key(key: str) -> bool {
+    let bytes = std.bytes.of_str(key)
+    if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
+        return true
+    }
+    if bytes.len() < 9 {
+        return false
+    }
+    bytes[0] == 95 && bytes[1] == 95 && bytes[2] == 114 && bytes[3] == 97 && bytes[4] == 105 && bytes[5] == 107 && bytes[6] == 111 && bytes[7] == 117 && bytes[8] == 95
+}
+
+pub fn Runtime.own_property_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            if rt.objects[h.index()].env {
+                let en_n = rt.objects[h.index()].env_names.len()
+                let en_i: u64 = 0
+                while en_i < en_n {
+                    let en = rt.objects[h.index()].env_names[en_i]
+                    if !rt_is_internal_key(en) {
+                        out.push(en.clone())
+                    }
+                    en_i = en_i + 1
+                }
+            }
+            let entries = rt.objects[h.index()].properties.entries()
+            for e in entries {
+                if !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.Function(h) => {
+            if !rt_function_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.functions[h.index()].properties.entries()
+            for e in entries {
+                if !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.String(h) => {
+            if rt_string_valid(rt, h) {
+                fail .TypeError
+            }
+            fail .InvalidHandle
+        }
+        _ => fail .TypeError,
+    }
+    out
+}
+
+pub fn Runtime.own_symbol_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.objects[h.index()].properties.entries()
+            for e in entries {
+                let bytes = std.bytes.of_str(e.0)
+                if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.Function(h) => {
+            if !rt_function_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.functions[h.index()].properties.entries()
+            for e in entries {
+                let bytes = std.bytes.of_str(e.0)
+                if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.String(h) => {
+            if rt_string_valid(rt, h) {
+                fail .TypeError
+            }
+            fail .InvalidHandle
+        }
+        _ => fail .TypeError,
+    }
+    out
+}
+
+
+pub fn Runtime.own_enumerable_symbol_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.objects[h.index()].properties.entries()
+            for e in entries {
+                let bytes = std.bytes.of_str(e.0)
+                if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 && e.1.enumerable {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.Function(h) => {
+            if !rt_function_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.functions[h.index()].properties.entries()
+            for e in entries {
+                let bytes = std.bytes.of_str(e.0)
+                if bytes.len() >= 2 && bytes[0] == 64 && bytes[1] == 64 && e.1.enumerable {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.String(h) => {
+            if rt_string_valid(rt, h) {
+                fail .TypeError
+            }
+            fail .InvalidHandle
+        }
+        _ => fail .TypeError,
+    }
+    out
+}
+
+pub fn Runtime.own_enumerable_keys(rt: Runtime, target: Value) -> Vec<str> fails { JsError } {
+    let out = Vec.new<str>()
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            if rt.objects[h.index()].env {
+                let en_n = rt.objects[h.index()].env_names.len()
+                let en_i: u64 = 0
+                while en_i < en_n {
+                    let en = rt.objects[h.index()].env_names[en_i]
+                    if !rt_is_internal_key(en) {
+                        out.push(en.clone())
+                    }
+                    en_i = en_i + 1
+                }
+            }
+            let entries = rt.objects[h.index()].properties.entries()
+            for e in entries {
+                if e.1.enumerable && !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.Function(h) => {
+            if !rt_function_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let entries = rt.functions[h.index()].properties.entries()
+            for e in entries {
+                if e.1.enumerable && !rt_is_internal_key(e.0) {
+                    out.push(e.0.clone())
+                }
+            }
+        }
+        Value.String(h) => {
+            if rt_string_valid(rt, h) {
+                fail .TypeError
+            }
+            fail .InvalidHandle
+        }
+        _ => fail .TypeError,
+    }
+    out
+}

@@ -1,0 +1,42 @@
+namespace raikou.layout
+
+// M4d slice 71 inline tests: content-visibility: hidden skips child layout.
+
+test "content visibility hidden skips children and auto height is zero" {
+    let pair = layout_pair("<html><body><div id=a><div id=x><div id=y></div></div></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #x{content-visibility:hidden} #y{width:50px;height:30px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let y_el = d.get_element_by_id("y") ?? 9999
+    assert t.find_by_element(y_el).is_empty()
+    assert rect_for(t, d, "x").width == 200
+    assert rect_for(t, d, "x").height == 0
+    assert rect_for(t, d, "a").height == 0
+}
+
+test "content visibility hidden keeps explicit height" {
+    let pair = layout_pair("<html><body><div id=a><div id=x><div id=y></div></div></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #x{content-visibility:hidden;height:30px} #y{height:50px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let y_el = d.get_element_by_id("y") ?? 9999
+    assert t.find_by_element(y_el).is_empty()
+    assert rect_for(t, d, "x").height == 30
+    assert rect_for(t, d, "a").height == 30
+}
+
+test "content visibility auto remains laid out" {
+    let pair = layout_pair("<html><body><div id=a><div id=x><div id=y></div></div></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #x{content-visibility:auto} #y{width:50px;height:30px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    let y_el = d.get_element_by_id("y") ?? 9999
+    assert t.find_by_element(y_el).len() == 1
+    assert rect_for(t, d, "y").width == 50
+    assert rect_for(t, d, "y").height == 30
+    assert rect_for(t, d, "x").height == 30
+}
+
+test "content visibility visible remains laid out" {
+    let pair = layout_pair("<html><body><div id=a><div id=x><div id=y></div></div></div></body></html>", r#"body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #x{content-visibility:visible} #y{width:50px;height:30px}"#, 200)
+    let d = pair.0
+    let t = pair.1
+    assert rect_for(t, d, "x").height == 30
+}
