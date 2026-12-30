@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-30, slice 171 (palette and 1-bit PNG decoding). Every area
+Last updated: 2026-12-30, slice 172 (inline line boxes, inline-block and inline replaced images). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -232,3 +232,59 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
 - Slice 170: implemented inline-block and inline replaced-image atoms (line boxes, bottom baseline, intrinsic img sizes). It gained 10 background tests but lost 21 (border-area, floating image refs) and lost 30 images tests (object-view-box, image-orientation, P3 repeat). Net pooled loss, so the layout change was reverted. Added WPT images with `git -C wpt sparse-checkout add images`; `/images/green.png` and `/images/red.png` now exist, and the runner resolves `/images/` URLs to the WPT root. image-set still fails because green.png is a 1-bit palette PNG (color type 3), which the PNG decoder does not decode. Ratios remain backgrounds 314/585, images 266/509, pooled 580/1094 = 53.0% (53%), Paint 53, overall 31%.
 
 - Slice 171: added PNG palette (colour type 3) and 1/2/4-bit sample decoding for grayscale and palette, including Adam7 interlaced paths. Images 266->276, image-set fails 27->16 (11 fixed), backgrounds 314->312 because four repeat tests were fake passes through undecoded palette images; pooled 580->588/1094 = 53.7% (floor 53%). Paint 53, overall weighted 31.88 (31%). Inline layout, object-view-box, image-orientation and float images remain too large for this slice and were not started.
+
+- Slice 172: real inline formatting with line boxes, inline-block boxes and inline replaced images (intrinsic image size, baseline alignment, painted inline images). Backgrounds 312->301, images 276->248, pooled 588->549/1094 = 50.2% (floor 50). This is an honest dip: 51 tests that passed only because inline images/inline-block boxes were not painted now fail, offset by 12 gains (background-image-001..006, css3-background-origin-content/padding-box, css3-background-size-001/contain, tiled-gradients, tiled-conic-gradients). Enabling the painting exposes the missing follow-up features; next pieces are object-view-box, image-orientation, floats with images, and background-clip: border-area. File-level losses (suite | test):
+| Suite | Test |
+|---|---|
+| backgrounds | `css/css-backgrounds/animations/background-color-animation-with-blur.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-border-shape-background-position.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-border-shape-overflow.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-border-shape.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-complex-color.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-complex.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-corner-shape.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-double.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-inset.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-missing-border.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-multiple-backgrounds.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-rounded.html` |
+| backgrounds | `css/css-backgrounds/background-clip/clip-border-area-solid.html` |
+| backgrounds | `css/css-backgrounds/background-image-centered-with-border-radius.html` |
+| backgrounds | `css/css-backgrounds/background-position-three-four-values.html` |
+| backgrounds | `css/css-backgrounds/background-position-xy-three-four-values-passthru.html` |
+| backgrounds | `css/css-backgrounds/background-repeat/background-repeat-no-repeat.xht` |
+| backgrounds | `css/css-backgrounds/background-repeat/background-repeat-repeat-x.xht` |
+| backgrounds | `css/css-backgrounds/background-repeat/background-repeat-repeat-y.xht` |
+| backgrounds | `css/css-backgrounds/background-repeat/background-repeat-space.xht` |
+| backgrounds | `css/css-backgrounds/css3-background-size.html` |
+| images | `css/css-images/gradient/gradient-display-p3-repeat-001.html` |
+| images | `css/css-images/gradient/gradient-display-p3-repeat-002.html` |
+| images | `css/css-images/gradient/gradient-display-p3-repeat-003.html` |
+| images | `css/css-images/gradient/gradient-display-p3-repeat-004.html` |
+| images | `css/css-images/gradient/gradient-display-p3-repeat-005.html` |
+| images | `css/css-images/gradient/gradient-display-p3-repeat-006.html` |
+| images | `css/css-images/image-color-background-combined.html` |
+| images | `css/css-images/image-color-background-position.html` |
+| images | `css/css-images/image-color-background-repeat.html` |
+| images | `css/css-images/image-color-background-size.html` |
+| images | `css/css-images/image-color-basic.html` |
+| images | `css/css-images/image-color-layered.html` |
+| images | `css/css-images/image-orientation/image-orientation-exif-png-2.html` |
+| images | `css/css-images/image-orientation/image-orientation-exif-png-3.html` |
+| images | `css/css-images/image-orientation/image-orientation-exif-png.html` |
+| images | `css/css-images/object-view-box-fit-contain-canvas.html` |
+| images | `css/css-images/object-view-box-fit-contain-img.html` |
+| images | `css/css-images/object-view-box-fit-contain-svg-object.html` |
+| images | `css/css-images/object-view-box-fit-contain-svg.html` |
+| images | `css/css-images/object-view-box-fit-contain-video.html` |
+| images | `css/css-images/object-view-box-fit-fill-canvas.html` |
+| images | `css/css-images/object-view-box-fit-fill-img.html` |
+| images | `css/css-images/object-view-box-fit-fill-svg-object.html` |
+| images | `css/css-images/object-view-box-fit-fill-svg.html` |
+| images | `css/css-images/object-view-box-fit-fill-video.html` |
+| images | `css/css-images/object-view-box-fit-none-canvas.html` |
+| images | `css/css-images/object-view-box-fit-none-img.html` |
+| images | `css/css-images/object-view-box-fit-none-svg-object.html` |
+| images | `css/css-images/object-view-box-fit-none-svg.html` |
+| images | `css/css-images/object-view-box-fit-none-video.html` |
+

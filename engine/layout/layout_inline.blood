@@ -10,6 +10,10 @@ priv struct Atom {
     path: Vec<u64>,
     font_px: i64,
     line_px: i64,
+    is_box: bool,
+    box_el: Option<u64>,
+    box_w: i64,
+    box_h: i64,
 }
 
 priv struct Piece {
@@ -20,6 +24,48 @@ priv struct Piece {
     owner: Option<u64>,
     line_px: i64,
     is_space: bool,
+    is_box: bool,
+    box_el: Option<u64>,
+    box_w: i64,
+    box_h: i64,
+}
+
+priv fn inline_box_dims(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    let disp = display_of(styles, el)
+    let replaced = tag == "img" || tag == "canvas" || tag == "video" || tag == "object" || tag == "embed"
+    let mut_cw: i64 = 0
+    let mut_ch: i64 = 0
+    if replaced {
+        match prop_len(styles, doc, el, "width") { Len.Length(v) => mut_cw = v, _ => {} }
+        match prop_len(styles, doc, el, "height") { Len.Length(v) => mut_ch = v, _ => {} }
+    } else if disp == "inline-block" {
+        match prop_len(styles, doc, el, "width") { Len.Length(v) => mut_cw = v, _ => {} }
+        match specified_height(styles, doc, el) { Option.Some(v) => mut_ch = v, Option.None => {} }
+    }
+    let ml = resolve_len_value(prop_len(styles, doc, el, "margin-left"), 100000)
+    let mr = resolve_len_value(prop_len(styles, doc, el, "margin-right"), 100000)
+    let mt = resolve_len_value(prop_len(styles, doc, el, "margin-top"), 100000)
+    let mb = resolve_len_value(prop_len(styles, doc, el, "margin-bottom"), 100000)
+    let pl = resolve_len_value(prop_len(styles, doc, el, "padding-left"), 100000)
+    let pr = resolve_len_value(prop_len(styles, doc, el, "padding-right"), 100000)
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), 100000)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), 100000)
+    let bl = border_width_px(styles, doc, el, "border-left-width")
+    let br = border_width_px(styles, doc, el, "border-right-width")
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let ow = mut_cw + pl + pr + bl + br + ml + mr
+    let oh = mut_ch + pt + pb + bt + bb + mt + mb
+    (ow, oh, mut_cw, mut_ch, pl, pt, ml, mt)
+}
+
+priv fn inline_is_box(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    if tag == "img" || tag == "canvas" || tag == "video" || tag == "object" || tag == "embed" {
+        return true
+    }
+    display_of(styles, el) == "inline-block"
 }
 
 priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, node: u64, mut path: Vec<u64>, container_el: u64, mut atoms: Vec<Atom>) {
@@ -35,11 +81,19 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             true => container_el,
             false => path[path.len() - 1],
         }
-        atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), line_px: line_height_px(doc, styles, owner_el) })
+        atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), line_px: line_height_px(doc, styles, owner_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0 })
         return
     }
     if doc.is_element(node) {
         if display_of(styles, node) == "none" {
+            return
+        }
+        if inline_is_box(doc, styles, node) {
+            let d = inline_box_dims(doc, styles, node)
+            let p2 = path.clone()
+            p2.push(node)
+            let lh = if d.1 > line_height_px(doc, styles, node) { d.1 } else { line_height_px(doc, styles, node) }
+            atoms.push(Atom { text: "", path: p2, font_px: font_size_px(doc, styles, node), line_px: lh, is_box: true, box_el: Option.Some(node), box_w: d.0, box_h: d.1 })
             return
         }
         path.push(node)
@@ -88,11 +142,39 @@ priv fn break_lines(atoms: Vec<Atom>, avail: i64) -> Vec<Vec<Piece>> {
         } else {
             Option.Some(atom.path[atom.path.len() - 1])
         }
+        if atom.is_box {
+            let space_w: i64 = match pending.clone() {
+                Option.Some(p) => if cur.is_empty() { 0 } else { p.width },
+                Option.None => 0,
+            }
+            let bw = atom.box_w
+            if !cur.is_empty() && avail > 0 && cur_w + space_w + bw > avail {
+                lines.push(move cur)
+                cur = Vec.new<Piece>()
+                cur_w = 0
+                pending = Option.None
+            }
+            match pending.clone() {
+                Option.Some(sp) => {
+                    if !cur.is_empty() {
+                        sp.x = cur_w
+                        cur_w = cur_w + sp.width
+                        cur.push(sp)
+                    }
+                    pending = Option.None
+                }
+                Option.None => {}
+            }
+            cur.push(Piece { text: "", width: bw, x: cur_w, path: atom.path.clone(), owner: Option.None, line_px: atom.line_px, is_space: false, is_box: true, box_el: atom.box_el, box_w: bw, box_h: atom.box_h })
+            cur_w = cur_w + bw
+            ai = ai + 1
+            continue
+        }
         let ri = 0
         while ri < runs.len() {
             let (is_space, txt) = runs[ri].clone()
             if is_space {
-                pending = Option.Some(Piece { text: " ", width: char_width_px(atom.font_px), x: 0, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: true })
+                pending = Option.Some(Piece { text: " ", width: char_width_px(atom.font_px), x: 0, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: true, is_box: false, box_el: Option.None, box_w: 0, box_h: 0 })
             } else {
                 let w = text_width_px(txt, atom.font_px)
                 let space_w: i64 = match pending.clone() {
@@ -122,7 +204,7 @@ priv fn break_lines(atoms: Vec<Atom>, avail: i64) -> Vec<Vec<Piece>> {
                     }
                     Option.None => {}
                 }
-                cur.push(Piece { text: txt, width: w, x: cur_w, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: false })
+                cur.push(Piece { text: txt, width: w, x: cur_w, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: false, is_box: false, box_el: Option.None, box_w: 0, box_h: 0 })
                 cur_w = cur_w + w
             }
             ri = ri + 1
@@ -135,7 +217,15 @@ priv fn break_lines(atoms: Vec<Atom>, avail: i64) -> Vec<Vec<Piece>> {
     lines
 }
 
-priv fn build_line_level(mut b: Builder, doc: raiton.dom.Document, pieces: Vec<Piece>, depth: u64, line_y: i64, line_h: i64, line_x: i64) -> Vec<u64> {
+priv fn piece_is_box_here(pieces: Vec<Piece>, i: u64, el_id: u64) -> bool {
+    let pe = pieces[i].clone()
+    match pe.box_el {
+        Option.Some(e) => e == el_id,
+        Option.None => false,
+    }
+}
+
+priv fn build_line_level(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, pieces: Vec<Piece>, depth: u64, line_y: i64, line_h: i64, line_x: i64) -> Vec<u64> {
     let out = Vec.new<u64>()
     let i: u64 = 0
     while i < pieces.len() {
@@ -173,8 +263,27 @@ priv fn build_line_level(mut b: Builder, doc: raiton.dom.Document, pieces: Vec<P
                 }
             }
             Option.Some(el_id) => {
+                if pieces[i].is_box && piece_is_box_here(pieces, i, el_id) {
+                    let piece = pieces[i].clone()
+                    let d = inline_box_dims(doc, styles, el_id)
+                    let tagb = doc.tag_name(el_id) ?? ""
+                    let bx = line_x + piece.x + d.6
+                    let by = line_y + (line_h - piece.box_h) + d.7
+                    let tagl = lower_text(tagb)
+                    let replaced = tagl == "img" || tagl == "canvas" || tagl == "video" || tagl == "object" || tagl == "embed"
+                    let bid: u64 = if replaced {
+                        let id = b.new_box(BoxKind.Inline, Option.Some(el_id), tagb, "")
+                        b.set_rect(id, Rect { x: bx + d.4, y: by + d.5, width: d.2, height: d.3 })
+                        id
+                    } else {
+                        layout_block_element(mut b, doc, styles, el_id, bx, by, d.2, false)
+                    }
+                    out.push(bid)
+                    i = j
+                    continue
+                }
                 let sub: Vec<Piece> = pieces.slice(i, j)
-                let child_ids = build_line_level(mut b, doc, sub, depth + 1, line_y, line_h, line_x)
+                let child_ids = build_line_level(mut b, doc, styles, sub, depth + 1, line_y, line_h, line_x)
                 let first_x: i64 = pieces[i].x
                 let last_piece = pieces[j - 1].clone()
                 let tag2: str = doc.tag_name(el_id) ?? ""
@@ -215,7 +324,7 @@ priv fn layout_inline_run(mut b: Builder, doc: raiton.dom.Document, styles: rait
             }
             pi = pi + 1
         }
-        let frags = build_line_level(mut b, doc, line, 0, line_y, line_h, x)
+        let frags = build_line_level(mut b, doc, styles, line, 0, line_y, line_h, x)
         let fi = 0
         while fi < frags.len() {
             b.add_child(anon_id, frags[fi])

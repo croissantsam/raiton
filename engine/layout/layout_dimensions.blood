@@ -34,6 +34,23 @@ priv fn layout_attr_dimension(doc: raiton.dom.Document, el: u64, prop: str) -> O
     }
 }
 
+priv fn layout_image_intrinsic(doc: raiton.dom.Document, el: u64, prop: str) -> Option<i64> {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    if tag != "img" && tag != "canvas" && tag != "video" && tag != "object" && tag != "embed" {
+        return Option.None
+    }
+    let src = match doc.get_attribute_null_ns(el, "src") {
+        Option.Some(v) => v,
+        Option.None => return Option.None,
+    }
+    match raiton.images.decode_data_uri(src) {
+        Option.Some(img) => {
+            if prop == "width" { Option.Some(img.width.to_i64()) } else { Option.Some(img.height.to_i64()) }
+        },
+        Option.None => Option.None,
+    }
+}
+
 priv fn prop_len(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, prop: str) -> Len {
     let parsed = parse_len(styles, doc, el, style_text(styles, el, prop))
     match parsed {
@@ -41,7 +58,10 @@ priv fn prop_len(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, 
             if prop == "width" || prop == "height" {
                 match layout_attr_dimension(doc, el, prop) {
                     Option.Some(v) => Len.Length(v),
-                    Option.None => Len.Auto,
+                    Option.None => match layout_image_intrinsic(doc, el, prop) {
+                        Option.Some(v) => Len.Length(v),
+                        Option.None => Len.Auto,
+                    },
                 }
             } else {
                 Len.Auto
