@@ -1,43 +1,59 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 152 (M3 paint: SVG basic shapes, fill and stroke). This is a labelled estimate, not a precise measurement. Each area
-score is a simple rubric mean; the overall score is the weighted sum of the
-area scores. Change the method and the numbers together when a slice changes
-the evidence.
+Last updated: 2026-12-29, slice 153 (measured-only rubric rewrite). Every area
+score comes from a measured pass ratio of named tests. There are no rubric
+estimates. An area with no measured conformance suite scores 0 until one
+runs. The overall score is the weighted sum of the area scores.
 
 ## Overall
 
-**Overall score: 47%** (weighted sum 47.05, rounded down to the nearest percent).
+**Overall score: 25%** (weighted sum 25.76, rounded down to the nearest
+percent). This is lower than the old 47% on purpose: the old score mixed
+measured pass ratios with hand estimates, and the new rubric gives 0 to
+areas that have no measured conformance suite yet.
 
 Formula: `overall = sum(weight_i / 100 * area_score_i)` where the weights add
-up to 100. All `area_score_i` are percentages from 0 to 100.
+up to 100. Each `area_score_i = floor(100 * passed / selected)` for the
+tests named in the table, pooled across all named suites in that area. If no
+suite is named, the score is 0.
 
-| Area | Weight | Area score | Weighted points | Method (sub-scores) |
+| Area | Weight | Area score | Weighted points | Measured by |
 |---|---:|---:|---:|---|
-| HTML/DOM | 12 | 50 | 6.00 | Equal-weight mean of: DOM core/tree/events/Live collections 85% (WPT nodes 14249/14249 tested, collections 60/60, traversal 1610/1610; 53 crash/helper files NOTRUN); HTML tokenizer/tree builder/forms/shadow/top-layer 50% (subset coverage rubric); HTML application APIs 15% (media, editing, history and similar APIs are very partial). |
-| CSS parsing and selectors | 12 | 83 | 9.96 | Equal-weight mean of: `css/css-syntax` WPT ratio 99% (510 PASS / 1 FAIL of 511 tests); `css/selectors` WPT ratio 100% (6146 PASS of 6146 tests); CSSOM parsing/nested-rule/value validation breadth 50% (rubric: nested rule children, insertRule/deleteRule, CSSStyleSheet constructor/adoptedStyleSheets, strict selector support and subset value validation). |
-| Style and cascade | 10 | 47 | 4.70 | Equal-weight mean of: cascade/specificity/var/CSS-wide/animations/transitions 60% (rubric from landed contract/slices); property coverage 35% (80 longhands plus partial shorthands out of the full CSS property set); invalidation and dynamic state 45% (rubric: epoch-based per-element `getComputedStyle` cache, ancestor-only recomputation, style epoch bumps on DOM/attribute/state/event changes; dependency-precise dirty-subtree invalidation and full dynamic-state coverage remain partial). |
-| Layout | 12 | 30 | 3.60 | Equal-weight mean of: block/inline/margin collapsing/positioned subset 55% (rubric); flex/grid/table/multicol/writing modes/containment 15% (rubric: mostly missing); fragmentation/images/intrinsic sizing/viewport units 20% (rubric: partial). |
-| Paint and raster | 10 | 40 | 4.00 | Equal-weight mean of: measured pixel reftests 33% (`css/css-backgrounds` 175 PASS / 585 selected = 29.9%; `css/css-images` 183 PASS / 509 selected = 35.9%; combined 358 / 1094 = 32.7%; pixel oracle tolerance 0, measured 2026-12-29 on restored WPT checkout); display list/clip/opacity/stacking/SVG serialization subset 55% (rubric: slice 144 adds multi-stop/radial gradients and `object-position`); fonts/text shaping/images/GPU compositor 32% (rubric: slice 145 adds Adam7 interlaced PNG and GIF LZW/transparency/interlace decoders; bold/letter-spacing paint subset, PNG palette+tRNS and 24/32-bit BMP decoders, no real shaping or GPU compositor). |
-| JavaScript runtime | 15 | 43 | 6.45 | Equal-weight mean of: language/runtime/GC/event loop/builtins subset 64% (rubric from M4b/M4c/M4d plus Symbol, typed arrays, Proxy/Reflect, Date offsets, Intl basics, RegExp flags/named groups); remaining standard library, locale/timezone and advanced regex 40% (rubric); Test262/conformance evidence 25% (rubric: no Test262 baseline yet). |
-| WebIDL bindings | 8 | 48 | 3.84 | Equal-weight mean of: WebIDL parser/binding table/DOM bridge (117 interfaces) 65% (rubric); generated bindings/idlharness coverage/remaining interfaces 30% (rubric; no idlharness baseline yet). |
-| Networking and fetch | 8 | 38 | 3.04 | Equal-weight mean of: URL parser generated corpus 100% (864/864 generated cases); HTTP/TLS/connection/cache/Fetch transport engine 0% (M5 modules are PLANNED, no transport code); local fetch/test-harness shim 15% (rubric). |
-| Platform and browser UI | 8 | 5 | 0.40 | Equal-weight mean of: browser/platform/storage/workers/canvas/compositor/WebGL/WebGPU 0% (all modules PLANNED, no code); CLI/pipeline driver only 10% (rubric: single-process command-line driver, no tab/browser UI). |
-| Tests and conformance | 5 | 50 | 2.50 | Equal-weight mean of: unit/integration/property/fuzz suites and finish gate 70% (618 `blood test` cases, fuzz/property suites, lint gate); WPT suites/baselines 60% (URL, nodes, collections, traversal, css-syntax, selectors have baselines); real-browser conformance breadth 20% (most WPT, Test262 and reftests are not run yet). |
+| HTML/DOM | 8 | 100 | 8.00 | WPT `dom/nodes` 14249/14249, `dom/collections` 60/60, `dom/traversal` 1610/1610; pooled 15919/15919 = 100%. |
+| CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
+| Style and cascade | 6 | 0 | 0.00 | No measured WPT style/cascade suite baseline yet. |
+| Layout | 8 | 0 | 0.00 | No measured WPT layout suite baseline yet. |
+| Paint and raster | 12 | 32 | 3.84 | Pixel reftests `css/css-backgrounds` 175/585 and `css/css-images` 183/509; pooled 358/1094 = 32.7%, floored to 32%. |
+| JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
+| WebIDL bindings | 4 | 0 | 0.00 | No WPT idlharness conformance baseline yet. |
+| URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
+| HTTP/Fetch transport | 4 | 0 | 0.00 | No WPT Fetch/HTTP conformance baseline yet; local integration tests are not a conformance ratio. |
+| TLS and HTTPS | 4 | 0 | 0.00 | No TLS/HTTPS conformance tests; M5 TLS is planned. |
+| Cookies and cache | 3 | 0 | 0.00 | No cookie/cache conformance tests; M5 work is planned. |
+| Workers | 3 | 0 | 0.00 | No WPT workers baseline yet. |
+| Canvas 2D | 4 | 0 | 0.00 | No WPT canvas 2D baseline yet. |
+| WebGL and GPU compositor | 5 | 0 | 0.00 | No WebGL/WebGPU/compositor conformance tests yet. |
+| Storage | 2 | 0 | 0.00 | No storage conformance tests yet. |
+| WebSocket | 3 | 0 | 0.00 | No WebSocket conformance tests yet. |
+| Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
-Weighted sum: `6.00 + 9.96 + 4.70 + 3.60 + 4.00 + 6.45 + 3.84 + 5.60 + 0.40 + 2.50 = 47.05`.
+Weighted sum: `8.00 + 7.92 + 0.00 + 0.00 + 3.84 + 0.00 + 0.00 + 6.00 + 0.00
++ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 25.76`.
+
+All parts of a complete web engine now sit inside the rubric: HTML/DOM, CSS
+parsing/selectors/style/layout/paint, JavaScript (Test262), WebIDL, URL,
+HTTP/Fetch, TLS/HTTPS, cookies/cache, workers, canvas 2D, WebGL and GPU
+compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
 
 ## How to check a number
 
-1. WPT ratios use the numbers in `tools/wpt/*-baseline.json` and the matching
-   `tools/wpt/README.md` note for the suite.
-2. Rubric scores are stated per area above. They are estimates of feature
-   coverage from module contracts, `IMPLEMENTATION_PLAN.md` and
-   `KNOWN_LIMITATIONS.md`, not from a hidden formula.
-3. Round each area mean to the nearest whole percent, then multiply by its
-   weight and add the results. The overall score is rounded down.
-4. Update this file at the end of every slice: add the slice to the log, then
-   recompute the table if the evidence changed.
+1. Area scores are measured pass ratios from `tools/wpt/*-baseline.json` and
+   `tools/wpt/run_refs.py` reports. Pool test counts within one area, divide
+   passed by selected, multiply by 100 and floor.
+2. Do not add hand estimates. If a suite has not run, its area score is 0 and
+   the missing suite is recorded in `KNOWN_LIMITATIONS.md`.
+3. Round the weighted sum down to the whole percent for the overall score.
+4. Update this file at the end of every slice and rerun affected suites.
 
 ## Slice log
 
