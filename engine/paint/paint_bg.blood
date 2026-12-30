@@ -443,6 +443,26 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         let yn = mut_yn
         let tw = if rx == "round" { xstep } else { iw }
         let th = if ry == "round" { ystep } else { ih }
+        // Default-position round tiles use exact fractional boundaries so an
+        // odd count covers the area with no gap and no clipped extra tile.
+        if rx == "round" && ry == "round" && px == origin.x && py == origin.y {
+            let rr: i64 = 0
+            while rr < mut_cy {
+                let ry0 = origin.y + rr * paint_h / mut_cy
+                let ry1 = origin.y + (rr + 1) * paint_h / mut_cy
+                let cc: i64 = 0
+                while cc < mut_cx {
+                    let rx0 = origin.x + cc * paint_w / mut_cx
+                    let rx1 = origin.x + (cc + 1) * paint_w / mut_cx
+                    if rx1 > rx0 && ry1 > ry0 {
+                        tiles.push(raiton.layout.Rect { x: rx0, y: ry0, width: rx1 - rx0, height: ry1 - ry0 })
+                    }
+                    cc = cc + 1
+                }
+                rr = rr + 1
+            }
+            return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
+        }
         let mut_row: i64 = 0
         while mut_row < yn {
             let ty = sy + mut_row * ystep
