@@ -1,0 +1,71 @@
+name: Raikou CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  x86-64:
+    name: x86-64 (interpreter path, no JIT backend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.23 and libffi
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood toolchain install 0.0.23
+      - name: Check
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood check
+      - name: Engine tests (367)
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood test engine/javascript
+      - name: Build
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood build raikou.main -o ./raikou
+      - name: State the engine path (x86-64 has no JIT backend)
+        run: |
+          ./raikou info | tee /tmp/raikou-info.txt
+          grep -q "no JIT backend" /tmp/raikou-info.txt
+      - name: Benchmarks and Node checksum verification
+        run: node benchmarks/javascript/run.js --reps 1
+
+  arm64:
+    name: ARM64 (JIT path)
+    # Public ARM64 hosted runner; no paid account needed for public repositories.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.23 and libffi
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libffi-dev
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood toolchain install 0.0.23
+      - name: Check
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood check
+      - name: Engine tests (367)
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood test engine/javascript
+      - name: Build
+        run: |
+          export PATH="$HOME/.blood/bin:$PATH"
+          blood build raikou.main -o ./raikou
+      - name: State the engine path (ARM64 JIT)
+        run: |
+          ./raikou info | tee /tmp/raikou-info.txt
+          grep -q "arm64-jit" /tmp/raikou-info.txt
+      - name: Benchmarks and Node checksum verification
+        run: node benchmarks/javascript/run.js --reps 1
