@@ -15,7 +15,7 @@ namespace raiton.paint
 
 pub enum PaintItem {
     Fill { rect: raiton.layout.Rect, color: str },
-    Gradient { rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool },
+    Gradient { rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool },
     Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64, letter_spacing: i64, bold: bool },
     Image { rect: raiton.layout.Rect, src: str, fit: str, pos: str },
     PushClip { rect: raiton.layout.Rect },
@@ -58,7 +58,7 @@ pub fn serialize_debug(list: DisplayList) -> str {
                 out.push_str(color)
                 out.push_byte(10)
             }
-            PaintItem.Gradient { rect, angle, stops, radial } => {
+            PaintItem.Gradient { rect, angle, stops, radial, repeat, conic } => {
                 out.push_str("gradient (")
                 out.push_i64(rect.x)
                 out.push_byte(44)

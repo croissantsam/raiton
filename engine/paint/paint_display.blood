@@ -339,11 +339,14 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     let gradient_used = false
     let gspec = match raiton.paint.parse_linear_gradient(bg_raw) {
         Option.Some(g) => Option.Some(g),
-        Option.None => raiton.paint.parse_radial_gradient(bg_raw),
+        Option.None => match raiton.paint.parse_radial_gradient(bg_raw) {
+            Option.Some(g) => Option.Some(g),
+            Option.None => raiton.paint.parse_conic_gradient(bg_raw),
+        },
     }
     match gspec {
         Option.Some(g) => {
-            items.push(PaintItem.Gradient { rect: box.rect, angle: g.angle, stops: g.stops, radial: g.radial })
+            items.push(PaintItem.Gradient { rect: box.rect, angle: g.angle, stops: g.stops, radial: g.radial, repeat: g.repeat, conic: g.conic })
             gradient_used = true
         }
         Option.None => {}

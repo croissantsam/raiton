@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 162 (canvas src preprocessing and object-position percentages). Every area
+Last updated: 2026-12-29, slice 163 (gradient stop positions, repeating and conic parsing). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -23,7 +23,7 @@ suite is named, the score is 0.
 | CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
 | Style and cascade | 6 | 20 | 1.20 | WPT `css/css-cascade` testharness suite: 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20.7%, floored to 20%. |
 | Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
-| Paint and raster | 12 | 44 | 5.28 | Pixel reftests `css/css-backgrounds` 232/585 and `css/css-images` 251/509; pooled 483/1094 = 44.1%, floored to 44%. |
+| Paint and raster | 12 | 44 | 5.28 | Pixel reftests `css/css-backgrounds` 232/585 and `css/css-images` 253/509; pooled 485/1094 = 44.3%, floored to 44%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | WPT `css/css-images/idlharness.html` 0 PASS / 1 FAIL = 0%; `css/css-cascade/idlharness.html` registered 0 tests. WebIDLParser.js shim lets idlharness run. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
@@ -155,3 +155,13 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   pooled 483/1094 = 44.1% (44%); Paint 44, overall 30%. Canvas tests still
   differ in page height/clipping and reference background matching. Gradient
   controls, Test262/TLS and higher suite limits remain.
+
+- Slice 163: gradient controls. Gradient stop tokens now keep positions (percent and px)
+  and the raster path fills unspecified stops, clamps out-of-order stops and
+  interpolates between explicit positions; added repeating-linear,
+  repeating-radial and basic conic parsing/rendering (conic angles and angle wrap).
+  Pixel reftests: background 232/585, images 251/509 -> 253/509; pooled
+  485/1094 = 44.3% (44%). Paint 44, overall 30% (weighted 30.80 unchanged).
+  Conic centre/shape/size and some conic angle tests remain; background-clip,
+  image-set, box-shadow, background-origin, object-position, SVG path/transform,
+  JPEG/WebP, Test262/TLS and higher suite limits remain.

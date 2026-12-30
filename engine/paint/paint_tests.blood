@@ -179,7 +179,7 @@ test "linear gradient parses and rasterizes horizontally and in svg" {
         Option.None => assert false,
     }
     match parse_linear_gradient("linear-gradient(180deg, #ff0000 0%, #0000ff 100%)") {
-        Option.Some(g) => assert g.angle == 180 && std.text.join(g.stops, ",") == "#ff0000,#0000ff",
+        Option.Some(g) => assert g.angle == 180 && std.text.join(g.stops, ",") == "#ff0000|0%,#0000ff|100%",
         Option.None => assert false,
     }
     assert parse_linear_gradient("url(x.png)").is_none()
