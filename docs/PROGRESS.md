@@ -1,13 +1,13 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 154 (measurement: style, layout and fetch suites). Every area
+Last updated: 2026-12-29, slice 155 (measurement correction: real WPT fetch/XHR ratio). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
 
 ## Overall
 
-**Overall score: 32%** (weighted sum 32.88, rounded down to the nearest
+**Overall score: 29%** (weighted sum 29.36, rounded down to the nearest
 percent). This is lower than the old 47% on purpose: the old score mixed
 measured pass ratios with hand estimates, and the new rubric gives 0 to
 areas that still have no measured conformance suite.
@@ -27,7 +27,7 @@ suite is named, the score is 0.
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | No WPT idlharness conformance baseline yet. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
-| HTTP/Fetch transport | 4 | 100 | 4.00 | Unit/integration fetch suite: `blood test -k fetch` 7/7 passed = 100% (local measured suite, not full WPT Fetch yet). |
+| HTTP/Fetch transport | 4 | 12 | 0.48 | WPT `fetch/api` 217/1323 and `xhr` 42/735; pooled 259/2058 = 12.6%, floored to 12%. Extra local suite (not area score): `blood test -k fetch` 7/7. |
 | TLS and HTTPS | 4 | 0 | 0.00 | No TLS/HTTPS conformance tests; M5 TLS is planned. |
 | Cookies and cache | 3 | 0 | 0.00 | No cookie/cache conformance tests; M5 work is planned. |
 | Workers | 3 | 0 | 0.00 | No WPT workers baseline yet. |
@@ -37,8 +37,8 @@ suite is named, the score is 0.
 | WebSocket | 3 | 0 | 0.00 | No WebSocket conformance tests yet. |
 | Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
-Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 3.84 + 0.00 + 0.00 + 6.00 + 4.00
-+ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 32.88`.
+Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 3.84 + 0.00 + 0.00 + 6.00 + 0.48
++ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 29.36`.
 
 All parts of a complete web engine now sit inside the rubric: HTML/DOM, CSS
 parsing/selectors/style/layout/paint, JavaScript (Test262), WebIDL, URL,
@@ -104,3 +104,12 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   `resources/WebIDLParser.js`, and Test262 has no runner yet, so both stay 0.
   Paint reftests unchanged at 358/1094 = 32.7%. Next slice: Test262 subset
   runner, WebIDL parser shim, and SVG intrinsic sizing.
+
+- Slice 155: corrected HTTP/Fetch scoring. The 7/7 local fetch suite is
+  kept only as an extra line and no longer sets the area score. Real WPT
+  testharness runs: `fetch/api` 217 PASS / 1028 FAIL / 78 TIMEOUT (1323
+  total), `xhr` 42 PASS / 612 FAIL / 81 TIMEOUT (735 total); pooled 259/2058 =
+  12.6% floored to 12%. HTTP/Fetch 100 -> 12 (weighted 4.00 -> 0.48);
+  overall 32% -> 29% (weighted sum 32.88 -> 29.36). Paint unchanged at
+  358/1094 = 32.7%. Test262, WebIDL idlharness, workers/storage/canvas/cookies/
+  WebSocket/TLS measurements and paint work remain.
