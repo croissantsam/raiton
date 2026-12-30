@@ -1,0 +1,173 @@
+namespace raiton.canvas
+
+// Canvas 2D path stroke/fill, strokeRect and drawImage rasterization.
+
+priv fn canvas_point_in_poly(poly: Vec<CanvasPoint>, fx: f64, fy: f64) -> bool {
+    let n = poly.len()
+    if n < 3 {
+        return false
+    }
+    let mut_inside = false
+    let mut_j = n - 1
+    let i: u64 = 0
+    while i < n {
+        let a = poly[i]
+        let b = poly[mut_j]
+        let ax = a.x.to_f64()
+        let ay = a.y.to_f64()
+        let bx = b.x.to_f64()
+        let by = b.y.to_f64()
+        let cond = (ay > fy) != (by > fy)
+        if cond {
+            let xint = (bx - ax) * (fy - ay) / (by - ay) + ax
+            if fx < xint {
+                mut_inside = !mut_inside
+            }
+        }
+        mut_j = i
+        i = i + 1
+    }
+    mut_inside
+}
+
+pub fn Canvas2D.fill(mut c: Canvas2D) {
+    let si: u64 = 0
+    while si < c.subpaths.len() {
+        let poly = c.subpaths[si]
+        if poly.len() >= 3 {
+            let mut_minx = poly[0].x
+            let mut_maxx = poly[0].x
+            let mut_miny = poly[0].y
+            let mut_maxy = poly[0].y
+            let k: u64 = 1
+            while k < poly.len() {
+                let p = poly[k]
+                if p.x < mut_minx { mut_minx = p.x }
+                if p.x > mut_maxx { mut_maxx = p.x }
+                if p.y < mut_miny { mut_miny = p.y }
+                if p.y > mut_maxy { mut_maxy = p.y }
+                k = k + 1
+            }
+            let cl = canvas_clip_bounds(c, mut_minx, mut_miny, mut_maxx + 1, mut_maxy + 1)
+            let py = cl.1
+            while py < cl.3 {
+                let px = cl.0
+                while px < cl.2 {
+                    let fx = px.to_f64() + 0.5
+                    let fy = py.to_f64() + 0.5
+                    if canvas_point_in_poly(poly, fx, fy) {
+                        let col = canvas_style_color(c, true, fx, fy)
+                        canvas_blend_raw(mut c, px, py, col)
+                    }
+                    px = px + 1
+                }
+                py = py + 1
+            }
+        }
+        si = si + 1
+    }
+}
+
+priv fn canvas_stroke_segment(mut c: Canvas2D, ax: i64, ay: i64, bx: i64, by: i64) {
+    let lw = c.line_width
+    let half = lw.to_f64() / 2.0
+    let expand = lw / 2 + 1
+    let minx = if ax < bx { ax } else { bx } - expand
+    let maxx = if ax > bx { ax } else { bx } + expand
+    let miny = if ay < by { ay } else { by } - expand
+    let maxy = if ay > by { ay } else { by } + expand
+    let cl = canvas_clip_bounds(c, minx, miny, maxx + 1, maxy + 1)
+    let dx = (bx - ax).to_f64()
+    let dy = (by - ay).to_f64()
+    let len2 = dx * dx + dy * dy
+    let py = cl.1
+    while py < cl.3 {
+        let px = cl.0
+        while px < cl.2 {
+            let cx = px.to_f64() + 0.5
+            let cy = py.to_f64() + 0.5
+            let mut_t = 0.0
+            if len2 > 0.0 {
+                mut_t = ((cx - ax.to_f64()) * dx + (cy - ay.to_f64()) * dy) / len2
+            }
+            if mut_t < 0.0 { mut_t = 0.0 }
+            if mut_t > 1.0 { mut_t = 1.0 }
+            let qx = ax.to_f64() + mut_t * dx
+            let qy = ay.to_f64() + mut_t * dy
+            let ddx = cx - qx
+            let ddy = cy - qy
+            if ddx * ddx + ddy * ddy <= half * half {
+                let col = canvas_style_color(c, false, cx, cy)
+                canvas_blend_raw(mut c, px, py, col)
+            }
+            px = px + 1
+        }
+        py = py + 1
+    }
+}
+
+pub fn Canvas2D.stroke(mut c: Canvas2D) {
+    let si: u64 = 0
+    while si < c.subpaths.len() {
+        let poly = c.subpaths[si]
+        if poly.len() >= 2 {
+            let k: u64 = 1
+            while k < poly.len() {
+                let a = poly[k - 1]
+                let b = poly[k]
+                canvas_stroke_segment(mut c, a.x, a.y, b.x, b.y)
+                k = k + 1
+            }
+            if si < c.closed.len() && c.closed[si] {
+                let a = poly[poly.len() - 1]
+                let b = poly[0]
+                canvas_stroke_segment(mut c, a.x, a.y, b.x, b.y)
+            }
+        }
+        si = si + 1
+    }
+}
+
+pub fn Canvas2D.stroke_rect(mut c: Canvas2D, x: i64, y: i64, w: i64, h: i64) {
+    let b = canvas_rect_bounds(x, y, w, h)
+    if b.2 <= b.0 || b.3 <= b.1 {
+        return
+    }
+    canvas_stroke_segment(mut c, b.0, b.1, b.2, b.1)
+    canvas_stroke_segment(mut c, b.2, b.1, b.2, b.3)
+    canvas_stroke_segment(mut c, b.2, b.3, b.0, b.3)
+    canvas_stroke_segment(mut c, b.0, b.3, b.0, b.1)
+}
+
+pub fn Canvas2D.draw_image(mut c: Canvas2D, img: raiton.images.Image, dx: i64, dy: i64) {
+    let dw = img.width().to_i64()
+    let dh = img.height().to_i64()
+    c.draw_image_scaled(img, dx, dy, dw, dh)
+}
+
+pub fn Canvas2D.draw_image_scaled(mut c: Canvas2D, img: raiton.images.Image, dx: i64, dy: i64, dw: i64, dh: i64) {
+    let sw = img.width().to_i64()
+    let sh = img.height().to_i64()
+    if sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 {
+        return
+    }
+    let cl = canvas_clip_bounds(c, dx, dy, dx + dw, dy + dh)
+    let py = cl.1
+    while py < cl.3 {
+        let sy_src = (py - dy) * sh / dh
+        let px = cl.0
+        while px < cl.2 {
+            let sx_src = (px - dx) * sw / dw
+            let col = img.pixel(sx_src, sy_src)
+            if (col & 255) > 0 {
+                canvas_blend_raw(mut c, px, py, col)
+            }
+            px = px + 1
+        }
+        py = py + 1
+    }
+}
+
+pub fn Canvas2D.to_image(c: Canvas2D) -> Option<raiton.images.Image> {
+    raiton.images.Image.from_rgba(c.width, c.height, c.pixels.clone())
+}

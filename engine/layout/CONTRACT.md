@@ -77,3 +77,5 @@ dimension is `auto`. `layout.blood` stays under the 1000-line limit.
 Slice 127 adds fallback shadow-root content layout when a host with slots has no assigned light children.
 
 M4d slice 129 (2026-12-29): `layout_document_root(doc, doc_id, styles, viewport_width)` lays out any document root by arena id (used for child iframe documents); `layout_document` delegates with `doc.root()`.
+
+Slice 187: table layout adds border-spacing (separate model), border-collapse spacing removal, rowspan occupancy/stretching and top/bottom captions; grid layout adds grid-template-rows, grid-column/grid-row explicit lines and spans, and auto-placement that avoids occupied cells (`layout_grid_place.blood`). Border width merging/vertical-align, named grid lines/areas, dense packing, alignment and subgrid remain out of scope.

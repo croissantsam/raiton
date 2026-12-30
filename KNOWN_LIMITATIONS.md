@@ -108,9 +108,19 @@ Missing, documented simplifications:
   top/bottom float margins affect placement; no float avoidance in
   inline line boxes. No relative positioning offsets (ignored;
   absolute/fixed laid out static), fragmentation, or multi-column.
-  Table-internal display values are laid out as plain blocks.
-  Flex/grid containers are treated as blocks (children laid out in
-  normal flow) — their items do NOT get flex/grid layout yet.
+  Flex containers are still treated as blocks (children laid out in
+  normal flow). Table and grid layout are implemented subsets (slice
+  186/187): tables support basic auto column widths, specified widths,
+  colspan/rowspan, border-spacing in the separate model,
+  border-collapse spacing removal, captions (top/bottom), table width
+  distribution and row stretching; remaining gaps are border-width
+  merging for collapsed borders, vertical-align, percentage column
+  redistribution details and full HTML table fixup. Grids support
+  grid-template-columns/rows in px/percent/fr/repeat()/auto, gaps,
+  explicit grid-column/grid-row lines and spans, auto row-major
+  placement avoiding occupied cells; remaining gaps are named lines,
+  grid-template-areas, negative lines, dense packing, alignment/
+  justification and subgrid.
 - Percent heights are treated as auto. Inline margins/padding/
   borders do not affect inline layout. Invalid length keywords
   fall back to 0 at used-value time instead of declaration drop.
@@ -152,6 +162,24 @@ Missing, documented simplifications:
   work (M6).
 - System colors map to fixed values (canvastext→black, linktext→blue,
   canvas→white); unknown CSS colors fall back to black in raster.
+
+## Canvas (`engine/canvas`)
+
+- Basic Canvas 2D surface only (`Canvas2D`): fillRect/clearRect/strokeRect,
+  beginPath/moveTo/lineTo/arc/closePath, fill/stroke, lineWidth, globalAlpha,
+  solid/basic-gradient fillStyle/strokeStyle, drawImage with an image,
+  getImageData/putImageData on rectangles, and a PNG data-URI encoder.
+  Not implemented: transforms, save/restore, clipping, shadows, patterns,
+  dash/cap/join, text, Bézier curves, Path2D, arcTo/ellipse/roundRect,
+  animation frames, offscreen/worker canvas, WebGL, general CSS color
+  spaces or advanced gradient stops.
+- There is **no page JavaScript execution** in the static paint pipeline.
+  `canvas_render_element` is a documented static adapter that tokenizes
+  inline script/`on*` attribute text and replays simple numeric expressions
+  and canvas calls; it is not a JS engine and does not run loops, functions,
+  DOM queries or timing. `drawImage` uses the first image data URI found in
+  the script context. WPT `html/canvas/` was not rerun after slice 187 and
+  still scores 0/110 in the rubric.
 
 ## WebIDL (`engine/webidl`)
 

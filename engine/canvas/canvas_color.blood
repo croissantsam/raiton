@@ -1,0 +1,230 @@
+namespace raiton.canvas
+
+// Canvas 2D color parsing and gradient sampling.
+// Supports named basic colors, #rgb/#rgba/#rrggbb/#rrggbbaa, rgb()/rgba()
+// with comma or space/slash separators, and simple linear/radial gradients.
+
+priv fn ctrim(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn clower(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn chex(b: u8) -> i64 {
+    if b >= 48 && b <= 57 { return (b - 48).to_i64() }
+    if b >= 97 && b <= 102 { return (b - 97 + 10).to_i64() }
+    if b >= 65 && b <= 70 { return (b - 65 + 10).to_i64() }
+    -1
+}
+
+priv fn cnum(txt: str) -> f64 {
+    let t = ctrim(txt)
+    let b = std.bytes.of_str(t)
+    if b.len() == 0 {
+        return 0.0
+    }
+    let percent = b[b.len() - 1] == 37
+    match try std.num.parse_f64(if percent { t } else { t }) {
+        Result.Ok(v) => {
+            if percent { v * 255.0 / 100.0 } else { v }
+        }
+        Result.Err(_) => 0.0,
+    }
+}
+
+priv fn rgb_pack(r: i64, g: i64, b: i64, a: i64) -> u32 {
+    let rr = if r < 0 { 0 } else if r > 255 { 255 } else { r }.to_u32()
+    let gg = if g < 0 { 0 } else if g > 255 { 255 } else { g }.to_u32()
+    let bb = if b < 0 { 0 } else if b > 255 { 255 } else { b }.to_u32()
+    let aa = if a < 0 { 0 } else if a > 255 { 255 } else { a }.to_u32()
+    (rr << 24) | (gg << 16) | (bb << 8) | aa
+}
+
+pub fn canvas_parse_color(text: str) -> u32 {
+    let low = clower(ctrim(text))
+    if low == "" || low == "transparent" {
+        return 0
+    }
+    if low == "black" { return rgb_pack(0, 0, 0, 255) }
+    if low == "white" { return rgb_pack(255, 255, 255, 255) }
+    if low == "red" { return rgb_pack(255, 0, 0, 255) }
+    if low == "green" { return rgb_pack(0, 128, 0, 255) }
+    if low == "lime" { return rgb_pack(0, 255, 0, 255) }
+    if low == "blue" { return rgb_pack(0, 0, 255, 255) }
+    if low == "yellow" { return rgb_pack(255, 255, 0, 255) }
+    if low == "cyan" || low == "aqua" { return rgb_pack(0, 255, 255, 255) }
+    if low == "magenta" || low == "fuchsia" { return rgb_pack(255, 0, 255, 255) }
+    if low == "gray" || low == "grey" { return rgb_pack(128, 128, 128, 255) }
+    if low == "silver" { return rgb_pack(192, 192, 192, 255) }
+    if low == "maroon" { return rgb_pack(128, 0, 0, 255) }
+    if low == "navy" { return rgb_pack(0, 0, 128, 255) }
+    if low == "teal" { return rgb_pack(0, 128, 128, 255) }
+    if low == "olive" { return rgb_pack(128, 128, 0, 255) }
+    if low == "purple" { return rgb_pack(128, 0, 128, 255) }
+    if low == "orange" { return rgb_pack(255, 165, 0, 255) }
+    let b = std.bytes.of_str(low)
+    if b.len() > 1 && b[0] == 35 {
+        if b.len() == 4 || b.len() == 5 {
+            let r = chex(b[1])
+            let g = chex(b[2])
+            let bl = chex(b[3])
+            let a = if b.len() == 5 { chex(b[4]) } else { 15 }
+            if r >= 0 && g >= 0 && bl >= 0 && a >= 0 {
+                return rgb_pack(r * 17, g * 17, bl * 17, a * 17)
+            }
+        }
+        if b.len() == 7 || b.len() == 9 {
+            let r = chex(b[1]) * 16 + chex(b[2])
+            let g = chex(b[3]) * 16 + chex(b[4])
+            let bl = chex(b[5]) * 16 + chex(b[6])
+            let a = if b.len() == 9 { chex(b[7]) * 16 + chex(b[8]) } else { 255 }
+            if r >= 0 && g >= 0 && bl >= 0 && a >= 0 {
+                return rgb_pack(r, g, bl, a)
+            }
+        }
+        return rgb_pack(0, 0, 0, 255)
+    }
+    if low.starts_with("rgb(") || low.starts_with("rgba(") {
+        let open = if low.starts_with("rgba(") { 4 } else { 3 }
+        let mut_close: u64 = b.len()
+        if mut_close > open && b[mut_close - 1] == 41 {
+            mut_close = mut_close - 1
+        }
+        let inner = match try std.text.from_utf8_slice(b.slice(open + 1, mut_close).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+        let ib = std.bytes.of_str(inner)
+        let vals = Vec.new<f64>()
+        let i: u64 = 0
+        while i < ib.len() {
+            while i < ib.len() && (ib[i] == 32 || ib[i] == 44 || ib[i] == 47 || ib[i] == 9 || ib[i] == 10) {
+                i = i + 1
+            }
+            let st = i
+            while i < ib.len() && !(ib[i] == 32 || ib[i] == 44 || ib[i] == 47 || ib[i] == 9 || ib[i] == 10) {
+                i = i + 1
+            }
+            if i > st {
+                let tok = match try std.text.from_utf8_slice(ib.slice(st, i).view_of()) {
+                    Result.Ok(v) => v,
+                    Result.Err(_) => "",
+                }
+                vals.push(cnum(tok))
+            }
+        }
+        if vals.len() >= 3 {
+            let a = if vals.len() >= 4 {
+                let av = vals[3] * 255.0
+                (av + 0.5).to_i64()
+            } else {
+                255
+            }
+            return rgb_pack((vals[0] + 0.5).to_i64(), (vals[1] + 0.5).to_i64(), (vals[2] + 0.5).to_i64(), a)
+        }
+        return rgb_pack(0, 0, 0, 255)
+    }
+    rgb_pack(0, 0, 0, 255)
+}
+
+priv fn gradient_sample(g: CanvasGradient, x: f64, y: f64) -> u32 {
+    if g.stops.len() == 0 {
+        return 0
+    }
+    let mut_t = 0.0
+    if g.kind == 0 {
+        let dx = (g.x1 - g.x0).to_f64()
+        let dy = (g.y1 - g.y0).to_f64()
+        let len2 = dx * dx + dy * dy
+        if len2 > 0.0 {
+            mut_t = ((x - g.x0.to_f64()) * dx + (y - g.y0.to_f64()) * dy) / len2
+        }
+    } else {
+        let r = if g.r1 > g.r0 { (g.r1 - g.r0).to_f64() } else { 1.0 }
+        let dx = x - g.x0.to_f64()
+        let dy = y - g.y0.to_f64()
+        let d = std.f64.sqrt(dx * dx + dy * dy)
+        mut_t = (d - g.r0.to_f64()) / r
+    }
+    if mut_t < 0.0 { mut_t = 0.0 }
+    if mut_t > 1.0 { mut_t = 1.0 }
+    let pos = (mut_t * 1000.0 + 0.5).to_i64()
+    let first = g.stops[0].clone()
+    if pos <= first.offset {
+        return canvas_parse_color(first.color)
+    }
+    let i: u64 = 1
+    while i < g.stops.len() {
+        let s1 = g.stops[i].clone()
+        if pos <= s1.offset {
+            let s0 = g.stops[i - 1].clone()
+            let span = s1.offset - s0.offset
+            let tp = if span > 0 { (pos - s0.offset).to_f64() / span.to_f64() } else { 0.0 }
+            let c0 = canvas_parse_color(s0.color)
+            let c1 = canvas_parse_color(s1.color)
+            let r0 = ((c0 >> 24) & 255).to_f64()
+            let g0 = ((c0 >> 16) & 255).to_f64()
+            let b0 = ((c0 >> 8) & 255).to_f64()
+            let a0 = (c0 & 255).to_f64()
+            let r1 = ((c1 >> 24) & 255).to_f64()
+            let g1 = ((c1 >> 16) & 255).to_f64()
+            let b1 = ((c1 >> 8) & 255).to_f64()
+            let a1 = (c1 & 255).to_f64()
+            return rgb_pack((r0 + (r1 - r0) * tp + 0.5).to_i64(), (g0 + (g1 - g0) * tp + 0.5).to_i64(), (b0 + (b1 - b0) * tp + 0.5).to_i64(), (a0 + (a1 - a0) * tp + 0.5).to_i64())
+        }
+        i = i + 1
+    }
+    let last = g.stops[g.stops.len() - 1].clone()
+    canvas_parse_color(last.color)
+}
+
+priv fn canvas_style_color(c: Canvas2D, fill: bool, x: f64, y: f64) -> u32 {
+    let grad: Option<CanvasGradient> = if fill { match c.fill_grad { Option.Some(g) => Option.Some(g.clone()), Option.None => Option.None } } else { match c.stroke_grad { Option.Some(g) => Option.Some(g.clone()), Option.None => Option.None } }
+    match grad {
+        Option.Some(g) => gradient_sample(g, x, y),
+        Option.None => {
+            let raw = if fill { c.fill_color } else { c.stroke_color }
+            canvas_parse_color(raw)
+        }
+    }
+}
+
+priv fn canvas_opaque_color(c: Canvas2D, fill: bool) -> u32 {
+    let grad: Option<CanvasGradient> = if fill { c.fill_grad } else { c.stroke_grad }
+    match grad {
+        Option.Some(g) => gradient_sample(g, c.width.to_f64() / 2.0, c.height.to_f64() / 2.0),
+        Option.None => {
+            let raw = if fill { c.fill_color } else { c.stroke_color }
+            canvas_parse_color(raw)
+        }
+    }
+}

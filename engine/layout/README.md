@@ -19,9 +19,15 @@ shadow-root child layout (`layout_abs.blood`). Slice 186 adds basic table
 layout (auto column widths, specified widths, colspan, row stretching, table
 width distribution; `layout_table.blood`) and grid layout (fixed/percentage/fr/
 repeat columns, gaps, auto rows, row-major placement; `layout_grid.blood`).
-Floats, other positioning, advanced table/grid features (border-collapse,
-border-spacing, rowspan, captions, grid-template-rows, alignment/subgrid),
-fragmentation, and incremental layout are not implemented (documented).
+Slice 187 completes basic table features (border-spacing in the separate
+model, border-collapse spacing removal, rowspan with occupied-column
+skip/row stretching, top/bottom captions; `layout_table.blood`) and grid
+features (`grid-template-rows` px/percent/fr/auto, explicit
+`grid-column`/`grid-row` lines/spans and auto placement avoiding occupied
+cells; `layout_grid.blood`, `layout_grid_place.blood`). Floats, other
+positioning, border-width collapsing/vertical-align, named grid lines/areas,
+dense packing/alignment/subgrid, fragmentation, and incremental layout are
+not implemented (documented).
 
 Contract: [CONTRACT.md](CONTRACT.md). Tests: inline in
 `layout.blood`, `layout_contents_tests.blood`,
@@ -36,3 +42,5 @@ Slice 183 adds `aspect-ratio` height resolution for definite widths (block, abso
 Slice 184 inserts generated `::before`/`::after` pseudo children into layout flows (`layout_children_of`), treats pseudo ids as boxes/items in block/absolute/flex/float/inline layout, and anchors absolute `::before` boxes at the parent content start.
 
 Slice 186 adds basic table and grid layout (`layout_table.blood`, `layout_grid.blood`) with 8 tests in `layout_table_grid_tests.blood`.
+
+Slice 187 extends table layout with border-spacing, border-collapse spacing removal, rowspan and captions, and grid layout with grid-template-rows, explicit placement and auto-placement occupancy; `layout_table_grid_tests.blood` now has 16 tests.

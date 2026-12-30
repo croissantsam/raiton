@@ -1,0 +1,18 @@
+{
+  "compare": "pixel",
+  "counts": {
+    "ERROR": 0,
+    "FAIL": 57,
+    "PASS": 452,
+    "TIMEOUT": 0
+  },
+  "date": "2026-12-30",
+  "engine_passed": 427,
+  "notes": "Measured by tools/wpt/run_refs.py --compare pixel after slice 187 (Canvas 2D drawImage through engine, canvas shims removed).",
+  "passed": 452,
+  "passed_floor": 427,
+  "pixel_tolerance": 0,
+  "selected_reftests": 509,
+  "shim_passed": 25,
+  "suite": "css/css-images/"
+}

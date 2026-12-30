@@ -526,7 +526,15 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     }
     if (tag == "img" || tag == "embed" || tag == "object" || tag == "canvas" || tag == "video") && r.width > 0 && r.height > 0 {
         let attr = if tag == "object" { "data" } else if tag == "video" { "poster" } else { "src" }
-        match doc.get_attribute(el, attr) {
+        let src_opt: Option<str> = if tag == "canvas" {
+            match doc.get_attribute(el, "src") {
+                Option.Some(v) => Option.Some(v),
+                Option.None => raiton.canvas.canvas_data_uri(doc, el),
+            }
+        } else {
+            doc.get_attribute(el, attr)
+        }
+        match src_opt {
             Option.Some(src) => {
                 let clean = trim_text(src)
                 if clean != "" {

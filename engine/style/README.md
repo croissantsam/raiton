@@ -59,4 +59,4 @@ Slice 184 adds `style_generated.blood` (`compute_generated_pseudos`, synthetic `
 
 Slice 185 adds `style_animation_apply.blood`, `style_animation_color.blood`, `style_animation_run.blood`: static CSS animation evaluation at a 250 ms virtual clock, with `cubic-bezier()`/`steps()`/ease easing, keyframe segments, per-keyframe timing, `var()`/`currentcolor` substitution, premultiplied color interpolation, multiple animation fallback/order and animation longhand properties. Documented limits: no transitions, no WAAPI timeline, no additive/accumulate keyframes, no hsl/oklch interpolation.
 
-Slice 186 adds grid-related property definitions (`grid-template-columns`, `grid-template-rows`, `gap`, `row-gap`, `column-gap`; property count 118).
+Slice 186 adds grid-related property definitions (`grid-template-columns`, `grid-template-rows`, `gap`, `row-gap`, `column-gap`; property count 118). Slice 187 adds grid placement definitions (`grid-column-start`, `grid-column-end`, `grid-row-start`, `grid-row-end`, `grid-column`, `grid-row`; property count 124).

@@ -1,10 +1,10 @@
 namespace raiton.layout
 
-// Basic CSS Grid layout subset (slice 186): display:grid/inline-grid with
-// grid-template-columns tracks in px, percentages, fr units and repeat(),
-// auto tracks, row/column gaps and auto rows. Items are placed row-major.
-// Out of scope (documented): grid-template-rows placement, explicit grid
-// lines/areas, auto-placement spans, alignment/justification, subgrid.
+// Basic CSS Grid layout subset (slice 186/187): display:grid/inline-grid with
+// grid-template-columns/rows tracks in px, percentages, fr units and repeat(),
+// auto tracks, row/column gaps, explicit placement (grid-column/row lines and
+// span) and auto row-major placement. Out of scope (documented): named lines,
+// grid-template-areas, negative lines, dense packing, alignment, subgrid.
 
 @derive(Copy)
 priv struct GridTrack {
@@ -199,10 +199,39 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
     let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
     let content_top = border_top_y + bt + pt
     let container_w = hz.content_width
+    let items = grid_item_list(doc, styles, el)
+    let col_start = Vec.new<i64>()
+    let col_span = Vec.new<i64>()
+    let row_start = Vec.new<i64>()
+    let row_span = Vec.new<i64>()
+    let item_i: u64 = 0
+    while item_i < items.len() {
+        let cs = grid_axis_span(styles, items[item_i], "grid-column", "grid-column-start", "grid-column-end")
+        let rs = grid_axis_span(styles, items[item_i], "grid-row", "grid-row-start", "grid-row-end")
+        col_start.push(cs.0)
+        col_span.push(cs.1)
+        row_start.push(rs.0)
+        row_span.push(rs.1)
+        item_i = item_i + 1
+    }
     let tmpl_cols = lower_text(trim_ws_text(style_text(styles, el, "grid-template-columns")))
     let mut_tracks = grid_parse_tracks(tmpl_cols)
     if mut_tracks.len() == 0 {
         mut_tracks.push(GridTrack { kind: 0, value: 0 })
+    }
+    // Explicit column lines beyond the template create implicit auto columns.
+    item_i = 0
+    while item_i < items.len() {
+        if col_start[item_i] >= 0 {
+            let end = col_start[item_i].to_u64() + col_span[item_i].to_u64()
+            if mut_tracks.len() < end {
+                mut_tracks.reserve(end - mut_tracks.len())
+                while mut_tracks.len() < end {
+                    mut_tracks.push(GridTrack { kind: 0, value: 0 })
+                }
+            }
+        }
+        item_i = item_i + 1
     }
     let ncols: u64 = mut_tracks.len()
     let gaps = grid_gaps(styles, el, container_w)
@@ -238,11 +267,20 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
     if mut_remaining < 0 { mut_remaining = 0 }
     if mut_fr > 0 {
         let t2: u64 = 0
+        let mut_used_fr: i64 = 0
+        let mut_first_fr: i64 = -1
         while t2 < mut_tracks.len() {
             if mut_tracks[t2].kind == 3 {
-                col_w[t2] = mut_remaining * mut_tracks[t2].value / mut_fr
+                let w = mut_remaining * mut_tracks[t2].value / mut_fr
+                col_w[t2] = w
+                mut_used_fr = mut_used_fr + w
+                if mut_first_fr < 0 { mut_first_fr = t2.to_i64() }
             }
             t2 = t2 + 1
+        }
+        if mut_first_fr >= 0 {
+            let fi = mut_first_fr.to_u64()
+            col_w[fi] = col_w[fi] + (mut_remaining - mut_used_fr)
         }
     } else if mut_auto > 0 {
         let each = mut_remaining / mut_auto
@@ -266,29 +304,305 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
         mut_cx = mut_cx + col_w[t3] + col_gap
         t3 = t3 + 1
     }
-    let items = grid_item_list(doc, styles, el)
-    let child_ids = Vec.new<u64>()
-    let mut_cy = content_top
-    let mut_idx: u64 = 0
-    while mut_idx < items.len() {
-        let row_start = mut_cy
-        let mut_row_h: i64 = 0
-        let mut_col: u64 = 0
-        while mut_col < ncols && mut_idx < items.len() {
-            let child = items[mut_idx]
-            let cid = layout_block_element(mut b, doc, styles, child, col_x[mut_col], row_start, col_w[mut_col], false)
-            let ch = b.boxes[cid].rect.height
-            if ch > mut_row_h { mut_row_h = ch }
-            child_ids.push(cid)
-            mut_idx = mut_idx + 1
-            mut_col = mut_col + 1
+    // Placement: explicit row/column items first, then auto-placement.
+    let occ = Vec.new<Vec<bool>>()
+    let placed = Vec.new<bool>()
+    let p_row = Vec.new<i64>()
+    let p_col = Vec.new<i64>()
+    item_i = 0
+    while item_i < items.len() {
+        placed.push(false)
+        p_row.push(-1)
+        p_col.push(-1)
+        item_i = item_i + 1
+    }
+    item_i = 0
+    while item_i < items.len() {
+        let rs = row_span[item_i]
+        let cs = col_span[item_i]
+        if row_start[item_i] >= 0 && col_start[item_i] >= 0 {
+            let r0 = row_start[item_i].to_u64()
+            let c0 = col_start[item_i].to_u64()
+            let rr = if rs < 1 { 1 } else { rs }.to_u64()
+            let cc = if cs < 1 { 1 } else { cs }.to_u64()
+            grid_occ_mark(mut occ, r0, c0, rr, cc, ncols)
+            p_row[item_i] = r0.to_i64()
+            p_col[item_i] = c0.to_i64()
+            placed[item_i] = true
         }
-        mut_cy = row_start + mut_row_h
-        if mut_idx < items.len() {
-            mut_cy = mut_cy + row_gap
+        item_i = item_i + 1
+    }
+    // Explicit row only: find first free column.
+    item_i = 0
+    while item_i < items.len() {
+        if !placed[item_i] && row_start[item_i] >= 0 {
+            let r0 = row_start[item_i].to_u64()
+            let rr = if row_span[item_i] < 1 { 1 } else { row_span[item_i] }.to_u64()
+            let cs = col_span[item_i]
+            if cs < 1 { cs = 1 }
+            let mut_cc = cs.to_u64()
+            if mut_cc > ncols { mut_cc = ncols }
+            grid_occ_ensure(mut occ, r0 + rr - 1, ncols)
+            let mut_found = false
+            let c: u64 = 0
+            while c + mut_cc <= ncols && !mut_found {
+                if grid_occ_free(occ, r0, c, rr, mut_cc) {
+                    grid_occ_mark(mut occ, r0, c, rr, mut_cc, ncols)
+                    p_row[item_i] = r0.to_i64()
+                    p_col[item_i] = c.to_i64()
+                    col_span[item_i] = mut_cc.to_i64()
+                    placed[item_i] = true
+                    mut_found = true
+                }
+                c = c + 1
+            }
+            if !mut_found {
+                grid_occ_mark(mut occ, r0, 0, rr, mut_cc, ncols)
+                p_row[item_i] = r0.to_i64()
+                p_col[item_i] = 0
+                col_span[item_i] = mut_cc.to_i64()
+                placed[item_i] = true
+            }
+        }
+        item_i = item_i + 1
+    }
+    // Explicit column only: find first free row.
+    item_i = 0
+    while item_i < items.len() {
+        if !placed[item_i] && col_start[item_i] >= 0 {
+            let c0 = col_start[item_i].to_u64()
+            let cc = col_span[item_i]
+            if cc < 1 { cc = 1 }
+            let mut_cs = cc.to_u64()
+            if mut_cs > ncols { mut_cs = ncols }
+            let mut_rs = row_span[item_i]
+            if mut_rs < 1 { mut_rs = 1 }
+            let r: u64 = 0
+            let mut_found = false
+            let mut_r0: u64 = 0
+            while !mut_found {
+                grid_occ_ensure(mut occ, r + mut_rs.to_u64() - 1, ncols)
+                if grid_occ_free(occ, r, c0, mut_rs.to_u64(), mut_cs) {
+                    mut_r0 = r
+                    mut_found = true
+                } else {
+                    r = r + 1
+                }
+            }
+            grid_occ_mark(mut occ, mut_r0, c0, mut_rs.to_u64(), mut_cs, ncols)
+            p_row[item_i] = mut_r0.to_i64()
+            p_col[item_i] = c0.to_i64()
+            col_span[item_i] = mut_cs.to_i64()
+            row_span[item_i] = mut_rs
+            placed[item_i] = true
+        }
+        item_i = item_i + 1
+    }
+    // Fully auto items: row-major scan for first free area.
+    item_i = 0
+    while item_i < items.len() {
+        if !placed[item_i] {
+            let mut_rs = row_span[item_i]
+            if mut_rs < 1 { mut_rs = 1 }
+            let cs = col_span[item_i]
+            if cs < 1 { cs = 1 }
+            let mut_cc = cs.to_u64()
+            if mut_cc > ncols { mut_cc = ncols }
+            let r: u64 = 0
+            let mut_found = false
+            let mut_r0: u64 = 0
+            let mut_c0: u64 = 0
+            while !mut_found {
+                grid_occ_ensure(mut occ, r + mut_rs.to_u64() - 1, ncols)
+                let c: u64 = 0
+                while c + mut_cc <= ncols && !mut_found {
+                    if grid_occ_free(occ, r, c, mut_rs.to_u64(), mut_cc) {
+                        mut_r0 = r
+                        mut_c0 = c
+                        mut_found = true
+                    }
+                    c = c + 1
+                }
+                if !mut_found { r = r + 1 }
+            }
+            grid_occ_mark(mut occ, mut_r0, mut_c0, mut_rs.to_u64(), mut_cc, ncols)
+            p_row[item_i] = mut_r0.to_i64()
+            p_col[item_i] = mut_c0.to_i64()
+            col_span[item_i] = mut_cc.to_i64()
+            row_span[item_i] = mut_rs
+            placed[item_i] = true
+        }
+        item_i = item_i + 1
+    }
+    // Row tracks: grid-template-rows + implicit auto rows.
+    let tmpl_rows_raw = trim_ws_text(style_text(styles, el, "grid-template-rows"))
+    let tmpl_rows = lower_text(tmpl_rows_raw)
+    let row_tracks = Vec.new<GridTrack>()
+    if !tmpl_rows.is_empty() && tmpl_rows != "none" {
+        row_tracks = grid_parse_tracks(tmpl_rows)
+    }
+    let row_count: u64 = row_tracks.len()
+    item_i = 0
+    while item_i < items.len() {
+        let end = p_row[item_i].to_u64() + row_span[item_i].to_u64()
+        if end > row_count { row_count = end }
+        item_i = item_i + 1
+    }
+    let row_h = Vec.new<i64>()
+    let mut_rr: u64 = 0
+    while mut_rr < row_count {
+        row_h.push(0)
+        mut_rr = mut_rr + 1
+    }
+    let height_opt = used_height_px(styles, doc, el, container_w)
+    let has_def_h = match height_opt {
+        Option.Some(_) => true,
+        Option.None => false,
+    }
+    let def_h = match height_opt {
+        Option.Some(h) => h,
+        Option.None => 0,
+    }
+    let row_gap_total: i64 = if row_count > 1 { row_gap * (row_count - 1).to_i64() } else { 0 }
+    let mut_fixed_r: i64 = 0
+    let mut_fr_r: i64 = 0
+    let rt: u64 = 0
+    while rt < row_tracks.len() && rt < row_count {
+        let trk = row_tracks[rt]
+        if trk.kind == 1 {
+            row_h[rt] = trk.value
+            mut_fixed_r = mut_fixed_r + trk.value
+        } else if trk.kind == 2 && has_def_h {
+            let hv = def_h * trk.value / 100
+            row_h[rt] = hv
+            mut_fixed_r = mut_fixed_r + hv
+        } else if trk.kind == 3 && has_def_h {
+            mut_fr_r = mut_fr_r + trk.value
+        }
+        rt = rt + 1
+    }
+    if has_def_h && mut_fr_r > 0 {
+        let mut_rem_r = def_h - row_gap_total - mut_fixed_r
+        if mut_rem_r < 0 { mut_rem_r = 0 }
+        let mut_used_r: i64 = 0
+        let mut_first_fr: i64 = -1
+        rt = 0
+        while rt < row_tracks.len() && rt < row_count {
+            if row_tracks[rt].kind == 3 {
+                let hv = mut_rem_r * row_tracks[rt].value / mut_fr_r
+                row_h[rt] = hv
+                mut_used_r = mut_used_r + hv
+                if mut_first_fr < 0 { mut_first_fr = rt.to_i64() }
+            }
+            rt = rt + 1
+        }
+        if mut_first_fr >= 0 {
+            let fi = mut_first_fr.to_u64()
+            row_h[fi] = row_h[fi] + (mut_rem_r - mut_used_r)
         }
     }
-    let mut_content_h = mut_cy - content_top
+    // Layout items row by row and resolve auto row heights.
+    let item_box = Vec.new<u64>()
+    item_i = 0
+    while item_i < items.len() {
+        item_box.push(0)
+        item_i = item_i + 1
+    }
+    let row_y = Vec.new<i64>()
+    let span_reqs = Vec.new<(i64, i64, i64)>()
+    let ri: u64 = 0
+    while ri < row_count {
+        let sum_prev: i64 = 0
+        let py: u64 = 0
+        while py < ri {
+            sum_prev = sum_prev + row_h[py]
+            py = py + 1
+        }
+        let mut_row_y = content_top + row_gap * ri.to_i64() + sum_prev
+        row_y.push(mut_row_y)
+        let mut_row_h = row_h[ri]
+        item_i = 0
+        while item_i < items.len() {
+            if p_row[item_i].to_u64() == ri {
+                let pc = p_col[item_i].to_u64()
+                let cs = col_span[item_i]
+                if cs < 1 { cs = 1 }
+                let cspan = cs.to_u64()
+                let cw: i64 = col_gap * (cspan.to_i64() - 1)
+                let q: u64 = 0
+                while q < cspan && pc + q < col_w.len() {
+                    cw = cw + col_w[pc + q]
+                    q = q + 1
+                }
+                let cid = layout_block_element(mut b, doc, styles, items[item_i], col_x[pc], mut_row_y, cw, false)
+                let ch = b.boxes[cid].rect.height
+                item_box[item_i] = cid
+                let mut_rs = row_span[item_i]
+                if mut_rs < 1 { mut_rs = 1 }
+                if mut_rs <= 1 {
+                    if ch > mut_row_h { mut_row_h = ch }
+                } else {
+                    span_reqs.push((ri.to_i64(), mut_rs, ch))
+                }
+            }
+            item_i = item_i + 1
+        }
+        row_h[ri] = mut_row_h
+        ri = ri + 1
+    }
+    let sr_i: u64 = 0
+    while sr_i < span_reqs.len() {
+        let req = span_reqs[sr_i]
+        let start = req.0.to_u64()
+        let count = req.1.to_u64()
+        let need = req.2
+        let have = row_gap * (count.to_i64() - 1)
+        let si: u64 = 0
+        while si < count {
+            let rr = start + si
+            if rr < row_h.len() { have = have + row_h[rr] }
+            si = si + 1
+        }
+        if need > have && count > 0 {
+            let last_idx = start + count - 1
+            if last_idx < row_h.len() {
+                row_h[last_idx] = row_h[last_idx] + (need - have)
+            }
+        }
+        sr_i = sr_i + 1
+    }
+    // Recompute final row positions and shift items when rows grow.
+    ri = 0
+    while ri < row_count {
+        let sum_prev: i64 = 0
+        let py: u64 = 0
+        while py < ri {
+            sum_prev = sum_prev + row_h[py]
+            py = py + 1
+        }
+        let fy = content_top + row_gap * ri.to_i64() + sum_prev
+        let delta = fy - row_y[ri]
+        if delta != 0 {
+            item_i = 0
+            while item_i < items.len() {
+                if p_row[item_i].to_u64() == ri && item_box[item_i] != 0 {
+                    table_shift_y(mut b, item_box[item_i], delta)
+                }
+                item_i = item_i + 1
+            }
+        }
+        row_y[ri] = fy
+        ri = ri + 1
+    }
+    let mut_content_h: i64 = 0
+    ri = 0
+    while ri < row_count {
+        mut_content_h = mut_content_h + row_h[ri]
+        ri = ri + 1
+    }
+    if row_count > 1 {
+        mut_content_h = mut_content_h + row_gap * (row_count - 1).to_i64()
+    }
     match used_height_px(styles, doc, el, container_w) {
         Option.Some(h) => { mut_content_h = h }
         Option.None => {}
@@ -304,11 +618,13 @@ pub fn layout_grid_element(mut b: Builder, doc: raiton.dom.Document, styles: rai
     let box_h = bt + pt + mut_content_h + pb + bb
     let grid_box = b.new_box(BoxKind.Block, Option.Some(el), layout_box_tag(doc, styles, el), "")
     b.set_rect(grid_box, Rect { x: cb_x + hz.margin_left, y: border_top_y, width: hz.border_l + hz.pad_l + container_w + hz.pad_r + hz.border_r, height: box_h })
-    let ci: u64 = 0
-    while ci < child_ids.len() {
-        b.add_child(grid_box, child_ids[ci])
-        ci = ci + 1
+    item_i = 0
+    while item_i < items.len() {
+        if item_box[item_i] != 0 {
+            b.add_child(grid_box, item_box[item_i])
+        }
+        item_i = item_i + 1
     }
-    b.place_absolute_children(doc, styles, el, grid_box, content_x, mut_cy)
+    b.place_absolute_children(doc, styles, el, grid_box, content_x, content_top + mut_content_h)
     grid_box
 }

@@ -134,6 +134,23 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
     new = _DATA_RE.sub(src_sub, new)
     new = _POSTER_RE.sub(src_sub, new)
     new = _QUOTED_IMG_RE.sub(src_sub, new)
+
+    def _script_sub(m):
+        src = m.group(1)
+        if src.startswith("data:") or "://" in src:
+            return m.group(0)
+        clean_src = src.split("?")[0]
+        path = os.path.normpath(os.path.join(base_dir, clean_src))
+        if not os.path.isfile(path):
+            return m.group(0)
+        try:
+            with open(path, encoding="utf-8", errors="replace") as sfh:
+                body = sfh.read()
+            return "<script>" + body + "</script>"
+        except OSError:
+            return m.group(0)
+
+    new = re.sub(r'(?is)<script\b[^>]*\bsrc\s*=\s*["\']([^"\']+)["\'][^>]*>\s*</script>', _script_sub, new)
     # Script-populated object-view-box tests: copy populateElements's source
     # into empty <img src>, <object data> and <video poster> attributes.
     pm = re.search(r"populateElements\s*\(\s*[\"']([^\"']*)[\"']\s*\)", html)
@@ -155,42 +172,22 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
             new = re.sub(r"<video\b(?![^>]*\bposter\s*=)", f'<video poster="{vp}"', new, flags=re.I)
             if new != _old:
                 _mark_shim("video-poster")
-    # Canvas tests draw a named image onto every <canvas> from script;
-    # attach that image as src so the static raster paint path can draw it.
-    dm = re.search(r"drawImage\w*\s*\(\s*[\"']([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg))[\"']", html, re.I)
-    if dm and "<canvas" in new.lower():
-        canvas_uri = _inline_image(base_dir, dm.group(1))
-        if canvas_uri:
-            _old = new
-            new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{canvas_uri}"', new, flags=re.I)
-            if new != _old:
-                _mark_shim("canvas-drawimage")
-    # object-view-box canvas tests paint four quadrants in script; bake them
-    # into a data-URI SVG so the static paint path can show the canvas content.
-    if ("function paintCanvases" in html or "support/testHelper.js" in html) and "<canvas" in new.lower():
-        quri = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAABkCAYAAADE6GNbAAAAcUlEQVR4nO3PMQEAMAwDoEif83YWeuTjQABJZupe+kRERERERERERERERERERERERERERERERERERERERERERERERERETvqLb/pERERERERERERERERERERERERERERERERERERERERERERERERERE4W1RdcWIugqjgAAAAASUVORK5CYII="
+    # Script-driven object-view-box change on <canvas>: apply the final CSS
+    # value; the canvas pixels themselves come from the engine Canvas 2D.
+    ovc = re.search(r"canvas\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html)
+    if ovc:
         _old = new
-        new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{quri}"', new, flags=re.I)
+        ctag = f"<style>canvas{{object-view-box:{ovc.group(1)} !important}}</style>"
+        if "</head>" in new:
+            new = new.replace("</head>", ctag + "</head>", 1)
+        else:
+            bm = re.search(r"<body\b[^>]*>", new, re.I)
+            if bm:
+                new = new[:bm.end()] + ctag + new[bm.end():]
+            else:
+                new = ctag + new
         if new != _old:
-            _mark_shim("canvas-quadrants")
-    # Four-quadrant 100x100 canvas tests (object-view-box zoom).
-    if "fillRect(0, 0, 50, 50)" in html and "fillRect(50, 50, 50, 50)" in html and "<canvas" in new.lower():
-        q100 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAABI0lEQVR4nO3SMQ4CQRADwX06Pz8gJEdya1VB5x7VnOec54YCE/7TfgEQIOX2C4AAKbdfAARIuf0CIEDK7RcAAVJuvwAIkHL7BUCAlNsvAAKk3H4BECDl9guAACm3XwAESLn9AiBAyu0XAAFSbr8ACJBy+wVAgJTbLwACpNx+ARAg5fYLgAApt18ABEi5/QIgQMrtFwABUm6/AAiQcvsFQICU2y8AAqTcfgGQ316fYy7o+1s3BCQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSQWkFhAYgGJBSTWG2W2uK98j6FJAAAAAElFTkSuQmCC"
-        _old = new
-        new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{q100}"', new, flags=re.I)
-        if new != _old:
-            _mark_shim("canvas-quadrants")
-    # Single-canvas script tests fill solid red and then set object-view-box.
-    if re.search(r"getContext\([\"']2d[\"']\)", html) and "paintCanvases" not in html and "objectViewBox" in html and "fillRect(0, 0, 100, 100)" in html and "<canvas" in new.lower():
-        _old = new
-        red_svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect width="100" height="100" fill="red"/></svg>'
-        ruri = "data:image/svg+xml;base64," + base64.b64encode(red_svg).decode("ascii")
-        new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{ruri}"', new, flags=re.I)
-        ov = re.search(r"canvas\.style\.objectViewBox\s*=\s*[\"']([^\"']+)[\"']", html)
-        if ov:
-            new = re.sub(r"<canvas\b(?![^>]*\bstyle\s*=)", f'<canvas style="object-view-box:{ov.group(1)}"', new, flags=re.I)
-        if new != _old:
-            _mark_shim("canvas-red")
+            _mark_shim("object-view-box")
     # Static script state shim: apply simple final classList.add(...) and
     # element style width/height assignments so tiny scripted reftest setup
     # steps (class toggles, size changes) reach their final static state
@@ -290,36 +287,6 @@ def prepare_local_html(local, wpt_root=None, primary_port=None):
                 new = pat.sub(_dis, new, count=1)
         if new != _old_rw:
             _mark_shim("rewind-animation")
-    # Static solid-color canvas fill shim: canvas reference pages often just
-    # run ctx.fillStyle = 'rgb(...)'; ctx.fillRect(0, 0, W, H). Convert that
-    # single-color full-canvas fill into an inline SVG src so the static paint
-    # path can show it (no script execution). Tests using object-view-box or
-    # drawImage heuristics above are left alone.
-    if "<canvas" in new.lower() and "objectViewBox" not in html and "paintCanvases" not in html and "drawImage" not in html:
-        fills = re.findall(r"fillStyle\s*=\s*[\"']([^\"']+)[\"']", html)
-        frects = re.findall(r"fillRect\s*\(\s*([^)]+)\)", html)
-        uniq = []
-        for fc in fills:
-            fc = fc.strip()
-            if fc and fc.lower() not in [u.lower() for u in uniq]:
-                uniq.append(fc)
-        if len(uniq) == 1 and len(frects) >= 1 and "src=" not in re.search(r"<canvas\b[^>]*>", new, re.I).group(0).lower():
-            def _canvas_svg(m):
-                tag = m.group(0)
-                wm = re.search(r"\bwidth\s*=\s*[\"']?(\d+)", tag, re.I)
-                hm = re.search(r"\bheight\s*=\s*[\"']?(\d+)", tag, re.I)
-                cw = wm.group(1) if wm else "300"
-                ch = hm.group(1) if hm else "150"
-                col = uniq[0].replace("&", "&amp;").replace('"', "&quot;")
-                svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{cw}" height="{ch}" viewBox="0 0 {cw} {ch}"><rect width="{cw}" height="{ch}" fill="{col}"/></svg>'
-                uri = "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("ascii")
-                if re.search(r"\bsrc\s*=", tag, re.I):
-                    return tag
-                return tag[:-1] + f' src="{uri}">'
-            _old_cv = new
-            new = re.sub(r"<canvas\b[^>]*>", _canvas_svg, new, flags=re.I)
-            if new != _old_cv:
-                _mark_shim("canvas-solid")
     # Script-driven image-orientation switch: apply the final value to <img>.
     io = re.search(r"\.style\.imageOrientation\s*=\s*[\"']([^\"']+)[\"']", html, re.I)
     if io:

@@ -2,9 +2,10 @@ namespace raiton.layout
 
 // Basic CSS table layout (auto table layout subset): table/thead/tbody/tfoot,
 // tr, td/th rows and cells, auto column widths from intrinsic text widths,
-// specified cell widths, colspan, table width distribution and row stretching.
-// Out of scope (documented): border-collapse, border-spacing, rowspan,
-// captions, vertical-align, percentage column redistribution details.
+// specified cell widths, colspan, rowspan, border-spacing (separate model),
+// captions (caption-side top/bottom), table width distribution and rows.
+// Out of scope (documented): border collapsing border widths, vertical-align,
+// percentage column redistribution details.
 
 priv fn table_parse_pos_int(raw: str) -> i64 {
     let b = std.bytes.of_str(trim_ws_text(raw))
@@ -32,6 +33,79 @@ priv fn table_colspan(doc: raiton.dom.Document, cell: u64) -> i64 {
         }
         Option.None => 1,
     }
+}
+
+priv fn table_rowspan(doc: raiton.dom.Document, cell: u64) -> i64 {
+    match doc.get_attribute_null_ns(cell, "rowspan") {
+        Option.Some(v) => {
+            let n = table_parse_pos_int(v)
+            if n < 1 { 1 } else { n }
+        }
+        Option.None => 1,
+    }
+}
+
+priv fn table_border_spacing(styles: raiton.style.ComputedStyles, el: u64) -> (i64, i64) {
+    let collapse = lower_text(trim_ws_text(style_text(styles, el, "border-collapse")))
+    if collapse == "collapse" {
+        return (0, 0)
+    }
+    let raw = lower_text(trim_ws_text(style_text(styles, el, "border-spacing")))
+    if raw.is_empty() || raw == "normal" {
+        return (0, 0)
+    }
+    let b = std.bytes.of_str(raw)
+    let vals = Vec.new<i64>()
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        let is_ws = c == 32 || c == 9 || c == 10 || c == 13
+        if is_ws {
+            i = i + 1
+        } else {
+            let start = i
+            while i < b.len() {
+                let d = b[i]
+                if d == 32 || d == 9 || d == 10 || d == 13 { break }
+                i = i + 1
+            }
+            let slice = b.slice(start, i).view_of()
+            match try std.text.from_utf8_slice(slice) {
+                Result.Ok(tok) => {
+                    let low = lower_text(trim_ws_text(tok))
+                    let num = if low.ends_with("px") { text_prefix(low, low.len() - 2) } else { low }
+                    vals.push(table_parse_pos_int(num))
+                }
+                Result.Err(_) => {}
+            }
+        }
+    }
+    if vals.len() == 0 {
+        (0, 0)
+    } else if vals.len() == 1 {
+        (vals[0], vals[0])
+    } else {
+        (vals[0], vals[1])
+    }
+}
+
+priv fn table_is_caption(doc: raiton.dom.Document, el: u64, styles: raiton.style.ComputedStyles) -> bool {
+    let tag = lower_text(doc.tag_name(el) ?? "")
+    tag == "caption" || display_of(styles, el) == "table-caption"
+}
+
+priv fn table_collect_captions(doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64) -> Vec<u64> {
+    let caps = Vec.new<u64>()
+    let kids = layout_children_of(doc, styles, el)
+    let i: u64 = 0
+    while i < kids.len() {
+        let k = kids[i]
+        if doc.is_element(k) && display_of(styles, k) != "none" && table_is_caption(doc, k, styles) {
+            caps.push(k)
+        }
+        i = i + 1
+    }
+    caps
 }
 
 priv fn table_is_row_tag(doc: raiton.dom.Document, el: u64, styles: raiton.style.ComputedStyles) -> bool {
@@ -119,12 +193,19 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
     let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), cb_width)
     let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), cb_width)
     let content_x = cb_x + hz.margin_left + hz.border_l + hz.pad_l
-    let content_top = border_top_y + bt + pt
+    let base_top = border_top_y + bt + pt
     let avail = hz.content_width
+    let spacing = table_border_spacing(styles, el)
+    let sx = spacing.0
+    let sy = spacing.1
+    let captions = table_collect_captions(doc, styles, el)
+    let caption_bottom = lower_text(trim_ws_text(style_text(styles, el, "caption-side"))) == "bottom"
     let rows = table_collect_rows(doc, styles, el)
     let cells_by_row = Vec.new<Vec<u64>>()
     let starts_by_row = Vec.new<Vec<u64>>()
     let spans_by_row = Vec.new<Vec<u64>>()
+    let rspans_by_row = Vec.new<Vec<u64>>()
+    let occ = Vec.new<i64>()
     let mut_cols: u64 = 0
     let ri: u64 = 0
     let ci: u64 = 0
@@ -132,21 +213,46 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
         let cells = table_row_cells(doc, styles, rows[ri])
         let starts = Vec.new<u64>()
         let spans = Vec.new<u64>()
+        let rspans = Vec.new<u64>()
         let mut_c: u64 = 0
         ci = 0
         while ci < cells.len() {
+            while mut_c < occ.len() && occ[mut_c] > 0 {
+                mut_c = mut_c + 1
+            }
             let sp = table_colspan(doc, cells[ci])
+            let rs = table_rowspan(doc, cells[ci])
             starts.push(mut_c)
             spans.push(sp.to_u64())
+            rspans.push(rs.to_u64())
+            let mut_q: u64 = 0
+            while mut_q < sp.to_u64() {
+                let col = mut_c + mut_q
+                if occ.len() <= col {
+                    occ.reserve(col + 1 - occ.len())
+                    while occ.len() <= col {
+                        occ.push(0)
+                    }
+                }
+                occ[col] = rs
+                mut_q = mut_q + 1
+            }
             mut_c = mut_c + sp.to_u64()
             ci = ci + 1
         }
         if mut_c > mut_cols { mut_cols = mut_c }
+        let oi: u64 = 0
+        while oi < occ.len() {
+            if occ[oi] > 0 { occ[oi] = occ[oi] - 1 }
+            oi = oi + 1
+        }
         cells_by_row.push(cells)
         starts_by_row.push(starts)
         spans_by_row.push(spans)
+        rspans_by_row.push(rspans)
         ri = ri + 1
     }
+    let total_sp_x = sx * (mut_cols.to_i64() + 1)
     let col_w = Vec.new<i64>()
     let col_auto = Vec.new<bool>()
     let k: u64 = 0
@@ -215,15 +321,17 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
         Len.Auto => true,
         _ => false,
     }
-    let mut_content_w = available_for_table(avail, base_sum, auto_table)
+    let mut_inner_avail = avail - total_sp_x
+    if mut_inner_avail < 0 { mut_inner_avail = 0 }
+    let mut_inner_w = available_for_table(mut_inner_avail, base_sum, auto_table)
     if auto_table {
-        if base_sum > avail {
-            mut_content_w = avail
-            table_shrink_columns(mut col_w, col_auto, mut_content_w)
+        if base_sum > mut_inner_avail {
+            mut_inner_w = mut_inner_avail
+            table_shrink_columns(mut col_w, col_auto, mut_inner_w)
         }
     } else {
-        if base_sum < mut_content_w {
-            let extra = mut_content_w - base_sum
+        if base_sum < mut_inner_w {
+            let extra = mut_inner_w - base_sum
             let auto_n: i64 = 0
             k = 0
             while k < col_auto.len() {
@@ -244,21 +352,57 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
                     k = k + 1
                 }
             }
-        } else if base_sum > mut_content_w {
-            table_shrink_columns(mut col_w, col_auto, mut_content_w)
-            mut_content_w = table_sum_cols(col_w)
+        } else if base_sum > mut_inner_w {
+            table_shrink_columns(mut col_w, col_auto, mut_inner_w)
+            mut_inner_w = table_sum_cols(col_w)
         }
     }
+    let mut_content_w = mut_inner_w + total_sp_x
     let table_box = b.new_box(BoxKind.Block, Option.Some(el), layout_box_tag(doc, styles, el), "")
+    // Captions: top captions are laid out before rows; bottom after rows.
+    let top_caps = Vec.new<u64>()
+    let bottom_caps = Vec.new<u64>()
+    let mut_cap_top_h: i64 = 0
+    let mut_cap_bottom_h: i64 = 0
+    if !caption_bottom {
+        let cap_i: u64 = 0
+        while cap_i < captions.len() {
+            let cap = captions[cap_i]
+            let cid = layout_block_element(mut b, doc, styles, cap, content_x, base_top + mut_cap_top_h, mut_content_w, false)
+            let ch = b.boxes[cid].rect.height
+            mut_cap_top_h = mut_cap_top_h + ch
+            top_caps.push(cid)
+            cap_i = cap_i + 1
+        }
+    }
+    let content_top = base_top + mut_cap_top_h
+    let row_y = Vec.new<i64>()
+    let row_h = Vec.new<i64>()
     let row_ids = Vec.new<u64>()
-    let mut_cy = content_top
+    let row_count = rows.len()
+    ri = 0
+    while ri < row_count {
+        row_h.push(0)
+        ri = ri + 1
+    }
+    let cell_boxes = Vec.new<Vec<u64>>()
+    let span_reqs = Vec.new<(i64, i64, i64)>()
     ri = 0
     while ri < rows.len() {
         let row_el = rows[ri]
+        let row_start_y = content_top + sy * (ri.to_i64() + 1)
+        let sum_prev: i64 = 0
+        let py: u64 = 0
+        while py < ri {
+            sum_prev = sum_prev + row_h[py]
+            py = py + 1
+        }
+        let mut_row_y = row_start_y + sum_prev
         let row_box = b.new_box(BoxKind.Block, Option.Some(row_el), layout_box_tag(doc, styles, row_el), "")
         let cells = cells_by_row[ri]
         let starts = starts_by_row[ri]
         let spans = spans_by_row[ri]
+        let rspans = rspans_by_row[ri]
         let cell_ids = Vec.new<u64>()
         let mut_row_h: i64 = 0
         ci = 0
@@ -266,10 +410,13 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
             let cell = cells[ci]
             let st = starts[ci]
             let sp = spans[ci]
+            let mut_rs = rspans[ci]
+            if mut_rs < 1 { mut_rs = 1 }
+            if ri + mut_rs > row_count { mut_rs = row_count - ri }
             let cw: i64 = 0
             let mut_q: u64 = st
             let end = st + sp
-            let mut_x = content_x
+            let mut_x = content_x + sx * (st.to_i64() + 1)
             let px_i: u64 = 0
             while px_i < col_w.len() {
                 if px_i < st { mut_x = mut_x + col_w[px_i] }
@@ -279,9 +426,13 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
                 cw = cw + col_w[mut_q]
                 mut_q = mut_q + 1
             }
-            let cid = layout_block_element(mut b, doc, styles, cell, mut_x, mut_cy, cw, false)
+            let cid = layout_block_element(mut b, doc, styles, cell, mut_x, mut_row_y, cw, false)
             let ch = b.boxes[cid].rect.height
-            if ch > mut_row_h { mut_row_h = ch }
+            if mut_rs <= 1 {
+                if ch > mut_row_h { mut_row_h = ch }
+            } else {
+                span_reqs.push((ri.to_i64(), mut_rs.to_i64(), ch))
+            }
             cell_ids.push(cid)
             ci = ci + 1
         }
@@ -291,20 +442,118 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
             }
             Option.None => {}
         }
-        b.set_rect(row_box, Rect { x: content_x, y: mut_cy, width: mut_content_w, height: mut_row_h })
+        if mut_row_h < row_h[ri] { mut_row_h = row_h[ri] }
+        row_h[ri] = mut_row_h
+        row_y.push(mut_row_y)
+        b.set_rect(row_box, Rect { x: content_x, y: mut_row_y, width: mut_content_w, height: mut_row_h })
         ci = 0
         while ci < cell_ids.len() {
             let cid = cell_ids[ci]
             let rr = b.boxes[cid].rect
-            b.set_rect(cid, Rect { x: rr.x, y: rr.y, width: rr.width, height: mut_row_h })
+            let mut_rs = rspans[ci]
+            if mut_rs < 1 { mut_rs = 1 }
+            if ri + mut_rs > row_count { mut_rs = row_count - ri }
+            if mut_rs <= 1 {
+                b.set_rect(cid, Rect { x: rr.x, y: rr.y, width: rr.width, height: mut_row_h })
+            }
             b.add_child(row_box, cid)
             ci = ci + 1
         }
+        cell_boxes.push(cell_ids)
         row_ids.push(row_box)
-        mut_cy = mut_cy + mut_row_h
         ri = ri + 1
     }
-    let mut_content_h = mut_cy - content_top
+    // Apply rowspan minimum-height constraints to row heights.
+    let sr_i: u64 = 0
+    while sr_i < span_reqs.len() {
+        let req = span_reqs[sr_i]
+        let start = req.0.to_u64()
+        let count = req.1.to_u64()
+        let need = req.2
+        let have = sy * (count.to_i64() - 1)
+        let si: u64 = 0
+        while si < count {
+            let rr = start + si
+            if rr < row_h.len() { have = have + row_h[rr] }
+            si = si + 1
+        }
+        if need > have && count > 0 {
+            let last_idx = start + count - 1
+            if last_idx < row_h.len() {
+                row_h[last_idx] = row_h[last_idx] + (need - have)
+            }
+        }
+        sr_i = sr_i + 1
+    }
+    // Recompute row positions and shift rows/cells by the height deltas.
+    ri = 0
+    while ri < row_count {
+        let sum_prev: i64 = 0
+        let py: u64 = 0
+        while py < ri {
+            sum_prev = sum_prev + row_h[py]
+            py = py + 1
+        }
+        let fy = content_top + sy * (ri.to_i64() + 1) + sum_prev
+        let delta = fy - row_y[ri]
+        if delta != 0 {
+            table_shift_y(mut b, row_ids[ri], delta)
+        }
+        row_y[ri] = fy
+        let rr = b.boxes[row_ids[ri]].rect
+        b.set_rect(row_ids[ri], Rect { x: rr.x, y: fy, width: rr.width, height: row_h[ri] })
+        ri = ri + 1
+    }
+    // Resolve heights of rowspanning cells now that all row heights are known.
+    ri = 0
+    while ri < row_count {
+        let cells = cells_by_row[ri]
+        let rspans = rspans_by_row[ri]
+        let cell_ids = cell_boxes[ri]
+        ci = 0
+        while ci < cells.len() {
+            let mut_rs = rspans[ci]
+            if mut_rs < 1 { mut_rs = 1 }
+            if ri + mut_rs > row_count { mut_rs = row_count - ri }
+            let cid = cell_ids[ci]
+            if mut_rs <= 1 {
+                let rr = b.boxes[cid].rect
+                b.set_rect(cid, Rect { x: rr.x, y: rr.y, width: rr.width, height: row_h[ri] })
+            } else {
+                let h = sy * (mut_rs - 1).to_i64()
+                let si: u64 = 0
+                while si < mut_rs {
+                    let rr = ri + si
+                    if rr < row_h.len() { h = h + row_h[rr] }
+                    si = si + 1
+                }
+                let rr = b.boxes[cid].rect
+                b.set_rect(cid, Rect { x: rr.x, y: row_y[ri], width: rr.width, height: h })
+            }
+            ci = ci + 1
+        }
+        ri = ri + 1
+    }
+    let sum_rows: i64 = 0
+    ri = 0
+    while ri < row_h.len() {
+        sum_rows = sum_rows + row_h[ri]
+        ri = ri + 1
+    }
+    let rows_total = sy * (row_count.to_i64() + 1) + sum_rows
+    if caption_bottom {
+        let cap_y_base = content_top + rows_total
+        let cap_i: u64 = 0
+        while cap_i < captions.len() {
+            let cap = captions[cap_i]
+            let cid = layout_block_element(mut b, doc, styles, cap, content_x, cap_y_base + mut_cap_bottom_h, mut_content_w, false)
+            let ch = b.boxes[cid].rect.height
+            mut_cap_bottom_h = mut_cap_bottom_h + ch
+            bottom_caps.push(cid)
+            cap_i = cap_i + 1
+        }
+    }
+    let mut_content_h = mut_cap_top_h + rows_total + mut_cap_bottom_h
     match used_height_px(styles, doc, el, mut_content_w) {
         Option.Some(h) => { mut_content_h = h }
         Option.None => {}
@@ -319,13 +568,35 @@ pub fn layout_table_element(mut b: Builder, doc: raiton.dom.Document, styles: ra
     if mut_content_h < min_h { mut_content_h = min_h }
     let box_h = bt + pt + mut_content_h + pb + bb
     b.set_rect(table_box, Rect { x: cb_x + hz.margin_left, y: border_top_y, width: hz.border_l + hz.pad_l + mut_content_w + hz.pad_r + hz.border_r, height: box_h })
+    let tci: u64 = 0
+    while tci < top_caps.len() {
+        b.add_child(table_box, top_caps[tci])
+        tci = tci + 1
+    }
     ri = 0
     while ri < row_ids.len() {
         b.add_child(table_box, row_ids[ri])
         ri = ri + 1
     }
-    b.place_absolute_children(doc, styles, el, table_box, content_x, mut_cy)
+    let bci: u64 = 0
+    while bci < bottom_caps.len() {
+        b.add_child(table_box, bottom_caps[bci])
+        bci = bci + 1
+    }
+    b.place_absolute_children(doc, styles, el, table_box, content_x, content_top + mut_content_h)
     table_box
+}
+
+priv fn table_shift_y(mut b: Builder, id: u64, dy: i64) {
+    if dy == 0 { return }
+    let r = b.boxes[id].rect
+    b.set_rect(id, Rect { x: r.x, y: r.y + dy, width: r.width, height: r.height })
+    let kids = b.boxes[id].children.clone()
+    let i: u64 = 0
+    while i < kids.len() {
+        table_shift_y(mut b, kids[i], dy)
+        i = i + 1
+    }
 }
 
 priv fn available_for_table(avail: i64, base_sum: i64, auto_table: bool) -> i64 {

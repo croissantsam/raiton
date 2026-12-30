@@ -39,6 +39,20 @@ priv fn layout_image_intrinsic(styles: raiton.style.ComputedStyles, doc: raiton.
     if tag != "img" && tag != "canvas" && tag != "video" && tag != "object" && tag != "embed" {
         return Option.None
     }
+    if tag == "canvas" && doc.get_attribute_null_ns(el, "src").is_none() {
+        let sz = raiton.canvas.canvas_intrinsic_size(doc, el)
+        let mut_sw = sz.0
+        let mut_sh = sz.1
+        let vb_raw = trim_ws_text(style_text(styles, el, "object-view-box"))
+        let vb_low = lower_text(vb_raw)
+        if !vb_low.is_empty() && vb_low != "none" {
+            let vb = raiton.images.view_box_size(vb_raw, mut_sw, mut_sh)
+            if vb.2 > 0 { mut_sw = vb.2 }
+            if vb.3 > 0 { mut_sh = vb.3 }
+        }
+        if prop == "width" { return Option.Some(mut_sw) }
+        return Option.Some(mut_sh)
+    }
     let attr = if tag == "object" { "data" } else if tag == "video" { "poster" } else { "src" }
     let src = match doc.get_attribute_null_ns(el, attr) {
         Option.Some(v) => v,

@@ -1,0 +1,18 @@
+{
+  "compare": "pixel",
+  "counts": {
+    "ERROR": 0,
+    "FAIL": 104,
+    "PASS": 481,
+    "TIMEOUT": 0
+  },
+  "date": "2026-12-30",
+  "engine_passed": 471,
+  "notes": "Measured by tools/wpt/run_refs.py --compare pixel after slice 187 (Canvas 2D engine module, remaining table/grid features, canvas shims removed).",
+  "passed": 481,
+  "passed_floor": 471,
+  "pixel_tolerance": 0,
+  "selected_reftests": 585,
+  "shim_passed": 10,
+  "suite": "css/css-backgrounds/"
+}

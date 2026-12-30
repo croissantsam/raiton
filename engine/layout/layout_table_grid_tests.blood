@@ -103,3 +103,119 @@ test "grid padding and border offset content" {
     let rg = rect_for(t, d, "g")
     assert rg.width == 300 && rg.height == 40
 }
+
+test "table border-spacing offsets and pads cells" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-spacing:10px 5px} #a{width:40px;height:10px} #b{width:60px;height:10px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a></td><td id=b></td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rt = rect_for(t, d, "t")
+    assert rt.x == 0 && rt.y == 0 && rt.width == 130 && rt.height == 20
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 10 && ra.y == 5 && ra.width == 40 && ra.height == 10
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 60 && rb.y == 5 && rb.width == 60 && rb.height == 10
+}
+
+test "table border-collapse removes border spacing" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-collapse:collapse;border-spacing:10px} #a{width:40px;height:10px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a></td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rt = rect_for(t, d, "t")
+    assert rt.width == 40 && rt.height == 10
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.y == 0 && ra.width == 40 && ra.height == 10
+}
+
+test "table rowspan stretches rows and avoids occupied columns" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-spacing:0} #a{width:40px;height:60px} #b{width:30px;height:20px} #c{width:30px;height:30px}"
+    let pair = layout_pair("<html><body><table id=t><tr><td id=a rowspan=2></td><td id=b></td></tr><tr><td id=c></td></tr></table></body></html>", css, 400)
+    let d = pair.0
+    let t = pair.1
+    let rt = rect_for(t, d, "t")
+    assert rt.width == 70 && rt.height == 60
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.y == 0 && ra.width == 40 && ra.height == 60
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 40 && rb.y == 0 && rb.width == 30 && rb.height == 20
+    let rc = rect_for(t, d, "c")
+    assert rc.x == 40 && rc.y == 20 && rc.width == 30 && rc.height == 40
+}
+
+test "table caption top and bottom affect table height" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} table{border-spacing:0} td{width:40px;height:10px;font-size:16px}"
+    let top = layout_pair("<html><body><table id=t><caption id=cap>Hi</caption><tr><td id=a></td></tr></table></body></html>", css, 400)
+    let dt = top.0
+    let bt = top.1
+    let rcap = rect_for(bt, dt, "cap")
+    let ra = rect_for(bt, dt, "a")
+    let rt = rect_for(bt, dt, "t")
+    assert rcap.y == 0 && rcap.height > 0
+    assert ra.y == rcap.height && ra.height == 10
+    assert rt.height == rcap.height + 10
+    let cssb = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #t{border-spacing:0;caption-side:bottom} td{width:40px;height:10px;font-size:16px}"
+    let bot = layout_pair("<html><body><table id=t><caption id=cap>Hi</caption><tr><td id=a></td></tr></table></body></html>", cssb, 400)
+    let db = bot.0
+    let bb = bot.1
+    let rcapb = rect_for(bb, db, "cap")
+    let rab = rect_for(bb, db, "a")
+    let rtb = rect_for(bb, db, "t")
+    assert rab.y == 0 && rab.height == 10
+    assert rcapb.y == 10 && rcapb.height > 0
+    assert rtb.height == rcapb.height + 10
+}
+
+test "grid template rows and explicit line placement" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:300px;grid-template-columns:100px 100px 100px;grid-template-rows:40px 60px} #a{grid-column:1/3;grid-row:1/2;height:10px} #b{grid-column:3;grid-row:2;height:20px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let rg = rect_for(t, d, "g")
+    assert rg.width == 300 && rg.height == 100
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.y == 0 && ra.width == 200 && ra.height == 10
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 200 && rb.y == 40 && rb.width == 100 && rb.height == 20
+}
+
+test "grid explicit row spans and auto item avoids occupied cells" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:300px;grid-template-columns:repeat(3, 100px);grid-template-rows:20px 30px 40px} #a{grid-column:span 2;grid-row:2/span 2;height:10px} #b{height:10px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.y == 20 && ra.width == 200 && ra.height == 10
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 0 && rb.y == 0 && rb.width == 100 && rb.height == 10
+    let rg = rect_for(t, d, "g")
+    assert rg.height == 90
+}
+
+test "grid explicit column finds first free row" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:200px;grid-template-columns:100px 100px;gap:10px} #a{grid-column:2;height:20px} #b{grid-column:2;height:30px} #c{height:10px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div><div id=c></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 110 && ra.y == 0 && ra.width == 100 && ra.height == 20
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 110 && rb.y == 30 && rb.width == 100 && rb.height == 30
+    let rc = rect_for(t, d, "c")
+    assert rc.x == 0 && rc.y == 0 && rc.width == 100 && rc.height == 10
+    let rg = rect_for(t, d, "g")
+    assert rg.height == 60
+}
+
+test "grid template rows fr distribute definite container height" {
+    let css = "body{margin-top:0;margin-right:0;margin-bottom:0;margin-left:0} #g{display:grid;width:100px;height:100px;grid-template-columns:100px;grid-template-rows:1fr 2fr} #a{height:10px} #b{height:10px}"
+    let pair = layout_pair("<html><body><div id=g><div id=a></div><div id=b></div></div></body></html>", css, 500)
+    let d = pair.0
+    let t = pair.1
+    let ra = rect_for(t, d, "a")
+    assert ra.x == 0 && ra.y == 0 && ra.width == 100
+    let rb = rect_for(t, d, "b")
+    assert rb.x == 0 && rb.y == 34 && rb.width == 100
+    let rg = rect_for(t, d, "g")
+    assert rg.height == 100
+}
