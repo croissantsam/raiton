@@ -102,9 +102,11 @@ pub enum Instr {
     CheckObjectCoercible,                // [value] -> [value]; TypeError on nullish
     Await,                               // [value] -> [awaited value]
     GeneratorStart,                      // generator prologue barrier
+    EnterBodyScope,                      // function body environment after complex parameters
     Yield,                               // [value] -> [sent value]
     YieldDelegate,                       // [iterable] -> [delegate result]
     SetFunctionName(str),                // [value] -> [value]; inferred function name
+    SetFunctionNameKey,                  // [obj, key, value] -> [obj, key, value]; name from key
     PromiseResolve,                      // [value] -> [resolved Promise]
     PromiseReject,                       // [value] -> [rejected Promise]
 }
@@ -113,6 +115,8 @@ pub struct Chunk {
     pub code: Vec<Instr>,
     pub constants: Vec<Constant>,
     pub params: Vec<str>,
+    pub length: u64,
+    pub complex_params: bool,
     pub rest_param: Option<str>,
     pub name: str,
     pub kind: str,
@@ -266,6 +270,8 @@ priv struct Builder {
     code: Vec<Instr>,
     constants: Vec<Constant>,
     params: Vec<str>,
+    length: u64,
+    complex_params: bool,
     rest_param: Option<str>,
     name: str,
     kind: str,
@@ -292,6 +298,8 @@ priv fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
         code: Vec.new<Instr>(),
         constants: Vec.new<Constant>(),
         params: Vec.new<str>(),
+        length: 0,
+        complex_params: false,
         rest_param: Option.None,
         name: "",
         kind: "",
@@ -316,6 +324,7 @@ priv fn comp_instr_size(ins: Instr) -> u64 {
         Instr.GetName(name) => 16 + comp_str_bytes(name),
         Instr.SetName(name) => 16 + comp_str_bytes(name),
         Instr.DeleteName(name) => 16 + comp_str_bytes(name),
+        Instr.SetFunctionNameKey => 16,
         Instr.IteratorNextValue => 16,
         Instr.IteratorRest => 16,
         Instr.IteratorClose => 16,
@@ -364,6 +373,8 @@ priv fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: st
         code: Vec.new<Instr>(),
         constants: Vec.new<Constant>(),
         params: params.clone(),
+        length: 0,
+        complex_params: false,
         rest_param: Option.None,
         name: name.clone(),
         kind: kind.clone(),
@@ -449,6 +460,8 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
         code: b.code,
         constants: b.constants,
         params: b.params,
+        length: b.length,
+        complex_params: b.complex_params,
         rest_param: b.rest_param,
         name: b.name,
         kind: b.kind,
@@ -1734,22 +1747,32 @@ priv fn comp_has_use_strict(stmts: Vec<Stmt>) -> bool {
 }
 
 priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param>, kind: str, stmts: Vec<Stmt>) -> u64 fails { JsError } {
+    let flen = comp_param_length(params.clone())
+    let complex = comp_has_complex_params(params.clone())
     let outer_strict = comp_current_strict(c)
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
     let rest_name: Option<str> = Option.None
     let pi: u64 = 0
     for p in params {
+        let hidden = "__raiton_param_${pi}"
         if p.rest {
-            match p.pattern.clone() {
-                Pattern.Identifier(n) => rest_name = Option.Some(n.clone()),
-                _ => fail .Unsupported { feature: "rest parameter pattern" },
+            if complex {
+                rest_name = Option.Some(hidden.clone())
+                binds.push((hidden.clone(), p.pattern.clone()))
+            } else {
+                match p.pattern.clone() {
+                    Pattern.Identifier(n) => rest_name = Option.Some(n.clone()),
+                    _ => fail .Unsupported { feature: "rest parameter pattern" },
+                }
             }
+        } else if complex {
+            raw.push(hidden.clone())
+            binds.push((hidden.clone(), p.pattern.clone()))
         } else {
             match p.pattern.clone() {
                 Pattern.Identifier(n) => raw.push(n.clone()),
                 other => {
-                    let hidden = "__raiton_param_${pi}"
                     raw.push(hidden.clone())
                     binds.push((hidden.clone(), other.clone()))
                 }
@@ -1759,6 +1782,8 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
     }
     comp_push_builder(mut c, name, raw, kind)
     let bn = c.builders.len()
+    c.builders[bn - 1].length = flen
+    c.builders[bn - 1].complex_params = complex
     if outer_strict || comp_has_use_strict(stmts) {
         c.builders[bn - 1].strict = true
     }
@@ -1772,10 +1797,20 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
     if is_async_fn {
         mut_push = comp_emit_catch_push(mut c)?
     }
+    if complex {
+        for b in binds.clone() {
+            for pn in comp_pattern_names(b.1.clone()) {
+                comp_emit(mut c, Instr.DeclareName { kind: "tdz", name: pn.clone() })? 
+            }
+        }
+    }
     for b in binds {
         let hidden = b.0.clone()
         comp_emit(mut c, Instr.GetName(hidden))?
-        comp_bind_pattern_value(mut c, b.1, Option.Some("let"))?
+        comp_bind_pattern_value(mut c, b.1, Option.Some("param"))?
+    }
+    if complex {
+        comp_emit(mut c, Instr.EnterBodyScope)?
     }
     comp_hoist_stmts(mut c, stmts)?
     if is_gen_fn {
@@ -1808,6 +1843,7 @@ priv fn comp_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> 
 }
 
 priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+    let flen = comp_param_length(params.clone())
     let outer_strict = comp_current_strict(c)
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
@@ -1833,6 +1869,7 @@ priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: Arrow
     }
     comp_push_builder(mut c, "", raw, "arrow")
     let bn = c.builders.len()
+    c.builders[bn - 1].length = flen
     match body.clone() {
         ArrowBody.Block(stmts) => {
             if outer_strict || comp_has_use_strict(stmts) {
@@ -1881,6 +1918,7 @@ priv fn comp_async_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBod
 }
 
 priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+    let flen = comp_param_length(params.clone())
     let outer_strict = comp_current_strict(c)
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
@@ -1906,6 +1944,7 @@ priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body:
     }
     comp_push_builder(mut c, "", raw, "async-arrow")
     let bn = c.builders.len()
+    c.builders[bn - 1].length = flen
     match body.clone() {
         ArrowBody.Block(stmts) => {
             if outer_strict || comp_has_use_strict(stmts) {
@@ -2106,7 +2145,7 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         if inferred {
                             match comp_static_prop_name(key.clone()) {
                                 Option.Some(nm) => comp_emit(mut c, Instr.SetFunctionName(nm))?,
-                                Option.None => (),
+                                Option.None => comp_emit(mut c, Instr.SetFunctionNameKey)?,
                             }
                         }
                         comp_emit(mut c, Instr.SetProperty)?

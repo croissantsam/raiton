@@ -514,10 +514,13 @@ priv fn parse_function_expression(mut p: Parser, is_async: bool) -> Expr fails {
 }
 
 priv fn parse_param_list(mut p: Parser) -> Vec<Param> fails { JsError } {
+    let saved_gen = p.in_generator
+    p.in_generator = false
     expect_punct(mut p, "(", false)?
     let params = Vec.new<Param>()
     if punct(p.cur, ")") {
         advance(mut p, false)?
+        p.in_generator = saved_gen
         return params
     }
     let running = true
@@ -527,6 +530,7 @@ priv fn parse_param_list(mut p: Parser) -> Vec<Param> fails { JsError } {
             let pat = parse_binding_pattern(mut p, true, false)?
             params.push(Param { pattern: pat, rest: true })
             expect_punct(mut p, ")", false)?
+            p.in_generator = saved_gen
             return params
         }
         let pat = parse_binding_pattern(mut p, true, true)?
@@ -549,6 +553,7 @@ priv fn parse_param_list(mut p: Parser) -> Vec<Param> fails { JsError } {
         }
     }
     expect_punct(mut p, ")", false)?
+    p.in_generator = saved_gen
     params
 }
 

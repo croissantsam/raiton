@@ -37,7 +37,7 @@ priv fn literal_init_prop(key: str, value: Expr) -> ObjectProperty {
     }
 }
 
-priv fn literal_define_call(target: str, key: PropertyKey, desc: Expr) -> Stmt {
+priv fn literal_define_call(target: str, key: Expr, desc: Expr) -> Stmt {
     let callee = Expr.Member {
         object: Expr.Identifier("Object"),
         property: PropertyKey.Identifier("defineProperty"),
@@ -45,7 +45,7 @@ priv fn literal_define_call(target: str, key: PropertyKey, desc: Expr) -> Stmt {
     }
     let args = Vec.new<Expr>()
     args.push(Expr.Identifier(target.clone()))
-    args.push(literal_key_expr(key))
+    args.push(key.clone())
     args.push(desc.clone())
     Stmt.Expression {
         expr: Expr.Call { callee: callee, arguments: args, optional: false },
@@ -69,13 +69,33 @@ priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr
         init: Option.Some(Expr.Object { properties: Vec.new<ObjectProperty>() }),
     })
     body.push(Stmt.Variable { kind: "let", declarations: decls })
+    let key_params = Vec.new<str>()
+    let key_exprs = Vec.new<Expr>()
+    let resolved = Vec.new<Expr>()
     for prop in props {
+        match prop.key.clone() {
+            PropertyKey.Computed(e) => {
+                let ks = p.class_seq + 1
+                p.class_seq = ks
+                let kn = "__raiton_key_"
+                kn.push(class_num_suffix(ks))
+                key_params.push(kn.clone())
+                key_exprs.push(e)
+                resolved.push(Expr.Identifier(kn))
+            }
+            other => resolved.push(literal_key_expr(other)),
+        }
+    }
+    let pi: u64 = 0
+    for prop in props {
+        let rkey = resolved[pi].clone()
+        pi = pi + 1
         if prop.kind == "get" || prop.kind == "set" {
             let dp = Vec.new<ObjectProperty>()
             dp.push(literal_init_prop(prop.kind, prop.value))
             dp.push(literal_init_prop("enumerable", Expr.Boolean(true)))
             dp.push(literal_init_prop("configurable", Expr.Boolean(true)))
-            body.push(literal_define_call(tmp, prop.key, literal_descriptor(dp)))
+            body.push(literal_define_call(tmp, rkey, literal_descriptor(dp)))
         } else {
             match prop.value.clone() {
                 Expr.Spread(inner) => {
@@ -97,7 +117,7 @@ priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr
                     dp.push(literal_init_prop("writable", Expr.Boolean(true)))
                     dp.push(literal_init_prop("enumerable", Expr.Boolean(true)))
                     dp.push(literal_init_prop("configurable", Expr.Boolean(true)))
-                    body.push(literal_define_call(tmp, prop.key, literal_descriptor(dp)))
+                    body.push(literal_define_call(tmp, rkey, literal_descriptor(dp)))
                 }
             }
         }
@@ -105,9 +125,19 @@ priv fn lower_accessor_object(mut p: Parser, props: Vec<ObjectProperty>) -> Expr
     body.push(Stmt.Return { argument: Option.Some(Expr.Identifier(tmp.clone())) })
     let params = Vec.new<str>()
     params.push(tmp)
+    let qi: u64 = 0
+    while qi < key_params.len() {
+        params.push(key_params[qi].clone())
+        qi = qi + 1
+    }
     let arrow = Expr.Arrow { params: params, body: ArrowBody.Block(body.clone()) }
     let call_args = Vec.new<Expr>()
     call_args.push(Expr.Object { properties: Vec.new<ObjectProperty>() })
+    let qj: u64 = 0
+    while qj < key_exprs.len() {
+        call_args.push(key_exprs[qj].clone())
+        qj = qj + 1
+    }
     Expr.Call { callee: arrow, arguments: call_args, optional: false }
 }
 

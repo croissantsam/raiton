@@ -143,12 +143,98 @@ priv fn vm_eval_run(mut vm: Vm, src: str) -> Value fails { JsError } {
         Option.Some(v) => v,
         Option.None => fail .SyntaxError { offset: 0 },
     }
-    let env = vm_current_env(vm)
+    let caller_env = vm_current_env(vm)
     let this_val = vm_current_this(vm)
-    let f = vm.rt.alloc_function()?
-    vm.rt.install_function(f, idx, env, Value.Undefined)?
-    vm.rt.set_prototype(f, vm.function_proto)?
-    vm_call_sync(mut vm, f, this_val, Vec.new<Value>())?
+    let nframes = vm.frames.len()
+    let caller_var_env = if nframes == 0 { vm.global } else { vm.frames[nframes - 1].var_env }
+    let in_param = false
+    match caller_env {
+        Value.Object(_) | Value.Function(_) => in_param = vm.rt.has_own_property(caller_env, "__raiton_param_env")?,
+        _ => (),
+    }
+    let code = vm.bc.chunks[idx].code.clone()
+    let ci: u64 = 0
+    while ci < code.len() {
+        match code[ci].clone() {
+            Instr.DeclareName { kind, name } => {
+                if kind == "var" {
+                    if in_param {
+                        if vm.rt.has_own_property(caller_env, name)? {
+                            fail .SyntaxError { offset: 0 }
+                        }
+                    } else {
+                        let cur = caller_env
+                        let running = true
+                        let mk = "__raiton_lex_"
+                        mk.push(name.clone())
+                        while running {
+                            if vm.rt.has_own_property(cur, mk)? {
+                                fail .SyntaxError { offset: 0 }
+                            }
+                            if vm_strict_eq(vm, cur, caller_var_env)? {
+                                running = false
+                            } else {
+                                let p = vm.rt.prototype_of(cur)?
+                                match p {
+                                    Value.Object(_) => cur = p,
+                                    _ => running = false,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => (),
+        }
+        ci = ci + 1
+    }
+    let eval_env = vm.rt.alloc_env(caller_env)?
+    let max_depth = vm.rt.config().max_stack_depth
+    if max_depth == 0 || vm.frames.len() >= max_depth {
+        fail .ResourceLimit { kind: "stack", limit: max_depth }
+    }
+    let base = vm.frames.len()
+    vm.frames.push(VmFrame {
+        chunk: idx,
+        ip: 0,
+        env: eval_env,
+        var_env: caller_var_env,
+        this_val: this_val,
+        stack_base: vm.stack.len(),
+        is_construct: false,
+        new_obj: Value.Undefined,
+        handlers: Vec.new<VmHandler>(),
+        async_promise: Option.None,
+        gen_id: Option.None,
+        callee: Value.Undefined,
+    })
+    let saved_stop = vm.stop_depth
+    let saved_floor = vm.sync_floor
+    vm.stop_depth = base
+    vm.sync_floor = base
+    let res: Result<Value, JsError> = try vm_execute(mut vm)
+    vm.stop_depth = saved_stop
+    vm.sync_floor = saved_floor
+    let susp_res: Option<Value> = vm.suspended_result
+    let _ = std.mem.replace(mut vm.suspended_result, Option.None)
+    match susp_res {
+        Option.Some(p) => return p,
+        Option.None => {}
+    }
+    match res {
+        Result.Ok(v) => v,
+        Result.Err(e) => match e {
+            JsError.Thrown { value } => fail .Thrown { value: value },
+            JsError.TypeError => fail .TypeError,
+            JsError.ReferenceError => fail .ReferenceError,
+            JsError.RangeError => fail .RangeError,
+            JsError.SyntaxError { offset } => fail .SyntaxError { offset: offset },
+            JsError.ResourceLimit { kind, limit } => fail .ResourceLimit { kind: kind.clone(), limit: limit },
+            JsError.HostError { code } => fail .HostError { code: code },
+            JsError.InvalidHandle => fail .InvalidHandle,
+            JsError.Unsupported { feature } => fail .Unsupported { feature: feature.clone() },
+        },
+    }
 }
 
 priv fn vm_eval_native(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {

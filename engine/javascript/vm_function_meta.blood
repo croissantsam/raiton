@@ -29,9 +29,32 @@ priv fn vm_set_function_length(mut vm: Vm, f: Value, length: u64) -> () fails { 
     vm.rt.define_builtin_meta(f, "length", move rec)?
 }
 
+priv fn vm_function_name_from_key(mut vm: Vm, key: Value) -> str fails { JsError } {
+    if vm_symbol_is(vm, key)? {
+        let d = vm.rt.get_property(key, "__raiton_symbol_desc")?
+        match d {
+            Value.String(_) => {
+                let desc = vm.rt.string_value(d)?
+                let out = "["
+                out.push(desc)
+                out.push("]")
+                out
+            }
+            _ => "",
+        }
+    } else {
+        vm_to_key(vm, key)?
+    }
+}
+
+priv fn vm_set_function_name_from_key(mut vm: Vm, f: Value, key: Value) -> () fails { JsError } {
+    let n = vm_function_name_from_key(mut vm, key)?
+    vm_set_function_name(mut vm, f, n)?
+}
+
 priv fn vm_init_function_meta(mut vm: Vm, f: Value, chunk_idx: u64) -> () fails { JsError } {
     let cname = vm.bc.chunks[chunk_idx].name.clone()
     vm_set_function_name(mut vm, f, cname)?
-    let arity = vm.bc.chunks[chunk_idx].params.len()
+    let arity = vm.bc.chunks[chunk_idx].length
     vm_set_function_length(mut vm, f, arity)?
 }

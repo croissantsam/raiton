@@ -22,6 +22,9 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
         fail .ResourceLimit { kind: "stack", limit: max_depth }
     }
     let env = vm.rt.alloc_env(closure_env)?
+    if vm.bc.chunks[chunk_idx].complex_params {
+        vm_define_hidden(mut vm, env, "__raiton_param_env", Value.Boolean(true), true)?
+    }
     let params_len = vm.bc.chunks[chunk_idx].params.len()
     let pi: u64 = 0
     while pi < params_len {

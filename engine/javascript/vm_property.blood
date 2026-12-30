@@ -248,7 +248,15 @@ pub fn vm_private_in(mut vm: Vm, left: Value, right: Value) -> bool fails { JsEr
     match left {
         Value.String(_) => {
             let key = vm_to_key(vm, left)?
-            vm_private_brand_check(vm, right, key)?
+            match vm_private_brand_key(key) {
+                Option.Some(brand) => {
+                    match right {
+                        Value.Object(_) | Value.Function(_) => return vm.rt.has_own_property(right, brand)?,
+                        _ => fail .TypeError,
+                    }
+                }
+                Option.None => (),
+            }
         },
         _ => (),
     }

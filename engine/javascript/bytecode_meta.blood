@@ -26,3 +26,40 @@ priv fn comp_static_prop_name(k: PropertyKey) -> Option<str> {
         PropertyKey.Computed(_) => Option.None,
     }
 }
+
+
+priv fn comp_param_length(params: Vec<Param>) -> u64 {
+    let n: u64 = 0
+    let counting = true
+    let i: u64 = 0
+    while i < params.len() {
+        if counting {
+            if params[i].rest {
+                counting = false
+            } else {
+                match params[i].pattern.clone() {
+                    Pattern.Default { target: _, value: _ } => counting = false,
+                    _ => n = n + 1,
+                }
+            }
+        }
+        i = i + 1
+    }
+    n
+}
+
+
+priv fn comp_has_complex_params(params: Vec<Param>) -> bool {
+    let i: u64 = 0
+    while i < params.len() {
+        if params[i].rest {
+            return true
+        }
+        match params[i].pattern.clone() {
+            Pattern.Identifier(_) => (),
+            _ => return true,
+        }
+        i = i + 1
+    }
+    false
+}

@@ -22,6 +22,8 @@ priv fn vm_roots_push(mut vm: Vm) {
     vm.rt.push_host_root(vm.set_proto)
     vm.rt.push_host_root(vm.iterator_proto)
     vm.rt.push_host_root(vm.generator_proto)
+    vm.rt.push_host_root(vm.generator_function_proto)
+    vm.rt.push_host_root(vm.tdz_marker)
     vm.rt.push_host_root(vm.date_proto)
     vm.rt.push_host_root(vm.promise_proto)
     vm.rt.push_host_root(vm.aggregate_error_proto)

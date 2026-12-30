@@ -43,6 +43,8 @@ pub struct Vm {
     set_proto: Value,
     iterator_proto: Value,
     generator_proto: Value,
+    generator_function_proto: Value,
+    tdz_marker: Value,
     date_proto: Value,
     promise_proto: Value,
     aggregate_error_proto: Value,
@@ -163,6 +165,8 @@ priv fn vm_new(bc: Bytecode, config: RuntimeConfig, move dom_doc: Option<raiton.
         set_proto: Value.Undefined,
         iterator_proto: Value.Undefined,
         generator_proto: Value.Undefined,
+        generator_function_proto: Value.Undefined,
+        tdz_marker: Value.Undefined,
         date_proto: Value.Undefined,
         promise_proto: Value.Undefined,
         aggregate_error_proto: Value.Undefined,
@@ -749,13 +753,23 @@ priv fn vm_make_function(mut vm: Vm, chunk_idx: u64) -> Value fails { JsError } 
     }
     let f = vm.rt.alloc_function()?
     vm.rt.install_function(f, chunk_idx, env, captured)?
-    vm.rt.set_prototype(f, vm.function_proto)?
+    let base_proto = if kind == "generator" { vm.generator_function_proto } else { vm.function_proto }
+    vm.rt.set_prototype(f, base_proto)?
     vm_init_function_meta(mut vm, f, chunk_idx)?
     if kind == "generator" {
         let proto = vm.rt.alloc_object()?
         vm.rt.set_prototype(proto, vm.generator_proto)?
         vm_define_hidden_prop(mut vm, proto, "constructor", f)?
-        vm.rt.set_property(f, "prototype", proto)?
+        let prec = PropertyRecord {
+            value: proto,
+            getter: Value.Undefined,
+            setter: Value.Undefined,
+            accessor: false,
+            writable: true,
+            enumerable: false,
+            configurable: false,
+        }
+        vm.rt.define_builtin_meta(f, "prototype", move prec)?
     } else if !is_arrow_fn && !is_async_fn {
         let proto = vm.rt.alloc_object()?
         vm.rt.set_prototype(proto, vm.object_proto)?
@@ -2134,6 +2148,10 @@ priv fn vm_make_error(mut vm: Vm, name: str, message: str) -> Value fails { JsEr
 }
 
 priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
+    if vm.rt.config().heap_limit_bytes > 65536 {
+        let tdz = vm.rt.alloc_object()?
+        vm.tdz_marker = tdz
+    }
     let object_proto = vm.rt.alloc_object()?
     let function_proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(function_proto, object_proto)?
@@ -2171,6 +2189,9 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.rt.set_prototype(iterator_proto, object_proto)?
     let generator_proto = vm.rt.alloc_object()?
     vm.rt.set_prototype(generator_proto, iterator_proto)?
+    let generator_function_proto = vm.rt.alloc_object()?
+    vm.rt.set_prototype(generator_function_proto, function_proto)?
+    vm.rt.set_property(generator_function_proto, "prototype", generator_proto)?
     vm.object_proto = object_proto
     vm.function_proto = function_proto
     vm.array_proto = array_proto
@@ -2190,6 +2211,7 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm.set_proto = set_proto
     vm.iterator_proto = iterator_proto
     vm.generator_proto = generator_proto
+    vm.generator_function_proto = generator_function_proto
 
     // Error prototype names.
     let err_name = vm.rt.alloc_string("Error")?
@@ -4647,6 +4669,14 @@ priv fn vm_copy_enumerable(mut vm: Vm, target: Value, src: Value, excluded: Vec<
             for k in keys {
                 if !vm_list_has_str(excluded, k) {
                     let kv = vm.rt.alloc_string(k)?
+                    let v = vm_get_property(mut vm, src, kv)?
+                    vm_set_property(mut vm, target, kv, v)?
+                }
+            }
+            let skeys = vm.rt.own_enumerable_symbol_keys(src)?
+            for sk in skeys {
+                if !vm_list_has_str(excluded, sk) {
+                    let kv = vm.rt.alloc_string(sk)?
                     let v = vm_get_property(mut vm, src, kv)?
                     vm_set_property(mut vm, target, kv, v)?
                 }
@@ -7131,6 +7161,14 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                 _ => (),
             }
         }
+        Instr.SetFunctionNameKey => {
+            let v = vm_peek(vm, 0)
+            let key = vm_peek(vm, 1)
+            match v {
+                Value.Function(_) => vm_set_function_name_from_key(mut vm, v, key)?,
+                _ => (),
+            }
+        }
         Instr.SetName(name) => {
             let v = vm_pop(mut vm)
             vm_env_set(mut vm, name, v)?
@@ -7159,7 +7197,13 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                 }
                 vm.rt.define_property(target, name, rec)?
             } else {
-                vm_env_declare_in(mut vm, target, name, Value.Undefined, false)?
+                let dv = if kind == "tdz" { vm.tdz_marker } else { Value.Undefined }
+                vm_env_declare_in(mut vm, target, name, dv, false)?
+                if kind == "let" || kind == "const" {
+                    let mk = "__raiton_lex_"
+                    mk.push(name.clone())
+                    vm_define_hidden(mut vm, target, mk, Value.Boolean(true), true)?
+                }
             }
         }
         Instr.DeclareFunction { name, chunk } => {
@@ -7628,6 +7672,19 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             let v = vm_pop(mut vm)
             vm_await_step(mut vm, v)?
         }
+        Instr.EnterBodyScope => {
+            let parent = vm.frames[fi].env
+            let fresh = vm.rt.alloc_env(parent)?
+            let keys = vm.rt.own_enumerable_keys(parent)?
+            for k in keys {
+                match vm.rt.env_get_own_data(parent, k.clone()) {
+                    Option.Some(v) => vm.rt.env_define_fast(fresh, k.clone(), v)?,
+                    Option.None => (),
+                }
+            }
+            vm.frames[fi].env = fresh
+            vm.frames[fi].var_env = fresh
+        }
         Instr.GeneratorStart => {
             let done = vm_gen_start(mut vm)?
             match done {
@@ -7640,8 +7697,17 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             vm_gen_yield(mut vm, v)?
         }
         Instr.YieldDelegate => {
-            let v = vm_pop(mut vm)
-            vm_gen_yield(mut vm, v)?
+            let iterable = vm_pop(mut vm)
+            let iter = vm_get_iterator(mut vm, iterable)?
+            let step = vm_gen_delegate_step(mut vm, iter, 0, Value.Undefined)?
+            if step.0 {
+                vm.stack.push(step.1)
+            } else {
+                let cid = vm_gen_current_cid(vm)?
+                vm_gen_yield(mut vm, step.1)?
+                vm.generator_waits[cid].delegating = true
+                vm.generator_waits[cid].delegate_iter = iter
+            }
         }
         Instr.PromiseResolve => {
             let v = vm_pop(mut vm)

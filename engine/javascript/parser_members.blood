@@ -92,7 +92,7 @@ priv fn parse_identifier_primary(mut p: Parser, name: str, allow_in: bool) -> Ex
         }
         if peek_is_punct(mut p, "(")? {
             advance(mut p, false)?
-            let arrow = parse_paren_or_arrow(mut p, allow_in)?
+            let arrow = parse_paren_or_arrow(mut p, allow_in, true)?
             match arrow {
                 Expr.Arrow { params, body } => return Expr.AsyncArrow { params, body },
                 Expr.ArrowPattern { params, body } => return Expr.AsyncArrowPattern { params, body },
@@ -127,7 +127,7 @@ priv fn parse_identifier_primary(mut p: Parser, name: str, allow_in: bool) -> Ex
             advance(mut p, true)?
             let params = Vec.new<Param>()
             params.push(Param { pattern: Pattern.Identifier(pname), rest: false })
-            let arrow = parse_arrow_body(mut p, params, allow_in)?
+            let arrow = parse_arrow_body(mut p, params, allow_in, true)?
             match arrow {
                 Expr.Arrow { params, body } => return Expr.AsyncArrow { params, body },
                 Expr.ArrowPattern { params, body } => return Expr.AsyncArrowPattern { params, body },

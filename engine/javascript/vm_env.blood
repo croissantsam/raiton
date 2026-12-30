@@ -4,13 +4,28 @@ namespace raiton.javascript
 // Function/block environments store bindings in a small ordered vector
 // (Runtime.env_*), while the global object keeps its property map.
 
+priv fn vm_tdz_hit(vm: Vm, v: Value) -> bool {
+    match v {
+        Value.Object(h) => match vm.tdz_marker {
+            Value.Object(m) => h == m,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
     let cur = vm_current_env(vm)
     let running = true
     while running {
         if vm.rt.is_env(cur) {
             match vm.rt.env_get_own_data(cur, name) {
-                Option.Some(v) => return v,
+                Option.Some(v) => {
+                    if vm_tdz_hit(vm, v) {
+                        fail .ReferenceError
+                    }
+                    return v
+                }
                 Option.None => (),
             }
             match vm.rt.find_descriptor(cur, name)? {
@@ -24,7 +39,12 @@ priv fn vm_env_get(mut vm: Vm, name: str) -> Value fails { JsError } {
             }
         } else {
             match vm.rt.env_get_own_data(cur, name) {
-                Option.Some(v) => return v,
+                Option.Some(v) => {
+                    if vm_tdz_hit(vm, v) {
+                        fail .ReferenceError
+                    }
+                    return v
+                }
                 Option.None => (),
             }
             match vm.rt.find_descriptor(cur, name)? {
