@@ -418,7 +418,7 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
     let ci: u64 = 0
     while ci < stops.len() {
         let st = stops[ci].clone()
-        colors.push(parse_color(stop_color_text(st.clone())))
+        colors.push(parse_color(stop_color_text(st)))
         match stop_pos_token(st) {
             Option.Some(pt) => match stop_pos_pm(pt, diag) {
                 Option.Some(v) => pos.push(v),
