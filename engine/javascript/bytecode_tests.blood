@@ -267,6 +267,7 @@ test "compiler arrays, objects, templates, conditional and sequence" {
             Instr.ArrayAppend => array_appends = array_appends + 1,
             Instr.NewObject => new_object = true,
             Instr.SetProperty => set_props = set_props + 1,
+            Instr.DefineDataProperty => set_props = set_props + 1,
             Instr.ToString => to_string = true,
             _ => (),
         }

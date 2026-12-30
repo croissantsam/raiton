@@ -561,6 +561,9 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
     } else {
         Vec.new<str>()
     }
+    if name.is_none() {
+        iife_params.push("__raiton_anon_class")
+    }
     let iife = Expr.Function { name: Option.None, params: iife_params, body: body_out }
     let call_args = Vec.new<Expr>()
     match extends_expr {

@@ -2561,6 +2561,10 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, math_obj, "asinh", NID_MATH_ASINH)?
     vm_define_method(mut vm, math_obj, "acosh", NID_MATH_ACOSH)?
     vm_define_method(mut vm, math_obj, "atanh", NID_MATH_ATANH)?
+    if vm.rt.config().heap_limit_bytes > 65536 {
+        let math_tag = vm.rt.alloc_string("Math")?
+        vm.rt.set_property(math_obj, "@@toStringTag", math_tag)?
+    }
     vm.rt.set_property(vm.global, "Math", math_obj)?
     let json_obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(json_obj, object_proto)?
@@ -5090,59 +5094,67 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         return vm_str_charat(mut vm, s, args)?
     }
     if id == NID_STRING_SPLIT {
-        let s = vm_this_string(mut vm, this_val)?
+        match this_val {
+            Value.Null | Value.Undefined => fail .TypeError,
+            _ => (),
+        }
         if args.len() > 0 {
             match args[0] {
                 Value.Undefined | Value.Null => (),
                 _ => {
-                    let skey = vm.rt.alloc_string("@@split")?
-                    let splitter = vm_get_property(mut vm, args[0], skey)?
-                    match splitter {
-                        Value.Function(_) => {
-                            let cargs = Vec.new<Value>()
-                            let sv = vm.rt.alloc_string(s)?
-                            cargs.push(sv)
-                            if args.len() > 1 {
-                                cargs.push(args[1])
-                            } else {
-                                cargs.push(Value.Undefined)
+                    if vm_is_object_like(args[0]) {
+                        let skey = vm.rt.alloc_string("@@split")?
+                        let splitter = vm_get_property(mut vm, args[0], skey)?
+                        match splitter {
+                            Value.Function(_) => {
+                                let cargs = Vec.new<Value>()
+                                cargs.push(this_val)
+                                if args.len() > 1 {
+                                    cargs.push(args[1])
+                                } else {
+                                    cargs.push(Value.Undefined)
+                                }
+                                return vm_call_sync(mut vm, splitter, args[0], cargs)?
                             }
-                            return vm_call_sync(mut vm, splitter, args[0], cargs)?
+                            _ => (),
                         }
-                        _ => (),
                     }
                 }
             }
         }
+        let s = vm_this_string(mut vm, this_val)?
         let lim: u64 = if args.len() > 1 {
-            let p = vm_to_primitive(mut vm, args[1], "number")?
-            let n = vm_to_number(mut vm, p)?
-            if std.f64.is_nan(n) || n <= 0.0 {
-                0
-            } else if n >= 4294967295.0 {
-                4294967295
-            } else {
-                std.f64.trunc(n).to_u64()
+            match args[1] {
+                Value.Undefined => 4294967295,
+                _ => {
+                    let p = vm_to_primitive(mut vm, args[1], "number")?
+                    let n = vm_to_number(mut vm, p)?
+                    vm_to_uint32(n)
+                }
             }
         } else {
             4294967295
         }
+        let is_re = args.len() > 0 && vm.rt.is_regexp(args[0])
+        let sep_opt: Option<str> = Option.None
+        if args.len() > 0 {
+            match args[0] {
+                Value.Undefined => (),
+                _ => {
+                    let sep = vm_to_string_coerce(mut vm, args[0])?
+                    sep_opt = Option.Some(sep)
+                }
+            }
+        }
         if lim == 0 {
             return vm_new_array(mut vm)?
         }
-        if args.len() > 0 && vm.rt.is_regexp(args[0]) {
+        if is_re {
             return vm_string_split_regexp(mut vm, s, args[0], lim)?
         }
-        if args.len() == 0 {
-            return vm_str_split(mut vm, s, Option.None, lim)?
-        }
-        match args[0] {
-            Value.Undefined => return vm_str_split(mut vm, s, Option.None, lim)?,
-            _ => {
-                let sepv = vm_to_string_value(mut vm, args[0])?
-                let sep = vm.rt.string_value(sepv)?
-                return vm_str_split(mut vm, s, Option.Some(sep), lim)?
-            }
+        match sep_opt {
+            Option.None => return vm_str_split(mut vm, s, Option.None, lim)?,
+            Option.Some(sep) => return vm_str_split(mut vm, s, Option.Some(sep), lim)?,
         }
     }
     if id == NID_STRING_TRIM {
@@ -6295,7 +6307,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         if args.len() < 3 || !vm_is_object_like(args[0]) {
             fail .TypeError
         }
-        let key = vm_to_key(vm, args[1])?
+        let key = vm_to_property_key(mut vm, args[1])?
         vm_object_define_property(mut vm, args[0], key, args[2])?
         return args[0]
     }
@@ -7412,6 +7424,9 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
         Instr.SetPropertyStrict => {
             vm_exec_set_property(mut vm, true)?
         }
+        Instr.DefineDataProperty => vm_exec_define_data_property(mut vm)?,
+        Instr.SetProtoLiteral => vm_exec_set_proto_literal(mut vm)?,
+        Instr.ToPropertyKey => vm_exec_to_property_key(mut vm)?,
         Instr.GetProperty => {
             let key = vm_pop(mut vm)
             let obj = vm_pop(mut vm)

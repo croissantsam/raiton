@@ -67,6 +67,9 @@ pub enum Instr {
     NewObject,                           // [] -> [object]
     SetProperty,                         // [obj, key, value] -> [value]
     SetPropertyStrict,                   // [obj, key, value] -> [value] ("use strict")
+    DefineDataProperty,                  // [obj, key, value] -> [value]; CreateDataProperty
+    SetProtoLiteral,                     // [obj, value] -> [value]; __proto__ literal
+    ToPropertyKey,                       // [key] -> [property key string]
     GetProperty,                         // [obj, key] -> [value]
     Call { argc: u64 },                  // [callee, arg...] -> [result]
     CallMethod { argc: u64 },            // [this, callee, arg...] -> [result]
@@ -1997,8 +2000,17 @@ priv fn comp_property_key(mut c: Compiler, key: PropertyKey) -> () fails { JsErr
     match key {
         PropertyKey.Identifier(name) => comp_push_string(mut c, name)?,
         PropertyKey.String(s) => comp_push_string(mut c, s)?,
-        PropertyKey.Number(raw) => comp_push_string(mut c, raw)?,
-        PropertyKey.Computed(e) => compile_expr(mut c, e)?,
+        PropertyKey.Number(raw) => {
+            let parsed: Option<f64> = try std.num.parse_f64(raw)
+            match parsed {
+                Option.Some(v) => comp_push_string(mut c, vm_num_str(v))?,
+                Option.None => comp_push_string(mut c, raw)?,
+            }
+        }
+        PropertyKey.Computed(e) => {
+            compile_expr(mut c, e)?
+            comp_emit(mut c, Instr.ToPropertyKey)?
+        }
     }
 }
 
@@ -2138,18 +2150,33 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         comp_emit(mut c, Instr.ObjectSpread)?
                     }
                     other => {
-                        comp_emit(mut c, Instr.Dup)?
-                        comp_property_key(mut c, key.clone())?
-                        let inferred = comp_is_anon_fn(other.clone())
-                        compile_expr(mut c, other)?
-                        if inferred {
-                            match comp_static_prop_name(key.clone()) {
-                                Option.Some(nm) => comp_emit(mut c, Instr.SetFunctionName(nm))?,
-                                Option.None => comp_emit(mut c, Instr.SetFunctionNameKey)?,
+                        let mut_is_proto = false
+                        if !prop.shorthand {
+                            match key.clone() {
+                                PropertyKey.Identifier(kn) => if kn == "__proto__" { mut_is_proto = true },
+                                PropertyKey.String(ks) => if ks == "__proto__" { mut_is_proto = true },
+                                _ => (),
                             }
                         }
-                        comp_emit(mut c, Instr.SetProperty)?
-                        comp_emit(mut c, Instr.Pop)?
+                        if mut_is_proto {
+                            comp_emit(mut c, Instr.Dup)?
+                            compile_expr(mut c, other)?
+                            comp_emit(mut c, Instr.SetProtoLiteral)?
+                            comp_emit(mut c, Instr.Pop)?
+                        } else {
+                            comp_emit(mut c, Instr.Dup)?
+                            comp_property_key(mut c, key.clone())?
+                            let inferred = comp_is_anon_fn(other.clone())
+                            compile_expr(mut c, other)?
+                            if inferred {
+                                match comp_static_prop_name(key.clone()) {
+                                    Option.Some(nm) => comp_emit(mut c, Instr.SetFunctionName(nm))?,
+                                    Option.None => comp_emit(mut c, Instr.SetFunctionNameKey)?,
+                                }
+                            }
+                            comp_emit(mut c, Instr.DefineDataProperty)?
+                            comp_emit(mut c, Instr.Pop)?
+                        }
                     }
                 }
             }

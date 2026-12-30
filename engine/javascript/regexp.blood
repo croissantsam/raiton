@@ -249,19 +249,24 @@ priv fn rx_parse_escape_after_slash(mut p: RxParser) -> RxNode fails { JsError }
         fail .Unsupported { feature: "regexp backreference" }
     }
     if b == 120 {
-        if p.pos + 2 > data.len() {
+        if p.pos + 2 <= data.len() {
+            let h1o = rx_hex_val(data[p.pos])
+            let h2o = rx_hex_val(data[p.pos + 1])
+            match h1o {
+                Option.Some(h1) => match h2o {
+                    Option.Some(h2) => {
+                        p.pos = p.pos + 2
+                        return RxNode.Char { byte: h1 * 16 + h2 }
+                    }
+                    Option.None => (),
+                },
+                Option.None => (),
+            }
+        }
+        if p.unicode {
             fail .SyntaxError { offset: p.pos }
         }
-        let h1 = match rx_hex_val(data[p.pos]) {
-            Option.Some(v) => v,
-            Option.None => fail .SyntaxError { offset: p.pos },
-        }
-        let h2 = match rx_hex_val(data[p.pos + 1]) {
-            Option.Some(v) => v,
-            Option.None => fail .SyntaxError { offset: p.pos },
-        }
-        p.pos = p.pos + 2
-        return RxNode.Char { byte: h1 * 16 + h2 }
+        return RxNode.Char { byte: 120 }
     }
     if b == 117 {
         if p.unicode && p.pos < data.len() && data[p.pos] == 123 {
@@ -287,10 +292,24 @@ priv fn rx_parse_escape_after_slash(mut p: RxParser) -> RxNode fails { JsError }
         return RxNode.Seq { items: chars }
     }
     if b == 99 {
-        fail .Unsupported { feature: "regexp control escape" }
+        if p.pos < data.len() {
+            let nb = data[p.pos]
+            let is_letter = (nb >= 65 && nb <= 90) || (nb >= 97 && nb <= 122)
+            if is_letter {
+                p.pos = p.pos + 1
+                return RxNode.Char { byte: (nb & 31).to_u64() }
+            }
+        }
+        if p.unicode {
+            fail .SyntaxError { offset: p.pos }
+        }
+        return RxNode.Char { byte: 99 }
     }
     if b == 107 {
-        fail .Unsupported { feature: "regexp named backreference" }
+        if p.unicode {
+            fail .SyntaxError { offset: p.pos }
+        }
+        return RxNode.Char { byte: 107 }
     }
     if b == 112 || b == 80 {
         fail .Unsupported { feature: "regexp unicode property escape" }
@@ -423,15 +442,13 @@ priv fn rx_parse_class(mut p: RxParser) -> RxNode fails { JsError } {
         p.pos = p.pos + 1
     }
     let ranges = Vec.new<(u64, u64)>()
-    let first = true
     let closed = false
     while p.pos < data.len() && !closed {
         let b = data[p.pos]
-        if b == 93 && !first {
+        if b == 93 {
             p.pos = p.pos + 1
             closed = true
         } else {
-            first = false
             let left = rx_parse_class_atom(mut p)?
             match left.single {
                 Option.Some(lo) => {

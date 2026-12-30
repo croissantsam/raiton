@@ -113,9 +113,27 @@ priv fn vm_eval_compile_run(mut vm: Vm, key: str, wrapped: str) -> Option<u64> f
     }
 }
 
+priv fn vm_eval_trim_expr(src: str) -> str {
+    let data = std.bytes.of_str(src)
+    let end = data.len()
+    let running = true
+    while running && end > 0 {
+        let b = data[end - 1]
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            end = end - 1
+        } else if b == 59 {
+            end = end - 1
+        } else {
+            running = false
+        }
+    }
+    src[0..end].clone()
+}
+
 priv fn vm_eval_run(mut vm: Vm, src: str) -> Value fails { JsError } {
+    let trimmed = vm_eval_trim_expr(src)
     let expr = "function __eval_fn__() { return (\n"
-    expr.push(src)
+    expr.push(trimmed)
     expr.push("\n); }")
     let expr_key = "__raiton_eval_expr::"
     expr_key.push(src)

@@ -3,6 +3,17 @@ namespace raiton.javascript
 // Function `name` and `length` metadata helpers.
 
 priv fn vm_set_function_name(mut vm: Vm, f: Value, name: str) -> () fails { JsError } {
+    let cur = vm.rt.get_property(f, "name")?
+    match cur {
+        Value.String(_) => {
+            let cs = vm.rt.string_value(cur)?
+            if cs != "" && !cs.starts_with("__raiton_class_") {
+                return ()
+            }
+        }
+        Value.Undefined => (),
+        _ => return (),
+    }
     let nv = vm.rt.alloc_string(name)?
     let rec = PropertyRecord {
         value: nv,
