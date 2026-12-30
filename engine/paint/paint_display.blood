@@ -392,7 +392,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
             while ti < bg_layout.tiles.len() {
                 let tr = bg_layout.tiles[ti]
                 let bg_orient_raw = lower_text(trim_text(style_text(styles, el, "image-orientation")))
-                let bg_orient = if bg_orient_raw == "none" { "none" } else { "from-image" }
+                let bg_orient = if bg_orient_raw == "none" && !bg_image.contains("#raiton-cross-origin") { "none" } else { "from-image" }
                 items.push(PaintItem.Image { rect: tr, src: bg_image.clone(), fit: "fill", pos: "0 0", orient: bg_orient, view: "" })
                 ti = ti + 1
             }
@@ -427,7 +427,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
                     let pos_raw = lower_text(trim_text(style_text(styles, el, "object-position")))
                     let pos = if pos_raw.is_empty() { "50% 50%" } else { pos_raw }
                     let o_raw = lower_text(trim_text(style_text(styles, el, "image-orientation")))
-                    let orient = if o_raw == "none" { "none" } else { "from-image" }
+                    let orient = if o_raw == "none" && !clean.contains("#raiton-cross-origin") { "none" } else { "from-image" }
                     let vb_raw = trim_text(style_text(styles, el, "object-view-box"))
                     let vb_low = lower_text(vb_raw)
                     let view = if vb_low == "none" || vb_low == "" { "" } else { vb_raw }

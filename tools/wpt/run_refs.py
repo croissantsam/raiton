@@ -45,20 +45,34 @@ _SRC_RE = re.compile(r"(?i)(\bsrc\s*=\s*[\"'])([^\"']+\.(?:png|gif|bmp|jpe?g|web
 _URL_RE = re.compile(r"(?i)(url\(\s*[\"']?)([^\"')]+\.(?:png|gif|bmp|jpe?g|webp|svg)(?:[?#][^\"')]*)?)([\"']?\s*\))")
 
 
-def _inline_image(base_dir, ref):
-    if ref.startswith("data:") or ref.startswith("http:") or ref.startswith("https:") or ref.startswith("//"):
+def _inline_image(base_dir, ref, wpt_root=None, primary_port=None):
+    if ref.startswith("data:") or ref.startswith("//"):
         return None
-    clean = ref.split("?")[0].split("#")[0]
-    decoded = urllib.parse.unquote(clean)
-    if clean.startswith("/images/"):
-        marker = "/wpt/"
-        abd = os.path.abspath(base_dir)
-        root = abd.split(marker)[0] + "/wpt" if marker in abd else abd
+    cross = False
+    if ref.startswith("http:") or ref.startswith("https:"):
+        parsed = urllib.parse.urlparse(ref)
+        if parsed.hostname not in ("127.0.0.1", "localhost") or wpt_root is None:
+            return None
+        if parsed.port == 1 or (primary_port is not None and parsed.port != primary_port):
+            cross = True
+        clean = parsed.path
+        decoded = urllib.parse.unquote(clean)
+        root = os.path.abspath(wpt_root)
         path = os.path.normpath(os.path.join(root, decoded.lstrip("/")))
+        if not os.path.isfile(path):
+            return None
     else:
-        path = os.path.normpath(os.path.join(base_dir, decoded))
-    if not os.path.isfile(path):
-        return None
+        clean = ref.split("?")[0].split("#")[0]
+        decoded = urllib.parse.unquote(clean)
+        if clean.startswith("/images/"):
+            marker = "/wpt/"
+            abd = os.path.abspath(base_dir)
+            root = abd.split(marker)[0] + "/wpt" if marker in abd else abd
+            path = os.path.normpath(os.path.join(root, decoded.lstrip("/")))
+        else:
+            path = os.path.normpath(os.path.join(base_dir, decoded))
+        if not os.path.isfile(path):
+            return None
     ext = os.path.splitext(path)[1].lower()
     mime = _IMG_EXTS.get(ext)
     if not mime:
@@ -66,7 +80,9 @@ def _inline_image(base_dir, ref):
     with open(path, "rb") as fh:
         payload = base64.b64encode(fh.read()).decode("ascii")
     frag = ""
-    if "#" in ref:
+    if cross:
+        frag = "#raiton-cross-origin"
+    elif "#" in ref:
         frag = "#" + ref.split("#", 1)[1]
     return f"data:{mime};base64,{payload}{frag}"
 
@@ -74,7 +90,7 @@ def _inline_image(base_dir, ref):
 _TMP_COUNTER = 0
 
 
-def prepare_local_html(local):
+def prepare_local_html(local, wpt_root=None, primary_port=None):
     """Copy a local WPT HTML page with relative raster images inlined as data URIs.
 
     Browsers fetch relative image URLs; the engine decodes data URIs. The copy
@@ -85,11 +101,11 @@ def prepare_local_html(local):
     base_dir = os.path.dirname(local)
 
     def src_sub(m):
-        uri = _inline_image(base_dir, m.group(2))
+        uri = _inline_image(base_dir, m.group(2), wpt_root, primary_port)
         return m.group(1) + (uri if uri else m.group(2)) + m.group(3)
 
     def url_sub(m):
-        uri = _inline_image(base_dir, m.group(2))
+        uri = _inline_image(base_dir, m.group(2), wpt_root, primary_port)
         return m.group(1) + (uri if uri else m.group(2)) + m.group(3)
 
     new = _URL_RE.sub(url_sub, html)
@@ -386,8 +402,17 @@ def run_refs(args):
             # Test/reference URLs are absolute paths in the manifest.
             clean = url_path.split("?")[0].lstrip("/")
             if needs_server(url_path):
-                local = fetch_via_server(get_server(), url_path, workdir)
-                return render(binary, local, empty_css, args.width, args.timeout, render_cmd)
+                srv = get_server()
+                local = fetch_via_server(srv, url_path, workdir)
+                prepared = prepare_local_html(local, wpt_root=wpt_dir, primary_port=srv.port)
+                try:
+                    return render(binary, prepared, empty_css, args.width, args.timeout, render_cmd)
+                finally:
+                    if prepared != local:
+                        try:
+                            os.remove(prepared)
+                        except OSError:
+                            pass
             local = os.path.join(wpt_dir, clean)
             if not os.path.isfile(local):
                 return "ERROR", ""
