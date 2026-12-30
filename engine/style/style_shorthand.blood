@@ -52,6 +52,11 @@ priv fn apply_named_shorthand(decl: raiton.css.Declaration, name: str, key: Cand
         apply_border_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
         return true
     }
+    if name == "border-top" || name == "border-right" || name == "border-bottom" || name == "border-left" {
+        let side = name[7..name.len()]
+        apply_border_side_shorthand(decl, side, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return true
+    }
     if name == "margin" || name == "padding" {
         apply_box_sides_shorthand(decl, name.clone(), key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
         return true
@@ -441,6 +446,56 @@ priv fn apply_border_sides_shorthand(decl: raiton.css.Declaration, which: str, k
     vals.push(left)
     let si: u64 = 0
     while si < 4 {
+        match find_def(defs, names[si].clone()) {
+            Option.Some(didx) => {
+                let sub = raiton.css.Declaration { name: names[si].clone(), value: vals[si].clone(), important: decl.important }
+                consider(didx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+            }
+            Option.None => {}
+        }
+        si = si + 1
+    }
+}
+
+priv fn apply_border_side_shorthand(decl: raiton.css.Declaration, side: str, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    let groups = border_groups(decl)
+    if groups.len() < 1 || groups.len() > 3 {
+        return
+    }
+    let style_i: Option<u64> = Option.None
+    let width_i: Option<u64> = Option.None
+    let color_i: Option<u64> = Option.None
+    let gi = 0
+    while gi < groups.len() {
+        let low = sel_lower(raiton.css.serialize_components(groups[gi].clone()))
+        if outline_is_style_word(low) && style_i.is_none() {
+            style_i = Option.Some(gi)
+        } else if (low == "thin" || low == "medium" || low == "thick" || low == "0") && width_i.is_none() {
+            width_i = Option.Some(gi)
+        } else if low.starts_with("0") || low.ends_with("px") || low.ends_with("em") || low.ends_with("rem") || low.ends_with("pt") {
+            if width_i.is_none() {
+                width_i = Option.Some(gi)
+            }
+        } else {
+            if color_i.is_none() {
+                color_i = Option.Some(gi)
+            }
+        }
+        gi = gi + 1
+    }
+    let cols = border_group_val(groups, color_i, "currentcolor")
+    let styles = border_group_val(groups, style_i, "none")
+    let widths = border_group_val(groups, width_i, "medium")
+    let names = Vec.new<str>()
+    names.push("border-${side}-color")
+    names.push("border-${side}-style")
+    names.push("border-${side}-width")
+    let vals = Vec.new<Vec<raiton.css.ComponentValue>>()
+    vals.push(cols)
+    vals.push(styles)
+    vals.push(widths)
+    let si: u64 = 0
+    while si < 3 {
         match find_def(defs, names[si].clone()) {
             Option.Some(didx) => {
                 let sub = raiton.css.Declaration { name: names[si].clone(), value: vals[si].clone(), important: decl.important }

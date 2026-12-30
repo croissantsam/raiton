@@ -55,6 +55,13 @@ priv fn inline_box_dims(doc: raiton.dom.Document, styles: raiton.style.ComputedS
     let br = border_width_px(styles, doc, el, "border-right-width")
     let bt = border_width_px(styles, doc, el, "border-top-width")
     let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+    if sizing == "border-box" {
+        if mut_cw > 0 {
+            mut_cw = mut_cw - pl - pr - bl - br
+            if mut_cw < 0 { mut_cw = 0 }
+        }
+    }
     let ow = mut_cw + pl + pr + bl + br + ml + mr
     let oh = mut_ch + pt + pb + bt + bb + mt + mb
     (ow, oh, mut_cw, mut_ch, pl, pt, ml, mt)

@@ -47,6 +47,10 @@ pub fn float_outer_width(doc: raiton.dom.Document, styles: raiton.style.Computed
         Len.Auto => {}
         _ => {
             let w = resolve_len_value(width_len, cb_width)
+            let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+            if sizing == "border-box" {
+                return w + ml + mr
+            }
             return bt + pt + w + ml + mr
         }
     }

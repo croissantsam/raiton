@@ -52,6 +52,20 @@ pub fn LayoutTree.box_count(t: LayoutTree) -> u64 {
     t.boxes.len()
 }
 
+pub fn LayoutTree.max_bottom(t: LayoutTree) -> i64 {
+    let mut_m: i64 = 0
+    let i: u64 = 0
+    while i < t.boxes.len() {
+        let r = t.boxes[i].rect
+        let bot = r.y + r.height
+        if bot > mut_m {
+            mut_m = bot
+        }
+        i = i + 1
+    }
+    mut_m
+}
+
 pub fn LayoutTree.rect_at(t: LayoutTree, id: u64) -> Option<Rect> {
     if id < t.boxes.len() {
         Option.Some(t.boxes[id].rect)
@@ -463,6 +477,13 @@ priv fn resolve_horizontal(styles: raiton.style.ComputedStyles, doc: raiton.dom.
         }
         _ => {
             content_width = clamp_width(styles, doc, el, resolve_len_value(width_len, cb_width), cb_width)
+            let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+            if sizing == "border-box" {
+                content_width = content_width - bl - br - pl - pr
+                if content_width < 0 {
+                    content_width = 0
+                }
+            }
             let leftover = cb_width - (bl + br + pl + pr + content_width)
             match (ml, mr) {
                 (Len.Auto, Len.Auto) => {
@@ -493,7 +514,22 @@ priv fn v_margin_px(styles: raiton.style.ComputedStyles, doc: raiton.dom.Documen
 
 priv fn specified_height(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64) -> Option<i64> {
     match prop_len(styles, doc, el, "height") {
-        Len.Length(v) => Option.Some(v),
+        Len.Length(v) => {
+            let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+            if sizing == "border-box" {
+                let bt = border_width_px(styles, doc, el, "border-top-width")
+                let bb = border_width_px(styles, doc, el, "border-bottom-width")
+                let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), 0)
+                let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), 0)
+                let mut_h = v - bt - bb - pt - pb
+                if mut_h < 0 {
+                    mut_h = 0
+                }
+                Option.Some(mut_h)
+            } else {
+                Option.Some(v)
+            }
+        }
         _ => Option.None,
     }
 }
@@ -568,7 +604,7 @@ priv fn content_visibility_of(styles: raiton.style.ComputedStyles, el: u64) -> s
 }
 
 priv fn is_block_level(display: str) -> bool {
-    display == "block" || display == "list-item" || display == "table" || display == "table-row" || display == "table-row-group" || display == "table-header-group" || display == "table-footer-group" || display == "table-cell" || display == "table-column" || display == "table-column-group" || display == "table-caption" || display == "flow-root"
+    display == "flex" || display == "inline-flex" || display == "block" || display == "list-item" || display == "table" || display == "table-row" || display == "table-row-group" || display == "table-header-group" || display == "table-footer-group" || display == "table-cell" || display == "table-column" || display == "table-column-group" || display == "table-caption" || display == "flow-root"
 }
 
 // Item enum and container_items live in layout_items.blood.

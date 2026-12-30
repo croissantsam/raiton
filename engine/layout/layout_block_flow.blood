@@ -3,6 +3,10 @@ namespace raiton.layout
 // Block flow layout with float rows, clear and BFC height (slice 161).
 
 priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_x: i64, border_top_y: i64, cb_width: i64, is_root: bool) -> u64 {
+    let disp0 = display_of(styles, el)
+    if disp0 == "flex" || disp0 == "inline-flex" {
+        return layout_flex_element(mut b, doc, styles, el, cb_x, border_top_y, cb_width, is_root)
+    }
     let hz = resolve_horizontal(styles, doc, el, cb_width)
     let bt = border_width_px(styles, doc, el, "border-top-width")
     let bb = border_width_px(styles, doc, el, "border-bottom-width")
@@ -171,7 +175,7 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
         b.add_child(box_id, child_ids[ci])
         ci = ci + 1
     }
-    b.place_absolute_children(doc, styles, el, box_id)
+    b.place_absolute_children(doc, styles, el, box_id, content_x, cursor)
     box_id
 }
 

@@ -82,32 +82,42 @@ priv fn layout_side_px(styles: raiton.style.ComputedStyles, doc: raiton.dom.Docu
     }
 }
 
-pub fn Builder.place_absolute_children(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, parent_id: u64) {
-    if layout_position_of(styles, el) == "static" {
-        return
-    }
+pub fn Builder.place_absolute_children(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, parent_id: u64, static_x: i64, static_y: i64) {
+    let positioned = layout_position_of(styles, el) != "static"
     let p = b.boxes[parent_id].rect
     let bl = border_width_px(styles, doc, el, "border-left-width")
     let br = border_width_px(styles, doc, el, "border-right-width")
     let bt = border_width_px(styles, doc, el, "border-top-width")
     let bb = border_width_px(styles, doc, el, "border-bottom-width")
-    let cb_x = p.x + bl
-    let cb_y = p.y + bt
-    let cb_w = p.width - bl - br
-    let cb_h = p.height - bt - bb
+    let mut_cb_x = p.x + bl
+    let mut_cb_y = p.y + bt
+    let mut_cb_w = p.width - bl - br
+    let mut_cb_h = p.height - bt - bb
+    if !positioned {
+        // Nearest positioned ancestor is absent here; use the initial
+        // containing block approximation for explicit insets.
+        mut_cb_x = 0
+        mut_cb_y = 0
+        mut_cb_w = p.width + p.x * 2
+        mut_cb_h = p.height
+    }
+    let cb_x = mut_cb_x
+    let cb_y = mut_cb_y
+    let cb_w = mut_cb_w
+    let cb_h = mut_cb_h
     let kids = layout_children_of(doc, el)
     let i = 0
     while i < kids.len() {
         let child = kids[i]
         if doc.is_element(child) && display_of(styles, child) != "none" && layout_is_absolute(styles, child) {
-            let abs_id = layout_abs_box(mut b, doc, styles, child, cb_x, cb_y, cb_w, cb_h)
+            let abs_id = layout_abs_box(mut b, doc, styles, child, cb_x, cb_y, cb_w, cb_h, static_x, static_y)
             b.add_child(parent_id, abs_id)
         }
         i = i + 1
     }
 }
 
-priv fn layout_abs_box(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_x: i64, cb_y: i64, cb_w: i64, cb_h: i64) -> u64 {
+priv fn layout_abs_box(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, cb_x: i64, cb_y: i64, cb_w: i64, cb_h: i64, static_x: i64, static_y: i64) -> u64 {
     let (left, left_set) = layout_side_px(styles, doc, el, "left", cb_w)
     let (right, right_set) = layout_side_px(styles, doc, el, "right", cb_w)
     let avail_w = if left_set && right_set {
@@ -145,9 +155,13 @@ priv fn layout_abs_box(mut b: Builder, doc: raiton.dom.Document, styles: raiton.
     } else if right_set {
         cb_x + cb_w - right - box_w - hz.margin_left
     } else {
-        cb_x + hz.margin_left
+        static_x + hz.margin_left
     }
-    let box_y = cb_y + top + mt
+    let box_y = if top_set {
+        cb_y + top + mt
+    } else {
+        static_y + mt
+    }
     let box_h = bt + pt + content_h + pb + bb
     let tag: str = doc.tag_name(el) ?? ""
     let box_id = b.new_box(BoxKind.Block, Option.Some(el), tag, "")
@@ -179,6 +193,6 @@ priv fn layout_abs_box(mut b: Builder, doc: raiton.dom.Document, styles: raiton.
         }
         ii = ii + 1
     }
-    b.place_absolute_children(doc, styles, el, box_id)
+    b.place_absolute_children(doc, styles, el, box_id, content_x, cursor)
     box_id
 }
