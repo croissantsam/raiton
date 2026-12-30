@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 167 (background tiling shared by images and gradients with round/space). Every area
+Last updated: 2026-12-29, slice 168 (post-fix diagnostic; no ratio change). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -210,3 +210,16 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   two position min/max tests fixed, one 4-value round position test still fails),
   images 260/509 unchanged; pooled 527/1094 = 48.2% (48%). Paint 47 -> 48
   (weighted 5.64 -> 5.76); overall weighted 31.16 -> 31.28 (31%).
+
+- Slice 168: post-fix diagnostic (567 failures: colour/channel 282, dimension mismatch 186,
+  small local 63, render error 16, large structural 9, equal-but-failed 7, no ref 3,
+  mostly empty 1). Subdirectory blocks: background-size 107/217 fail, animations 29/44,
+  background-clip 29/52, background-origin 12/12, image-set 27/39, gradient 23/94.
+  Five background-size samples: test is transparent/black where reference has the SVG
+  background (green/cyan/image), or wrong gradient geometry; references largely depend on
+  SVG vector rendering/sizing. Text uses a deterministic 5x7 placeholder glyph stub, not
+  real font outlines, and there is no antialiasing/subpixel coverage. PPM drops alpha and
+  leaves transparent pixels black; compositing over white was tried and regressed 27
+  background tests because hidden text and missing script-driven scroll differences became
+  visible, so it was reverted. No ratio change: background 267/585, images 260/509,
+  pooled 527/1094 = 48.2% (48%), Paint 48, overall 31%.
