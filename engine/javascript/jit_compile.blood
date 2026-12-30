@@ -72,6 +72,7 @@ fn jit_emit_prologue(mut jc: JitCompiler, fs: JitFnState, frame: u64) {
     je_stp_pre(mut jc.asm, 21, 22)
     je_stp_pre(mut jc.asm, 23, 24)
     je_stp_pre(mut jc.asm, 25, 26)
+    je_stp_pre(mut jc.asm, 27, 28)
     je_x_from_sp(mut jc.asm, 29)
     je_sub_sp(mut jc.asm, frame)
     je_x_from_sp(mut jc.asm, 20)
@@ -81,10 +82,13 @@ fn jit_emit_prologue(mut jc: JitCompiler, fs: JitFnState, frame: u64) {
     je_mov_imm(mut jc.asm, 23, 0xFFF9)
     je_mov_imm(mut jc.asm, 24, 15)
     je_mov_imm(mut jc.asm, 25, 0xFFF91)
+    je_mov_imm(mut jc.asm, 26, 0xFFF93)
+    je_mov_imm(mut jc.asm, 27, 0xFFF98)
 }
 
 fn jit_emit_epilogue_tail(mut jc: JitCompiler) {
     je_sp_from(mut jc.asm, 29)
+    je_ldp_post(mut jc.asm, 27, 28)
     je_ldp_post(mut jc.asm, 25, 26)
     je_ldp_post(mut jc.asm, 23, 24)
     je_ldp_post(mut jc.asm, 21, 22)

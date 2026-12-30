@@ -397,19 +397,11 @@ pub fn jit_emit_str_helpers(mut a: JitAsm) -> JitStrHelpers {
 
 // Emit a jump to `target` when `reg` holds a JIT string value (kind 3 or 8).
 pub fn jit_emit_is_str(mut a: JitAsm, reg: u32, target: u64) {
-    let skip = jsl(mut a)
-    je_lsr_imm(mut a, 11, reg, 48)
-    je_mov_imm(mut a, 12, 0xFFF9)
-    je_cmp_r(mut a, 11, 12)
-    je_bcond(mut a, 1, skip)
     je_lsr_imm(mut a, 11, reg, 44)
-    je_mov_imm(mut a, 12, 15)
-    je_and_r(mut a, 11, 11, 12)
-    je_cmp_imm(mut a, 11, 8)
+    je_cmp_r(mut a, 11, 26)
     je_bcond(mut a, 0, target)
-    je_cmp_imm(mut a, 11, 3)
+    je_cmp_r(mut a, 11, 27)
     je_bcond(mut a, 0, target)
-    jit_place(mut a, skip)
 }
 
 // String-aware "+" emit; numeric path falls back to the existing helper.
@@ -423,7 +415,13 @@ pub fn jit_emit_add(mut jc: JitCompiler, fs: JitFnState, depth: u64, off_l: u64,
     jit_emit_is_str(mut jc.asm, 9, str_lbl)
     jit_emit_is_str(mut jc.asm, 10, str_lbl)
     jit_place(mut jc.asm, num_lbl)
-    jit_emit_binary_num(mut jc.asm, off_l, off_r, off_l, 0, bail)
+    jit_guard_num(mut jc.asm, 9, bail)
+    jit_guard_num(mut jc.asm, 10, bail)
+    je_fmov_dx(mut jc.asm, 0, 9)
+    je_fmov_dx(mut jc.asm, 1, 10)
+    je_fadd(mut jc.asm, 0, 0, 1)
+    je_fmov_xd(mut jc.asm, 9, 0)
+    je_str(mut jc.asm, 9, 20, off_l)
     je_b(mut jc.asm, done_lbl)
     jit_place(mut jc.asm, str_lbl)
     je_ldr(mut jc.asm, 0, 20, off_l)
