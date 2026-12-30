@@ -39,7 +39,7 @@ priv fn layout_image_intrinsic(styles: raiton.style.ComputedStyles, doc: raiton.
     if tag != "img" && tag != "canvas" && tag != "video" && tag != "object" && tag != "embed" {
         return Option.None
     }
-    let attr = if tag == "object" { "data" } else { "src" }
+    let attr = if tag == "object" { "data" } else if tag == "video" { "poster" } else { "src" }
     let src = match doc.get_attribute_null_ns(el, attr) {
         Option.Some(v) => v,
         Option.None => return Option.None,

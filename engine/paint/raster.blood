@@ -195,19 +195,25 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     if iw <= 0 || ih <= 0 {
         return
     }
-    let of = object_position_frac(pos)
-    let ix = rect.x + (rect.width - iw) * of.0 / 1000
-    let iy = rect.y + (rect.height - ih) * of.1 / 1000
-    let left = max_i64(max_i64(ix, rect.x), clip_x)
-    let top = max_i64(max_i64(iy, rect.y), clip_y)
-    let right = min_i64(min_i64(ix + iw, rect.x + rect.width), clip_x + clip_w)
-    let bottom = min_i64(min_i64(iy + ih, rect.y + rect.height), clip_y + clip_h)
+    let off = object_position_px(pos, rect.width - iw, rect.height - ih)
+    let ix = rect.x + off.0
+    let iy = rect.y + off.1
+    let left = max_i64(rect.x, clip_x)
+    let top = max_i64(rect.y, clip_y)
+    let right = min_i64(rect.x + rect.width, clip_x + clip_w)
+    let bottom = min_i64(rect.y + rect.height, clip_y + clip_h)
     let y = top
     while y < bottom {
-        let sy = vy + (y - iy) * vh / ih
+        let ny = (y - iy) * vh
+        let mut_qy = ny / ih
+        if ny < 0 && ny % ih != 0 { mut_qy = mut_qy - 1 }
+        let sy = vy + mut_qy
         let x = left
         while x < right {
-            let sx = vx + (x - ix) * vw / iw
+            let nx = (x - ix) * vw
+            let mut_qx = nx / iw
+            if nx < 0 && nx % iw != 0 { mut_qx = mut_qx - 1 }
+            let sx = vx + mut_qx
             if sx >= 0 && sy >= 0 && sx < sw && sy < sh {
                 let px = layer.pixel(sx, sy)
                 blend_pixel(mut img, x, y, px, alpha_scale)
@@ -362,6 +368,98 @@ priv fn object_position_frac(pos: str) -> (i64, i64) {
         match pos_value(t0, false) { Option.Some(v) => v, Option.None => 500 }
     } else {
         match pos_value(t1, false) { Option.Some(v) => v, Option.None => 500 }
+    }
+    (x, y)
+}
+
+priv fn op_len_px(tok: str) -> Option<i64> {
+    let t = g_lower_paint(tok.trim())
+    let b = std.bytes.of_str(t)
+    if b.len() < 3 || b[b.len()-1] != 120 || b[b.len()-2] != 112 {
+        return Option.None
+    }
+    let limit = b.len() - 2
+    let i: u64 = 0
+    let sign: i64 = 1
+    if i < limit && (b[i] == 45 || b[i] == 43) {
+        if b[i] == 45 { sign = -1 }
+        i = i + 1
+    }
+    let v: i64 = 0
+    let saw = false
+    while i < limit && b[i] >= 48 && b[i] <= 57 {
+        v = v * 10 + (b[i] - 48).to_i64()
+        saw = true
+        i = i + 1
+    }
+    if !saw || i != limit {
+        return Option.None
+    }
+    Option.Some(sign * v)
+}
+
+priv fn op_tok_px(tok: str, free: i64, horizontal: bool) -> Option<i64> {
+    let t = g_lower_paint(tok.trim())
+    if t == "center" {
+        return Option.Some(free / 2)
+    }
+    if horizontal {
+        if t == "left" { return Option.Some(0) }
+        if t == "right" { return Option.Some(free) }
+    } else {
+        if t == "top" { return Option.Some(0) }
+        if t == "bottom" { return Option.Some(free) }
+    }
+    match pos_percent(t.clone()) {
+        Option.Some(p) => return Option.Some(free * p / 1000),
+        Option.None => {}
+    }
+    op_len_px(t)
+}
+
+priv fn object_position_px(pos: str, free_w: i64, free_h: i64) -> (i64, i64) {
+    let data = std.bytes.of_str(pos)
+    let toks = Vec.new<str>()
+    let i: u64 = 0
+    while i < data.len() {
+        while i < data.len() && (data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        let st = i
+        while i < data.len() && !(data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        if i > st {
+            match try std.text.from_utf8_slice(data.slice(st, i).view_of()) {
+                Result.Ok(v) => toks.push(v),
+                Result.Err(_) => (),
+            }
+        }
+    }
+    if toks.len() == 0 {
+        return (free_w / 2, free_h / 2)
+    }
+    if toks.len() == 1 {
+        let t0 = g_lower_paint(toks[0].clone())
+        if t0 == "top" || t0 == "bottom" {
+            let y = match op_tok_px(t0, free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
+            return (free_w / 2, y)
+        }
+        let x = match op_tok_px(t0, free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
+        return (x, free_h / 2)
+    }
+    let t0 = g_lower_paint(toks[0].clone())
+    let t1 = g_lower_paint(toks[1].clone())
+    let swap = t0 == "top" || t0 == "bottom" || t1 == "left" || t1 == "right"
+    let x = if swap {
+        match op_tok_px(t1, free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
+    } else {
+        match op_tok_px(t0, free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
+    }
+    let y = if swap {
+        match op_tok_px(t0, free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
+    } else {
+        match op_tok_px(t1, free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
     }
     (x, y)
 }
