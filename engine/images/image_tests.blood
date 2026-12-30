@@ -108,3 +108,16 @@ test "jpeg baseline restart interval decodes quadrants" {
     assert ((w >> 24) & 255) > 200 && ((w >> 16) & 255) > 200 && ((w >> 8) & 255) > 200
 }
 
+test "jpeg progressive decode" {
+    let img = decode_data_uri("data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wgARCAAQABADAREAAhEBAxEB/8QAFgABAQEAAAAAAAAAAAAAAAAABwgJ/8QAGAEAAwEBAAAAAAAAAAAAAAAABggJBQf/2gAMAwEAAhADEAAAATkFaljCZjy9Rnuelqrbn//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAQUCH//EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQMBAT8BH//EABQRAQAAAAAAAAAAAAAAAAAAACD/2gAIAQIBAT8BH//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEABj8CH//EABQQAQAAAAAAAAAAAAAAAAAAACD/2gAIAQEAAT8hH//aAAwDAQACAAMAAAAQ9U//xAAUEQEAAAAAAAAAAAAAAAAAAAAg/9oACAEDAQE/EB//xAAUEQEAAAAAAAAAAAAAAAAAAAAg/9oACAECAQE/EB//xAAUEAEAAAAAAAAAAAAAAAAAAAAg/9oACAEBAAE/EB//2Q==") ?? Image.solid(1, 1, 0, 0, 0, 0) ?? Image { width: 0, height: 0, pixels: Vec.new<u8>() }
+    assert img.width == 16 && img.height == 16
+    let r = img.pixel(5, 5)
+    let g = img.pixel(12, 5)
+    let b = img.pixel(5, 12)
+    let w = img.pixel(12, 12)
+    assert ((r >> 24) & 255) > 210 && ((r >> 16) & 255) < 40
+    assert ((g >> 16) & 255) > 210 && ((g >> 24) & 255) < 40
+    assert ((b >> 8) & 255) > 210 && ((b >> 24) & 255) < 40
+    assert ((w >> 24) & 255) > 210 && ((w >> 16) & 255) > 210 && ((w >> 8) & 255) > 210
+}
+

@@ -344,7 +344,7 @@ priv fn exif_u32(d: Vec<u8>, at: u64, little: bool) -> u64 {
     }
 }
 
-priv fn png_exif_orientation(d: Vec<u8>) -> u64 {
+pub fn png_exif_orientation(d: Vec<u8>) -> u64 {
     if d.len() < 8 { return 1 }
     let little = d[0] == 73 && d[1] == 73
     let big = d[0] == 77 && d[1] == 77
@@ -422,7 +422,7 @@ priv fn png_legacy_exif_orientation(prof: Vec<u8>) -> u64 {
     png_exif_orientation(bytes)
 }
 
-priv fn png_orient_pixels(pix: Vec<u8>, w: u64, h: u64, ori: u64) -> (u64, u64, Vec<u8>) {
+pub fn png_orient_pixels(pix: Vec<u8>, w: u64, h: u64, ori: u64) -> (u64, u64, Vec<u8>) {
     if ori <= 1 || ori > 8 { return (w, h, pix.clone()) }
     let swap = ori >= 5
     let nw = if swap { h } else { w }

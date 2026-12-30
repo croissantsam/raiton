@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-30, slice 174 (baseline JPEG decoder). Every area
+Last updated: 2026-12-30, slice 175 (progressive JPEG decoder). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -291,3 +291,5 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
 - Slice 173: PNG EXIF orientation decoding for early eXIf chunks and legacy zTXt Raw profile type exif, with all 8 EXIF orientation transforms (rotate/flip), late eXIf ignored. Recovered image-orientation-exif-png, -2 and -3. Images 248->251, backgrounds 301, pooled 549->552/1094 = 50.5% (floor 50). object-view-box slipped: all 15 tests use script populateElements, JPEG decoding for jpg cases, and view-box clipping; needs JPEG decoder + runner script injection + paint view-box (about 600-900 lines).
 
 - Slice 174: added baseline sequential JPEG decoder (SOF0, DQT, DHT, SOS, Huffman, dequantisation, IDCT, nearest upsampling, YCbCr/grayscale, restart markers) and JPEG data-URI support plus unit tests for RGB, grayscale and restart intervals. Verified exact pixels on wpt/images/arrow-oriented-upright.jpg. Progressive SOF2 is not implemented yet. Ratios unchanged: backgrounds 301/585, images 251/509, pooled 552/1094 = 50.5% (floor 50). The three WPT jpg images used by object-view-box and EXIF tests are progressive SOF2.
+
+- Slice 175: added progressive SOF2 JPEG decoding: multiple scans, spectral selection, DC/AC first and refinement scans, EOB runs, correction bits, interleaved/non-interleaved scans, restart markers, and 16-bit DQT tables. Verified generated progressive JPEG and exif-orientation-6-ru.jpg at max difference 0; wpt/images/computer.jpg differs by max 12 / mean 0.12 because the decoder uses nearest chroma upsampling while PIL uses fancy upsampling. Added a 10-scan progressive unit test. Ratios dipped: backgrounds 301/585, images 233/509, pooled 534/1094 = 48.8% (floor 48). The 18 image losses are image-orientation and object-view-box tests that previously passed while progressive JPEGs were undecoded; they need CSS image-orientation / view-box handling.
