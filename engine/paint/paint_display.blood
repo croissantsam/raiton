@@ -346,7 +346,16 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     }
     match gspec {
         Option.Some(g) => {
-            items.push(PaintItem.Gradient { rect: box.rect, angle: g.angle, stops: g.stops, radial: g.radial, repeat: g.repeat, conic: g.conic })
+            let gc = bg_layout.clip
+            let go = bg_layout.origin
+            let need_clip = gc.x != go.x || gc.y != go.y || gc.width != go.width || gc.height != go.height
+            if need_clip {
+                items.push(PaintItem.PushClip { rect: gc })
+            }
+            items.push(PaintItem.Gradient { rect: go, angle: g.angle, stops: g.stops, radial: g.radial, repeat: g.repeat, conic: g.conic })
+            if need_clip {
+                items.push(PaintItem.PopClip)
+            }
             gradient_used = true
         }
         Option.None => {}

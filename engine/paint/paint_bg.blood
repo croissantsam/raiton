@@ -15,6 +15,7 @@ pub struct BackgroundStyle {
 
 pub struct BackgroundLayout {
     tiles: Vec<raiton.layout.Rect>,
+    origin: raiton.layout.Rect,
     clip: raiton.layout.Rect,
 }
 
@@ -258,12 +259,12 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         Option.None => 0,
     }
     if sw0 <= 0 || sh0 <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
-        return BackgroundLayout { tiles: tiles, clip: clip }
+        return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
     }
     let metrics = raiton.images.svg_metrics(st.image)
     let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw0, sh0, metrics.0, metrics.1, metrics.2, metrics.3)
     if iw <= 0 || ih <= 0 {
-        return BackgroundLayout { tiles: tiles, clip: clip }
+        return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
     }
     let (px, py) = bg_pos(st.pos, origin.x, origin.y, origin.width, origin.height, iw, ih)
     let rtoks = bg_tokens(bg_lower(bg_trim(st.repeat)))
@@ -308,5 +309,5 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         y = y + ih
         rows = rows + 1
     }
-    BackgroundLayout { tiles: tiles, clip: clip }
+    BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
 }

@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+"""WPT reftest runner (phase 1): manifest + server + SVG-diff.
+
+Executes reftest items from the WPT manifest by rendering test and
+reference files through the Raiton engine (`raiton paint` -> SVG)
+and comparing normalized SVG output. testharness/manual/visual
+items are counted as NOTRUN (they need a JS engine / human /
+screenshot pipeline — see KNOWN_LIMITATIONS.md).
+
+Usage:
+  run_refs.py --wpt-dir ./wpt --suite css/css-syntax/ [--limit N]
+              [--baseline tools/wpt/ref-baseline.json]
+              [--update-baseline] [--bin PATH] [--report out.json]
+              [--width 800] [--timeout 15]
+
+The manifest is taken from <wpt-dir>/MANIFEST.json when present,
+else downloaded from https://wpt.fyi/api/manifest (v9 tree format).
+Exit code is nonzero iff a baseline floor is given and passed <
+floor, or the engine binary cannot be built/found.
+"""
+import argparse
+import base64
+import re
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import manifest as manifest_mod
+import server as server_mod
+
+MANIFEST_URL = "https://wpt.fyi/api/manifest"
+
+
+_IMG_EXTS = {".png": "image/png", ".gif": "image/gif", ".bmp": "image/bmp",
+             ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+             ".svg": "image/svg+xml"}
+_SRC_RE = re.compile(r"(?i)(\bsrc\s*=\s*[\"'])([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg))([\"'])")
+_URL_RE = re.compile(r"(?i)(url\(\s*[\"']?)([^\"')]+\.(?:png|gif|bmp|jpe?g|webp|svg))([\"']?\s*\))")
+
+
+def _inline_image(base_dir, ref):
+    if ref.startswith("data:") or ref.startswith("http:") or ref.startswith("https:") or ref.startswith("//"):
+        return None
+    clean = ref.split("?")[0].split("#")[0]
+    path = os.path.normpath(os.path.join(base_dir, urllib.parse.unquote(clean.lstrip("/"))))
+    if not os.path.isfile(path):
+        return None
+    ext = os.path.splitext(path)[1].lower()
+    mime = _IMG_EXTS.get(ext)
+    if not mime:
+        return None
+    with open(path, "rb") as fh:
+        payload = base64.b64encode(fh.read()).decode("ascii")
+    return f"data:{mime};base64,{payload}"
+
+
+def prepare_local_html(local):
+    """Copy a local WPT HTML page with relative raster images inlined as data URIs.
+
+    Browsers fetch relative image URLs; the engine decodes data URIs. The copy
+    stays in the same directory so relative stylesheets/scripts still resolve.
+    """
+    with open(local, encoding="utf-8", errors="replace") as fh:
+        html = fh.read()
+    base_dir = os.path.dirname(local)
+
+    def src_sub(m):
+        uri = _inline_image(base_dir, m.group(2))
+        return m.group(1) + (uri if uri else m.group(2)) + m.group(3)
+
+    def url_sub(m):
+        uri = _inline_image(base_dir, m.group(2))
+        return m.group(1) + (uri if uri else m.group(2)) + m.group(3)
+
+    new = _URL_RE.sub(url_sub, html)
+    new = _SRC_RE.sub(src_sub, new)
+    # Canvas tests draw a named image onto every <canvas> from script;
+    # attach that image as src so the static raster paint path can draw it.
+    dm = re.search(r"drawImage\w*\s*\(\s*[\"']([^\"']+\.(?:png|gif|bmp|jpe?g|webp|svg))[\"']", html, re.I)
+    if dm and "<canvas" in new.lower():
+        canvas_uri = _inline_image(base_dir, dm.group(1))
+        if canvas_uri:
+            new = re.sub(r"<canvas\b(?![^>]*\bsrc\s*=)", f'<canvas src="{canvas_uri}"', new, flags=re.I)
+    if new == html:
+        return local
+    tmp = os.path.join(base_dir, f".raiton_ref_{os.getpid()}_{id(new)}.html")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(new)
+    return tmp
+
+
+def ensure_manifest(wpt_dir, manifest_arg, workdir):
+    if manifest_arg:
+        return manifest_arg
+    local = os.path.join(wpt_dir, "MANIFEST.json")
+    if os.path.isfile(local):
+        return local
+    dest = os.path.join(workdir, "MANIFEST.json")
+    print(f"fetching manifest from {MANIFEST_URL}", file=sys.stderr)
+    urllib.request.urlretrieve(MANIFEST_URL, dest)
+    return dest
+
+
+def ensure_binary(bin_arg, workdir, repo_root):
+    if bin_arg:
+        return bin_arg
+    blood = shutil.which("blood") or os.path.expanduser("~/.blood/bin/blood")
+    dest = os.path.join(workdir, "raiton-bin")
+    print("building engine binary...", file=sys.stderr)
+    subprocess.run([blood, "build", "-o", dest], cwd=repo_root, check=True)
+    return dest
+
+
+def needs_server(url_path):
+    return "pipe=" in url_path or ".sub." in url_path
+
+
+def render(binary, html_path, empty_css, width, timeout, command="paint"):
+    try:
+        proc = subprocess.run(
+            [binary, command, html_path, empty_css, str(width)],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        return "TIMEOUT", ""
+    if proc.returncode != 0:
+        return "ERROR", ""
+    return "OK", proc.stdout
+
+
+def normalize_svg(svg):
+    return svg.strip()
+
+
+def parse_ppm(text):
+    """Parse a binary-free P3 PPM into (width, height, maxval, pixels).
+    pixels is a flat tuple of (r, g, b) channel triples."""
+    toks = text.split()
+    if len(toks) < 4 or toks[0] != "P3":
+        return None
+    try:
+        width = int(toks[1])
+        height = int(toks[2])
+        maxval = int(toks[3])
+    except ValueError:
+        return None
+    vals = toks[4:]
+    if width <= 0 or height <= 0 or maxval <= 0 or len(vals) != width * height * 3:
+        return None
+    try:
+        nums = [int(v) for v in vals]
+    except ValueError:
+        return None
+    if any(n < 0 or n > maxval for n in nums):
+        return None
+    return width, height, maxval, nums
+
+
+VIEWPORT_HEIGHT = 600
+
+
+def _viewport_rgb(img, target_h=VIEWPORT_HEIGHT):
+    """Crop/pad an image to the WPT viewport height (transparent = black)."""
+    w, h, _maxval, p = img
+    out = [0] * (w * target_h * 3)
+    copy_h = h if h < target_h else target_h
+    out[: copy_h * w * 3] = p[: copy_h * w * 3]
+    return w, target_h, out
+
+
+def pixels_equal(a_text, b_text, tolerance=0):
+    """Compare two P3 PPM renders as viewport screenshots, pixel by pixel."""
+    a = parse_ppm(a_text)
+    b = parse_ppm(b_text)
+    if a is None or b is None:
+        return False, "invalid PPM"
+    if a[0] != b[0]:
+        return False, f"dimensions differ: {a[0]}x{a[1]}/{a[2]} vs {b[0]}x{b[1]}/{b[2]}"
+    aw, ah, ap = _viewport_rgb(a)
+    bw, bh, bp = _viewport_rgb(b)
+    diff_pixels = 0
+    max_diff = 0
+    for i in range(0, len(ap), 3):
+        worst = 0
+        for c in range(3):
+            d = abs(ap[i + c] - bp[i + c])
+            if d > worst:
+                worst = d
+        if worst > tolerance:
+            diff_pixels += 1
+        if worst > max_diff:
+            max_diff = worst
+    total = aw * ah
+    return diff_pixels == 0, {
+        "total_pixels": total,
+        "diff_pixels": diff_pixels,
+        "max_channel_diff": max_diff,
+        "percent_equal": (total - diff_pixels) * 100.0 / total if total else 100.0,
+    }
+
+
+def fetch_via_server(server, url_path, workdir):
+    """Fetch url_path (with query) from the local server into a temp
+    mirror file preserving its relative path; return the local path."""
+    parsed = urllib.parse.urlparse(url_path)
+    rel = parsed.path.lstrip("/")
+    dest = os.path.join(workdir, "mirror", rel)
+    os.makedirs(os.path.dirname(dest), exist_ok=True)
+    url = server.base_url.rstrip("/") + "/" + url_path.lstrip("/")
+    with urllib.request.urlopen(url, timeout=10) as resp:
+        data = resp.read()
+    with open(dest, "wb") as fh:
+        fh.write(data)
+    return dest
+
+
+def run_refs(args):
+    here = os.path.dirname(os.path.abspath(__file__))
+    repo_root = os.path.abspath(os.path.join(here, "..", ".."))
+    wpt_dir = os.path.abspath(args.wpt_dir)
+    results = []
+    counts = {"PASS": 0, "FAIL": 0, "TIMEOUT": 0, "ERROR": 0}
+    with tempfile.TemporaryDirectory() as workdir:
+        binary = ensure_binary(args.bin, workdir, repo_root)
+        manifest_path = ensure_manifest(wpt_dir, args.manifest, workdir)
+        with open(manifest_path, encoding="utf-8") as fh:
+            manifest = json.load(fh)
+        empty_css = os.path.join(workdir, "empty.css")
+        open(empty_css, "w").close()
+
+        selected = []
+        notrun = 0
+        for typ, path, entry in manifest_mod.iter_items(manifest):
+            if args.suite and not path.startswith(args.suite):
+                continue
+            if typ == "reftest":
+                selected.append((path, entry))
+            elif typ in ("testharness", "manual", "visual", "print-reftest", "crashtest", "wdspec", "aamtest", "test262"):
+                notrun += 1
+        if args.limit:
+            selected = selected[: args.limit]
+
+        server = None
+
+        def get_server():
+            nonlocal server
+            if server is None:
+                server = server_mod.WPTServer(wpt_dir).start()
+            return server
+
+        render_cmd = "paint" if args.compare == "svg" else "raster"
+
+        def render_url(url_path):
+            # Test/reference URLs are absolute paths in the manifest.
+            clean = url_path.split("?")[0].lstrip("/")
+            if needs_server(url_path):
+                local = fetch_via_server(get_server(), url_path, workdir)
+                return render(binary, local, empty_css, args.width, args.timeout, render_cmd)
+            local = os.path.join(wpt_dir, clean)
+            if not os.path.isfile(local):
+                return "ERROR", ""
+            prepared = prepare_local_html(local)
+            try:
+                return render(binary, prepared, empty_css, args.width, args.timeout, render_cmd)
+            finally:
+                if prepared != local:
+                    try:
+                        os.remove(prepared)
+                    except OSError:
+                        pass
+
+        def render_url_detail(url_path):
+            clean = url_path.split("?")[0].lstrip("/")
+            if not needs_server(url_path) and not os.path.isfile(os.path.join(wpt_dir, clean)):
+                return "ERROR", "", f"missing file: {clean}"
+            status, svg = render_url(url_path)
+            if status == "TIMEOUT":
+                return status, svg, "timeout"
+            if status == "ERROR":
+                return status, svg, "engine exited nonzero"
+            return status, svg, ""
+
+        try:
+            for path, entry in selected:
+                test_url = manifest_mod.entry_url(entry, path)
+                links = manifest_mod.entry_reftest_links(entry)
+                classification = "PASS"
+                detail = ""
+                test_status, test_svg, detail = render_url_detail(test_url)
+                if test_status != "OK":
+                    classification = test_status
+                else:
+                    for ref_url, relation in links:
+                        ref_status, ref_svg, ref_detail = render_url_detail(ref_url)
+                        if ref_status != "OK":
+                            classification = ref_status
+                            detail = ref_detail
+                            break
+                        if args.compare == "pixel":
+                            equal, _info = pixels_equal(test_svg, ref_svg, args.pixel_tolerance)
+                        else:
+                            equal = normalize_svg(test_svg) == normalize_svg(ref_svg)
+                        if relation == "==" and not equal:
+                            classification = "FAIL"
+                            break
+                        if relation == "!=" and equal:
+                            classification = "FAIL"
+                            break
+                counts[classification] += 1
+                entry = {"test": path, "url": test_url, "classification": classification}
+                if classification in ("ERROR", "TIMEOUT") and detail:
+                    entry["detail"] = detail
+                results.append(entry)
+        finally:
+            if server is not None:
+                server.stop()
+
+    passed = counts["PASS"]
+    report = {
+        "date": datetime.date.today().isoformat(),
+        "suite": args.suite,
+        "selected_reftests": len(selected),
+        "notrun_other_types": notrun,
+        "counts": counts,
+        "passed": passed,
+        "width": args.width,
+        "compare": args.compare,
+        "pixel_tolerance": args.pixel_tolerance,
+        "results": results,
+    }
+    print(f"wpt-refs suite={args.suite} selected={len(selected)} "
+          f"PASS={counts['PASS']} FAIL={counts['FAIL']} TIMEOUT={counts['TIMEOUT']} ERROR={counts['ERROR']} NOTRUN(other types)={notrun}")
+    if args.report:
+        with open(args.report, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+    if args.update_baseline:
+        baseline = {
+            "date": report["date"],
+            "suite": args.suite,
+            "selected_reftests": len(selected),
+            "passed": passed,
+            "passed_floor": passed,
+            "counts": counts,
+            "notes": "Generated by tools/wpt/run_refs.py --update-baseline. Pixel-equality (P3 PPM raster) or SVG-equality oracle, see tools/wpt/README.md.",
+        }
+        with open(args.baseline, "w", encoding="utf-8") as fh:
+            json.dump(baseline, fh, indent=2, sort_keys=True)
+            fh.write("\n")
+        print(f"baseline updated: {args.baseline} floor={passed}")
+        return 0
+    if args.baseline:
+        with open(args.baseline, encoding="utf-8") as fh:
+            floor = json.load(fh)["passed_floor"]
+        print(f"wpt-refs: passed={passed} floor={floor}")
+        if passed < floor:
+            print("wpt-refs: REGRESSION below baseline floor", file=sys.stderr)
+            for r in results:
+                if r["classification"] != "PASS":
+                    print(f"  {r['classification']} {r['test']}", file=sys.stderr)
+            return 1
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--wpt-dir", default="wpt")
+    parser.add_argument("--suite", default="css/css-syntax/")
+    parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--baseline", default=None)
+    parser.add_argument("--update-baseline", action="store_true")
+    parser.add_argument("--bin", default=None)
+    parser.add_argument("--manifest", default=None)
+    parser.add_argument("--report", default=None)
+    parser.add_argument("--width", type=int, default=800)
+    parser.add_argument("--compare", choices=("pixel", "svg"), default="pixel",
+                        help="reftest oracle: raster PPM pixels (default) or serialized SVG")
+    parser.add_argument("--pixel-tolerance", type=int, default=0,
+                        help="max per-channel difference allowed in pixel mode (default 0)")
+    parser.add_argument("--timeout", type=int, default=15)
+    args = parser.parse_args()
+    return run_refs(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

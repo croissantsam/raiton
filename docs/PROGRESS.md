@@ -1,13 +1,13 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 164 (relative offsets and absolute left/right width). Every area
+Last updated: 2026-12-29, slice 165 (reftest viewport screenshot comparison and box shorthand expansion). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
 
 ## Overall
 
-**Overall score: 30%** (weighted sum 30.80, rounded down to the nearest
+**Overall score: 31%** (weighted sum 31.16, rounded down to the nearest
 percent). This is lower than the old 47% on purpose: the old score mixed
 measured pass ratios with hand estimates, and the new rubric gives 0 to
 areas that still have no measured conformance suite.
@@ -23,7 +23,7 @@ suite is named, the score is 0.
 | CSS parsing and selectors | 8 | 99 | 7.92 | WPT `css/css-syntax` 510/511 and `css/selectors` 6146/6146; pooled 6656/6657 = 99.98%, floored to 99%. |
 | Style and cascade | 6 | 20 | 1.20 | WPT `css/css-cascade` testharness suite: 136 PASS / 658 total (475 FAIL, 47 TIMEOUT) = 20.7%, floored to 20%. |
 | Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
-| Paint and raster | 12 | 44 | 5.28 | Pixel reftests `css/css-backgrounds` 234/585 and `css/css-images` 253/509; pooled 487/1094 = 44.5%, floored to 44%. |
+| Paint and raster | 12 | 47 | 5.64 | Pixel reftests `css/css-backgrounds` 263/585 and `css/css-images` 260/509; pooled 523/1094 = 47.8%, floored to 47%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
 | WebIDL bindings | 4 | 0 | 0.00 | WPT `css/css-images/idlharness.html` 0 PASS / 1 FAIL = 0%; `css/css-cascade/idlharness.html` registered 0 tests. WebIDLParser.js shim lets idlharness run. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
@@ -37,8 +37,8 @@ suite is named, the score is 0.
 | WebSocket | 3 | 0 | 0.00 | WPT `websockets/` (limit 100): 0 PASS / 193 FAIL = 0%. |
 | Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
-Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 5.28 + 0.00 + 0.00 + 6.00 + 0.48
-+ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 30.80`.
+Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 5.64 + 0.00 + 0.00 + 6.00 + 0.48
++ 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 + 0.00 = 31.16`.
 
 All parts of a complete web engine now sit inside the rubric: HTML/DOM, CSS
 parsing/selectors/style/layout/paint, JavaScript (Test262), WebIDL, URL,
@@ -175,3 +175,15 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   other layout features; background-origin failures mostly need reference page
   sizing/clip; image-set needs a resolution-selection pipeline; SVG path/transform
   and WebP have 0 failed tests in these suites; JPEG decoder remains.
+
+- Slice 165: failure diagnosis and largest-signature fix. Pixel-diff signatures for all
+  607 failing reftests: colour/channel 283, dimension mismatch 245, small local diff 59,
+  render error 6, large structural 6, equal-but-failed 4, no reference 3, mostly empty 1.
+  Cause of dimension mismatches: the runner compared raw document heights, while WPT
+  screenshots use a 600px viewport; a test and reference with different content heights
+  both fit in the viewport in a browser. Runner now crops/pads both PPMs to 600px height
+  before comparing. Also added margin, padding, border-width and border-style shorthand
+  expansion (they were silently dropped), and gradient background-origin/clip rects.
+  Pixel reftests: background 234/585 -> 263/585 (+29), images 253/509 -> 260/509 (+7);
+  pooled 523/1094 = 47.8% (47%). Paint 44 -> 47 (weighted 5.28 -> 5.64); overall
+  30% -> 31% (weighted 30.80 -> 31.16).
