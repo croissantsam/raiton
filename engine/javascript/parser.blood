@@ -318,7 +318,9 @@ priv fn parse_binding_pattern(mut p: Parser, allow_in: bool, allow_default: bool
                     props.push(ObjectPatternProp { key: key, value: pat })
                 } else if shorthand_name is .Some(sname) {
                     let mut_pat = Pattern.Identifier(sname)
-                    if allow_default && punct(p.cur, "=") {
+                    // Initializers on nested shorthand bindings are valid even
+                    // when the outer pattern itself cannot have a default.
+                    if punct(p.cur, "=") {
                         advance(mut p, true)?
                         let dv = parse_assignment(mut p, allow_in)?
                         mut_pat = Pattern.Default { target: mut_pat, value: dv }

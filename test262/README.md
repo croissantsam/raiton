@@ -8,26 +8,37 @@ sh test262/run.sh
 ```
 
 The script fetches a sparse checkout of `https://github.com/tc39/test262`
-into `test262/suite` if it is missing, builds Raiton, runs the tests, prints
-the pass-ratio and time table, and saves it to
+into `test262/suite` if it is missing, builds Raiton, runs the widening steps
+below, prints the cumulative pass-ratio and time table, and saves it to
 `benchmarks/javascript/TEST262_RESULTS.md`.
 
-## Subset and harness scope
+## Steps, subset and harness scope
 
-- Subset directories: core arithmetic and comparison expressions under
-  `test/language/expressions/`: `addition`, `subtraction`, `multiplication`,
-  `division`, `modulus`, `strict-equals`, `less-than`. These exercise the
-  interpreter numeric/string fast paths and keep a full Node + Raiton run
-  practical on one machine.
-- Harness includes: `harness/assert.js` and `harness/sta.js` for every test,
-  plus the test's frontmatter `includes` (for example `propertyHelper.js`,
-  `compareArray.js`).
-- Variants: tests with `onlyStrict` run strict only, tests with `noStrict` run
-  sloppy only, all other tests run both (sloppy and strict prefix).
-- Skipped: tests with flags `async`, `module` or `raw` (outside this harness).
-- Failures: parse failures and unsupported feature errors on normal tests count
-  as failures. Negative tests pass only when the engine throws/fails with the
-  expected error type and phase.
+Each step adds whole directories; the ratio is cumulative over all steps run so
+far. The saved results record the Test262 commit, per-step case counts, skipped
+counts and failure reasons.
+
+- Step 0: core arithmetic expressions (`addition`, `subtraction`,
+  `multiplication`, `division`, `modulus`, `strict-equals`, `less-than`).
+- Step 1: statements and control flow (`if`, `for`, `while`, `do-while`,
+  `try`, `switch`).
+- Step 2: function basics (`statements/function`, `expressions/function`,
+  `expressions/call`).
+- Step 3: object and array basics (`expressions/object`,
+  `expressions/array`).
+- Step 4: operators beyond arithmetic (bitwise, shifts, logical, coalesce,
+  comma, `delete`, `in`, `instanceof`, `typeof`, `void`).
+- Step 5: string methods (`charAt`, `charCodeAt`, `indexOf`, `slice`,
+  `substring`, `toUpperCase`, `toLowerCase`, `trim`, `split`, `concat`).
+
+Harness includes: `harness/assert.js` and `harness/sta.js` for every test, plus
+each test's frontmatter `includes` (for example `propertyHelper.js`,
+`compareArray.js`). Variants: `onlyStrict` runs strict only, `noStrict` runs
+sloppy only, other tests run both sloppy and strict. Tests with flags `async`,
+`module` or `raw` are skipped and counted. Parse failures and unsupported
+feature errors count as failures; negative tests pass only with the expected
+error type and phase.
 
 Use `node test262/run.js --suite DIR --raiton PATH --out FILE` to override
-locations. The saved results file records the Test262 commit and test counts.
+locations, `--dirs A,B` for a custom selection, and `--failures N --only raiton`
+to list failure samples without running Node.

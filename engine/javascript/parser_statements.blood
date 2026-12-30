@@ -53,7 +53,12 @@ priv fn parse_statement_inner(mut p: Parser) -> Stmt fails { JsError } {
             }
             if name == "let" {
                 if peek_starts_binding(mut p)? {
-                    return parse_variable_statement(mut p, "let")?
+                    // `let` followed by a line terminator and `{` is the
+                    // identifier expression `let` plus a block statement.
+                    let lt_block = peek_lt_before(mut p)? && peek_is_punct(mut p, "{")?
+                    if !lt_block {
+                        return parse_variable_statement(mut p, "let")?
+                    }
                 }
             }
             if name == "function" {

@@ -3,6 +3,21 @@ namespace raiton.javascript
 // M4d slice 104: Runtime.define_property moved from runtime.blood; bumps
 // len_version when the "length" property is defined.
 
+pub fn Runtime.define_builtin_meta(mut rt: Runtime, target: Value, key: str, move desc: PropertyRecord) -> () fails { JsError } {
+    must_validate(rt, desc.value)?
+    must_validate(rt, desc.getter)?
+    must_validate(rt, desc.setter)?
+    match target {
+        Value.Function(h) => {
+            rt.functions[h.index()].properties.insert(move key.clone(), move desc)
+        }
+        Value.Object(h) => {
+            rt.objects[h.index()].properties.insert(move key.clone(), move desc)
+        }
+        _ => fail .TypeError,
+    }
+}
+
 pub fn Runtime.define_property(mut rt: Runtime, target: Value, key: str, move desc: PropertyRecord) -> () fails { JsError } {
     if key == "length" {
         rt.len_version = rt.len_version + 1

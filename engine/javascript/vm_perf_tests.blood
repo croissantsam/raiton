@@ -53,3 +53,13 @@ test "JSON fast string and number parsing keeps escapes and edge values" {
     let js = r#"var o = JSON.parse('{\"a\":-0,\"b\":123456789012345,\"c\":\"x\\n\\u0041\",\"d\":[1.5e2,-2]}'); var t = JSON.stringify(o); var b = JSON.parse(t); return (1 / o.a === -Infinity) + '|' + o.b + '|' + o.c.length + '|' + o.c.charCodeAt(1) + '|' + (b.c === o.c) + '|' + (b.b === o.b) + '|' + b.d[0];"#
     assert vm_eval_str(js)? == "true|123456789012345|3|10|true|true|150"
 }
+
+test "string methods coerce objects with ToPrimitive and expose metadata" {
+    let js = "var o = { toString: function() { return 'wizard'; } }; var r = String.prototype.charAt.call(o, 1) + ':' + String.prototype.trim.call(false) + ':' + String.prototype.charAt.name + ':' + String.prototype.slice.length; try { new String.prototype.charAt(); r += ':bad'; } catch (e) { r += ':' + (e instanceof TypeError); } return r;"
+    assert vm_eval_str(js)? == "i:false:charAt:2:true"
+}
+
+test "nested shorthand defaults and let line terminator block parse" {
+    let js = "function f({ a: { b = 7 } = {}, c = 2 }) { return b + c; } var out = 0; try { throw { x: 5 }; } catch ({ y = 3, x }) { out = x + y; } for (let { z = 4 } of [{}]) { out += z; } var let = 1; let\n{ out += 10; } return f({ a: {} }) + ':' + out + ':' + let;"
+    assert vm_eval_str(js)? == "9:22:1"
+}

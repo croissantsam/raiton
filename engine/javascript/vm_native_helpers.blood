@@ -24,6 +24,10 @@ priv fn vm_define_hidden_prop(mut vm: Vm, target: Value, name: str, value: Value
 
 priv fn vm_define_method(mut vm: Vm, target: Value, name: str, id: u64) -> () fails { JsError } {
     let f = vm_make_native(mut vm, id)?
+    let is_string_method = (id >= NID_STRING_SLICE && id <= NID_STRING_LOWER) || id == NID_STRING_TOSTR || id == NID_STRING_VALUE_OF || (id >= NID_STRING_INCLUDES && id <= NID_STRING_FROMCODEPOINT)
+    if is_string_method && vm.rt.config().heap_limit_bytes > 65536 {
+        vm_define_builtin_meta(mut vm, f, name, vm_native_arity(id))?
+    }
     vm_define_hidden_prop(mut vm, target, name, f)?
 }
 

@@ -113,7 +113,7 @@ priv fn vm_arraylike_slice(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Val
 
 priv fn vm_arraylike_join(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let arr = vm_arraylike_ensure(mut vm, this_val)?
-    let sep = vm_arg_string_or(vm, args, 0, ",")?
+    let sep = vm_arg_string_or(mut vm, args, 0, ",")?
     let len = vm_arraylike_length(mut vm, arr)?
     let out = ""
     let i: u64 = 0

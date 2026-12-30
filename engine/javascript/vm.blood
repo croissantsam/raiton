@@ -2833,7 +2833,7 @@ priv fn vm_this_string(mut vm: Vm, this_val: Value) -> str fails { JsError } {
     match this_val {
         Value.Null => fail .TypeError,
         Value.Undefined => fail .TypeError,
-        _ => vm_to_key(vm, this_val)?,
+        _ => vm_to_string_coerce(mut vm, this_val)?,
     }
 }
 
@@ -2841,16 +2841,16 @@ priv fn vm_arg_string(mut vm: Vm, args: Vec<Value>, idx: u64) -> str fails { JsE
     if idx >= args.len() {
         return "undefined"
     }
-    vm_to_key(vm, args[idx])?
+    vm_to_string_coerce(mut vm, args[idx])?
 }
 
-priv fn vm_arg_string_or(vm: Vm, args: Vec<Value>, idx: u64, default: str) -> str fails { JsError } {
+priv fn vm_arg_string_or(mut vm: Vm, args: Vec<Value>, idx: u64, default: str) -> str fails { JsError } {
     if idx >= args.len() {
         return default.clone()
     }
     match args[idx] {
         Value.Undefined => default,
-        _ => vm_to_key(vm, args[idx])?,
+        _ => vm_to_string_coerce(mut vm, args[idx])?,
     }
 }
 
@@ -4691,6 +4691,8 @@ priv fn vm_construct_new(mut vm: Vm, callee: Value, ordered: Vec<Value>) -> () f
         if kind == "arrow" || kind == "async-arrow" || kind == "async-function" {
             fail .TypeError
         }
+    } else if !vm_native_is_constructor(mut vm, target_fn)? {
+        fail .TypeError
     }
     let obj = vm.rt.alloc_object()?
     let proto = vm.rt.get_property(target_fn, "prototype")?
@@ -7252,6 +7254,8 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                 if kind == "arrow" || kind == "async-arrow" || kind == "async-function" {
                     fail .TypeError
                 }
+            } else if !vm_native_is_constructor(mut vm, target_fn)? {
+                fail .TypeError
             }
             let obj = vm.rt.alloc_object()?
             let proto = vm.rt.get_property(target_fn, "prototype")?
