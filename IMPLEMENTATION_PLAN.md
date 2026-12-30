@@ -338,3 +338,5 @@ Slice 149 (2026-12-29) landed: WPT reftest checkout restore script, server URL j
 Slice 150 (2026-12-29): triage of 756 failures; added background origin/clip/size/position/repeat layout (`paint_bg.blood`), embed/object replaced painting, and relative raster src inlining in run_refs. Measured still 155/585 background and 183/509 images; next JPEG decoder.
 
 Slice 151 (2026-12-29): local CSS url() inlining, SVG decoder + data URI support, background computed properties; measured background 175/585 and images 183/509 (combined 358/1094 = 32.7%). Paint 40, overall 47.05 (47%); 620 tests. Next: JPEG decoder.
+
+Slice 152 (2026-12-29): SVG circle/ellipse/line/polyline/polygon fill/stroke support, 621 tests. Measured still 175/585 background and 183/509 images; Paint 40, overall 47.05 (47%). Next: SVG path/transform/gradients, CSS gradients, JPEG.

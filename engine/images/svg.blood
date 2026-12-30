@@ -238,6 +238,161 @@ priv fn s_rect(mut img: Image, x0: i64, y0: i64, x1: i64, y1: i64, c: (u8, u8, u
     }
 }
 
+
+priv fn s_val_px(raw: str, base: i64) -> i64 {
+    if s_is_pct(raw) {
+        base * (s_num(raw) / 1000) / 100
+    } else {
+        s_num(raw) / 1000
+    }
+}
+
+priv fn s_poly_point(tag: str, attr: str, mut out_x: Vec<i64>, mut out_y: Vec<i64>, base_w: i64, base_h: i64, sx: i64, sy: i64, ox: i64, oy: i64) {
+    let raw = s_attr(tag, attr)
+    let b = std.bytes.of_str(s_lower(raw))
+    let mut_i: u64 = 0
+    let nums = Vec.new<i64>()
+    while mut_i < b.len() {
+        let c = b[mut_i]
+        if (c >= 48 && c <= 57) || c == 45 || c == 43 {
+            let st = mut_i
+            mut_i = mut_i + 1
+            while mut_i < b.len() && ((b[mut_i] >= 48 && b[mut_i] <= 57) || b[mut_i] == 46) {
+                mut_i = mut_i + 1
+            }
+            nums.push(s_num(s_slice(b, st, mut_i)))
+        } else {
+            mut_i = mut_i + 1
+        }
+    }
+    let k: u64 = 0
+    while k + 1 < nums.len() {
+        out_x.push(ox + (nums[k] / 1000) * sx / 1000)
+        out_y.push(oy + (nums[k + 1] / 1000) * sy / 1000)
+        k = k + 2
+    }
+}
+
+priv fn s_line(mut img: Image, x0: i64, y0: i64, x1: i64, y1: i64, c: (u8, u8, u8, u8), thick: i64) {
+    let w = img.width.to_i64()
+    let h = img.height.to_i64()
+    let dx = if x1 > x0 { x1 - x0 } else { x0 - x1 }
+    let dy = if y1 > y0 { y1 - y0 } else { y0 - y1 }
+    let sx = if x0 < x1 { 1 } else { -1 }
+    let sy = if y0 < y1 { 1 } else { -1 }
+    let mut_err = dx - dy
+    let x = x0
+    let y = y0
+    let steps: i64 = 0
+    let r = if thick > 1 { thick / 2 } else { 0 }
+    while steps < 100000 {
+        if x + r >= 0 && y + r >= 0 && x - r < w && y - r < h {
+            let yy = y - r
+            while yy <= y + r {
+                let xx = x - r
+                while xx <= x + r {
+                    if xx >= 0 && yy >= 0 && xx < w && yy < h {
+                        let at = (yy.to_u64() * img.width + xx.to_u64()) * 4
+                        img.pixels[at] = c.0
+                        img.pixels[at + 1] = c.1
+                        img.pixels[at + 2] = c.2
+                        img.pixels[at + 3] = c.3
+                    }
+                    xx = xx + 1
+                }
+                yy = yy + 1
+            }
+        }
+        if x == x1 && y == y1 {
+            break
+        }
+        let e2 = mut_err * 2
+        if e2 > -dy {
+            mut_err = mut_err - dy
+            x = x + sx
+        }
+        if e2 < dx {
+            mut_err = mut_err + dx
+            y = y + sy
+        }
+        steps = steps + 1
+    }
+}
+
+pub fn s_poly_fill(mut img: Image, xs: Vec<i64>, ys: Vec<i64>, c: (u8, u8, u8, u8)) {
+    if xs.len() < 3 {
+        return
+    }
+    let mut_miny = ys[0]
+    let mut_maxy = ys[0]
+    let i: u64 = 1
+    while i < ys.len() {
+        if ys[i] < mut_miny { mut_miny = ys[i] }
+        if ys[i] > mut_maxy { mut_maxy = ys[i] }
+        i = i + 1
+    }
+    let y = s_max(mut_miny, 0)
+    let ymax = s_min(mut_maxy, img.height.to_i64() - 1)
+    while y <= ymax {
+        let mut_inside = false
+        let mut_x: i64 = 0
+        let mut_cross = false
+        let e: u64 = 0
+        while e < xs.len() {
+            let j = if e + 1 < xs.len() { e + 1 } else { 0 }
+            let y0 = ys[e]
+            let y1 = ys[j]
+            let x0 = xs[e]
+            let x1 = xs[j]
+            if (y0 > y) != (y1 > y) {
+                let xi = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
+                if mut_inside {
+                    if xi < mut_x { mut_x = xi }
+                } else {
+                    mut_x = xi
+                }
+                mut_inside = !mut_inside
+            }
+            e = e + 1
+        }
+        if mut_inside || mut_cross {
+            // no-op: scanline pairs collected below via second pass
+        }
+        let mut_pair_start: Option<i64> = Option.None
+        let e2: u64 = 0
+        while e2 < xs.len() {
+            let j2 = if e2 + 1 < xs.len() { e2 + 1 } else { 0 }
+            let ya = ys[e2]
+            let yb = ys[j2]
+            if (ya > y) != (yb > y) {
+                let xa = xs[e2]
+                let xb = xs[j2]
+                let xi2 = xa + (y - ya) * (xb - xa) / (yb - ya)
+                match mut_pair_start {
+                    Option.None => { mut_pair_start = Option.Some(xi2) }
+                    Option.Some(p) => {
+                        let lo = s_min(p, xi2)
+                        let hi = s_max(p, xi2)
+                        let x = s_max(lo, 0)
+                        let xe = s_min(hi, img.width.to_i64() - 1)
+                        while x <= xe {
+                            let at = (y.to_u64() * img.width + x.to_u64()) * 4
+                            img.pixels[at] = c.0
+                            img.pixels[at + 1] = c.1
+                            img.pixels[at + 2] = c.2
+                            img.pixels[at + 3] = c.3
+                            x = x + 1
+                        }
+                        mut_pair_start = Option.None
+                    }
+                }
+            }
+            e2 = e2 + 1
+        }
+        y = y + 1
+    }
+}
+
 pub fn decode_svg(text: str) -> Option<Image> {
     let low = s_lower(text)
     let start: u64 = match s_find(low, "<svg") {
@@ -373,6 +528,96 @@ pub fn decode_svg(text: str) -> Option<Image> {
                 mut_pos = if mut_re < lb.len() { mut_re + 1 } else { lb.len() }
             }
         }
+    }
+    // Basic shapes: circle, ellipse, line, polyline, polygon (fill/stroke).
+    let shape_names = ["circle", "ellipse", "line", "polyline", "polygon"]
+    let sn: u64 = 0
+    while sn < 5 {
+        let sname = shape_names[sn]
+        let mut_pos2: u64 = 0
+        let key = "<${sname}"
+        while mut_pos2 < lb.len() {
+            let rel2 = s_slice(lb, mut_pos2, lb.len())
+            match s_find(rel2, key) {
+                Option.None => break,
+                Option.Some(off2) => {
+                    let rs2 = mut_pos2 + off2 + key.len()
+                    let mut_re2 = rs2
+                    while mut_re2 < lb.len() && lb[mut_re2] != 62 {
+                        mut_re2 = mut_re2 + 1
+                    }
+                    let tag2 = s_slice(lb, rs2, mut_re2)
+                    let fill_raw2 = s_attr(tag2, "fill")
+                    let stroke_raw2 = s_attr(tag2, "stroke")
+                    let fc = s_color(if fill_raw2.is_empty() { "black" } else { fill_raw2 })
+                    let sc = s_color(if stroke_raw2.is_empty() { "none" } else { stroke_raw2 })
+                    let sw = s_attr(tag2, "stroke-width")
+                    let thick = if sw.is_empty() { 1 } else { s_val_px(sw, W.to_i64()) * mut_scale_x / 1000 }
+                    if sname == "circle" || sname == "ellipse" {
+                        let cx = s_val_px(s_attr(tag2, "cx"), vbw)
+                        let cy = s_val_px(s_attr(tag2, "cy"), vbh)
+                        let rx = if sname == "circle" { s_val_px(s_attr(tag2, "r"), vbw) } else { s_val_px(s_attr(tag2, "rx"), vbw) }
+                        let ry = if sname == "circle" { s_val_px(s_attr(tag2, "r"), vbh) } else { s_val_px(s_attr(tag2, "ry"), vbh) }
+                        let pcx = mut_off_x + cx * mut_scale_x / 1000
+                        let pcy = mut_off_y + cy * mut_scale_y / 1000
+                        let prx = rx * mut_scale_x / 1000
+                        let pry = ry * mut_scale_y / 1000
+                        if prx > 0 && pry > 0 {
+                            let y = s_max(pcy - pry, 0)
+                            let ye = s_min(pcy + pry, H.to_i64() - 1)
+                            while y <= ye {
+                                let dy = y - pcy
+                                let ypart = dy * dy * 1000 / (pry * pry)
+                                let x = s_max(pcx - prx, 0)
+                                let xe = s_min(pcx + prx, W.to_i64() - 1)
+                                while x <= xe {
+                                    let dx = x - pcx
+                                    let xpart = dx * dx * 1000 / (prx * prx)
+                                    if xpart + ypart <= 1000 && fc.3 > 0 {
+                                        let at = (y.to_u64() * W + x.to_u64()) * 4
+                                        img.pixels[at] = fc.0
+                                        img.pixels[at + 1] = fc.1
+                                        img.pixels[at + 2] = fc.2
+                                        img.pixels[at + 3] = fc.3
+                                    }
+                                    x = x + 1
+                                }
+                                y = y + 1
+                            }
+                        }
+                    } else {
+                        let xs = Vec.new<i64>()
+                        let ys = Vec.new<i64>()
+                        if sname == "line" {
+                            let x1 = s_val_px(s_attr(tag2, "x1"), vbw)
+                            let y1 = s_val_px(s_attr(tag2, "y1"), vbh)
+                            let x2 = s_val_px(s_attr(tag2, "x2"), vbw)
+                            let y2 = s_val_px(s_attr(tag2, "y2"), vbh)
+                            xs.push(mut_off_x + x1 * mut_scale_x / 1000)
+                            ys.push(mut_off_y + y1 * mut_scale_y / 1000)
+                            xs.push(mut_off_x + x2 * mut_scale_x / 1000)
+                            ys.push(mut_off_y + y2 * mut_scale_y / 1000)
+                        } else {
+                            s_poly_point(tag2, "points", mut xs, mut ys, vbw, vbh, mut_scale_x, mut_scale_y, mut_off_x, mut_off_y)
+                        }
+                        if sname == "polygon" && fc.3 > 0 {
+                            s_poly_fill(mut img, xs, ys, fc)
+                        }
+                        if sc.3 > 0 && xs.len() >= 2 {
+                            let e = 0
+                            let limit = if sname == "polygon" { xs.len() } else { xs.len() - 1 }
+                            while e < limit {
+                                let nxt = if e + 1 < xs.len() { e + 1 } else { 0 }
+                                s_line(mut img, xs[e], ys[e], xs[nxt], ys[nxt], sc, thick)
+                                e = e + 1
+                            }
+                        }
+                    }
+                    mut_pos2 = if mut_re2 < lb.len() { mut_re2 + 1 } else { lb.len() }
+                }
+            }
+        }
+        sn = sn + 1
     }
     Option.Some(img)
 }
