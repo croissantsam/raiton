@@ -85,7 +85,7 @@ priv fn vm_reflect_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<V
         vm.rt.set_prototype(arr, vm.array_proto)?
         let i: u64 = 0
         while i < keys.len() {
-            vm.rt.array_set(arr, i, vm.rt.alloc_string(keys[i])?)?
+            vm.rt.array_set(arr, i, vm_copy_key_value(mut vm, keys[i])?)?
             i = i + 1
         }
         return arr
