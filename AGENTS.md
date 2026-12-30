@@ -53,6 +53,19 @@ Iterate with `blood test` (selected tests) while editing.
 - Toolchain is pinned (`toolchain: "0.0.23"` in `package.blood`).
   In CI use `blood toolchain install 0.0.23` explicitly.
 
+## Toolchain updates
+
+Blood is a new language and its toolchain changes often.
+
+- Check for a newer Blood toolchain at least once per work session, and
+  ideally before you start a task.
+- When a newer version exists, read its changelog or release notes,
+  upgrade, and check that the repository still builds and passes its
+  tests with it.
+- If an upgrade breaks the build or the tests, report the change and
+  decide whether to adapt the code or stay on the current version for
+  that session.
+
 ## File size rule (keep files small)
 
 Agents must keep source files small enough to read, review and edit

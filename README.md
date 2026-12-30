@@ -101,6 +101,16 @@ started when moved, and bridges `TestUtils.gc` to a real VM GC.
 `dom/collections`: 60 PASS / 0 FAIL / 1 NOTRUN, floor 60; `dom/traversal`:
 1610 PASS; total tests 562.
 
+## Toolchain updates
+
+Blood is a new language and its toolchain changes often. Human
+contributors should check for a newer Blood toolchain at least once per
+work session, and ideally before starting a task. When a newer version
+exists, read its changelog or release notes, upgrade, and check that the
+repository still builds and passes its tests with it. If the upgrade
+breaks the build or the tests, report the change and decide whether to
+adapt the code or stay on the current version for that session.
+
 ## Rules
 
 `AGENTS.md` (agent operating rules), `ARCHITECTURE.md`,
