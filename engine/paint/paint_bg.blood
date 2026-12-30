@@ -183,6 +183,14 @@ priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, 
     }
     let t0 = toks[0].clone()
     if t0 == "cover" || t0 == "contain" {
+        if is_svg && !has_ratio && !(vw > 0 && vh > 0) {
+            return (ow, oh)
+        }
+        let zero_w = is_svg && aw <= 0 && ah > 0 && vw > 0 && vh > 0 && ah * vw < vh
+        let zero_h = is_svg && ah <= 0 && aw > 0 && vw > 0 && vh > 0 && aw * vh < vw
+        if t0 == "contain" && (zero_w || zero_h) {
+            return (0, 0)
+        }
         if no_intr && !(vw > 0 && vh > 0) {
             return (ow, oh)
         }
@@ -199,27 +207,35 @@ priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, 
             return (oh * uw / uh, oh)
         }
         if wide {
-            return (oh * uw / uh, oh)
+            let rw = oh * uw / uh
+            if rw <= 0 {
+                return (0, 0)
+            }
+            return (rw, oh)
         }
-        return (ow, ow * uh / uw)
+        let rh = ow * uh / uw
+        if rh <= 0 {
+            return (0, 0)
+        }
+        return (ow, rh)
     }
     let w = bg_len(t0, ow)
     let t1 = if toks.len() > 1 { toks[1].clone() } else { "auto" }
     let h = bg_len(t1, oh)
     let has_vb = vw > 0 && vh > 0
     if w == -999999999 && h == -999999999 {
-        let base_w = if has_vb { sw } else if aw > 0 { aw } else if has_ratio { sw } else { ow }
-        let base_h = if has_vb { sh } else if ah > 0 { ah } else if has_ratio { sh } else { oh }
+        let base_w = if has_vb { sw } else if aw > 0 { aw } else if has_ratio { sw } else if sw > 0 && !is_svg { sw } else { ow }
+        let base_h = if has_vb { sh } else if ah > 0 { ah } else if has_ratio { sh } else if sh > 0 && !is_svg { sh } else { oh }
         return (base_w, base_h)
     }
-    let rw_ratio = if aw > 0 && ah > 0 { aw } else if vw > 0 && vh > 0 { vw } else { 0 }
-    let rh_ratio = if aw > 0 && ah > 0 { ah } else if vw > 0 && vh > 0 { vh } else { 0 }
+    let rw_ratio = if aw > 0 && ah > 0 { aw } else if vw > 0 && vh > 0 { vw } else if sw > 0 && sh > 0 && !is_svg { sw } else { 0 }
+    let rh_ratio = if aw > 0 && ah > 0 { ah } else if vw > 0 && vh > 0 { vh } else if sw > 0 && sh > 0 && !is_svg { sh } else { 0 }
     if w == -999999999 {
-        let base_w = if rw_ratio > 0 && rh_ratio > 0 { h * rw_ratio / rh_ratio } else if aw > 0 { aw } else { ow }
+        let base_w = if rw_ratio > 0 && rh_ratio > 0 { h * rw_ratio / rh_ratio } else if aw > 0 { aw } else if sw > 0 && !is_svg { sw } else { ow }
         return (base_w, h)
     }
     if h == -999999999 {
-        let base_h = if rw_ratio > 0 && rh_ratio > 0 { w * rh_ratio / rw_ratio } else if ah > 0 { ah } else { oh }
+        let base_h = if rw_ratio > 0 && rh_ratio > 0 { w * rh_ratio / rw_ratio } else if ah > 0 { ah } else if sh > 0 && !is_svg { sh } else { oh }
         return (w, base_h)
     }
     (w, h)
@@ -308,6 +324,46 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
             let py = if tc == "bottom" { freey - vy } else { vy }
             return (ox + px, oy + py)
         }
+        if (ta == "top" || ta == "bottom") && (tc == "left" || tc == "right") {
+            let vx = bg_pos_axis(toks[3].clone(), freex, 0)
+            let vy = bg_pos_axis(toks[1].clone(), freey, 1)
+            let px = if tc == "right" { freex - vx } else { vx }
+            let py = if ta == "bottom" { freey - vy } else { vy }
+            return (ox + px, oy + py)
+        }
+    }
+    if toks.len() == 3 {
+        let ta = bg_lower(toks[0].clone())
+        let tb = bg_lower(toks[1].clone())
+        if ta == "center" {
+            if tb == "right" || tb == "left" {
+                let vx = bg_pos_axis(toks[2].clone(), freex, 0)
+                let px = if tb == "right" { freex - vx } else { vx }
+                return (ox + px, oy + freey * 50 / 100)
+            }
+            if tb == "top" || tb == "bottom" {
+                return (ox + freex * 50 / 100, oy + bg_pos_axis(toks[2].clone(), freey, 1))
+            }
+        }
+        let tc3 = bg_lower(toks[2].clone())
+        if (ta == "top" || ta == "bottom") && tc3 == "center" {
+            return (ox + freex * 50 / 100, oy + bg_pos_axis(toks[1].clone(), freey, 1))
+        }
+        if (ta == "left" || ta == "right") && tc3 == "center" {
+            let vx = bg_pos_axis(toks[1].clone(), freex, 0)
+            let px = if ta == "right" { freex - vx } else { vx }
+            return (ox + px, oy + freey * 50 / 100)
+        }
+        if tb == "center" {
+            if ta == "right" || ta == "left" {
+                let vx = bg_pos_axis(toks[2].clone(), freex, 0)
+                let px = if ta == "right" { freex - vx } else { vx }
+                return (ox + px, oy + freey * 50 / 100)
+            }
+            if ta == "top" || ta == "bottom" {
+                return (ox + freex * 50 / 100, oy + bg_pos_axis(toks[2].clone(), freey, 1))
+            }
+        }
     }
     let t0 = toks[0].clone()
     if toks.len() == 1 {
@@ -315,6 +371,14 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
             return (ox + freex * 50 / 100, oy + bg_pos_axis(t0, freey, 1))
         }
         return (ox + bg_pos_axis(t0, freex, 0), oy + freey * 50 / 100)
+    }
+    let l0 = bg_lower(t0)
+    let l1 = bg_lower(toks[1].clone())
+    if l0 == "top" || l0 == "bottom" {
+        return (ox + bg_pos_axis(l1, freex, 0), oy + bg_pos_axis(l0, freey, 1))
+    }
+    if l1 == "left" || l1 == "right" {
+        return (ox + bg_pos_axis(l1, freex, 0), oy + bg_pos_axis(l0, freey, 1))
     }
     (ox + bg_pos_axis(t0, freex, 0), oy + bg_pos_axis(toks[1].clone(), freey, 1))
 }
@@ -339,17 +403,20 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     }
     let mut_sw = sw0
     let mut_sh = sh0
-    if mut_sw <= 0 || mut_sh <= 0 {
+    if st.image != "none" && (mut_sw <= 0 || mut_sh <= 0) {
         mut_sw = origin.width
         mut_sh = origin.height
     }
     let sw_use = mut_sw
     let sh_use = mut_sh
-    if sw_use <= 0 || sh_use <= 0 || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
+    if (st.image != "none" && (sw_use <= 0 || sh_use <= 0)) || origin.width <= 0 || origin.height <= 0 || clip.width <= 0 || clip.height <= 0 {
         return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
     }
     let metrics = raiton.images.svg_metrics(st.image)
     let (iw, ih) = bg_size(st.size, origin.width, origin.height, sw_use, sh_use, metrics.0, metrics.1, metrics.2, metrics.3, st.image.contains("svg"))
+    if iw == 0 || ih == 0 {
+        return BackgroundLayout { tiles: tiles, origin: origin, clip: clip }
+    }
     let mut_iw = iw
     let mut_ih = ih
     if mut_iw <= 0 && iw > -99999 { mut_iw = 1 }

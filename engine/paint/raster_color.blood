@@ -87,6 +87,66 @@ pub fn parse_color(text: str) -> u32 {
     if low == "transparent" {
         return 0
     }
+    if low.starts_with("color(") {
+        let b = std.bytes.of_str(low)
+        let ob = std.bytes.of_str("color(")
+        let open = ob.len() - 1
+        let mut_close: u64 = 0
+        let ci = open + 1
+        while ci < b.len() && b[ci] != 41 {
+            ci = ci + 1
+        }
+        if ci < b.len() { mut_close = ci }
+        let inner = match try std.text.from_utf8_slice(b.slice(open + 1, mut_close).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+        let ib = std.bytes.of_str(inner)
+        let vals = Vec.new<u64>()
+        let pcts = Vec.new<bool>()
+        let mut_p: u64 = 0
+        let mut_first = true
+        while mut_p < ib.len() {
+            while mut_p < ib.len() && (ib[mut_p] == 32 || ib[mut_p] == 47 || ib[mut_p] == 9 || ib[mut_p] == 10) {
+                mut_p = mut_p + 1
+            }
+            let st = mut_p
+            while mut_p < ib.len() && !(ib[mut_p] == 32 || ib[mut_p] == 47 || ib[mut_p] == 9 || ib[mut_p] == 10) {
+                mut_p = mut_p + 1
+            }
+            if mut_p > st {
+                let tok = match try std.text.from_utf8_slice(ib.slice(st, mut_p).view_of()) {
+                    Result.Ok(v) => v,
+                    Result.Err(_) => "",
+                }
+                if mut_first {
+                    mut_first = false
+                } else {
+                    let pair = parse_fixed_thousand(tok)
+                    vals.push(pair.0)
+                    pcts.push(pair.1)
+                }
+            }
+        }
+        if vals.len() >= 3 {
+            let ch = Vec.new<u64>()
+            let qi: u64 = 0
+            while qi < 3 {
+                let rawv = vals[qi]
+                let cv = if pcts[qi] { rawv * 255 / 100000 } else { rawv * 255 / 1000 }
+                ch.push(if cv > 255 { 255 } else { cv })
+                qi = qi + 1
+            }
+            let av: u64 = if vals.len() >= 4 {
+                if pcts[3] { vals[3] * 255 / 100000 } else { vals[3] * 255 / 1000 }
+            } else {
+                255
+            }
+            let aclamp = if av > 255 { 255 } else { av }
+            return rgbf(ch[0].to_u8(), ch[1].to_u8(), ch[2].to_u8(), aclamp.to_u8())
+        }
+        return rgba(0, 0, 0, 255)
+    }
     if low == "black" || low == "canvastext" {
         return rgba(0, 0, 0, 255)
     }

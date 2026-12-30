@@ -450,6 +450,44 @@ priv fn object_position_px(pos: str, free_w: i64, free_h: i64) -> (i64, i64) {
     }
     let t0 = g_lower_paint(toks[0].clone())
     let t1 = g_lower_paint(toks[1].clone())
+    if toks.len() >= 4 {
+        let t2 = g_lower_paint(toks[2].clone())
+        if (t0 == "top" || t0 == "bottom") && (t2 == "left" || t2 == "right") {
+            let vx = match op_tok_px(toks[3].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
+            let vy = match op_tok_px(toks[1].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
+            let px = if t2 == "right" { free_w - vx } else { vx }
+            let py = if t0 == "bottom" { free_h - vy } else { vy }
+            return (px, py)
+        }
+        if (t0 == "left" || t0 == "right") && (t2 == "top" || t2 == "bottom") {
+            let vx = match op_tok_px(toks[1].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
+            let vy = match op_tok_px(toks[3].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
+            let px = if t0 == "right" { free_w - vx } else { vx }
+            let py = if t2 == "bottom" { free_h - vy } else { vy }
+            return (px, py)
+        }
+    }
+    if toks.len() == 3 {
+        let t2 = g_lower_paint(toks[2].clone())
+        if t0 == "center" {
+            if t1 == "left" || t1 == "right" {
+                let vx = match op_tok_px(toks[2].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
+                return (if t1 == "right" { free_w - vx } else { vx }, free_h / 2)
+            }
+            if t1 == "top" || t1 == "bottom" {
+                let vy = match op_tok_px(toks[2].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
+                return (free_w / 2, if t1 == "bottom" { free_h - vy } else { vy })
+            }
+        }
+        if (t0 == "top" || t0 == "bottom") && t2 == "center" {
+            let vy = match op_tok_px(toks[1].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
+            return (free_w / 2, if t0 == "bottom" { free_h - vy } else { vy })
+        }
+        if (t0 == "left" || t0 == "right") && t2 == "center" {
+            let vx = match op_tok_px(toks[1].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
+            return (if t0 == "right" { free_w - vx } else { vx }, free_h / 2)
+        }
+    }
     let swap = t0 == "top" || t0 == "bottom" || t1 == "left" || t1 == "right"
     let x = if swap {
         match op_tok_px(t1, free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
@@ -493,13 +531,23 @@ priv fn stop_pos_token(stop: str) -> Option<str> {
 
 priv fn stop_pos_pm(tok: str, length_px: i64) -> Option<i64> {
     let t = g_lower_paint(tok.trim())
+    if t == "0" {
+        return Option.Some(0)
+    }
+    if t.starts_with("calc(") {
+        if t.contains("infinity") || t.contains("/ 0") || t.contains("/0") {
+            return Option.Some(1000000)
+        }
+        return Option.None
+    }
     let b = std.bytes.of_str(t)
     if b.len() == 0 {
         return Option.None
     }
     let pct = b[b.len() - 1] == 37
     let px = b.len() >= 2 && b[b.len() - 1] == 120 && b[b.len() - 2] == 112
-    let limit = if pct { b.len() - 1 } else if px { b.len() - 2 } else { b.len() }
+    let deg = b.len() >= 3 && b[b.len() - 1] == 103 && b[b.len() - 2] == 101 && b[b.len() - 3] == 100
+    let limit = if pct { b.len() - 1 } else if px { b.len() - 2 } else if deg { b.len() - 3 } else { b.len() }
     let i: u64 = 0
     let sign: i64 = 1
     if i < limit && (b[i] == 43 || b[i] == 45) {
@@ -519,6 +567,9 @@ priv fn stop_pos_pm(tok: str, length_px: i64) -> Option<i64> {
     if pct {
         return Option.Some(sign * v * 10)
     }
+    if deg {
+        return Option.Some(sign * v * 1000 / 360)
+    }
     if px && length_px > 0 {
         return Option.Some(sign * v * 1000 / length_px)
     }
@@ -526,7 +577,11 @@ priv fn stop_pos_pm(tok: str, length_px: i64) -> Option<i64> {
 }
 
 priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
-    if rect.width <= 0 || rect.height <= 0 || stops.len() < 2 {
+    if rect.width <= 0 || rect.height <= 0 || stops.len() < 1 {
+        return
+    }
+    if stops.len() == 1 {
+        draw_fill(mut img, rect, stop_color_text(stops[0].clone()), clip_x, clip_y, clip_w, clip_h, alpha_scale)
         return
     }
     let colors = Vec.new<u32>()
@@ -599,8 +654,8 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
             let t = if conic {
                 let cx = rect.x.to_f64() + rect.width.to_f64() / 2.0
                 let cy = rect.y.to_f64() + rect.height.to_f64() / 2.0
-                let vx = x.to_f64() - cx
-                let vy = y.to_f64() - cy
+                let vx = x.to_f64() + 0.5 - cx
+                let vy = y.to_f64() + 0.5 - cy
                 let ang = std.f64.atan2(vx, -vy) * 180.0 / 3.141592653589793
                 let rel = ang - angle.to_f64()
                 let norm = rel - std.f64.floor(rel / 360.0) * 360.0
@@ -631,7 +686,7 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
             } else {
                 let si: u64 = 0
                 while si + 1 < n {
-                    if t >= pos[si] && t <= pos[si + 1] {
+                    if t >= pos[si] && t < pos[si + 1] {
                         mut_si = si
                         let d = pos[si + 1] - pos[si]
                         mut_local = if d > 0 { (t - pos[si]) * 1000 / d } else { 1000 }

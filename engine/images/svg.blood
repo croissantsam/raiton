@@ -580,6 +580,12 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
     } else if mut_ih <= 0 {
         mut_ih = if mut_vw > 0 && mut_vh > 0 { mut_iw * mut_vh / mut_vw } else { mut_iw * 150 / 300 }
     }
+    if mut_iw > 0 && mut_ih <= 0 {
+        mut_ih = 1
+    }
+    if mut_ih > 0 && mut_iw <= 0 {
+        mut_iw = 1
+    }
     if mut_iw <= 0 || mut_ih <= 0 || mut_iw > 4096 || mut_ih > 4096 {
         return Option.None
     }
@@ -591,8 +597,10 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
     let pixels = Vec.filled<u8>(W * H * 4, 0)
     let img = Image { width: W, height: H, pixels: pixels }
     // Map viewBox user units to output pixels (fixed thousandths scale).
-    let sx: i64 = if mut_vw > 0 { W.to_i64() * 1000 / mut_vw } else { 1000 }
-    let sy: i64 = if mut_vh > 0 { H.to_i64() * 1000 / mut_vh } else { 1000 }
+    let mut_sx0: i64 = if mut_vw > 0 { W.to_i64() * 1000 / mut_vw } else { 1000 }
+    let mut_sy0: i64 = if mut_vh > 0 { H.to_i64() * 1000 / mut_vh } else { 1000 }
+    let sx: i64 = if mut_sx0 < 1 { 1 } else { mut_sx0 }
+    let sy: i64 = if mut_sy0 < 1 { 1 } else { mut_sy0 }
     let mut_scale_x = sx
     let mut_scale_y = sy
     let mut_off_x: i64 = -mut_vx * sx / 1000

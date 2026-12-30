@@ -683,6 +683,57 @@ pub fn layout_document(doc: raiton.dom.Document, styles: raiton.style.ComputedSt
     layout_document_root(doc, doc.root(), styles, viewport_width)
 }
 
+priv fn gs_box_content_h(styles: raiton.style.ComputedStyles, doc: raiton.dom.Document, el: u64, r: Rect) -> i64 {
+    let bt = border_width_px(styles, doc, el, "border-top-width")
+    let bb = border_width_px(styles, doc, el, "border-bottom-width")
+    let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), 0)
+    let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), 0)
+    let h = r.height - bt - bb - pt - pb
+    if h < 0 { 0 } else { h }
+}
+
+priv fn resolve_pct_heights(mut b: Builder, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, id: u64, parent_h: i64, parent_definite: bool, is_root: bool) {
+    if id >= b.boxes.len() {
+        return
+    }
+    let box0 = b.boxes[id].clone()
+    let r = box0.rect
+    let mut_self_h = gs_box_content_h(styles, doc, match box0.element { Option.Some(e) => e, Option.None => 0 }, r)
+    let mut_definite = false
+    match box0.element {
+        Option.Some(el) => {
+            match prop_len(styles, doc, el, "height") {
+                Len.Length(_) => { mut_definite = true }
+                Len.Percent(p) => {
+                    let base = if is_root { 600 } else { parent_h }
+                    if is_root || (parent_definite && parent_h > 0) {
+                        if base > 0 {
+                            let ch = base * p / 10000
+                            let bt = border_width_px(styles, doc, el, "border-top-width")
+                            let bb = border_width_px(styles, doc, el, "border-bottom-width")
+                            let pt = resolve_len_value(prop_len(styles, doc, el, "padding-top"), 0)
+                            let pb = resolve_len_value(prop_len(styles, doc, el, "padding-bottom"), 0)
+                            let sizing = lower_text(trim_ws_text(style_text(styles, el, "box-sizing")))
+                            let bh = if sizing == "border-box" { ch } else { ch + bt + bb + pt + pb }
+                            b.set_rect(id, Rect { x: r.x, y: r.y, width: r.width, height: bh })
+                            mut_self_h = ch
+                            mut_definite = true
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Option.None => {}
+    }
+    let kids = b.boxes[id].clone().children
+    let ki: u64 = 0
+    while ki < kids.len() {
+        resolve_pct_heights(mut b, doc, styles, kids[ki], mut_self_h, mut_definite, false)
+        ki = ki + 1
+    }
+}
+
 pub fn layout_document_root(doc: raiton.dom.Document, doc_id: u64, styles: raiton.style.ComputedStyles, viewport_width: i64) -> LayoutTree {
     let b = Builder { boxes: Vec.new<Box>() }
     match doc.document_element_of(doc_id) {
@@ -693,6 +744,7 @@ pub fn layout_document_root(doc: raiton.dom.Document, doc_id: u64, styles: raito
                 return LayoutTree { boxes: b.boxes, root: rid }
             }
             let root_id = layout_block_element(mut b, doc, styles, root_el, 0, 0, viewport_width, true)
+            resolve_pct_heights(mut b, doc, styles, root_id, 0, false, true)
             let tree = LayoutTree { boxes: b.boxes, root: root_id }
             apply_relative_offsets(mut tree, doc, styles)
             tree

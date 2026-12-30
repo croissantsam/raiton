@@ -10,12 +10,236 @@ priv fn inset_side_decl(name: str, value: Vec<raiton.css.ComponentValue>, import
 // `background: <color>` shorthand subset: a single component value is
 // applied to background-color so computed styles and selectors see it.
 // Multi-token values (images, positions, repeat) are not supported yet.
+priv fn gs_has_inf_calc(vals: Vec<raiton.css.ComponentValue>) -> bool {
+    let i: u64 = 0
+    while i < vals.len() {
+        let hit = match vals[i].clone() {
+            raiton.css.ComponentValue.Function { name, contents } => {
+                if name == "calc" {
+                    let mut_found = false
+                    let j: u64 = 0
+                    while j < contents.len() {
+                        match contents[j].clone() {
+                            raiton.css.ComponentValue.Token(raiton.css.Token.Ident(v)) => {
+                                if v == "infinity" || v == "Infinity" || v == "INFINITY" { mut_found = true }
+                            }
+                            raiton.css.ComponentValue.Token(raiton.css.Token.Delim(c)) => {
+                                if c == 47 { mut_found = true }
+                            }
+                            _ => {}
+                        }
+                        j = j + 1
+                    }
+                    mut_found
+                } else {
+                    gs_has_inf_calc(contents)
+                }
+            }
+            _ => false,
+        }
+        if hit { return true }
+        i = i + 1
+    }
+    false
+}
+
+priv fn sh_top_byte(s: str, target: u8) -> i64 {
+    let b = std.bytes.of_str(s)
+    let mut_depth: i64 = 0
+    let mut_quote: u8 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if mut_quote != 0 {
+            if c == mut_quote { mut_quote = 0 }
+        } else if c == 34 || c == 39 {
+            mut_quote = c
+        } else if c == 40 {
+            mut_depth = mut_depth + 1
+        } else if c == 41 {
+            if mut_depth > 0 { mut_depth = mut_depth - 1 }
+        } else if c == target && mut_depth == 0 {
+            return i.to_i64()
+        }
+        i = i + 1
+    }
+    -1
+}
+
+priv fn sh_grad_close(s: str, from: u64) -> i64 {
+    let b = std.bytes.of_str(s)
+    let mut_depth: i64 = 0
+    let i = from
+    while i < b.len() {
+        let c = b[i]
+        if c == 40 {
+            mut_depth = mut_depth + 1
+        } else if c == 41 {
+            mut_depth = mut_depth - 1
+            if mut_depth == 0 {
+                return i.to_i64()
+            }
+        }
+        i = i + 1
+    }
+    -1
+}
+
+priv fn apply_grad_slash_bg(decl: raiton.css.Declaration, raw: str, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    let b = std.bytes.of_str(raw)
+    let mut_gstart: u64 = 0
+    let mut_gi: u64 = 0
+    while mut_gi < b.len() && b[mut_gi] != 40 {
+        mut_gi = mut_gi + 1
+    }
+    if mut_gi < b.len() { mut_gstart = mut_gi }
+    let close_i = sh_grad_close(raw, mut_gstart)
+    if close_i < 0 {
+        return
+    }
+    let close = close_i.to_u64()
+    let grad_str = raw[0..close + 1]
+    let comma_i = sh_top_byte(raw, 44)
+    let layer1_end = if comma_i >= 0 { comma_i.to_u64() } else { raw.len() }
+    let rest = if close + 1 < layer1_end { raw[close + 1..layer1_end] } else { "" }
+    let slash_i = sh_top_byte(rest, 47)
+    if slash_i < 0 {
+        return
+    }
+    let sl = slash_i.to_u64()
+    let before = rest[0..sl]
+    let after = rest[sl + 1..rest.len()]
+    let img_vals = initial_components(grad_str)
+    let mut_set = Vec.new<(str, Vec<raiton.css.ComponentValue>)>()
+    mut_set.push(("background-image", img_vals))
+    let btoks = bg_tokens_sh(before)
+    if btoks.len() > 0 {
+        let mut_ps = ""
+        let bi: u64 = 0
+        while bi < btoks.len() {
+            if bi > 0 { mut_ps = "${mut_ps} " }
+            mut_ps = "${mut_ps}${btoks[bi]}"
+            bi = bi + 1
+        }
+        mut_set.push(("background-position", initial_components(mut_ps)))
+    }
+    let atoks = bg_tokens_sh(after)
+    let mut_sz = ""
+    let mut_rep = ""
+    let mut_saw_sz = false
+    let ai: u64 = 0
+    while ai < atoks.len() {
+        let tk = atoks[ai].clone()
+        let tl = lower_text_sh(tk)
+        if tl == "repeat" || tl == "repeat-x" || tl == "repeat-y" || tl == "no-repeat" || tl == "space" || tl == "round" {
+            mut_rep = tk
+        } else if mut_rep.is_empty() {
+            if mut_saw_sz { mut_sz = "${mut_sz} " }
+            mut_sz = "${mut_sz}${tk}"
+            mut_saw_sz = true
+        }
+        ai = ai + 1
+    }
+    if mut_saw_sz {
+        mut_set.push(("background-size", initial_components(mut_sz)))
+    }
+    if !mut_rep.is_empty() {
+        mut_set.push(("background-repeat", initial_components(mut_rep)))
+    }
+    if comma_i >= 0 {
+        let tail_i = comma_i.to_u64() + 1
+        if tail_i < raw.len() {
+            let tail = raw[tail_i..raw.len()]
+            let tt = bg_tokens_sh(tail)
+            let li = tt.len()
+            if li == 1 {
+                mut_set.push(("background-color", initial_components(tt[0].clone())))
+            } else if li > 0 {
+                let last = tt[li - 1].clone()
+                let ll = lower_text_sh(last)
+                if ll.starts_with("color(") || ll.starts_with("rgb") || ll.starts_with("#") || ll.starts_with("hsl") {
+                    mut_set.push(("background-color", initial_components(last)))
+                }
+            }
+        }
+    }
+    let si: u64 = 0
+    while si < mut_set.len() {
+        match find_def(defs, mut_set[si].0.clone()) {
+            Option.Some(didx) => {
+                let sub = raiton.css.Declaration { name: mut_set[si].0.clone(), value: mut_set[si].1.clone(), important: decl.important }
+                consider(didx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+            }
+            Option.None => {}
+        }
+        si = si + 1
+    }
+}
+
+priv fn bg_tokens_sh(s: str) -> Vec<str> {
+    let data = std.bytes.of_str(s)
+    let toks = Vec.new<str>()
+    let i: u64 = 0
+    while i < data.len() {
+        while i < data.len() && (data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13 || data[i] == 47) {
+            i = i + 1
+        }
+        let st = i
+        let mut_depth: i64 = 0
+        while i < data.len() {
+            let c = data[i]
+            if c == 40 { mut_depth = mut_depth + 1 }
+            else if c == 41 && mut_depth > 0 { mut_depth = mut_depth - 1 }
+            else if mut_depth == 0 && (c == 32 || c == 9 || c == 10 || c == 13 || c == 47) { break }
+            i = i + 1
+        }
+        if i > st {
+            match try std.text.from_utf8_slice(data.slice(st, i).view_of()) {
+                Result.Ok(v) => toks.push(v),
+                Result.Err(_) => {}
+            }
+        }
+    }
+    toks
+}
+
+priv fn lower_text_sh(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i: u64 = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 { out.push_byte(b + 32) } else { out.push_byte(b) }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => s,
+    }
+}
+
 priv fn apply_background_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
     let trimmed = trim_components(decl.value)
+    let raw_bg = raiton.css.serialize_components(decl.value)
+    let grad_slash = false
+    if trimmed.len() > 1 && raw_bg.contains("/") && raw_bg.contains("gradient(") {
+        grad_slash = true
+    }
+    if grad_slash {
+        apply_grad_slash_bg(decl, raw_bg, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return
+    }
     if trimmed.len() == 1 {
-        match find_def(defs, "background-color") {
+        let is_image = match trimmed[0].clone() {
+            raiton.css.ComponentValue.Function { name, contents } => {
+                name.ends_with("gradient") && gs_has_inf_calc(contents)
+            }
+            _ => false,
+        }
+        let prop_name = if is_image { "background-image" } else { "background-color" }
+        match find_def(defs, prop_name) {
             Option.Some(idx) => {
-                let sub = raiton.css.Declaration { name: "background-color", value: decl.value.clone(), important: decl.important }
+                let sub = raiton.css.Declaration { name: prop_name, value: decl.value.clone(), important: decl.important }
                 consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
             }
             Option.None => {}
