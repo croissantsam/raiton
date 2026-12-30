@@ -10,7 +10,7 @@ namespace raiton.javascript
 // JsError.SyntaxError with a byte offset, or ResourceLimit when source
 // bytes or nesting depth exceed the configured limits. No native traps.
 
-pub const DEFAULT_MAX_DEPTH: u64 = 256
+pub const DEFAULT_MAX_DEPTH: u64 = 512
 
 pub fn parse_script(source: str) -> Script fails { JsError } {
     parse_script_with_limit(source, DEFAULT_SOURCE_LIMIT, DEFAULT_MAX_DEPTH)?
@@ -34,6 +34,9 @@ priv struct Parser {
     class_priv_used: Vec<Vec<str>>,
     super_name: Option<str>,
     super_static: bool,
+    super_used: bool,
+    super_call_ok: bool,
+    super_seq: u64,
     in_generator: bool,
     in_async: bool,
 }
@@ -55,6 +58,9 @@ priv fn Parser.new(source: str, max_source_bytes: u64, max_depth: u64) -> Parser
         class_priv_used: Vec.new<Vec<str>>(),
         super_name: Option.None,
         super_static: false,
+        super_used: false,
+        super_call_ok: false,
+        super_seq: 0,
         in_generator: false,
         in_async: false,
     }
@@ -304,6 +310,10 @@ priv fn parse_binding_pattern(mut p: Parser, allow_in: bool, allow_default: bool
                         TokenKind.Number { value: _, raw } => {
                             advance(mut p, false)?
                             PropertyKey.Number(raw)
+                        }
+                        TokenKind.BigInt(text) => {
+                            advance(mut p, false)?
+                            PropertyKey.Number(text)
                         }
                         TokenKind.Identifier(n) => {
                             advance(mut p, false)?

@@ -32,6 +32,7 @@ namespace raiton.javascript
 
 pub enum Constant {
     Number(f64),
+    BigInt(str),
     String(str),
     RegExp { pattern: str, flags: str },
     Function(u64),
@@ -66,6 +67,11 @@ pub enum Instr {
     NewObject,                           // [] -> [object]
     SetProperty,                         // [obj, key, value] -> [value]
     SetPropertyStrict,                   // [obj, key, value] -> [value] ("use strict")
+    DefineDataProperty,                  // [obj, key, value] -> [value]; CreateDataProperty
+    SetProtoLiteral,                     // [obj, value] -> [value]; __proto__ literal
+    ToPropertyKey,                       // [key] -> [property key string]
+    TypeofName(str),                     // [] -> [typeof value or "undefined"]
+    GetNameBase(str),                    // [] -> [this, value]; with-object base for calls
     GetProperty,                         // [obj, key] -> [value]
     Call { argc: u64 },                  // [callee, arg...] -> [result]
     CallMethod { argc: u64 },            // [this, callee, arg...] -> [result]
@@ -81,6 +87,7 @@ pub enum Instr {
     PopCatch,                            // [] -> [], removes the top handler
     Throw,                               // [value] -> unwinds to a catch handler
     EnterScope,                          // [] -> [], new block environment
+    EnterWith,                           // [object] -> [], new object environment
     ExitScope,                           // [] -> [], restore parent environment
     Return,                              // [value] -> returns from chunk
     GetIterator,                         // [iterable] -> [iterator]
@@ -101,9 +108,11 @@ pub enum Instr {
     CheckObjectCoercible,                // [value] -> [value]; TypeError on nullish
     Await,                               // [value] -> [awaited value]
     GeneratorStart,                      // generator prologue barrier
+    EnterBodyScope,                      // function body environment after complex parameters
     Yield,                               // [value] -> [sent value]
     YieldDelegate,                       // [iterable] -> [delegate result]
     SetFunctionName(str),                // [value] -> [value]; inferred function name
+    SetFunctionNameKey,                  // [obj, key, value] -> [obj, key, value]; name from key
     PromiseResolve,                      // [value] -> [resolved Promise]
     PromiseReject,                       // [value] -> [rejected Promise]
 }
@@ -112,6 +121,8 @@ pub struct Chunk {
     pub code: Vec<Instr>,
     pub constants: Vec<Constant>,
     pub params: Vec<str>,
+    pub length: u64,
+    pub complex_params: bool,
     pub rest_param: Option<str>,
     pub name: str,
     pub kind: str,
@@ -253,6 +264,8 @@ priv struct LoopCtx {
     is_loop: bool,
     catch_unlabeled_break: bool,
     close_name: Option<str>,
+    eval_v: Option<str>,
+    eval_h: Option<str>,
 }
 
 priv struct FinalizerCtx {
@@ -265,6 +278,8 @@ priv struct Builder {
     code: Vec<Instr>,
     constants: Vec<Constant>,
     params: Vec<str>,
+    length: u64,
+    complex_params: bool,
     rest_param: Option<str>,
     name: str,
     kind: str,
@@ -276,6 +291,9 @@ priv struct Builder {
     pending_label: Option<str>,
     bytes: u64,
     strict: bool,
+    eval_completion: bool,
+    eval_cur_v: str,
+    eval_cur_h: str,
 }
 
 priv struct Compiler {
@@ -291,6 +309,8 @@ priv fn Compiler.new(max_bytecode_bytes: u64) -> Compiler {
         code: Vec.new<Instr>(),
         constants: Vec.new<Constant>(),
         params: Vec.new<str>(),
+        length: 0,
+        complex_params: false,
         rest_param: Option.None,
         name: "",
         kind: "",
@@ -315,6 +335,7 @@ priv fn comp_instr_size(ins: Instr) -> u64 {
         Instr.GetName(name) => 16 + comp_str_bytes(name),
         Instr.SetName(name) => 16 + comp_str_bytes(name),
         Instr.DeleteName(name) => 16 + comp_str_bytes(name),
+        Instr.SetFunctionNameKey => 16,
         Instr.IteratorNextValue => 16,
         Instr.IteratorRest => 16,
         Instr.IteratorClose => 16,
@@ -344,6 +365,7 @@ priv fn comp_instr_size(ins: Instr) -> u64 {
 priv fn comp_constant_size(k: Constant) -> u64 {
     match k {
         Constant.Number(_) => 16,
+        Constant.BigInt(s) => 8 + comp_str_bytes(s),
         Constant.String(s) => 8 + comp_str_bytes(s),
         Constant.RegExp { pattern, flags } => 16 + comp_str_bytes(pattern) + comp_str_bytes(flags),
         Constant.Function(_) => 8,
@@ -362,6 +384,8 @@ priv fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: st
         code: Vec.new<Instr>(),
         constants: Vec.new<Constant>(),
         params: params.clone(),
+        length: 0,
+        complex_params: false,
         rest_param: Option.None,
         name: name.clone(),
         kind: kind.clone(),
@@ -373,6 +397,9 @@ priv fn comp_push_builder(mut c: Compiler, name: str, params: Vec<str>, kind: st
         pending_label: Option.None,
         bytes: 0,
         strict: false,
+        eval_completion: false,
+        eval_cur_v: "",
+        eval_cur_h: "",
     })
 }
 
@@ -447,6 +474,8 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
         code: b.code,
         constants: b.constants,
         params: b.params,
+        length: b.length,
+        complex_params: b.complex_params,
         rest_param: b.rest_param,
         name: b.name,
         kind: b.kind,
@@ -477,6 +506,8 @@ priv fn comp_push_loop_full(mut c: Compiler, break_depth: u64, continue_depth: u
         is_loop: is_loop,
         catch_unlabeled_break: catch_unlabeled_break,
         close_name: close_name.clone(),
+        eval_v: Option.None,
+        eval_h: Option.None,
     })
 }
 
@@ -563,7 +594,11 @@ priv fn comp_emit_finalizers(mut c: Compiler, target_depth: u64) -> (u64, u64) f
                 }
                 c.builders[k - 1].scope_depth = path_scope
                 c.builders[k - 1].catch_depth = path_catch
-                compile_stmts(mut c, ctx.body)?
+                if c.builders[k - 1].eval_completion {
+                    comp_cptn_finalizer_body(mut c, ctx.body)?
+                } else {
+                    compile_stmts(mut c, ctx.body)?
+                }
                 path_scope = ctx.scope_depth
                 path_catch = ctx.catch_depth
                 popped.push(ctx)
@@ -1220,6 +1255,17 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
             compile_stmts(mut c, body)?
             comp_exit_scope(mut c)?
         }
+        Stmt.With { object, body } => {
+            if comp_current_strict(c) {
+                fail .SyntaxError { offset: 0 }
+            }
+            compile_expr(mut c, object)?
+            comp_emit(mut c, Instr.EnterWith)?
+            let n = c.builders.len()
+            c.builders[n - 1].scope_depth = c.builders[n - 1].scope_depth + 1
+            compile_stmt(mut c, body)?
+            comp_exit_scope(mut c)?
+        }
         Stmt.Expression { expr } => {
             compile_expr(mut c, expr)?
             comp_emit(mut c, Instr.Pop)?
@@ -1436,7 +1482,13 @@ priv fn compile_stmt(mut c: Compiler, stmt: Stmt) -> () fails { JsError } {
             compile_expr(mut c, argument)?
             comp_emit(mut c, Instr.Throw)?
         }
-        Stmt.Try { body, handler, finalizer } => comp_try_stmt(mut c, body, handler, finalizer)?,
+        Stmt.Try { body, handler, finalizer } => {
+            if c.builders[c.builders.len() - 1].eval_completion {
+                fail .Unsupported { feature: "try in eval completion" }
+            } else {
+                comp_try_stmt(mut c, body, handler, finalizer)?
+            }
+        },
         Stmt.Switch { discriminant, cases } => {
             let label = comp_take_pending_label(mut c)
             let pn = c.builders.len()
@@ -1732,22 +1784,37 @@ priv fn comp_has_use_strict(stmts: Vec<Stmt>) -> bool {
 }
 
 priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param>, kind: str, stmts: Vec<Stmt>) -> u64 fails { JsError } {
+    let flen = comp_param_length(params.clone())
+    let complex = comp_has_complex_params(params.clone())
     let outer_strict = comp_current_strict(c)
+    let will_strict = outer_strict || comp_has_use_strict(stmts.clone())
+    if will_strict {
+        comp_strict_check_name(name.clone())?
+        comp_strict_check_params(params.clone())?
+    }
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
     let rest_name: Option<str> = Option.None
     let pi: u64 = 0
     for p in params {
+        let hidden = "__raiton_param_${pi}"
         if p.rest {
-            match p.pattern.clone() {
-                Pattern.Identifier(n) => rest_name = Option.Some(n.clone()),
-                _ => fail .Unsupported { feature: "rest parameter pattern" },
+            if complex {
+                rest_name = Option.Some(hidden.clone())
+                binds.push((hidden.clone(), p.pattern.clone()))
+            } else {
+                match p.pattern.clone() {
+                    Pattern.Identifier(n) => rest_name = Option.Some(n.clone()),
+                    _ => fail .Unsupported { feature: "rest parameter pattern" },
+                }
             }
+        } else if complex {
+            raw.push(hidden.clone())
+            binds.push((hidden.clone(), p.pattern.clone()))
         } else {
             match p.pattern.clone() {
                 Pattern.Identifier(n) => raw.push(n.clone()),
                 other => {
-                    let hidden = "__raiton_param_${pi}"
                     raw.push(hidden.clone())
                     binds.push((hidden.clone(), other.clone()))
                 }
@@ -1755,9 +1822,17 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
         }
         pi = pi + 1
     }
+    let is_eval_strict = name == "__raiton_eval_body_strict__"
+    let is_eval_body = name == "__raiton_eval_body__" || is_eval_strict
     comp_push_builder(mut c, name, raw, kind)
     let bn = c.builders.len()
-    if outer_strict || comp_has_use_strict(stmts) {
+    if is_eval_body {
+        c.builders[bn - 1].kind = "eval-body"
+        c.builders[bn - 1].eval_completion = true
+    }
+    c.builders[bn - 1].length = flen
+    c.builders[bn - 1].complex_params = complex
+    if outer_strict || comp_has_use_strict(stmts) || is_eval_strict {
         c.builders[bn - 1].strict = true
     }
     match rest_name.clone() {
@@ -1770,16 +1845,30 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
     if is_async_fn {
         mut_push = comp_emit_catch_push(mut c)?
     }
+    if complex {
+        for b in binds.clone() {
+            for pn in comp_pattern_names(b.1.clone()) {
+                comp_emit(mut c, Instr.DeclareName { kind: "tdz", name: pn.clone() })? 
+            }
+        }
+    }
     for b in binds {
         let hidden = b.0.clone()
         comp_emit(mut c, Instr.GetName(hidden))?
-        comp_bind_pattern_value(mut c, b.1, Option.Some("let"))?
+        comp_bind_pattern_value(mut c, b.1, Option.Some("param"))?
+    }
+    if complex {
+        comp_emit(mut c, Instr.EnterBodyScope)?
     }
     comp_hoist_stmts(mut c, stmts)?
     if is_gen_fn {
         comp_emit(mut c, Instr.GeneratorStart)?
     }
-    compile_stmts(mut c, stmts)?
+    if is_eval_body {
+        comp_cptn_body(mut c, stmts)?
+    } else {
+        compile_stmts(mut c, stmts)?
+    }
     if is_async_fn {
         comp_emit_catch_pop(mut c)?
         comp_emit(mut c, Instr.PushUndefined)?
@@ -1790,6 +1879,8 @@ priv fn comp_function_chunk_params(mut c: Compiler, name: str, params: Vec<Param
         comp_patch_catch(mut c, mut_push, catch_pos)?
         comp_emit(mut c, Instr.PromiseReject)?
         comp_emit(mut c, Instr.Return)?
+    } else if is_eval_body {
+        // comp_cptn_body already emitted the completion result and Return.
     } else {
         comp_emit(mut c, Instr.PushUndefined)?
         comp_emit(mut c, Instr.Return)?
@@ -1806,7 +1897,15 @@ priv fn comp_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBody) -> 
 }
 
 priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+    let flen = comp_param_length(params.clone())
     let outer_strict = comp_current_strict(c)
+    let body_strict = match body.clone() {
+        ArrowBody.Block(stmts) => comp_has_use_strict(stmts),
+        ArrowBody.Expression(_) => false,
+    }
+    if outer_strict || body_strict {
+        comp_strict_check_params(params.clone())?
+    }
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
     let rest_name: Option<str> = Option.None
@@ -1831,6 +1930,7 @@ priv fn comp_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: Arrow
     }
     comp_push_builder(mut c, "", raw, "arrow")
     let bn = c.builders.len()
+    c.builders[bn - 1].length = flen
     match body.clone() {
         ArrowBody.Block(stmts) => {
             if outer_strict || comp_has_use_strict(stmts) {
@@ -1879,7 +1979,15 @@ priv fn comp_async_arrow_chunk(mut c: Compiler, params: Vec<str>, body: ArrowBod
 }
 
 priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body: ArrowBody) -> u64 fails { JsError } {
+    let flen = comp_param_length(params.clone())
     let outer_strict = comp_current_strict(c)
+    let body_strict = match body.clone() {
+        ArrowBody.Block(stmts) => comp_has_use_strict(stmts),
+        ArrowBody.Expression(_) => false,
+    }
+    if outer_strict || body_strict {
+        comp_strict_check_params(params.clone())?
+    }
     let raw = Vec.new<str>()
     let binds = Vec.new<(str, Pattern)>()
     let rest_name: Option<str> = Option.None
@@ -1904,6 +2012,7 @@ priv fn comp_async_arrow_chunk_params(mut c: Compiler, params: Vec<Param>, body:
     }
     comp_push_builder(mut c, "", raw, "async-arrow")
     let bn = c.builders.len()
+    c.builders[bn - 1].length = flen
     match body.clone() {
         ArrowBody.Block(stmts) => {
             if outer_strict || comp_has_use_strict(stmts) {
@@ -1956,8 +2065,17 @@ priv fn comp_property_key(mut c: Compiler, key: PropertyKey) -> () fails { JsErr
     match key {
         PropertyKey.Identifier(name) => comp_push_string(mut c, name)?,
         PropertyKey.String(s) => comp_push_string(mut c, s)?,
-        PropertyKey.Number(raw) => comp_push_string(mut c, raw)?,
-        PropertyKey.Computed(e) => compile_expr(mut c, e)?,
+        PropertyKey.Number(raw) => {
+            let parsed: Option<f64> = try std.num.parse_f64(raw)
+            match parsed {
+                Option.Some(v) => comp_push_string(mut c, vm_num_str(v))?,
+                Option.None => comp_push_string(mut c, raw)?,
+            }
+        }
+        PropertyKey.Computed(e) => {
+            compile_expr(mut c, e)?
+            comp_emit(mut c, Instr.ToPropertyKey)?
+        }
     }
 }
 
@@ -2043,6 +2161,10 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
             let k = comp_add_constant(mut c, Constant.Number(v))?
             comp_emit(mut c, Instr.PushConstant(k))?
         }
+        Expr.BigInt(text) => {
+            let k = comp_add_constant(mut c, Constant.BigInt(text))?
+            comp_emit(mut c, Instr.PushConstant(k))?
+        }
         Expr.String(s) => {
             let k = comp_add_constant(mut c, Constant.String(s.clone()))?
             comp_emit(mut c, Instr.PushConstant(k))?
@@ -2093,18 +2215,33 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         comp_emit(mut c, Instr.ObjectSpread)?
                     }
                     other => {
-                        comp_emit(mut c, Instr.Dup)?
-                        comp_property_key(mut c, key.clone())?
-                        let inferred = comp_is_anon_fn(other.clone())
-                        compile_expr(mut c, other)?
-                        if inferred {
-                            match comp_static_prop_name(key.clone()) {
-                                Option.Some(nm) => comp_emit(mut c, Instr.SetFunctionName(nm))?,
-                                Option.None => (),
+                        let mut_is_proto = false
+                        if !prop.shorthand {
+                            match key.clone() {
+                                PropertyKey.Identifier(kn) => if kn == "__proto__" { mut_is_proto = true },
+                                PropertyKey.String(ks) => if ks == "__proto__" { mut_is_proto = true },
+                                _ => (),
                             }
                         }
-                        comp_emit(mut c, Instr.SetProperty)?
-                        comp_emit(mut c, Instr.Pop)?
+                        if mut_is_proto {
+                            comp_emit(mut c, Instr.Dup)?
+                            compile_expr(mut c, other)?
+                            comp_emit(mut c, Instr.SetProtoLiteral)?
+                            comp_emit(mut c, Instr.Pop)?
+                        } else {
+                            comp_emit(mut c, Instr.Dup)?
+                            comp_property_key(mut c, key.clone())?
+                            let inferred = comp_is_anon_fn(other.clone())
+                            compile_expr(mut c, other)?
+                            if inferred {
+                                match comp_static_prop_name(key.clone()) {
+                                    Option.Some(nm) => comp_emit(mut c, Instr.SetFunctionName(nm))?,
+                                    Option.None => comp_emit(mut c, Instr.SetFunctionNameKey)?,
+                                }
+                            }
+                            comp_emit(mut c, Instr.DefineDataProperty)?
+                            comp_emit(mut c, Instr.Pop)?
+                        }
                     }
                 }
             }
@@ -2236,6 +2373,10 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         comp_property_key(mut c, property)?
                         comp_emit(mut c, Instr.GetProperty)?
                     }
+                    Expr.Identifier(cname) => {
+                        is_method = true
+                        comp_emit(mut c, Instr.GetNameBase(cname))?
+                    }
                     other => compile_expr(mut c, other)?,
                 }
                 let has_spread = false
@@ -2288,7 +2429,12 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
         Expr.Unary { op, argument } => {
             if op == "delete" {
                 match argument {
-                    Expr.Identifier(name) => comp_emit(mut c, Instr.DeleteName(name))?,
+                    Expr.Identifier(name) => {
+                        if comp_current_strict(c) {
+                            fail .SyntaxError { offset: 0 }
+                        }
+                        comp_emit(mut c, Instr.DeleteName(name))?
+                    }
                     Expr.Member { object, property, optional } => {
                         if optional {
                             fail .Unsupported { feature: "optional chaining" }
@@ -2307,13 +2453,24 @@ priv fn compile_expr_owned(mut c: Compiler, move expr: Expr) -> () fails { JsErr
                         comp_emit(mut c, Instr.PushTrue)?
                     }
                 }
+            } else if op == "typeof" {
+                match argument {
+                    Expr.Identifier(name) => comp_emit(mut c, Instr.TypeofName(name))?,
+                    other => {
+                        compile_expr(mut c, other)?
+                        comp_emit(mut c, Instr.Unary(op.clone()))?
+                    }
+                }
             } else {
                 compile_expr(mut c, argument)?
                 comp_emit(mut c, Instr.Unary(op.clone()))?
             }
         }
         Expr.Update { op, prefix, argument } => match argument {
-            Expr.Identifier(name) => comp_emit(mut c, Instr.UpdateName { op: op.clone(), prefix: prefix, name: name.clone() })?,
+            Expr.Identifier(name) => {
+                comp_strict_check_binding(c, name.clone())?
+                comp_emit(mut c, Instr.UpdateName { op: op.clone(), prefix: prefix, name: name.clone() })?
+            }
             Expr.Member { object, property, optional } => {
                 if optional {
                     fail .Unsupported { feature: "optional chaining" }
@@ -2406,6 +2563,7 @@ priv fn comp_assignment_simple(mut c: Compiler, op: str, left: Expr, right: Expr
     match left {
         Expr.Identifier(name) => {
             let name = name.clone()
+            comp_strict_check_binding(c, name.clone())?
             if op == "=" {
                 let inferred = comp_is_anon_fn(right.clone())
                 compile_expr(mut c, right)?

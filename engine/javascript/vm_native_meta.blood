@@ -72,10 +72,16 @@ priv fn vm_native_is_constructor(mut vm: Vm, f: Value) -> bool fails { JsError }
     if code >= NATIVE_CODE_BASE {
         let id = code - NATIVE_CODE_BASE
         let is_string_method = (id >= NID_STRING_SLICE && id <= NID_STRING_LOWER) || id == NID_STRING_TOSTR || id == NID_STRING_VALUE_OF || (id >= NID_STRING_INCLUDES && id <= NID_STRING_FROMCODEPOINT)
-        if is_string_method {
+        if is_string_method || id == NID_FUNCTION_PROTO {
             return false
         }
         return true
+    }
+    if code < vm.bc.chunks.len() {
+        let kind = vm.bc.chunks[code].kind.clone()
+        if kind == "arrow" || kind == "async-arrow" || kind == "async-function" || kind == "generator" {
+            return false
+        }
     }
     true
 }

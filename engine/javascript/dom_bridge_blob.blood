@@ -113,7 +113,7 @@ priv fn dom_blob_rel_index(mut vm: Vm, args: Vec<Value>, idx: u64, len: i64, def
     match v {
         Value.Undefined => default,
         _ => {
-            let n = vm_to_number(vm, v)?
+            let n = vm_to_number(mut vm, v)?
             if std.f64.is_nan(n) {
                 return 0
             }

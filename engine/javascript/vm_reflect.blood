@@ -85,7 +85,7 @@ priv fn vm_reflect_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<V
         vm.rt.set_prototype(arr, vm.array_proto)?
         let i: u64 = 0
         while i < keys.len() {
-            vm.rt.array_set(arr, i, vm.rt.alloc_string(keys[i])?)?
+            vm.rt.array_set(arr, i, vm_copy_key_value(mut vm, keys[i])?)?
             i = i + 1
         }
         return arr
@@ -101,11 +101,15 @@ priv fn vm_reflect_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<V
     }
     if id == NID_REFLECT_CONSTRUCT {
         let target = dom_arg(args, 0)
-        if !vm_is_callable(target) {
+        if !vm_is_callable(target) || !vm_native_is_constructor(mut vm, target)? {
+            fail .TypeError
+        }
+        let new_target = if args.len() > 2 { dom_arg(args, 2) } else { target }
+        if !vm_is_callable(new_target) || !vm_native_is_constructor(mut vm, new_target)? {
             fail .TypeError
         }
         let call_args = vm_reflect_args_array(mut vm, dom_arg(args, 1))?
-        let proto = vm_get_property(mut vm, target, vm.rt.alloc_string("prototype")?)?
+        let proto = vm_get_property(mut vm, new_target, vm.rt.alloc_string("prototype")?)?
         let obj = vm.rt.alloc_object()?
         if vm_is_object_like(proto) {
             vm.rt.set_prototype(obj, proto)?

@@ -355,6 +355,30 @@ pub fn Runtime.env_define_fast(mut rt: Runtime, target: Value, key: str, value: 
     }
 }
 
+pub fn Runtime.add_dynamic_global(mut rt: Runtime, target: Value, key: str, value: Value) -> () fails { JsError } {
+    match target {
+        Value.Object(h) => {
+            if !rt_object_valid(rt, h) {
+                fail .InvalidHandle
+            }
+            let cost: u64 = PROPERTY_BYTES + std.bytes.of_str(key).len()
+            reserve_heap(mut rt, cost)?
+            rt.objects[h.index()].bytes = rt.objects[h.index()].bytes + cost
+            let rec = PropertyRecord {
+                value: value,
+                getter: Value.Undefined,
+                setter: Value.Undefined,
+                accessor: false,
+                writable: true,
+                enumerable: true,
+                configurable: true,
+            }
+            rt.objects[h.index()].properties.insert(key.clone(), rec)
+        }
+        _ => fail .TypeError,
+    }
+}
+
 pub fn Runtime.env_declare_fast(mut rt: Runtime, target: Value, key: str, value: Value, overwrite: bool) -> () fails { JsError } {
     match target {
         Value.Object(h) => {

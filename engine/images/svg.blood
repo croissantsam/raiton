@@ -157,6 +157,47 @@ priv fn s_attr(tag: str, name: str) -> str {
     ""
 }
 
+priv fn s_style_prop(tag: str, prop: str) -> str {
+    let style = s_attr(tag, "style")
+    if style.is_empty() { return "" }
+    let low = s_lower(style)
+    let key = "${prop}:"
+    match s_find(low, key) {
+        Option.None => ""
+        Option.Some(off) => {
+            let b = std.bytes.of_str(style)
+            let mut_start = off + key.len()
+            while mut_start < b.len() && (b[mut_start] == 32 || b[mut_start] == 9) {
+                mut_start = mut_start + 1
+            }
+            let start = mut_start
+            let mut_e = start
+            while mut_e < b.len() && b[mut_e] != 59 && b[mut_e] != 32 {
+                mut_e = mut_e + 1
+            }
+            s_trim(s_slice(b, start, mut_e))
+        }
+    }
+}
+
+priv fn s_fill_attr(tag: str) -> str {
+    let f = s_attr(tag, "fill")
+    if !f.is_empty() { return f }
+    s_style_prop(tag, "fill")
+}
+
+priv fn s_stroke_attr(tag: str) -> str {
+    let f = s_attr(tag, "stroke")
+    if !f.is_empty() { return f }
+    s_style_prop(tag, "stroke")
+}
+
+priv fn s_stroke_w(tag: str) -> str {
+    let f = s_attr(tag, "stroke-width")
+    if !f.is_empty() { return f }
+    s_style_prop(tag, "stroke-width")
+}
+
 priv fn s_hex(c: u8) -> i64 {
     if c >= 48 && c <= 57 {
         return (c - 48).to_i64()
@@ -197,6 +238,35 @@ priv fn s_color(raw: str) -> (u8, u8, u8, u8) {
         return (0, 0, 0, 0)
     }
     let b = std.bytes.of_str(t)
+    if t.starts_with("rgb(") {
+        let rb = std.bytes.of_str(t)
+        let vals = Vec.new<i64>()
+        let i0: u64 = 4
+        let cur: i64 = 0
+        let saw0 = false
+        let mut_i = i0
+        while mut_i < rb.len() {
+            let ch = rb[mut_i]
+            if ch >= 48 && ch <= 57 {
+                cur = cur * 10 + (ch - 48).to_i64()
+                saw0 = true
+            } else {
+                if saw0 {
+                    vals.push(cur)
+                    cur = 0
+                    saw0 = false
+                }
+            }
+            mut_i = mut_i + 1
+        }
+        if saw0 { vals.push(cur) }
+        if vals.len() >= 3 {
+            let cr = if vals[0] > 255 { 255 } else { vals[0] }
+            let cg = if vals[1] > 255 { 255 } else { vals[1] }
+            let cb = if vals[2] > 255 { 255 } else { vals[2] }
+            return (cr.to_u8(), cg.to_u8(), cb.to_u8(), 255)
+        }
+    }
     if b.len() > 0 && b[0] == 35 {
         if b.len() == 4 {
             let r = s_hex(b[1])
@@ -486,6 +556,40 @@ pub fn decode_svg(text: str) -> Option<Image> {
 }
 
 pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
+    decode_svg_view_wh(text, frag, 0, 0)
+}
+
+pub fn decode_svg_uri_size(uri: str, fw: i64, fh: i64) -> Option<Image> {
+    let low0 = s_lower(s_trim(uri))
+    let prefix = "data:image/svg+xml;base64,"
+    if !low0.starts_with(prefix) {
+        return Option.None
+    }
+    let data = std.bytes.of_str(s_trim(uri))
+    let mut_hi: u64 = prefix.len()
+    while mut_hi < data.len() && data[mut_hi] != 35 {
+        mut_hi = mut_hi + 1
+    }
+    let hash_at = if mut_hi < data.len() { mut_hi } else { data.len() }
+    let frag = if hash_at < data.len() {
+        match try std.text.from_utf8_slice(data.slice(hash_at + 1, data.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+    } else { "" }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return Option.None,
+    }
+    let bytes = decode_base64(payload)
+    let text = match try std.text.from_utf8_slice(bytes.view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return Option.None,
+    }
+    decode_svg_view_wh(text, frag, fw, fh)
+}
+
+priv fn decode_svg_view_wh(text: str, frag: str, fw: i64, fh: i64) -> Option<Image> {
     let low = s_lower(text)
     let start: u64 = match s_find(low, "<svg") {
         Option.Some(v) => v,
@@ -527,6 +631,8 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
     if !h_raw.is_empty() && !s_is_pct(h_raw) {
         mut_h = s_num(h_raw) / 1000
     }
+    if mut_w <= 0 && fw > 0 { mut_w = fw }
+    if mut_h <= 0 && fh > 0 { mut_h = fh }
     let mut_vx: i64 = 0
     let mut_vy: i64 = 0
     let mut_vw: i64 = 0
@@ -637,7 +743,7 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
                     mut_re = mut_re + 1
                 }
                 let tag = s_slice(lb, rs, mut_re)
-                let fill = s_attr(tag, "fill")
+                let fill = s_fill_attr(tag)
                 let c = s_color(if fill.is_empty() { "black" } else { fill })
                 if c.3 > 0 {
                     let xr = s_attr(tag, "x")
@@ -653,6 +759,26 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
                     let x1 = mut_off_x + (rx + rw) * mut_scale_x / 1000
                     let y1 = mut_off_y + (ry + rh) * mut_scale_y / 1000
                     s_rect(mut img, x0, y0, x1, y1, c)
+                    let st_raw = s_stroke_attr(tag)
+                    if !st_raw.is_empty() && s_lower(s_trim(st_raw)) != "none" {
+                        let sc = s_color(st_raw)
+                        if sc.3 > 0 {
+                            let sw_raw = s_stroke_w(tag)
+                            let sw_u = if sw_raw.is_empty() { 1000 } else { s_num(sw_raw) }
+                            let mut_tx = sw_u * mut_scale_x / 1000000
+                            let mut_ty = sw_u * mut_scale_y / 1000000
+                            if mut_tx > 0 || mut_ty > 0 {
+                                if mut_tx <= 0 { mut_tx = 1 }
+                                if mut_ty <= 0 { mut_ty = 1 }
+                                let hx = mut_tx / 2
+                                let hy = mut_ty / 2
+                                s_rect(mut img, x0 - hx, y0 - hy, x1 + hx, y0 + hy, sc)
+                                s_rect(mut img, x0 - hx, y1 - hy, x1 + hx, y1 + hy, sc)
+                                s_rect(mut img, x0 - hx, y0 - hy, x0 + hx, y1 + hy, sc)
+                                s_rect(mut img, x1 - hx, y0 - hy, x1 + hx, y1 + hy, sc)
+                            }
+                        }
+                    }
                 }
                 mut_pos = if mut_re < lb.len() { mut_re + 1 } else { lb.len() }
             }
@@ -676,7 +802,7 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
                         mut_re2 = mut_re2 + 1
                     }
                     let tag2 = s_slice(lb, rs2, mut_re2)
-                    let fill_raw2 = s_attr(tag2, "fill")
+                    let fill_raw2 = s_fill_attr(tag2)
                     let stroke_raw2 = s_attr(tag2, "stroke")
                     let fc = s_color(if fill_raw2.is_empty() { "black" } else { fill_raw2 })
                     let sc = s_color(if stroke_raw2.is_empty() { "none" } else { stroke_raw2 })
@@ -749,4 +875,34 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
         sn = sn + 1
     }
     Option.Some(img)
+}
+
+pub fn svg_par_none(uri: str) -> bool {
+    let low0 = s_lower(s_trim(uri))
+    let prefix = "data:image/svg+xml;base64,"
+    if !low0.starts_with(prefix) {
+        return false
+    }
+    let data = std.bytes.of_str(s_trim(uri))
+    let hi: u64 = prefix.len()
+    let hash_at = if hi < data.len() { hi } else { data.len() }
+    let payload = match try std.text.from_utf8_slice(data.slice(prefix.len(), hash_at).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => return false,
+    }
+    let bytes = decode_base64(payload)
+    let text = match try std.text.from_utf8_slice(bytes.view_of()) {
+        Result.Ok(v) => s_lower(v),
+        Result.Err(_) => return false,
+    }
+    let start = match s_find(text, "<svg") {
+        Option.Some(v) => v,
+        Option.None => return false,
+    }
+    let b = std.bytes.of_str(text)
+    let mut_e = start
+    while mut_e < b.len() && b[mut_e] != 62 { mut_e = mut_e + 1 }
+    let root = s_slice(b, start, mut_e)
+    let par = s_trim(s_attr(root, "preserveaspectratio"))
+    s_lower(par) == "none"
 }

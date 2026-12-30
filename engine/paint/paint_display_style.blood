@@ -1,0 +1,466 @@
+namespace raiton.paint
+
+// Display style helpers: computed style lookups, URL/color extraction,
+// stacking/overflow predicates and border-radius parsing.
+
+priv fn paint_ahem(styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    lower_text(trim_text(style_text(styles, el, "font-family"))).contains("ahem")
+}
+
+priv fn style_text(styles: raiton.style.ComputedStyles, el: u64, prop: str) -> str {
+    match styles.get_text(el, prop) {
+        Option.Some(v) => v,
+        Option.None => "",
+    }
+}
+
+priv fn gs_own_str(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let oi: u64 = 0
+    while oi < data.len() {
+        out.push_byte(data[oi])
+        oi = oi + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn lower_text(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let i = 0
+    while i < data.len() {
+        let b = data[i]
+        if b >= 65 && b <= 90 {
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+        i = i + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn trim_text(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo: u64 = 0
+    let hi: u64 = b.len()
+    while lo < hi && (b[lo] == 32 || b[lo] == 9 || b[lo] == 10 || b[lo] == 13) {
+        lo = lo + 1
+    }
+    while hi > lo && (b[hi - 1] == 32 || b[hi - 1] == 9 || b[hi - 1] == 10 || b[hi - 1] == 13) {
+        hi = hi - 1
+    }
+    match try std.text.from_utf8_slice(b.slice(lo, hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn parse_px_int(text: str) -> i64 {
+    let b = std.bytes.of_str(lower_text(trim_text(text)))
+    let i: u64 = 0
+    let sign: i64 = 1
+    if i < b.len() && (b[i] == 43 || b[i] == 45) {
+        if b[i] == 45 {
+            sign = -1
+        }
+        i = i + 1
+    }
+    let v: i64 = 0
+    while i < b.len() && b[i] >= 48 && b[i] <= 57 {
+        v = v * 10 + (b[i] - 48).to_i64()
+        i = i + 1
+    }
+    sign * v
+}
+
+// Minimal font-size resolution for paint records (mirrors the layout
+// stub table; style computed values are specified values here).
+priv fn font_px(styles: raiton.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_text(style_text(styles, el, "font-size")))
+    if raw == "xx-small" {
+        return 9
+    }
+    if raw == "x-small" {
+        return 10
+    }
+    if raw == "small" {
+        return 13
+    }
+    if raw == "large" {
+        return 18
+    }
+    if raw == "x-large" {
+        return 24
+    }
+    if raw == "xx-large" {
+        return 32
+    }
+    if raw.ends_with("px") {
+        return parse_px_int(raw)
+    }
+    if raw.ends_with("em") {
+        return parse_px_int(raw) * 16 / 1
+    }
+    let v = parse_px_int(raw)
+    if v == 0 {
+        16
+    } else {
+        v
+    }
+}
+
+priv fn border_used_width(styles: raiton.style.ComputedStyles, el: u64, side: str) -> i64 {
+    let style_prop = match side {
+        "top" => "border-top-style",
+        "right" => "border-right-style",
+        "bottom" => "border-bottom-style",
+        _ => "border-left-style",
+    }
+    let bstyle = lower_text(trim_text(style_text(styles, el, style_prop)))
+    if bstyle == "none" || bstyle == "hidden" || bstyle.is_empty() {
+        return 0
+    }
+    let width_prop = match side {
+        "top" => "border-top-width",
+        "right" => "border-right-width",
+        "bottom" => "border-bottom-width",
+        _ => "border-left-width",
+    }
+    let text = lower_text(trim_text(style_text(styles, el, width_prop)))
+    if text == "thin" {
+        return 1
+    }
+    if text == "thick" {
+        return 5
+    }
+    if text == "medium" || text.is_empty() {
+        return 3
+    }
+    parse_px_int(text)
+}
+
+priv fn border_color(styles: raiton.style.ComputedStyles, el: u64, side: str) -> str {
+    let color_prop = match side {
+        "top" => "border-top-color",
+        "right" => "border-right-color",
+        "bottom" => "border-bottom-color",
+        _ => "border-left-color",
+    }
+    let text = style_text(styles, el, color_prop)
+    if lower_text(trim_text(text)) == "currentcolor" {
+        style_text(styles, el, "color")
+    } else {
+        text
+    }
+}
+
+// Extract the URL token from a CSS `url(...)` value (quotes optional).
+// Returns "" for `none`, empty, or non-url values.
+priv fn css_url(value: str) -> str {
+    let trimmed0 = trim_text(value)
+    let low0 = lower_text(trimmed0)
+    if low0.starts_with("image-set(") {
+        let sb = std.bytes.of_str(low0)
+        let ui: u64 = 0
+        let found: u64 = sb.len()
+        while ui + 4 <= sb.len() {
+            if sb[ui] == 117 && sb[ui + 1] == 114 && sb[ui + 2] == 108 && sb[ui + 3] == 40 {
+                found = ui
+                break
+            }
+            ui = ui + 1
+        }
+        if found >= sb.len() {
+            return ""
+        }
+        let ob = std.bytes.of_str(trimmed0)
+        return css_url(match try std.text.from_utf8_slice(ob.slice(found, ob.len()).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        })
+    }
+    let b = std.bytes.of_str(trimmed0)
+    if b.len() < 5 {
+        return ""
+    }
+    let prefix = lower_text(match try std.text.from_utf8_slice(b.slice(0, 4).view_of()) {
+        Result.Ok(s) => s,
+        Result.Err(_) => "",
+    })
+    if prefix != "url(" {
+        return ""
+    }
+    let close: u64 = b.len()
+    let i: u64 = 4
+    while i < b.len() {
+        if b[i] == 41 {
+            close = i
+            break
+        }
+        i = i + 1
+    }
+    if close <= 4 {
+        return ""
+    }
+    let raw = match try std.text.from_utf8_slice(b.slice(4, close).view_of()) {
+        Result.Ok(s) => s,
+        Result.Err(_) => return "",
+    }
+    let inner = trim_text(raw)
+    let ib = std.bytes.of_str(inner)
+    if ib.len() >= 2 && ((ib[0] == 34 && ib[ib.len() - 1] == 34) || (ib[0] == 39 && ib[ib.len() - 1] == 39)) {
+        match try std.text.from_utf8_slice(ib.slice(1, ib.len() - 1).view_of()) {
+            Result.Ok(s) => return trim_text(s),
+            Result.Err(_) => return "",
+        }
+    }
+    inner
+}
+
+// CSS opacity as an 8-bit alpha scale (0..255). Parses numbers and
+// percentages with three fractional digits without float state.
+priv fn opacity_alpha(styles: raiton.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_text(style_text(styles, el, "opacity")))
+    if raw.is_empty() {
+        return 255
+    }
+    let b = std.bytes.of_str(raw)
+    let percent = b[b.len() - 1] == 37
+    let limit = if percent { b.len() - 1 } else { b.len() }
+    let i: u64 = 0
+    let whole: i64 = 0
+    while i < limit && b[i] >= 48 && b[i] <= 57 {
+        whole = whole * 10 + (b[i] - 48).to_i64()
+        i = i + 1
+    }
+    let frac: i64 = 0
+    let mut_div: i64 = 1
+    if i < limit && b[i] == 46 {
+        i = i + 1
+        let digits: i64 = 0
+        while i < limit && b[i] >= 48 && b[i] <= 57 && digits < 3 {
+            frac = frac * 10 + (b[i] - 48).to_i64()
+            mut_div = mut_div * 10
+            digits = digits + 1
+            i = i + 1
+        }
+        while digits < 3 {
+            frac = frac * 10
+            mut_div = mut_div * 10
+            digits = digits + 1
+        }
+    }
+    let thousand = whole * 1000 + frac * 1000 / mut_div
+    let alpha: i64 = if percent { thousand * 255 / 100000 } else { thousand * 255 / 1000 }
+    if alpha < 0 {
+        0
+    } else if alpha > 255 {
+        255
+    } else {
+        alpha
+    }
+}
+
+priv fn position_of(styles: raiton.style.ComputedStyles, el: u64) -> str {
+    lower_text(trim_text(style_text(styles, el, "position")))
+}
+
+// Stacking-context subset: root element, positioned elements with a
+// numeric z-index, fixed/sticky positioned elements, and opacity < 1.
+priv fn creates_stacking_context(styles: raiton.style.ComputedStyles, el: u64, is_root: bool) -> bool {
+    if is_root {
+        return true
+    }
+    if opacity_alpha(styles, el) < 255 {
+        return true
+    }
+    let pos = position_of(styles, el)
+    if pos == "fixed" || pos == "sticky" {
+        return true
+    }
+    if pos != "static" && pos != "" {
+        let z = lower_text(trim_text(style_text(styles, el, "z-index")))
+        if z != "auto" && !z.is_empty() {
+            return true
+        }
+    }
+    false
+}
+
+priv fn z_index_value(styles: raiton.style.ComputedStyles, el: u64) -> i64 {
+    let raw = lower_text(trim_text(style_text(styles, el, "z-index")))
+    if raw == "auto" || raw.is_empty() {
+        return 0
+    }
+    parse_px_int(raw)
+}
+
+priv fn overflow_clips(styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let x = lower_text(trim_text(style_text(styles, el, "overflow-x")))
+    let y = lower_text(trim_text(style_text(styles, el, "overflow-y")))
+    let cx = x == "hidden" || x == "clip" || x == "scroll" || x == "auto"
+    let cy = y == "hidden" || y == "clip" || y == "scroll" || y == "auto"
+    cx || cy
+}
+
+priv fn padding_box(styles: raiton.style.ComputedStyles, el: u64, r: raiton.layout.Rect) -> raiton.layout.Rect {
+    let bl = border_used_width(styles, el, "left")
+    let br = border_used_width(styles, el, "right")
+    let bt = border_used_width(styles, el, "top")
+    let bb = border_used_width(styles, el, "bottom")
+    let w = r.width - bl - br
+    let h = r.height - bt - bb
+    raiton.layout.Rect {
+        x: r.x + bl,
+        y: r.y + bt,
+        width: if w < 0 { 0 } else { w },
+        height: if h < 0 { 0 } else { h },
+    }
+}
+
+
+priv fn gs_radius_px(raw: str, base: i64) -> i64 {
+    let t = lower_text(trim_text(raw))
+    if t.is_empty() || t == "0" { return 0 }
+    let b = std.bytes.of_str(t)
+    let pct = b.len() > 0 && b[b.len() - 1] == 37
+    let px = b.len() >= 2 && b[b.len() - 1] == 120 && b[b.len() - 2] == 112
+    let limit = if pct { b.len() - 1 } else if px { b.len() - 2 } else { b.len() }
+    let i: u64 = 0
+    let mut_whole: i64 = 0
+    let mut_frac: i64 = 0
+    let mut_div: i64 = 1
+    let mut_dot = false
+    let mut_saw = false
+    while i < limit {
+        let c = b[i]
+        if c >= 48 && c <= 57 {
+            mut_saw = true
+            if mut_dot {
+                if mut_div < 1000 {
+                    mut_frac = mut_frac * 10 + (c - 48).to_i64()
+                    mut_div = mut_div * 10
+                }
+            } else {
+                mut_whole = mut_whole * 10 + (c - 48).to_i64()
+            }
+        } else if c == 46 {
+            mut_dot = true
+        }
+        i = i + 1
+    }
+    if !mut_saw { return 0 }
+    let num = mut_whole * 1000 + mut_frac * 1000 / mut_div
+    if pct {
+        base * num / 100000
+    } else {
+        num / 1000
+    }
+}
+
+priv fn gs_radius_pair(styles: raiton.style.ComputedStyles, el: u64, prop: str, bw: i64, bh: i64) -> (i64, i64) {
+    let raw = style_text(styles, el, prop)
+    let data = std.bytes.of_str(raw)
+    let toks = Vec.new<str>()
+    let i: u64 = 0
+    while i < data.len() {
+        while i < data.len() && (data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        let st = i
+        while i < data.len() && !(data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        if i > st {
+            match try std.text.from_utf8_slice(data.slice(st, i).view_of()) {
+                Result.Ok(x) => toks.push(x),
+                Result.Err(_) => {}
+            }
+        }
+    }
+    if toks.len() == 0 { return (0, 0) }
+    if toks.len() == 1 {
+        return (gs_radius_px(toks[0].clone(), bw), gs_radius_px(toks[0].clone(), bh))
+    }
+    (gs_radius_px(toks[0].clone(), bw), gs_radius_px(toks[1].clone(), bh))
+}
+
+priv fn gs_clip_radii(styles: raiton.style.ComputedStyles, el: u64, r: raiton.layout.Rect, bt: i64, br: i64, bb: i64, bl: i64, pt: i64, pr: i64, pb: i64, pl: i64, clip_raw: str) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
+    let cl = lower_text(trim_text(clip_raw))
+    let mut_bord: i64 = 0
+    if cl.contains("content-box") {
+        mut_bord = 1
+    } else if cl.contains("padding-box") {
+        mut_bord = 1
+    }
+    let cl = if cl.contains("content-box") {
+        "content-box"
+    } else if cl.contains("padding-box") {
+        "padding-box"
+    } else {
+        "border-box"
+    }
+    let mut_cx: i64 = if cl == "content-box" { 1 } else { 0 }
+    let mut_cy: i64 = mut_cx
+    let tl = gs_radius_pair(styles, el, "border-top-left-radius", r.width, r.height)
+    let tr = gs_radius_pair(styles, el, "border-top-right-radius", r.width, r.height)
+    let brr = gs_radius_pair(styles, el, "border-bottom-right-radius", r.width, r.height)
+    let blr = gs_radius_pair(styles, el, "border-bottom-left-radius", r.width, r.height)
+    let mut_r0x = tl.0 - mut_bord * bl - mut_cx * pl
+    let mut_r0y = tl.1 - mut_bord * bt - mut_cy * pt
+    let mut_r1x = tr.0 - mut_bord * br - mut_cx * pr
+    let mut_r1y = tr.1 - mut_bord * bt - mut_cy * pt
+    let mut_r2x = brr.0 - mut_bord * br - mut_cx * pr
+    let mut_r2y = brr.1 - mut_bord * bb - mut_cy * pb
+    let mut_r3x = blr.0 - mut_bord * bl - mut_cx * pl
+    let mut_r3y = blr.1 - mut_bord * bb - mut_cy * pb
+    if mut_r0x < 0 { mut_r0x = 0 }
+    if mut_r0y < 0 { mut_r0y = 0 }
+    if mut_r1x < 0 { mut_r1x = 0 }
+    if mut_r1y < 0 { mut_r1y = 0 }
+    if mut_r2x < 0 { mut_r2x = 0 }
+    if mut_r2y < 0 { mut_r2y = 0 }
+    if mut_r3x < 0 { mut_r3x = 0 }
+    if mut_r3y < 0 { mut_r3y = 0 }
+    let cw = r.width - mut_bord * (bl + br) - mut_cx * (pl + pr)
+    let ch = r.height - mut_bord * (bt + bb) - mut_cy * (pt + pb)
+    let mut_fnum: i64 = 1
+    let mut_fden: i64 = 1
+    let mut_chk = Vec.new<(i64, i64)>()
+    mut_chk.push((mut_r0x + mut_r1x, cw))
+    mut_chk.push((mut_r3x + mut_r2x, cw))
+    mut_chk.push((mut_r0y + mut_r3y, ch))
+    mut_chk.push((mut_r1y + mut_r2y, ch))
+    let qi: u64 = 0
+    while qi < mut_chk.len() {
+        let sm = mut_chk[qi].0
+        let dm = mut_chk[qi].1
+        if sm > dm && sm > 0 && dm > 0 {
+            if dm * mut_fden < mut_fnum * sm {
+                mut_fnum = dm
+                mut_fden = sm
+            }
+        }
+        qi = qi + 1
+    }
+    if cl == "border-box" && mut_fnum != mut_fden {
+        mut_r0x = mut_r0x * mut_fnum / mut_fden
+        mut_r0y = mut_r0y * mut_fnum / mut_fden
+        mut_r1x = mut_r1x * mut_fnum / mut_fden
+        mut_r1y = mut_r1y * mut_fnum / mut_fden
+        mut_r2x = mut_r2x * mut_fnum / mut_fden
+        mut_r2y = mut_r2y * mut_fnum / mut_fden
+        mut_r3x = mut_r3x * mut_fnum / mut_fden
+        mut_r3y = mut_r3y * mut_fnum / mut_fden
+    }
+    (mut_r0x, mut_r0y, mut_r1x, mut_r1y, mut_r2x, mut_r2y, mut_r3x, mut_r3y)
+}
+

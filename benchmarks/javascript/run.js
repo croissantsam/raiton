@@ -34,15 +34,28 @@ if (!fs.existsSync(raitonBin)) {
   process.exit(2);
 }
 
+var timeBin = "/usr/bin/time";
+var timeArgs = process.platform === "darwin" ? ["-l"] : ["-v"];
+
+function parseRss(stderr) {
+  var m = stderr.match(/^\s*(\d+)\s+maximum resident set size/m);
+  if (m) return parseInt(m[1], 10);
+  m = stderr.match(/Maximum resident set size \(kbytes\):\s*(\d+)/);
+  if (m) return parseInt(m[1], 10) * 1024;
+  return null;
+}
+
 function runOnce(cmd, args) {
   var start = process.hrtime.bigint();
-  var res = cp.spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  var res = cp.spawnSync(timeBin, timeArgs.concat([cmd], args), { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   var end = process.hrtime.bigint();
+  var rawErr = res.stderr || "";
   return {
     ms: Number(end - start) / 1e6,
     status: res.status,
     stdout: (res.stdout || "").trim(),
-    stderr: (res.stderr || "").trim(),
+    stderr: rawErr.trim(),
+    rss: parseRss(rawErr),
     error: res.error || null
   };
 }
@@ -93,6 +106,8 @@ for (var fi = 0; fi < files.length; fi++) {
 
   var nodeTimes = [];
   var raitonTimes = [];
+  var nodeRss = [];
+  var raitonRss = [];
   for (var r = 0; r < reps; r++) {
     var n = runOnce("node", [full]);
     if (n.status !== 0) {
@@ -101,6 +116,7 @@ for (var fi = 0; fi < files.length; fi++) {
       break;
     }
     nodeTimes.push(n.ms);
+    if (n.rss !== null) nodeRss.push(n.rss);
     var j = runOnce(raitonBin, ["js", full]);
     if (j.status !== 0) {
       rows.push({ name: name, status: "unsupported", detail: j.stderr || "exit " + j.status });
@@ -108,6 +124,7 @@ for (var fi = 0; fi < files.length; fi++) {
       break;
     }
     raitonTimes.push(j.ms);
+    if (j.rss !== null) raitonRss.push(j.rss);
   }
   if (nodeTimes === null || raitonTimes === null) continue;
 
@@ -115,35 +132,45 @@ for (var fi = 0; fi < files.length; fi++) {
   var raitonBest = Math.min.apply(null, raitonTimes);
   var nodeMed = median(nodeTimes);
   var raitonMed = median(raitonTimes);
+  function peakRss(values) {
+    if (values.length === 0) return null;
+    return Math.max.apply(null, values) / (1024 * 1024);
+  }
   rows.push({
     name: name,
     status: "ok",
     result: raitonCheck.stdout,
     nodeBest: nodeBest,
     nodeMed: nodeMed,
+    nodeRss: peakRss(nodeRss),
     raitonBest: raitonBest,
     raitonMed: raitonMed,
+    raitonRss: peakRss(raitonRss),
     slowdown: raitonMed / nodeMed
   });
 }
 
 console.log("# Raiton vs Node.js (V8) JavaScript benchmark");
 console.log("");
-console.log("| Script | Node best (ms) | Node median (ms) | Raiton best (ms) | Raiton median (ms) | Raiton slower (x, median) |");
-console.log("|---|---:|---:|---:|---:|---:|");
+console.log("| Script | Node best (ms) | Node median (ms) | Node peak RSS (MB) | Raiton best (ms) | Raiton median (ms) | Raiton peak RSS (MB) | Raiton slower (x, median) |");
+console.log("|---|---:|---:|---:|---:|---:|---:|---:|");
 for (var i = 0; i < rows.length; i++) {
   var row = rows[i];
   if (row.status === "ok") {
+    var nr = row.nodeRss === null ? "-" : row.nodeRss.toFixed(1);
+    var rr = row.raitonRss === null ? "-" : row.raitonRss.toFixed(1);
     console.log("| " + row.name + " | " + fmt(row.nodeBest) + " | " + fmt(row.nodeMed) +
-      " | " + fmt(row.raitonBest) + " | " + fmt(row.raitonMed) + " | " + row.slowdown.toFixed(2) + "x |");
+      " | " + nr + " | " + fmt(row.raitonBest) + " | " + fmt(row.raitonMed) +
+      " | " + rr + " | " + row.slowdown.toFixed(2) + "x |");
   } else {
-    console.log("| " + row.name + " | - | - | " + row.status + " | - | - |");
+    console.log("| " + row.name + " | - | - | - | " + row.status + " | - | - | - |");
   }
 }
 console.log("");
 console.log("## Method");
 console.log("");
 console.log("- Wall-clock time per run, including process start-up, measured with Node's `process.hrtime.bigint()`.");
+console.log("- Peak RSS per run is measured with `/usr/bin/time` (`-l` on macOS, `-v` on Linux); the table shows the maximum across timed runs in MiB (bytes / 1048576), including process start-up.");
 console.log("- Each script runs once untimed as a warm-up/support check, then " + reps + " timed repetitions per engine.");
 console.log("- Engines: `node script.js` (Node " + process.version + ") and `raiton js script.js` (" + raitonBin + ").");
 console.log("- Both engines run the same file in `benchmarks/javascript/scripts/`. Scripts are plain ES5.");

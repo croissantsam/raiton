@@ -17,6 +17,7 @@ priv fn vm_eval_append_chunks(mut vm: Vm, compiled: Bytecode) -> u64 {
         while k < consts.len() {
             let c = match consts[k] {
                 Constant.Number(nv) => Constant.Number(nv),
+                Constant.BigInt(bv) => Constant.BigInt(bv.clone()),
                 Constant.String(sv) => Constant.String(sv.clone()),
                 Constant.RegExp { pattern, flags } => Constant.RegExp { pattern: pattern.clone(), flags: flags.clone() },
                 Constant.Function(idx) => Constant.Function(idx + offset),
@@ -89,7 +90,8 @@ priv fn vm_eval_compile_run(mut vm: Vm, key: str, wrapped: str) -> Option<u64> f
             while mi < main_code.len() {
                 match main_code[mi] {
                     Instr.DeclareFunction { name, chunk } => {
-                        if name == "__eval_fn__" && !found_fn {
+                        let _ = name
+                        if !found_fn {
                             fn_local = chunk
                             found_fn = true
                         }
@@ -112,25 +114,78 @@ priv fn vm_eval_compile_run(mut vm: Vm, key: str, wrapped: str) -> Option<u64> f
     }
 }
 
+priv fn vm_eval_trim_expr(src: str) -> str {
+    let data = std.bytes.of_str(src)
+    let end = data.len()
+    let running = true
+    while running && end > 0 {
+        let b = data[end - 1]
+        if b == 32 || b == 9 || b == 10 || b == 13 {
+            end = end - 1
+        } else if b == 59 {
+            end = end - 1
+        } else {
+            running = false
+        }
+    }
+    src[0..end].clone()
+}
+
 priv fn vm_eval_run(mut vm: Vm, src: str) -> Value fails { JsError } {
-    let expr = "function __eval_fn__() { return (\n"
-    expr.push(src)
+    let trimmed = vm_eval_trim_expr(src)
+    let nframes_now = vm.frames.len()
+    let caller_strict = false
+    if nframes_now > 0 {
+        let ck = vm.frames[nframes_now - 1].chunk
+        if ck < vm.bc.chunks.len() {
+            caller_strict = vm.bc.chunks[ck].strict
+        }
+    }
+    let expr = "function __eval_fn__() { "
+    if caller_strict {
+        expr.push("\"use strict\"; ")
+    }
+    expr.push("return (\n")
+    expr.push(trimmed)
     expr.push("\n); }")
     let expr_key = "__raiton_eval_expr::"
     expr_key.push(src)
+    if caller_strict {
+        expr_key.push("::strict")
+    }
+    let tb = std.bytes.of_str(trimmed)
+    let ti: u64 = 0
+    while ti < tb.len() && (tb[ti] == 32 || tb[ti] == 9 || tb[ti] == 10 || tb[ti] == 13) {
+        ti = ti + 1
+    }
+    let skip_expr = false
+    if ti + 8 <= tb.len() {
+        if tb[ti] == 102 && tb[ti + 1] == 117 && tb[ti + 2] == 110 && tb[ti + 3] == 99 && tb[ti + 4] == 116 && tb[ti + 5] == 105 && tb[ti + 6] == 111 && tb[ti + 7] == 110 {
+            skip_expr = true
+        }
+    }
     let fn_idx: Option<u64> = Option.None
-    match vm_eval_cached(mut vm, expr_key)? {
-        Option.Some(idx) => fn_idx = Option.Some(idx),
-        Option.None => {
-            fn_idx = vm_eval_compile_run(mut vm, expr_key, expr)?
+    if !skip_expr {
+        match vm_eval_cached(mut vm, expr_key)? {
+            Option.Some(idx) => fn_idx = Option.Some(idx),
+            Option.None => {
+                fn_idx = vm_eval_compile_run(mut vm, expr_key, expr)?
+            }
         }
     }
     if fn_idx is Option.None {
-        let stmt = "function __eval_fn__() {\n"
+        let stmt = if caller_strict {
+            "function __raiton_eval_body_strict__() {\n"
+        } else {
+            "function __raiton_eval_body__() {\n"
+        }
         stmt.push(src)
-        stmt.push("\nreturn undefined; }")
+        stmt.push("\n}")
         let stmt_key = "__raiton_eval_stmt::"
         stmt_key.push(src)
+        if caller_strict {
+            stmt_key.push("::strict")
+        }
         match vm_eval_cached(mut vm, stmt_key)? {
             Option.Some(idx) => fn_idx = Option.Some(idx),
             Option.None => {
@@ -142,12 +197,98 @@ priv fn vm_eval_run(mut vm: Vm, src: str) -> Value fails { JsError } {
         Option.Some(v) => v,
         Option.None => fail .SyntaxError { offset: 0 },
     }
-    let env = vm_current_env(vm)
+    let caller_env = vm_current_env(vm)
     let this_val = vm_current_this(vm)
-    let f = vm.rt.alloc_function()?
-    vm.rt.install_function(f, idx, env, Value.Undefined)?
-    vm.rt.set_prototype(f, vm.function_proto)?
-    vm_call_sync(mut vm, f, this_val, Vec.new<Value>())?
+    let nframes = vm.frames.len()
+    let caller_var_env = if nframes == 0 { vm.global } else { vm.frames[nframes - 1].var_env }
+    let in_param = false
+    match caller_env {
+        Value.Object(_) | Value.Function(_) => in_param = vm.rt.has_own_property(caller_env, "__raiton_param_env")?,
+        _ => (),
+    }
+    let code = vm.bc.chunks[idx].code.clone()
+    let ci: u64 = 0
+    while ci < code.len() {
+        match code[ci].clone() {
+            Instr.DeclareName { kind, name } => {
+                if kind == "var" {
+                    if in_param {
+                        if vm.rt.has_own_property(caller_env, name)? {
+                            fail .SyntaxError { offset: 0 }
+                        }
+                    } else {
+                        let cur = caller_env
+                        let running = true
+                        let mk = "__raiton_lex_"
+                        mk.push(name.clone())
+                        while running {
+                            if vm.rt.has_own_property(cur, mk)? {
+                                fail .SyntaxError { offset: 0 }
+                            }
+                            if vm_strict_eq(vm, cur, caller_var_env)? {
+                                running = false
+                            } else {
+                                let p = vm.rt.prototype_of(cur)?
+                                match p {
+                                    Value.Object(_) => cur = p,
+                                    _ => running = false,
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ => (),
+        }
+        ci = ci + 1
+    }
+    let eval_env = vm.rt.alloc_env(caller_env)?
+    let max_depth = vm.rt.config().max_stack_depth
+    if max_depth == 0 || vm.frames.len() >= max_depth {
+        fail .ResourceLimit { kind: "stack", limit: max_depth }
+    }
+    let base = vm.frames.len()
+    vm.frames.push(VmFrame {
+        chunk: idx,
+        ip: 0,
+        env: eval_env,
+        var_env: caller_var_env,
+        this_val: this_val,
+        stack_base: vm.stack.len(),
+        is_construct: false,
+        new_obj: Value.Undefined,
+        handlers: Vec.new<VmHandler>(),
+        async_promise: Option.None,
+        gen_id: Option.None,
+        callee: Value.Undefined,
+    })
+    let saved_stop = vm.stop_depth
+    let saved_floor = vm.sync_floor
+    vm.stop_depth = base
+    vm.sync_floor = base
+    let res: Result<Value, JsError> = try vm_execute(mut vm)
+    vm.stop_depth = saved_stop
+    vm.sync_floor = saved_floor
+    let susp_res: Option<Value> = vm.suspended_result
+    let _ = std.mem.replace(mut vm.suspended_result, Option.None)
+    match susp_res {
+        Option.Some(p) => return p,
+        Option.None => {}
+    }
+    match res {
+        Result.Ok(v) => v,
+        Result.Err(e) => match e {
+            JsError.Thrown { value } => fail .Thrown { value: value },
+            JsError.TypeError => fail .TypeError,
+            JsError.ReferenceError => fail .ReferenceError,
+            JsError.RangeError => fail .RangeError,
+            JsError.SyntaxError { offset } => fail .SyntaxError { offset: offset },
+            JsError.ResourceLimit { kind, limit } => fail .ResourceLimit { kind: kind.clone(), limit: limit },
+            JsError.HostError { code } => fail .HostError { code: code },
+            JsError.InvalidHandle => fail .InvalidHandle,
+            JsError.Unsupported { feature } => fail .Unsupported { feature: feature.clone() },
+        },
+    }
 }
 
 priv fn vm_eval_native(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {

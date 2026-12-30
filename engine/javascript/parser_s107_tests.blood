@@ -5,7 +5,7 @@ namespace raiton.javascript
 
 test "slice 107 private fields methods and accessors" {
     let src = "class A { #x = 1; #m(n) { return this.#x + n; } get #g() { return this.#x * 10; } set #g(v) { this.#x = v; } read() { return this.#x; } write(v) { this.#x = v; return this.#x; } call() { return this.#m(2); } getG() { return this.#g; } setG(v) { this.#g = v; } has(o) { try { return #x in o; } catch (e) { return e instanceof TypeError ? 'TE' : 'NO'; } } } let a = new A(); let out = []; out.push(a.read()); out.push(a.write(4)); out.push(a.call()); out.push(a.getG()); a.setG(7); out.push(a.read()); out.push(a.getG()); out.push(a.has(a)); out.push(a.has({})); out.push(Object.keys(a).length); return out.join('|');"
-    assert vm_eval_str(src)? == "1|4|6|40|7|70|true|TE|0"
+    assert vm_eval_str(src)? == "1|4|6|40|7|70|true|false|0"
 }
 
 test "slice 107 static private members and separate classes with same name" {

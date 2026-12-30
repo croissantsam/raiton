@@ -60,7 +60,7 @@ priv fn vm_arraylike_length(mut vm: Vm, v: Value) -> u64 fails { JsError } {
         Option.Some(desc) => vm_read_descriptor(mut vm, v, desc)?,
         Option.None => Value.Undefined,
     }
-    let ln = vm_to_number(vm, lv)?
+    let ln = vm_to_number(mut vm, lv)?
     if std.f64.is_nan(ln) || ln <= 0.0 {
         return 0
     }
@@ -97,8 +97,8 @@ priv fn vm_arraylike_get(mut vm: Vm, v: Value, i: u64) -> Value fails { JsError 
 priv fn vm_arraylike_slice(mut vm: Vm, this_val: Value, args: Vec<Value>) -> Value fails { JsError } {
     let arr = vm_arraylike_ensure(mut vm, this_val)?
     let len = vm_arraylike_length(mut vm, arr)?.to_i64()
-    let start = vm_slice_bound(vm, args, 0, 0.0, len)?.to_i64()
-    let end = vm_slice_bound(vm, args, 1, len.to_f64(), len)?.to_i64()
+    let start = vm_slice_bound(mut vm, args, 0, 0.0, len)?.to_i64()
+    let end = vm_slice_bound(mut vm, args, 1, len.to_f64(), len)?.to_i64()
     let out = vm_new_array(mut vm)?
     let mut_idx: u64 = 0
     let i = start

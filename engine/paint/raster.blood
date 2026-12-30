@@ -6,6 +6,7 @@ namespace raiton.paint
 // block-glyph text fallback (font shaping stays a later milestone).
 // Output is inspectable as ASCII PPM via `RasterImage.to_ppm`.
 
+
 pub const MAX_RASTER_SIDE: u64 = 4096
 
 pub struct RasterImage {
@@ -223,17 +224,29 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     if rect.width <= 0 || rect.height <= 0 {
         return
     }
-    let idx = match cached_image_for(mut cache, src) {
-        Option.Some(i) => i,
-        Option.None => return,
+    let is_svg0 = src.contains("svg")
+    let sm0: (i64, i64, i64, i64) = if is_svg0 { raiton.images.svg_metrics(src) } else { (0, 0, 0, 0) }
+    let no_nat_svg = is_svg0 && sm0.0 <= 0 && sm0.1 <= 0 && sm0.2 <= 0 && sm0.3 <= 0
+    let mut_sized_svg: Option<raiton.images.Image> = Option.None
+    if no_nat_svg {
+        mut_sized_svg = raiton.images.decode_svg_uri_size(src, rect.width, rect.height)
     }
-    let layer = if orient != "none" {
-        match cache[idx].oriented.clone() {
-            Option.Some(v) => v,
-            Option.None => cache[idx].image.clone(),
+    let layer = match mut_sized_svg {
+        Option.Some(v) => v,
+        Option.None => {
+            let idx = match cached_image_for(mut cache, src) {
+                Option.Some(i) => i,
+                Option.None => return,
+            }
+            if orient != "none" {
+                match cache[idx].oriented.clone() {
+                    Option.Some(v) => v,
+                    Option.None => cache[idx].image.clone(),
+                }
+            } else {
+                cache[idx].image.clone()
+            }
         }
-    } else {
-        cache[idx].image.clone()
     }
     let sw = layer.width().to_i64()
     let sh = layer.height().to_i64()
@@ -250,8 +263,26 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     }
     let iw = rect.width
     let ih = rect.height
-    if fit == "contain" || fit == "scale-down" {
-        if fit == "scale-down" && vw <= rect.width && vh <= rect.height {
+    let is_svg = src.contains("svg")
+    let sm: (i64, i64, i64, i64) = if is_svg { raiton.images.svg_metrics(src) } else { (0, 0, 0, 0) }
+    if fit == "fill" && is_svg && !raiton.images.svg_par_none(src) {
+        if rect.width * sh >= rect.height * sw {
+            ih = rect.height
+            iw = sw * rect.height / sh
+        } else {
+            iw = rect.width
+            ih = sh * rect.width / sw
+        }
+    } else if fit == "contain" || fit == "scale-down" {
+        if fit == "scale-down" && is_svg && sm.0 <= 0 && sm.1 <= 0 && sm.2 > 0 && sm.3 > 0 {
+            if rect.width * sm.3 <= rect.height * sm.2 {
+                iw = rect.width
+                ih = sm.3 * rect.width / sm.2
+            } else {
+                ih = rect.height
+                iw = sm.2 * rect.height / sm.3
+            }
+        } else if fit == "scale-down" && vw <= rect.width && vh <= rect.height {
             iw = vw
             ih = vh
         } else if rect.width * vh <= rect.height * vw {
@@ -272,6 +303,15 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     } else if fit == "none" {
         iw = vw
         ih = vh
+    }
+    if (fit == "none" || fit == "scale-down") && is_svg {
+        if sm.0 > 0 && sm.1 <= 0 {
+            iw = sm.0
+            ih = rect.height
+        } else if sm.1 > 0 && sm.0 <= 0 {
+            iw = rect.width
+            ih = sm.1
+        }
     }
     if iw <= 0 || ih <= 0 {
         return
@@ -305,510 +345,6 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
     }
 }
 
-priv fn gradient_dir(angle: i64) -> (i64, i64) {
-    let a0 = angle % 360
-    let a = if a0 < 0 { a0 + 360 } else { a0 }
-    let oct = ((a + 23) / 45) % 8
-    if oct == 0 {
-        return (0, -1000)
-    }
-    if oct == 1 {
-        return (707, -707)
-    }
-    if oct == 2 {
-        return (1000, 0)
-    }
-    if oct == 3 {
-        return (707, 707)
-    }
-    if oct == 4 {
-        return (0, 1000)
-    }
-    if oct == 5 {
-        return (-707, 707)
-    }
-    if oct == 6 {
-        return (-1000, 0)
-    }
-    (-707, -707)
-}
-
-priv fn g_lower_paint(s: str) -> str {
-    let data = std.bytes.of_str(s)
-    let out = std.bytes.Bytes.new()
-    let i: u64 = 0
-    while i < data.len() {
-        let b = data[i]
-        if b >= 65 && b <= 90 {
-            out.push_byte(b + 32)
-        } else {
-            out.push_byte(b)
-        }
-        i = i + 1
-    }
-    match try out.to_str() {
-        Result.Ok(v) => v,
-        Result.Err(_) => "",
-    }
-}
-
-priv fn pos_percent(tok: str) -> Option<i64> {
-    let t = g_lower_paint(tok.trim())
-    if t.len() == 0 {
-        return Option.None
-    }
-    let b = std.bytes.of_str(t)
-    if b[b.len() - 1] != 37 {
-        return Option.None
-    }
-    let limit = b.len() - 1
-    let i: u64 = 0
-    let sign: i64 = 1
-    if i < limit && (b[i] == 43 || b[i] == 45) {
-        if b[i] == 45 {
-            sign = -1
-        }
-        i = i + 1
-    }
-    let v: i64 = 0
-    let saw = false
-    while i < limit && b[i] >= 48 && b[i] <= 57 {
-        v = v * 10 + (b[i] - 48).to_i64()
-        saw = true
-        i = i + 1
-    }
-    if !saw || i != limit {
-        return Option.None
-    }
-    Option.Some(sign * v * 10)
-}
-
-priv fn pos_value(tok: str, horizontal: bool) -> Option<i64> {
-    let t = g_lower_paint(tok.trim())
-    if t == "center" {
-        return Option.Some(500)
-    }
-    if horizontal {
-        if t == "left" {
-            return Option.Some(0)
-        }
-        if t == "right" {
-            return Option.Some(1000)
-        }
-    } else {
-        if t == "top" {
-            return Option.Some(0)
-        }
-        if t == "bottom" {
-            return Option.Some(1000)
-        }
-    }
-    pos_percent(t)
-}
-
-priv fn object_position_frac(pos: str) -> (i64, i64) {
-    let data = std.bytes.of_str(pos)
-    let toks = Vec.new<str>()
-    let i: u64 = 0
-    while i < data.len() {
-        while i < data.len() && (data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
-            i = i + 1
-        }
-        let st = i
-        while i < data.len() && !(data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
-            i = i + 1
-        }
-        if i > st {
-            match try std.text.from_utf8_slice(data.slice(st, i).view_of()) {
-                Result.Ok(v) => toks.push(v),
-                Result.Err(_) => (),
-            }
-        }
-    }
-    if toks.len() == 0 {
-        return (500, 500)
-    }
-    if toks.len() == 1 {
-        let t0 = g_lower_paint(toks[0].clone())
-        if t0 == "top" || t0 == "bottom" {
-            let y = match pos_value(t0, false) { Option.Some(v) => v, Option.None => 500 }
-            return (500, y)
-        }
-        let x = match pos_value(t0, true) { Option.Some(v) => v, Option.None => 500 }
-        return (x, 500)
-    }
-    let t0 = g_lower_paint(toks[0].clone())
-    let t1 = g_lower_paint(toks[1].clone())
-    let swap = t0 == "top" || t0 == "bottom" || t1 == "left" || t1 == "right"
-    let x = if swap {
-        match pos_value(t1, true) { Option.Some(v) => v, Option.None => 500 }
-    } else {
-        match pos_value(t0, true) { Option.Some(v) => v, Option.None => 500 }
-    }
-    let y = if swap {
-        match pos_value(t0, false) { Option.Some(v) => v, Option.None => 500 }
-    } else {
-        match pos_value(t1, false) { Option.Some(v) => v, Option.None => 500 }
-    }
-    (x, y)
-}
-
-priv fn op_len_px(tok: str) -> Option<i64> {
-    let t = g_lower_paint(tok.trim())
-    let b = std.bytes.of_str(t)
-    if b.len() < 3 || b[b.len()-1] != 120 || b[b.len()-2] != 112 {
-        return Option.None
-    }
-    let limit = b.len() - 2
-    let i: u64 = 0
-    let sign: i64 = 1
-    if i < limit && (b[i] == 45 || b[i] == 43) {
-        if b[i] == 45 { sign = -1 }
-        i = i + 1
-    }
-    let v: i64 = 0
-    let saw = false
-    while i < limit && b[i] >= 48 && b[i] <= 57 {
-        v = v * 10 + (b[i] - 48).to_i64()
-        saw = true
-        i = i + 1
-    }
-    if !saw || i != limit {
-        return Option.None
-    }
-    Option.Some(sign * v)
-}
-
-priv fn op_tok_px(tok: str, free: i64, horizontal: bool) -> Option<i64> {
-    let t = g_lower_paint(tok.trim())
-    if t == "center" {
-        return Option.Some(free / 2)
-    }
-    if horizontal {
-        if t == "left" { return Option.Some(0) }
-        if t == "right" { return Option.Some(free) }
-    } else {
-        if t == "top" { return Option.Some(0) }
-        if t == "bottom" { return Option.Some(free) }
-    }
-    match pos_percent(t) {
-        Option.Some(p) => return Option.Some(free * p / 1000),
-        Option.None => {}
-    }
-    op_len_px(t)
-}
-
-priv fn object_position_px(pos: str, free_w: i64, free_h: i64) -> (i64, i64) {
-    let data = std.bytes.of_str(pos)
-    let toks = Vec.new<str>()
-    let i: u64 = 0
-    while i < data.len() {
-        while i < data.len() && (data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
-            i = i + 1
-        }
-        let st = i
-        while i < data.len() && !(data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
-            i = i + 1
-        }
-        if i > st {
-            match try std.text.from_utf8_slice(data.slice(st, i).view_of()) {
-                Result.Ok(v) => toks.push(v),
-                Result.Err(_) => (),
-            }
-        }
-    }
-    if toks.len() == 0 {
-        return (free_w / 2, free_h / 2)
-    }
-    if toks.len() == 1 {
-        let t0 = g_lower_paint(toks[0].clone())
-        if t0 == "top" || t0 == "bottom" {
-            let y = match op_tok_px(t0, free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
-            return (free_w / 2, y)
-        }
-        let x = match op_tok_px(t0, free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
-        return (x, free_h / 2)
-    }
-    let t0 = g_lower_paint(toks[0].clone())
-    let t1 = g_lower_paint(toks[1].clone())
-    if toks.len() >= 4 {
-        let t2 = g_lower_paint(toks[2].clone())
-        if (t0 == "top" || t0 == "bottom") && (t2 == "left" || t2 == "right") {
-            let vx = match op_tok_px(toks[3].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
-            let vy = match op_tok_px(toks[1].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
-            let px = if t2 == "right" { free_w - vx } else { vx }
-            let py = if t0 == "bottom" { free_h - vy } else { vy }
-            return (px, py)
-        }
-        if (t0 == "left" || t0 == "right") && (t2 == "top" || t2 == "bottom") {
-            let vx = match op_tok_px(toks[1].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
-            let vy = match op_tok_px(toks[3].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
-            let px = if t0 == "right" { free_w - vx } else { vx }
-            let py = if t2 == "bottom" { free_h - vy } else { vy }
-            return (px, py)
-        }
-    }
-    if toks.len() == 3 {
-        let t2 = g_lower_paint(toks[2].clone())
-        if t0 == "center" {
-            if t1 == "left" || t1 == "right" {
-                let vx = match op_tok_px(toks[2].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
-                return (if t1 == "right" { free_w - vx } else { vx }, free_h / 2)
-            }
-            if t1 == "top" || t1 == "bottom" {
-                let vy = match op_tok_px(toks[2].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
-                return (free_w / 2, if t1 == "bottom" { free_h - vy } else { vy })
-            }
-        }
-        if (t0 == "top" || t0 == "bottom") && t2 == "center" {
-            let vy = match op_tok_px(toks[1].clone(), free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
-            return (free_w / 2, if t0 == "bottom" { free_h - vy } else { vy })
-        }
-        if (t0 == "left" || t0 == "right") && t2 == "center" {
-            let vx = match op_tok_px(toks[1].clone(), free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
-            return (if t0 == "right" { free_w - vx } else { vx }, free_h / 2)
-        }
-    }
-    let swap = t0 == "top" || t0 == "bottom" || t1 == "left" || t1 == "right"
-    let x = if swap {
-        match op_tok_px(t1, free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
-    } else {
-        match op_tok_px(t0, free_w, true) { Option.Some(v) => v, Option.None => free_w / 2 }
-    }
-    let y = if swap {
-        match op_tok_px(t0, free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
-    } else {
-        match op_tok_px(t1, free_h, false) { Option.Some(v) => v, Option.None => free_h / 2 }
-    }
-    (x, y)
-}
-
-priv fn stop_color_text(stop: str) -> str {
-    let b = std.bytes.of_str(stop)
-    let i: u64 = 0
-    while i < b.len() && b[i] != 124 {
-        i = i + 1
-    }
-    match try std.text.from_utf8_slice(b.slice(0, i).view_of()) {
-        Result.Ok(v) => v,
-        Result.Err(_) => stop.clone(),
-    }
-}
-
-priv fn stop_pos_token(stop: str) -> Option<str> {
-    let b = std.bytes.of_str(stop)
-    let i: u64 = 0
-    while i < b.len() && b[i] != 124 {
-        i = i + 1
-    }
-    if i + 1 >= b.len() {
-        return Option.None
-    }
-    match try std.text.from_utf8_slice(b.slice(i + 1, b.len()).view_of()) {
-        Result.Ok(v) => Option.Some(v),
-        Result.Err(_) => Option.None,
-    }
-}
-
-priv fn stop_pos_pm(tok: str, length_px: i64) -> Option<i64> {
-    let t = g_lower_paint(tok.trim())
-    if t == "0" {
-        return Option.Some(0)
-    }
-    if t.starts_with("calc(") {
-        if t.contains("infinity") || t.contains("/ 0") || t.contains("/0") {
-            return Option.Some(1000000)
-        }
-        return Option.None
-    }
-    let b = std.bytes.of_str(t)
-    if b.len() == 0 {
-        return Option.None
-    }
-    let pct = b[b.len() - 1] == 37
-    let px = b.len() >= 2 && b[b.len() - 1] == 120 && b[b.len() - 2] == 112
-    let deg = b.len() >= 3 && b[b.len() - 1] == 103 && b[b.len() - 2] == 101 && b[b.len() - 3] == 100
-    let limit = if pct { b.len() - 1 } else if px { b.len() - 2 } else if deg { b.len() - 3 } else { b.len() }
-    let i: u64 = 0
-    let sign: i64 = 1
-    if i < limit && (b[i] == 43 || b[i] == 45) {
-        if b[i] == 45 { sign = -1 }
-        i = i + 1
-    }
-    let v: i64 = 0
-    let saw = false
-    while i < limit && b[i] >= 48 && b[i] <= 57 {
-        v = v * 10 + (b[i] - 48).to_i64()
-        saw = true
-        i = i + 1
-    }
-    if !saw || i != limit {
-        return Option.None
-    }
-    if pct {
-        return Option.Some(sign * v * 10)
-    }
-    if deg {
-        return Option.Some(sign * v * 1000 / 360)
-    }
-    if px && length_px > 0 {
-        return Option.Some(sign * v * 1000 / length_px)
-    }
-    Option.None
-}
-
-priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64, rc: RoundClip) {
-    if rect.width <= 0 || rect.height <= 0 || stops.len() < 1 {
-        return
-    }
-    if stops.len() == 1 {
-        draw_fill(mut img, rect, stop_color_text(stops[0].clone()), clip_x, clip_y, clip_w, clip_h, alpha_scale, rc)
-        return
-    }
-    let colors = Vec.new<u32>()
-    let pos = Vec.new<i64>()
-    let diag: i64 = if radial {
-        if rect.width > rect.height { rect.width } else { rect.height }
-    } else {
-        let d2 = rect.width * rect.width + rect.height * rect.height
-        let s = std.f64.sqrt(d2.to_f64()).to_i64()
-        if s > 0 { s } else { 1 }
-    }
-    let ci: u64 = 0
-    while ci < stops.len() {
-        let st = stops[ci].clone()
-        colors.push(parse_color(stop_color_text(st)))
-        match stop_pos_token(st) {
-            Option.Some(pt) => match stop_pos_pm(pt, diag) {
-                Option.Some(v) => pos.push(v),
-                Option.None => pos.push(-999999),
-            },
-            Option.None => pos.push(-999999),
-        }
-        ci = ci + 1
-    }
-    let n = pos.len()
-    // Fill unspecified positions, then enforce CSS monotonic order.
-    if pos[0] == -999999 { pos[0] = 0 }
-    if pos[n - 1] == -999999 { pos[n - 1] = 1000 }
-    let pi: u64 = 1
-    let last_set: u64 = 0
-    while pi < n {
-        if pos[pi] != -999999 {
-            let steps = pi - last_set
-            let k: u64 = 1
-            while last_set + k < pi {
-                pos[last_set + k] = pos[last_set] + (pos[pi] - pos[last_set]) * k.to_i64() / steps.to_i64()
-                k = k + 1
-            }
-            last_set = pi
-        }
-        pi = pi + 1
-    }
-    let qi: u64 = 1
-    while qi < n {
-        if pos[qi] < pos[qi - 1] {
-            pos[qi] = pos[qi - 1]
-        }
-        qi = qi + 1
-    }
-    let dir = gradient_dir(angle)
-    let dx = dir.0
-    let dy = dir.1
-    let p0 = dx * rect.x + dy * rect.y
-    let p1 = dx * (rect.x + rect.width) + dy * rect.y
-    let p2 = dx * rect.x + dy * (rect.y + rect.height)
-    let p3 = dx * (rect.x + rect.width) + dy * (rect.y + rect.height)
-    let hi0 = max_i64(max_i64(p0, p1), max_i64(p2, p3))
-    let lo0 = min_i64(min_i64(p0, p1), min_i64(p2, p3))
-    let lo = min_i64(lo0, hi0)
-    let hi = max_i64(lo0, hi0)
-    let span = hi - lo
-    let left = max_i64(rect.x, clip_x)
-    let top = max_i64(rect.y, clip_y)
-    let right = min_i64(rect.x + rect.width, clip_x + clip_w)
-    let bottom = min_i64(rect.y + rect.height, clip_y + clip_h)
-    let y = top
-    while y < bottom {
-        let x = left
-        while x < right {
-            let t = if conic {
-                let cx = rect.x.to_f64() + rect.width.to_f64() / 2.0
-                let cy = rect.y.to_f64() + rect.height.to_f64() / 2.0
-                let vx = x.to_f64() + 0.5 - cx
-                let vy = y.to_f64() + 0.5 - cy
-                let ang = std.f64.atan2(vx, -vy) * 180.0 / 3.141592653589793
-                let rel = ang - angle.to_f64()
-                let norm = rel - std.f64.floor(rel / 360.0) * 360.0
-                std.f64.trunc(norm * 1000.0 / 360.0).to_i64()
-            } else if radial {
-                let nx = ((x - rect.x) * 2 - rect.width).to_f64() / rect.width.to_f64()
-                let ny = ((y - rect.y) * 2 - rect.height).to_f64() / rect.height.to_f64()
-                let d = std.f64.sqrt(nx * nx + ny * ny) / 1.41421356237
-                let raw = std.f64.trunc(d * 1000.0).to_i64()
-                if raw < 0 { 0 } else if raw > 1000 { 1000 } else { raw }
-            } else if span <= 0 {
-                0
-            } else {
-                let raw = (dx * x + dy * y - lo) * 1000 / span
-                if raw < 0 { 0 } else if raw > 1000 { 1000 } else { raw }
-            }
-            if repeat {
-                t = t - (t / 1000) * 1000
-            }
-            let mut_si: u64 = 0
-            let mut_local: i64 = 0
-            if t <= pos[0] {
-                mut_si = 0
-                mut_local = 0
-            } else if t >= pos[n - 1] {
-                mut_si = n - 2
-                mut_local = 1000
-            } else {
-                let si: u64 = 0
-                while si + 1 < n {
-                    if t >= pos[si] && t < pos[si + 1] {
-                        mut_si = si
-                        let d = pos[si + 1] - pos[si]
-                        mut_local = if d > 0 { (t - pos[si]) * 1000 / d } else { 1000 }
-                        break
-                    }
-                    si = si + 1
-                }
-            }
-            if !round_ok(x, y, rc) {
-                x = x + 1
-                continue
-            }
-            let c0 = colors[mut_si]
-            let c1 = colors[mut_si + 1]
-            let r0 = ((c0 >> 24) & 255).to_i64()
-            let g0 = ((c0 >> 16) & 255).to_i64()
-            let b0 = ((c0 >> 8) & 255).to_i64()
-            let a0 = (c0 & 255).to_i64()
-            let r1 = ((c1 >> 24) & 255).to_i64()
-            let g1 = ((c1 >> 16) & 255).to_i64()
-            let b1 = ((c1 >> 8) & 255).to_i64()
-            let a1 = (c1 & 255).to_i64()
-            let aa = a0 + (a1 - a0) * mut_local / 1000
-            let pr0 = r0 * a0
-            let pg0 = g0 * a0
-            let pb0 = b0 * a0
-            let pr1 = r1 * a1
-            let pg1 = g1 * a1
-            let pb1 = b1 * a1
-            let pr = pr0 + (pr1 - pr0) * mut_local / 1000
-            let pg = pg0 + (pg1 - pg0) * mut_local / 1000
-            let pb = pb0 + (pb1 - pb0) * mut_local / 1000
-            let rr = if aa > 0 { pr / aa } else { 0 }
-            let gg = if aa > 0 { pg / aa } else { 0 }
-            let bb = if aa > 0 { pb / aa } else { 0 }
-            blend_pixel(mut img, x, y, rgba(rr.to_u8(), gg.to_u8(), bb.to_u8(), aa.to_u8()), alpha_scale)
-            x = x + 1
-        }
-        y = y + 1
-    }
-}
 
 priv fn glyph_lit(code: u64, col: u64, row: u64) -> bool {
     if col == 0 || row == 0 || row == 6 || col == 4 {
@@ -818,13 +354,38 @@ priv fn glyph_lit(code: u64, col: u64, row: u64) -> bool {
     (h % 5) < 2
 }
 
-priv fn draw_text(mut img: RasterImage, rect: raiton.layout.Rect, text: str, color_text: str, font_size: i64, letter_spacing: i64, bold: bool, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+priv fn draw_text(mut img: RasterImage, rect: raiton.layout.Rect, text: str, color_text: str, font_size: i64, letter_spacing: i64, bold: bool, ahem: bool, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
     let color = parse_color(color_text)
     let fsize: i64 = if font_size < 1 { 1 } else { font_size }
     let glyph_w: i64 = if fsize / 2 < 1 { 1 } else { fsize / 2 }
     let stroke: i64 = if bold { 1 } else { 0 }
     let bytes = std.bytes.of_str(text)
     let pen_x = rect.x
+    if ahem {
+        let agw: i64 = fsize
+        let gi2: u64 = 0
+        while gi2 < bytes.len() {
+            let c2 = bytes[gi2]
+            if (c2 & 192) == 128 {
+                gi2 = gi2 + 1
+                continue
+            }
+            if c2 != 32 {
+                let yy = max_i64(rect.y, clip_y)
+                while yy < min_i64(rect.y + fsize, clip_y + clip_h) {
+                    let xx = max_i64(pen_x, clip_x)
+                    while xx < min_i64(pen_x + agw, clip_x + clip_w) {
+                        blend_pixel(mut img, xx, yy, color, alpha_scale)
+                        xx = xx + 1
+                    }
+                    yy = yy + 1
+                }
+            }
+            pen_x = pen_x + agw + letter_spacing
+            gi2 = gi2 + 1
+        }
+        return
+    }
     let gi: u64 = 0
     while gi < bytes.len() {
         let c = bytes[gi]
@@ -905,8 +466,8 @@ pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
             PaintItem.Gradient { rect, angle, stops, radial, repeat, conic } => {
                 draw_gradient(mut img, rect, angle, stops, radial, repeat, conic, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)
             }
-            PaintItem.Text { rect, text, color, font_size, letter_spacing, bold } => {
-                draw_text(mut img, rect, text, color, font_size, letter_spacing, bold, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+            PaintItem.Text { rect, text, color, font_size, letter_spacing, bold, ahem } => {
+                draw_text(mut img, rect, text, color, font_size, letter_spacing, bold, ahem, clip_x, clip_y, clip_w, clip_h, alpha_cur)
             }
             PaintItem.Image { rect, src, fit, pos, orient, view } => {
                 draw_image(mut img, rect, src, fit, pos, orient, view, mut cache, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)

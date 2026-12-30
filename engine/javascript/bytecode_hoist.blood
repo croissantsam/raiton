@@ -106,28 +106,28 @@ priv fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt, hoist_fns: bool) -> () fail
             }
         }
         Stmt.GeneratorFunctionDeclaration { name, params, body } => {
-            if hoist_fns || !comp_current_strict(c) {
+            if hoist_fns {
                 let fname = name.clone()
                 let chunk = comp_function_chunk(mut c, fname, params, "generator", body)?
                 comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
             }
         }
         Stmt.GeneratorFunctionDeclarationPattern { name, params, body } => {
-            if hoist_fns || !comp_current_strict(c) {
+            if hoist_fns {
                 let fname = name.clone()
                 let chunk = comp_function_chunk_params(mut c, fname, params, "generator", body)?
                 comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
             }
         }
         Stmt.AsyncFunctionDeclaration { name, params, body } => {
-            if hoist_fns || !comp_current_strict(c) {
+            if hoist_fns {
                 let fname = name.clone()
                 let chunk = comp_function_chunk(mut c, fname, params, "async-function", body)?
                 comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
             }
         }
         Stmt.AsyncFunctionDeclarationPattern { name, params, body } => {
-            if hoist_fns || !comp_current_strict(c) {
+            if hoist_fns {
                 let fname = name.clone()
                 let chunk = comp_function_chunk_params(mut c, fname, params, "async-function", body)?
                 comp_emit(mut c, Instr.DeclareFunction { name: fname, chunk: chunk })?
@@ -182,6 +182,7 @@ priv fn comp_hoist_stmt(mut c: Compiler, stmt: Stmt, hoist_fns: bool) -> () fail
             }
         }
         Stmt.Labeled { label: _, body } => comp_hoist_stmt(mut c, body, false)?,
+        Stmt.With { object: _, body } => comp_hoist_stmt(mut c, body, false)?,
         _ => (),
     }
 }

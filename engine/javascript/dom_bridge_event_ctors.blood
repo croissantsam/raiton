@@ -33,7 +33,7 @@ priv fn dom_event_init_bool(mut vm: Vm, o: Value, init: Value, name: str, key: s
 priv fn dom_event_init_num(mut vm: Vm, o: Value, init: Value, name: str, key: str) -> () fails { JsError } {
     match dom_event_init_field(mut vm, init, name)? {
         Option.Some(v) => {
-            let n = vm_to_number(vm, v)?
+            let n = vm_to_number(mut vm, v)?
             vm_hidden_set(mut vm, o, key, Value.Number(n))?
         }
         Option.None => {}
@@ -84,7 +84,7 @@ priv fn dom_event_init_nullable_num(mut vm: Vm, o: Value, init: Value, name: str
         Option.Some(v) => match v {
             Value.Null => vm_hidden_set(mut vm, o, key, Value.Null)?,
             _ => {
-                let n = vm_to_number(vm, v)?
+                let n = vm_to_number(mut vm, v)?
                 vm_hidden_set(mut vm, o, key, Value.Number(n))?
             }
         },

@@ -229,9 +229,13 @@ priv fn vm_delete_property_op(mut vm: Vm, obj: Value, key: str, strict: bool) ->
             }
         }
     } else if vm.rt.is_array(obj) {
-        match vm_array_index(key) {
-            Option.Some(idx) => vm.rt.array_delete(obj, idx)?,
-            Option.None => vm.rt.delete_property(obj, key)?,
+        if key == "length" {
+            false
+        } else {
+            match vm_array_index(key) {
+                Option.Some(idx) => vm.rt.array_delete(obj, idx)?,
+                Option.None => vm.rt.delete_property(obj, key)?,
+            }
         }
     } else {
         match obj {

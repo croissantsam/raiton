@@ -213,6 +213,11 @@ test "compiler functions, arrows, calls, members and new" {
                     _ => (),
                 }
             }
+            Instr.GetNameBase(name) => {
+                if name == "f" {
+                    call_plain = true
+                }
+            }
             Instr.Call { argc } => {
                 if argc == 2 || argc == 1 {
                     call_plain = true
@@ -267,6 +272,7 @@ test "compiler arrays, objects, templates, conditional and sequence" {
             Instr.ArrayAppend => array_appends = array_appends + 1,
             Instr.NewObject => new_object = true,
             Instr.SetProperty => set_props = set_props + 1,
+            Instr.DefineDataProperty => set_props = set_props + 1,
             Instr.ToString => to_string = true,
             _ => (),
         }

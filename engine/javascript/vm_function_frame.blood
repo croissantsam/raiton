@@ -3,7 +3,7 @@ namespace raiton.javascript
 // Function frame creation split from oversized vm.blood (slice 66).
 // Adds a non-arrow `arguments` array-like binding alongside parameters.
 
-priv fn vm_arguments_object(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError } {
+priv fn vm_arguments_object(mut vm: Vm, args: Vec<Value>, callee: Value, strict: bool) -> Value fails { JsError } {
     let o = vm.rt.alloc_object()?
     vm.rt.set_prototype(o, vm.object_proto)?
     let i: u64 = 0
@@ -13,6 +13,31 @@ priv fn vm_arguments_object(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErr
         i = i + 1
     }
     vm_define_hidden_prop(mut vm, o, "length", Value.Number(args.len().to_f64()))?
+    if strict {
+        let thrower = vm_make_native(mut vm, NID_FUNCTION_THROW)?
+        let crec = PropertyRecord {
+            value: Value.Undefined,
+            getter: thrower,
+            setter: thrower,
+            accessor: true,
+            writable: false,
+            enumerable: false,
+            configurable: false,
+        }
+        vm.rt.define_property(o, "callee", move crec)?
+    } else {
+        let crec = PropertyRecord {
+            value: callee,
+            getter: Value.Undefined,
+            setter: Value.Undefined,
+            accessor: false,
+            writable: true,
+            enumerable: false,
+            configurable: true,
+        }
+        vm.rt.define_property(o, "callee", move crec)?
+    }
+    vm_define_hidden_prop(mut vm, o, "__raiton_arguments", Value.Boolean(true))?
     o
 }
 
@@ -22,6 +47,9 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
         fail .ResourceLimit { kind: "stack", limit: max_depth }
     }
     let env = vm.rt.alloc_env(closure_env)?
+    if vm.bc.chunks[chunk_idx].complex_params {
+        vm_define_hidden(mut vm, env, "__raiton_param_env", Value.Boolean(true), true)?
+    }
     let params_len = vm.bc.chunks[chunk_idx].params.len()
     let pi: u64 = 0
     while pi < params_len {
@@ -49,17 +77,17 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closur
         Option.None => (),
     }
     let is_arrow = vm.bc.chunks[chunk_idx].kind == "arrow" || vm.bc.chunks[chunk_idx].kind == "async-arrow"
+    let chunk_strict = vm.bc.chunks[chunk_idx].strict
     if vm.bc.chunks[chunk_idx].uses_arguments && !is_arrow {
         let has_arguments_binding = match vm.rt.env_get_own_data(env, "arguments") {
             Option.Some(_) => true,
             Option.None => false,
         }
         if !has_arguments_binding {
-            let arguments_obj = vm_arguments_object(mut vm, args)?
+            let arguments_obj = vm_arguments_object(mut vm, args, callee, chunk_strict)?
             vm.rt.env_define_fast(env, "arguments", arguments_obj)?
         }
     }
-    let chunk_strict = vm.bc.chunks[chunk_idx].strict
     let frame_this = if is_arrow {
         vm.rt.function_captured_this(callee)?
     } else if !chunk_strict {

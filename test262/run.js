@@ -237,7 +237,7 @@ function buildCases(dirs) {
       cases.push({
         file: rel,
         variant: variant,
-        code: h.text + prefix + src,
+        code: prefix + h.text + src,
         negative: meta.negative
       });
     }

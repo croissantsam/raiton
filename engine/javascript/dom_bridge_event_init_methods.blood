@@ -5,7 +5,7 @@ namespace raiton.javascript
 
 priv fn dom_ev_arg_num(mut vm: Vm, args: Vec<Value>, idx: u64) -> f64 fails { JsError } {
     if idx < args.len() {
-        vm_to_number(vm, args[idx])?
+        vm_to_number(mut vm, args[idx])?
     } else {
         0.0
     }
@@ -59,7 +59,7 @@ priv fn dom_ev_arg_nullable_num(mut vm: Vm, args: Vec<Value>, idx: u64) -> Value
     match args[idx] {
         Value.Null => Value.Null,
         Value.Undefined => Value.Null,
-        v => Value.Number(vm_to_number(vm, v)?),
+        v => Value.Number(vm_to_number(mut vm, v)?),
     }
 }
 

@@ -1,0 +1,355 @@
+namespace raiton.javascript
+
+// BigInt runtime integration. A BigInt primitive is a special marked object
+// that is kept out of the ordinary object paths; boxed BigInt wrappers carry
+// a separate marker and are handled by Object().
+
+const BI_MARK: str = "__raiton_bigint"
+const BI_BOX: str = "__raiton_bigint_boxed"
+const BI_PROTO_KEY: str = "__raiton_bigint_proto"
+const NID_BIGINT_CTOR: u64 = 310
+const NID_BIGINT_TOSTR: u64 = 311
+const NID_BIGINT_VALUEOF: u64 = 312
+
+priv fn vm_bigint_is(vm: Vm, v: Value) -> bool fails { JsError } {
+    match v {
+        Value.Object(_) => vm.rt.has_own_property(v, BI_MARK)?,
+        _ => false,
+    }
+}
+
+priv fn vm_bigint_is_boxed(vm: Vm, v: Value) -> bool fails { JsError } {
+    match v {
+        Value.Object(_) => vm.rt.has_own_property(v, BI_BOX)?,
+        _ => false,
+    }
+}
+
+priv fn vm_bigint_text(vm: Vm, v: Value, key: str) -> str fails { JsError } {
+    match vm.rt.get_property(v, key)? {
+        Value.String(_) => vm.rt.string_value(vm.rt.get_property(v, key)?)?,
+        _ => "0",
+    }
+}
+
+priv fn vm_bigint_proto(mut vm: Vm) -> Value fails { JsError } {
+    if vm.rt.has_own_property(vm.global, BI_PROTO_KEY)? {
+        return vm.rt.get_property(vm.global, BI_PROTO_KEY)?
+    }
+    vm.object_proto
+}
+
+priv fn vm_bi_from_text(mut vm: Vm, text: str) -> Value fails { JsError } {
+    let obj = vm.rt.alloc_object()?
+    let proto = vm_bigint_proto(mut vm)?
+    vm.rt.set_prototype(obj, proto)?
+    let tv = vm.rt.alloc_string(text)?
+    vm_define_hidden_prop(mut vm, obj, BI_MARK, tv)?
+    obj
+}
+
+priv fn vm_bigint_box(mut vm: Vm, v: Value) -> Value fails { JsError } {
+    if !vm_bigint_is(vm, v)? {
+        return v
+    }
+    let text = vm_bigint_text(vm, v, BI_MARK)?
+    let obj = vm.rt.alloc_object()?
+    let proto = vm_bigint_proto(mut vm)?
+    vm.rt.set_prototype(obj, proto)?
+    let tv = vm.rt.alloc_string(text)?
+    vm_define_hidden_prop(mut vm, obj, BI_BOX, tv)?
+    obj
+}
+
+priv fn vm_bigint_to_primitive(mut vm: Vm, v: Value) -> Option<Value> fails { JsError } {
+    if vm_bigint_is(vm, v)? {
+        return Option.Some(v)
+    }
+    if vm_bigint_is_boxed(vm, v)? {
+        let text = vm_bigint_text(vm, v, BI_BOX)?
+        let obj = vm.rt.alloc_object()?
+        let proto = vm_bigint_proto(mut vm)?
+        vm.rt.set_prototype(obj, proto)?
+        let tv = vm.rt.alloc_string(text)?
+        // Direct PropertyRecord write avoids needing a mutable Runtime.
+        let rec = PropertyRecord {
+            value: tv,
+            getter: Value.Undefined,
+            setter: Value.Undefined,
+            accessor: false,
+            writable: true,
+            enumerable: false,
+            configurable: true,
+        }
+        vm.rt.define_builtin_meta(obj, BI_MARK, rec)?
+        return Option.Some(obj)
+    }
+    Option.None
+}
+
+priv fn vm_bigint_truthy(vm: Vm, v: Value) -> Option<bool> fails { JsError } {
+    if vm_bigint_is(vm, v)? {
+        return Option.Some(vm_bigint_text(vm, v, BI_MARK)? != "0")
+    }
+    Option.None
+}
+
+priv fn vm_bigint_equal(vm: Vm, a: Value, b: Value) -> Option<bool> fails { JsError } {
+    let ab = vm_bigint_is(vm, a)?
+    let bb = vm_bigint_is(vm, b)?
+    if !ab && !bb {
+        return Option.None
+    }
+    if ab && bb {
+        return Option.Some(vm_bigint_text(vm, a, BI_MARK)? == vm_bigint_text(vm, b, BI_MARK)?)
+    }
+    Option.Some(false)
+}
+
+priv fn vm_bigint_string_text(vm: Vm, v: Value) -> Option<str> fails { JsError } {
+    if vm_bigint_is(vm, v)? {
+        return Option.Some(vm_bigint_text(vm, v, BI_MARK)?)
+    }
+    if vm_bigint_is_boxed(vm, v)? {
+        return Option.Some(vm_bigint_text(vm, v, BI_BOX)?)
+    }
+    Option.None
+}
+
+priv fn vm_bigint_to_numeric(mut vm: Vm, v: Value) -> Value fails { JsError } {
+    let p = vm_to_primitive(mut vm, v, "number")?
+    if vm_bigint_is(vm, p)? {
+        return p
+    }
+    if vm_symbol_is(vm, p)? {
+        fail .TypeError
+    }
+    Value.Number(vm_to_number(mut vm, p)?)
+}
+
+priv fn vm_bigint_binary_op(mut vm: Vm, op: str, lp: Value, rp: Value) -> Value fails { JsError } {
+    let lb = vm_bigint_is(vm, lp)?
+    let rb = vm_bigint_is(vm, rp)?
+    if !lb || !rb {
+        fail .TypeError
+    }
+    let a = vm_bigint_text(vm, lp, BI_MARK)?
+    let b = vm_bigint_text(vm, rp, BI_MARK)?
+    if op == "+" {
+        return vm_bi_from_text(mut vm, bi_add(a, b))?
+    }
+    if op == "-" {
+        return vm_bi_from_text(mut vm, bi_sub(a, b))?
+    }
+    if op == "*" {
+        return vm_bi_from_text(mut vm, bi_mul(a, b))?
+    }
+    if op == "/" {
+        if b == "0" {
+            fail .RangeError
+        }
+        return vm_bi_from_text(mut vm, bi_div(a, b))?
+    }
+    if op == "%" {
+        if b == "0" {
+            fail .RangeError
+        }
+        return vm_bi_from_text(mut vm, bi_mod(a, b))?
+    }
+    if op == "&" || op == "|" || op == "^" {
+        return vm_bi_from_text(mut vm, bi_bitop(op, a, b))?
+    }
+    if op == "<<" {
+        return vm_bi_from_text(mut vm, bi_shift_left(a, bi_parse_count(b)))?
+    }
+    if op == ">>" {
+        return vm_bi_from_text(mut vm, bi_shift_right(a, bi_parse_count(b)))?
+    }
+    if op == ">>>" {
+        fail .TypeError
+    }
+    fail .TypeError
+}
+
+priv fn vm_bigint_mixed_compare(op: str, cmp: i64) -> bool {
+    if op == "<" {
+        cmp < 0
+    } else if op == "<=" {
+        cmp <= 0
+    } else if op == ">" {
+        cmp > 0
+    } else {
+        cmp >= 0
+    }
+}
+
+priv fn vm_bigint_cmp_f64(big: str, n: f64) -> Option<i64> {
+    if std.f64.is_nan(n) {
+        return Option.None
+    }
+    let inf = std.f64.from_bits(std.f64.INF)
+    if n == inf {
+        return Option.Some(-1)
+    }
+    if n == -inf {
+        return Option.Some(1)
+    }
+    let ti = bi_from_f64_trunc(n)
+    let c = bi_cmp(big, ti)
+    if c != 0 {
+        return Option.Some(c)
+    }
+    if bi_f64_is_integral(n) {
+        return Option.Some(0)
+    }
+    if n > 0.0 {
+        return Option.Some(-1)
+    }
+    Option.Some(1)
+}
+
+priv fn vm_bigint_compare_prim(mut vm: Vm, op: str, lp: Value, rp: Value) -> bool fails { JsError } {
+    let lb = vm_bigint_is(vm, lp)?
+    let rb = vm_bigint_is(vm, rp)?
+    // Convert strings via StringToBigInt, and other primitives to number.
+    let l_big = "0"
+    let r_big = "0"
+    let l_is_big = lb
+    let r_is_big = rb
+    if !l_is_big {
+        match lp {
+            Value.String(_) => {
+                let s = vm.rt.string_value(lp)?
+                match bi_parse_string(s) {
+                    Option.Some(v) => {
+                        l_big = v
+                        l_is_big = true
+                    }
+                    Option.None => return false,
+                }
+            }
+            Value.Function(_) => fail .TypeError,
+            _ => {}
+        }
+    } else {
+        l_big = vm_bigint_text(vm, lp, BI_MARK)?
+    }
+    if !r_is_big {
+        match rp {
+            Value.String(_) => {
+                let s = vm.rt.string_value(rp)?
+                match bi_parse_string(s) {
+                    Option.Some(v) => {
+                        r_big = v
+                        r_is_big = true
+                    }
+                    Option.None => return false,
+                }
+            }
+            Value.Function(_) => fail .TypeError,
+            _ => {}
+        }
+    } else {
+        r_big = vm_bigint_text(vm, rp, BI_MARK)?
+    }
+    if l_is_big && r_is_big {
+        return vm_bigint_mixed_compare(op, bi_cmp(l_big, r_big))
+    }
+    if l_is_big {
+        if vm_symbol_is(vm, rp)? {
+            fail .TypeError
+        }
+        let n = vm_to_number(mut vm, rp)?
+        match vm_bigint_cmp_f64(l_big, n) {
+            Option.Some(c) => return vm_bigint_mixed_compare(op, c),
+            Option.None => return false,
+        }
+    }
+    if vm_symbol_is(vm, lp)? {
+        fail .TypeError
+    }
+    let n = vm_to_number(mut vm, lp)?
+    match vm_bigint_cmp_f64(r_big, n) {
+        Option.Some(c) => return vm_bigint_mixed_compare(op, -c),
+        Option.None => return false,
+    }
+}
+
+priv fn vm_bigint_to_integer(vm: Vm, v: Value) -> Option<str> fails { JsError } {
+    if vm_bigint_is(vm, v)? {
+        return Option.Some(vm_bigint_text(vm, v, BI_MARK)?)
+    }
+    Option.None
+}
+
+priv fn vm_bigint_from_primitive(mut vm: Vm, v: Value) -> Value fails { JsError } {
+    // BigInt(value): ToPrimitive(number) then ToBigInt.
+    let p = vm_to_primitive(mut vm, v, "number")?
+    if vm_bigint_is(vm, p)? {
+        return p
+    }
+    match p {
+        Value.Number(n) => {
+            if std.f64.is_nan(n) {
+                fail .RangeError
+            }
+            let inf = std.f64.from_bits(std.f64.INF)
+            if n == inf || n == -inf || !bi_f64_is_integral(n) {
+                fail .RangeError
+            }
+            vm_bi_from_text(mut vm, bi_from_f64_integral(n))?
+        }
+        Value.String(_) => {
+            let s = vm.rt.string_value(p)?
+            match bi_parse_string(s) {
+                Option.Some(t) => vm_bi_from_text(mut vm, t)?,
+                Option.None => fail .SyntaxError { offset: 0 },
+            }
+        }
+        Value.Boolean(b) => vm_bi_from_text(mut vm, if b { "1" } else { "0" })?,
+        _ => fail .TypeError,
+    }
+}
+
+priv fn vm_bigint_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> Value fails { JsError } {
+    if id == NID_BIGINT_CTOR {
+        match construct_obj {
+            Option.Some(_) => fail .TypeError,
+            Option.None => {}
+        }
+        if args.len() == 0 {
+            fail .TypeError
+        }
+        return vm_bigint_from_primitive(mut vm, args[0])?
+    }
+    if id == NID_BIGINT_TOSTR {
+        let text = match vm_bigint_string_text(vm, this_val)? {
+            Option.Some(t) => t,
+            Option.None => fail .TypeError,
+        }
+        return vm.rt.alloc_string(text)?
+    }
+    if id == NID_BIGINT_VALUEOF {
+        match vm_bigint_to_primitive(mut vm, this_val)? {
+            Option.Some(v) => {
+                if vm_bigint_is(vm, v)? {
+                    return v
+                }
+            }
+            Option.None => {}
+        }
+        fail .TypeError
+    }
+    fail .Unsupported { feature: "bigint native" }
+}
+
+priv fn vm_init_bigint(mut vm: Vm) -> () fails { JsError } {
+    let proto = vm.rt.alloc_object()?
+    vm.rt.set_prototype(proto, vm.object_proto)?
+    let ctor = vm_define_ctor(mut vm, "BigInt", NID_BIGINT_CTOR, proto)?
+    vm_define_method(mut vm, proto, "toString", NID_BIGINT_TOSTR)?
+    vm_define_method(mut vm, proto, "valueOf", NID_BIGINT_VALUEOF)?
+    vm_set_function_name(mut vm, ctor, "BigInt")?
+    vm_set_function_length(mut vm, ctor, 1)?
+    vm_define_hidden_prop(mut vm, vm.global, BI_PROTO_KEY, proto)?
+}

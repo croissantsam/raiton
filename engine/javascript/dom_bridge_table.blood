@@ -102,7 +102,7 @@ priv fn dom_table_method_call(mut vm: Vm, iface: str, name: str, this_val: Value
         }
         let len = ids.len().to_i64()
         let raw: i64 = if args.len() > 0 {
-            let n = vm_to_number(vm, args[0])?
+            let n = vm_to_number(mut vm, args[0])?
             if std.f64.is_nan(n) {
                 0
             } else {

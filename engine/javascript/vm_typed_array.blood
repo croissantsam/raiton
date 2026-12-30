@@ -239,7 +239,7 @@ priv fn vm_ta_read_elem(mut vm: Vm, v: Value, kind: str, index: u64) -> Value fa
 }
 
 priv fn vm_ta_write_elem(mut vm: Vm, v: Value, kind: str, index: u64, val: Value) -> () fails { JsError } {
-    let num = vm_to_number(vm, val)?
+    let num = vm_to_number(mut vm, val)?
     let cv = vm_ta_to_int(kind, num)
     let buf = vm.rt.get_property(v, TA_BUF)?
     let data = vm_ta_buf_data(vm, buf)?
@@ -311,7 +311,7 @@ priv fn vm_ab_new(mut vm: Vm, byte_len: u64) -> Value fails { JsError } {
 }
 
 priv fn vm_ta_tolength(mut vm: Vm, v: Value) -> u64 fails { JsError } {
-    let n = vm_to_number(vm, v)?
+    let n = vm_to_number(mut vm, v)?
     if std.f64.is_nan(n) || n <= 0.0 {
         return 0
     }
@@ -511,9 +511,9 @@ priv fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>
             fail .TypeError
         }
         let blen = vm_ta_buf_len(vm, this_val)?
-        let start_v = if args.len() > 0 { vm_to_number(vm, args[0])? } else { 0.0 }
+        let start_v = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { 0.0 }
         let start_i = if std.f64.is_nan(start_v) { 0 } else { std.f64.trunc(start_v).to_i64() }
-        let end_v = if args.len() > 1 && !vm_ta_is_undef(args[1]) { vm_to_number(vm, args[1])? } else { blen.to_f64() }
+        let end_v = if args.len() > 1 && !vm_ta_is_undef(args[1]) { vm_to_number(mut vm, args[1])? } else { blen.to_f64() }
         let end_i = if std.f64.is_nan(end_v) { 0 } else { std.f64.trunc(end_v).to_i64() }
         let s = vm_ta_relative_index(start_i, blen)
         let e = vm_ta_relative_index(end_i, blen)
@@ -618,8 +618,8 @@ priv fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>
         return Value.Undefined
     }
     if id == NID_TA_SUBARRAY {
-        let s_v = if args.len() > 0 { vm_to_number(vm, args[0])? } else { 0.0 }
-        let e_v = if args.len() > 1 && !vm_ta_is_undef(args[1]) { vm_to_number(vm, args[1])? } else { n.to_f64() }
+        let s_v = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { 0.0 }
+        let e_v = if args.len() > 1 && !vm_ta_is_undef(args[1]) { vm_to_number(mut vm, args[1])? } else { n.to_f64() }
         let s = vm_ta_relative_index(if std.f64.is_nan(s_v) { 0 } else { std.f64.trunc(s_v).to_i64() }, n)
         let e = vm_ta_relative_index(if std.f64.is_nan(e_v) { 0 } else { std.f64.trunc(e_v).to_i64() }, n)
         let len = if e > s { e - s } else { 0 }
@@ -628,8 +628,8 @@ priv fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>
         return vm_ta_make(mut vm, kind, buf, off, len)?
     }
     if id == NID_TA_SLICE {
-        let s_v = if args.len() > 0 { vm_to_number(vm, args[0])? } else { 0.0 }
-        let e_v = if args.len() > 1 && !vm_ta_is_undef(args[1]) { vm_to_number(vm, args[1])? } else { n.to_f64() }
+        let s_v = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { 0.0 }
+        let e_v = if args.len() > 1 && !vm_ta_is_undef(args[1]) { vm_to_number(mut vm, args[1])? } else { n.to_f64() }
         let s = vm_ta_relative_index(if std.f64.is_nan(s_v) { 0 } else { std.f64.trunc(s_v).to_i64() }, n)
         let e = vm_ta_relative_index(if std.f64.is_nan(e_v) { 0 } else { std.f64.trunc(e_v).to_i64() }, n)
         let len = if e > s { e - s } else { 0 }
@@ -646,8 +646,8 @@ priv fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>
     }
     if id == NID_TA_FILL {
         let val = if args.len() > 0 { args[0] } else { Value.Undefined }
-        let s_v = if args.len() > 1 { vm_to_number(vm, args[1])? } else { 0.0 }
-        let e_v = if args.len() > 2 && !vm_ta_is_undef(args[2]) { vm_to_number(vm, args[2])? } else { n.to_f64() }
+        let s_v = if args.len() > 1 { vm_to_number(mut vm, args[1])? } else { 0.0 }
+        let e_v = if args.len() > 2 && !vm_ta_is_undef(args[2]) { vm_to_number(mut vm, args[2])? } else { n.to_f64() }
         let s = vm_ta_relative_index(if std.f64.is_nan(s_v) { 0 } else { std.f64.trunc(s_v).to_i64() }, n)
         let e = vm_ta_relative_index(if std.f64.is_nan(e_v) { 0 } else { std.f64.trunc(e_v).to_i64() }, n)
         let i = s
@@ -658,8 +658,8 @@ priv fn vm_ta_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>
         return this_val
     }
     if id == NID_TA_INDEXOF || id == NID_TA_INCLUDES {
-        let needle = if args.len() > 0 { vm_to_number(vm, args[0])? } else { std.f64.NAN }
-        let from_v = if args.len() > 1 { vm_to_number(vm, args[1])? } else { 0.0 }
+        let needle = if args.len() > 0 { vm_to_number(mut vm, args[0])? } else { std.f64.NAN }
+        let from_v = if args.len() > 1 { vm_to_number(mut vm, args[1])? } else { 0.0 }
         let from = if std.f64.is_nan(from_v) { 0 } else { vm_ta_relative_index(std.f64.trunc(from_v).to_i64(), n) }
         let i = from
         while i < n {

@@ -79,7 +79,7 @@ priv fn dom_animation_attr_set(mut vm: Vm, name: str, this_val: Value, args: Vec
                 vm_hidden_set(mut vm, this_val, ANIM_TIME, Value.Null)?
             }
             _ => {
-                let n = vm_to_number(vm, v)?
+                let n = vm_to_number(mut vm, v)?
                 vm_hidden_set(mut vm, this_val, ANIM_TIME, Value.Number(n))?
             }
         }

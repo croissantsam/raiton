@@ -349,7 +349,7 @@ priv fn char_width_px(font_px: i64) -> i64 {
     }
 }
 
-priv fn text_width_px(text: str, font_px: i64) -> i64 {
+priv fn text_width_px(text: str, font_px: i64, ahem: bool) -> i64 {
     let b = std.bytes.of_str(text)
     let count: i64 = 0
     let i = 0
@@ -359,7 +359,15 @@ priv fn text_width_px(text: str, font_px: i64) -> i64 {
         }
         i = i + 1
     }
+    if ahem {
+        return count * font_px
+    }
     count * char_width_px(font_px)
+}
+
+priv fn is_ahem_font(styles: raiton.style.ComputedStyles, el: u64) -> bool {
+    let fam = lower_text(trim_ws_text(style_text(styles, el, "font-family")))
+    fam.contains("ahem")
 }
 
 priv fn layout_calc_px(raw: str, font_px: i64) -> i64 {
@@ -682,7 +690,7 @@ priv fn eff_top_margin(doc: raiton.dom.Document, styles: raiton.style.ComputedSt
         return mt
     }
     match items[0].clone() {
-        Item.Block(child) => collapse_margins(mt, eff_top_margin(doc, styles, child, hz.content_width, false)),
+        Item.Block(child) => if float_side(styles, child) != "" { mt } else { collapse_margins(mt, eff_top_margin(doc, styles, child, hz.content_width, false)) },
         Item.InlineRun(_) => mt,
     }
 }
@@ -714,7 +722,7 @@ priv fn eff_bottom_margin(doc: raiton.dom.Document, styles: raiton.style.Compute
         return mb
     }
     match items[items.len() - 1].clone() {
-        Item.Block(child) => collapse_margins(mb, eff_bottom_margin(doc, styles, child, hz.content_width, false)),
+        Item.Block(child) => if float_side(styles, child) != "" { mb } else { collapse_margins(mb, eff_bottom_margin(doc, styles, child, hz.content_width, false)) },
         Item.InlineRun(_) => mb,
     }
 }

@@ -298,6 +298,17 @@ priv fn bg_eval_minmax(s: str, free: i64) -> i64 {
     free * pick / 100
 }
 
+priv fn bg_pos_from_right(tok: str, free: i64) -> i64 {
+    let low = bg_lower(bg_trim(tok))
+    if low.ends_with("%") {
+        let v = bg_len(low, 100000)
+        if v != -999999999 {
+            return free * (100000 - v) / 100000
+        }
+    }
+    free - bg_pos_axis(tok, free, 0)
+}
+
 priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -> (i64, i64) {
     let low = bg_lower(bg_trim(raw))
     let toks = bg_tokens(low)
@@ -322,17 +333,13 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
         let ta = bg_lower(toks[0].clone())
         let tc = bg_lower(toks[2].clone())
         if (ta == "right" || ta == "left") && (tc == "top" || tc == "bottom") {
-            let vx = bg_pos_axis(toks[1].clone(), freex, 0)
-            let vy = bg_pos_axis(toks[3].clone(), freey, 1)
-            let px = if ta == "right" { freex - vx } else { vx }
-            let py = if tc == "bottom" { freey - vy } else { vy }
+            let px = if ta == "right" { bg_pos_from_right(toks[1].clone(), freex) } else { bg_pos_axis(toks[1].clone(), freex, 0) }
+            let py = if tc == "bottom" { bg_pos_from_right(toks[3].clone(), freey) } else { bg_pos_axis(toks[3].clone(), freey, 1) }
             return (ox + px, oy + py)
         }
         if (ta == "top" || ta == "bottom") && (tc == "left" || tc == "right") {
-            let vx = bg_pos_axis(toks[3].clone(), freex, 0)
-            let vy = bg_pos_axis(toks[1].clone(), freey, 1)
-            let px = if tc == "right" { freex - vx } else { vx }
-            let py = if ta == "bottom" { freey - vy } else { vy }
+            let px = if tc == "right" { bg_pos_from_right(toks[3].clone(), freex) } else { bg_pos_axis(toks[3].clone(), freex, 0) }
+            let py = if ta == "bottom" { bg_pos_from_right(toks[1].clone(), freey) } else { bg_pos_axis(toks[1].clone(), freey, 1) }
             return (ox + px, oy + py)
         }
     }
@@ -341,8 +348,7 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
         let tb = bg_lower(toks[1].clone())
         if ta == "center" {
             if tb == "right" || tb == "left" {
-                let vx = bg_pos_axis(toks[2].clone(), freex, 0)
-                let px = if tb == "right" { freex - vx } else { vx }
+                let px = if tb == "right" { bg_pos_from_right(toks[2].clone(), freex) } else { bg_pos_axis(toks[2].clone(), freex, 0) }
                 return (ox + px, oy + freey * 50 / 100)
             }
             if tb == "top" || tb == "bottom" {
@@ -354,14 +360,12 @@ priv fn bg_pos(raw: str, ox: i64, oy: i64, ow: i64, oh: i64, iw: i64, ih: i64) -
             return (ox + freex * 50 / 100, oy + bg_pos_axis(toks[1].clone(), freey, 1))
         }
         if (ta == "left" || ta == "right") && tc3 == "center" {
-            let vx = bg_pos_axis(toks[1].clone(), freex, 0)
-            let px = if ta == "right" { freex - vx } else { vx }
+            let px = if ta == "right" { bg_pos_from_right(toks[1].clone(), freex) } else { bg_pos_axis(toks[1].clone(), freex, 0) }
             return (ox + px, oy + freey * 50 / 100)
         }
         if tb == "center" {
             if ta == "right" || ta == "left" {
-                let vx = bg_pos_axis(toks[2].clone(), freex, 0)
-                let px = if ta == "right" { freex - vx } else { vx }
+                let px = if ta == "right" { bg_pos_from_right(toks[2].clone(), freex) } else { bg_pos_axis(toks[2].clone(), freex, 0) }
                 return (ox + px, oy + freey * 50 / 100)
             }
             if ta == "top" || ta == "bottom" {
@@ -398,7 +402,8 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
     let clip = bg_box("clip", st.clip, border, pad, content)
     let tiles = Vec.new<raiton.layout.Rect>()
     let ori0 = raiton.images.data_uri_orientation(st.image)
-    let swap0 = ori0 >= 5 && ori0 <= 8 && bg_lower(bg_trim(st.orientation)) != "none"
+    let orient_none = bg_lower(bg_trim(st.orientation)) == "none" && !st.image.contains("#raiton-cross-origin")
+    let swap0 = ori0 >= 5 && ori0 <= 8 && !orient_none
     let mut_sw0: i64 = match raiton.images.decode_data_uri(st.image) {
         Option.Some(im) => im.width().to_i64(),
         Option.None => 0,
@@ -523,7 +528,7 @@ pub fn layout_background(st: BackgroundStyle, border: raiton.layout.Rect, bt: i6
         let mut_th = if ry == "round" { mut_ystep } else { ih }
         let stoks_r = bg_tokens(bg_lower(bg_trim(st.size)))
         let auto_x = stoks_r.len() == 0 || stoks_r[0] == "auto"
-        let auto_y = stoks_r.len() == 0 || (stoks_r.len() == 1 && stoks_r[0] != "cover" && stoks_r[0] != "contain" && stoks_r[0] != "auto") || (stoks_r.len() > 1 && stoks_r[1] == "auto")
+        let auto_y = stoks_r.len() == 0 || (stoks_r.len() == 1 && stoks_r[0] != "cover" && stoks_r[0] != "contain") || (stoks_r.len() > 1 && stoks_r[1] == "auto")
         if rx == "round" && mut_xstep != iw && auto_y && ih > 0 && iw > 0 {
             mut_th = ih * mut_xstep / iw
         }

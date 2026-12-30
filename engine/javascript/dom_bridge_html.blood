@@ -779,7 +779,7 @@ priv fn dom_html_attr_set(mut vm: Vm, iface: str, name: str, this_val: Value, ar
         return true
     }
     if iface == "HTMLSelectElement" && name == "selectedIndex" {
-        let n = vm_to_number(vm, dom_arg(args, 0))?
+        let n = vm_to_number(mut vm, dom_arg(args, 0))?
         let idx: i64 = if std.f64.is_nan(n) { 0 } else { std.f64.trunc(n).to_i64() }
         let opts = dom_select_options_of(mut vm, id)
         let i: u64 = 0

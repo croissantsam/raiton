@@ -145,12 +145,24 @@ pub fn class_private_brand_stmt(target: str, seq: u64) -> Stmt fails { JsError }
 // (including outer class names used in nested classes).
 pub fn class_prescan_private(mut p: Parser, body_start: u64) -> () fails { JsError } {
     let mut_scan = Lexer.new(p.lex.source, p.source_bytes)?
+    mut_scan.pos = body_start
     let running = true
-    let at_body = false
+    let at_body = true
     let depth: u64 = 0
     let prev: u64 = 0
+    let allow_re = true
     while running {
-        let tok = mut_scan.next_token(true)?
+        let tok = mut_scan.next_token(allow_re)?
+        match tok.kind() {
+            TokenKind.Identifier(n) => {
+                allow_re = n == "return" || n == "throw" || n == "case" || n == "delete" || n == "void" || n == "typeof" || n == "new" || n == "in" || n == "instanceof" || n == "else" || n == "do" || n == "yield" || n == "await" || n == "of"
+            },
+            TokenKind.Punctuator(op) => {
+                allow_re = !(op == ")" || op == "]" || op == "}" || op == "++" || op == "--")
+            },
+            TokenKind.Eof => allow_re = false,
+            _ => allow_re = false,
+        }
         if is_eof(tok) {
             running = false
         } else {

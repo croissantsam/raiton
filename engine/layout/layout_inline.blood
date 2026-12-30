@@ -9,6 +9,7 @@ priv struct Atom {
     text: str,
     path: Vec<u64>,
     font_px: i64,
+    ahem: bool,
     line_px: i64,
     is_box: bool,
     box_el: Option<u64>,
@@ -89,7 +90,7 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             true => container_el,
             false => path[path.len() - 1],
         }
-        atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), line_px: line_height_px(doc, styles, owner_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: false })
+        atoms.push(Atom { text: data, path: path.clone(), font_px: font_size_px(doc, styles, owner_el), ahem: is_ahem_font(styles, owner_el), line_px: line_height_px(doc, styles, owner_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: false })
         return
     }
     if doc.is_element(node) {
@@ -97,7 +98,7 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             return
         }
         if lower_text(doc.tag_name(node) ?? "") == "br" {
-            atoms.push(Atom { text: "", path: path.clone(), font_px: font_size_px(doc, styles, container_el), line_px: line_height_px(doc, styles, container_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: true })
+            atoms.push(Atom { text: "", path: path.clone(), font_px: font_size_px(doc, styles, container_el), ahem: is_ahem_font(styles, container_el), line_px: line_height_px(doc, styles, container_el), is_box: false, box_el: Option.None, box_w: 0, box_h: 0, is_break: true })
             return
         }
         if inline_is_box(doc, styles, node) {
@@ -105,7 +106,7 @@ priv fn collect_atoms(doc: raiton.dom.Document, styles: raiton.style.ComputedSty
             let p2 = path.clone()
             p2.push(node)
             let lh = if d.1 > line_height_px(doc, styles, node) { d.1 } else { line_height_px(doc, styles, node) }
-            atoms.push(Atom { text: "", path: p2, font_px: font_size_px(doc, styles, node), line_px: lh, is_box: true, box_el: Option.Some(node), box_w: d.0, box_h: d.1, is_break: false })
+            atoms.push(Atom { text: "", path: p2, font_px: font_size_px(doc, styles, node), ahem: is_ahem_font(styles, node), line_px: lh, is_box: true, box_el: Option.Some(node), box_w: d.0, box_h: d.1, is_break: false })
             return
         }
         path.push(node)
@@ -196,9 +197,10 @@ priv fn break_lines(atoms: Vec<Atom>, avail: i64) -> Vec<Vec<Piece>> {
         while ri < runs.len() {
             let (is_space, txt) = runs[ri].clone()
             if is_space {
-                pending = Option.Some(Piece { text: " ", width: char_width_px(atom.font_px), x: 0, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: true, is_box: false, box_el: Option.None, box_w: 0, box_h: 0 })
+                let spw = if atom.ahem { atom.font_px } else { char_width_px(atom.font_px) }
+                pending = Option.Some(Piece { text: " ", width: spw, x: 0, path: atom.path.clone(), owner: owner, line_px: atom.line_px, is_space: true, is_box: false, box_el: Option.None, box_w: 0, box_h: 0 })
             } else {
-                let w = text_width_px(txt, atom.font_px)
+                let w = text_width_px(txt, atom.font_px, atom.ahem)
                 let space_w: i64 = match pending.clone() {
                     Option.Some(p) => {
                         if cur.is_empty() {

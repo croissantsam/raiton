@@ -159,6 +159,10 @@ priv fn parse_class_key(mut p: Parser) -> PropertyKey fails { JsError } {
             advance(mut p, false)?
             PropertyKey.Number(raw)
         }
+        TokenKind.BigInt(text) => {
+            advance(mut p, false)?
+            PropertyKey.String(text)
+        }
         _ => {
             syntax_at(p.cur)?
             PropertyKey.String("")
@@ -292,9 +296,14 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
     let has_super = extends_expr.is_some()
     let saved_super = p.super_name.clone()
     let saved_super_static = p.super_static
-    p.super_name = if has_super { Option.Some(super_tmp.clone()) } else { Option.None }
+    let saved_super_used = p.super_used
+    let saved_super_call_ok = p.super_call_ok
+    p.super_name = Option.Some(super_tmp.clone())
+    p.super_used = false
+    p.super_call_ok = has_super
     let methods = Vec.new<ClassMethodEntry>()
     let fields = Vec.new<ClassFieldEntry>()
+    let blocks = Vec.new<Vec<Stmt>>()
     let ctor_params: Option<Vec<Param>> = Option.None
     let ctor_body: Option<Vec<Stmt>> = Option.None
     while !punct(p.cur, "}") {
@@ -313,6 +322,17 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
                 is_static = true
                 advance(mut p, false)?
             }
+        }
+        if is_static && punct(p.cur, "{") {
+            let saved_gen = p.in_generator
+            let saved_async = p.in_async
+            p.in_generator = false
+            p.in_async = false
+            let block_body = parse_block_body(mut p, false)?
+            p.in_generator = saved_gen
+            p.in_async = saved_async
+            blocks.push(block_body)
+            continue
         }
         let is_async = false
         if word(p.cur, "async") {
@@ -376,8 +396,12 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
         }
     }
     advance(mut p, false)?
+    let class_used_super = p.super_used
     p.super_name = saved_super
     p.super_static = saved_super_static
+    p.super_used = saved_super_used
+    p.super_call_ok = saved_super_call_ok
+    let need_super = has_super || class_used_super
     let used_idx = p.class_priv_used.len() - 1
     let decl_idx = p.class_priv_decl.len() - 1
     let ui: u64 = 0
@@ -430,7 +454,34 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
         }
     }
     let body_out = Vec.new<Stmt>()
-    if has_super {
+    if !has_super && need_super {
+        let pdecls = Vec.new<VarDeclarator>()
+        pdecls.push(VarDeclarator {
+            name: super_tmp.clone(),
+            pattern: Pattern.Identifier(super_tmp.clone()),
+            init: Option.Some(Expr.Object { properties: Vec.new<ObjectProperty>() }),
+        })
+        body_out.push(Stmt.Variable { kind: "let", declarations: pdecls })
+        let get_args = Vec.new<Expr>()
+        get_args.push(class_member(ctor_expr.clone(), "prototype"))
+        let get_proto = Expr.Call {
+            callee: class_member(class_ident("Object"), "getPrototypeOf"),
+            arguments: get_args,
+            optional: false,
+        }
+        let getter_body = Vec.new<Stmt>()
+        getter_body.push(Stmt.Return { argument: Option.Some(get_proto) })
+        let getter_fn = Expr.Function { name: Option.None, params: Vec.new<str>(), body: getter_body }
+        let dprops = Vec.new<ObjectProperty>()
+        dprops.push(literal_init_prop("get", getter_fn))
+        dprops.push(literal_init_prop("configurable", Expr.Boolean(true)))
+        body_out.push(literal_define_call(super_tmp.clone(), Expr.String("prototype"), literal_descriptor(dprops)))
+        let sp_args = Vec.new<Expr>()
+        sp_args.push(class_ident(super_tmp.clone()))
+        sp_args.push(class_member(class_ident("Function"), "prototype"))
+        body_out.push(class_expr_stmt(class_call(class_member(class_ident("Object"), "setPrototypeOf"), sp_args)))
+    }
+    if need_super {
         let helpers = class_super_helpers(super_tmp)?
         for h in helpers {
             body_out.push(h.clone())
@@ -503,6 +554,13 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
     if has_private {
         body_out.push(class_private_brand_stmt(ctor_name, seq)?)
     }
+    for blk in blocks {
+        let block_fn = Expr.Function { name: Option.None, params: Vec.new<str>(), body: blk.clone() }
+        let bargs = Vec.new<Expr>()
+        bargs.push(ctor_expr.clone())
+        let bcall = class_call(class_member(block_fn, "call"), bargs)
+        body_out.push(class_expr_stmt(bcall))
+    }
     let priv_wrap_name = "__raiton_privwrap_"
     priv_wrap_name.push(class_num_suffix(seq))
     for m in methods {
@@ -556,6 +614,9 @@ priv fn parse_class_common(mut p: Parser, require_name: bool) -> (Option<str>, E
         ps
     } else {
         Vec.new<str>()
+    }
+    if name.is_none() {
+        iife_params.push("__raiton_anon_class")
     }
     let iife = Expr.Function { name: Option.None, params: iife_params, body: body_out }
     let call_args = Vec.new<Expr>()
@@ -633,6 +694,7 @@ pub fn parse_super_update_prefix(mut p: Parser, op: str) -> Expr fails { JsError
             ""
         }
     }
+    p.super_used = true
     advance(mut p, false)?
     if punct(p.cur, "(") {
         syntax_at(p.cur)?
@@ -656,9 +718,13 @@ priv fn parse_super_expression(mut p: Parser, allow_in: bool) -> Expr fails { Js
             ""
         }
     }
+    p.super_used = true
     advance(mut p, false)?
     let is_static = p.super_static
     if punct(p.cur, "(") {
+        if !p.super_call_ok {
+            syntax_at(p.cur)?
+        }
         let raw_args = parse_arguments(mut p)?
         let args = Vec.new<Expr>()
         args.push(Expr.This)

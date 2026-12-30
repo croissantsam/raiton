@@ -101,6 +101,7 @@ pub enum Stmt {
     Try { body: Vec<Stmt>, handler: Option<CatchClause>, finalizer: Option<Vec<Stmt>> },
     Switch { discriminant: Expr, cases: Vec<SwitchCase> },
     Labeled { label: str, body: Stmt },
+    With { object: Expr, body: Stmt },
     Debugger,
 }
 
@@ -140,6 +141,7 @@ pub enum ChainStep {
 
 pub enum Expr {
     Number(f64),
+    BigInt(str),
     String(str),
     Boolean(bool),
     Null,

@@ -49,7 +49,7 @@ priv fn parse_assignment_inner(mut p: Parser, allow_in: bool) -> Expr fails { Js
             advance(mut p, true)?
             let params = Vec.new<Param>()
             params.push(Param { pattern: Pattern.Identifier(name), rest: false })
-            return parse_arrow_body(mut p, params, allow_in)?
+            return parse_arrow_body(mut p, params, allow_in, false)?
         }
     }
     let left = parse_conditional(mut p, allow_in)?
@@ -169,12 +169,29 @@ priv fn parse_unary(mut p: Parser) -> Expr fails { JsError } {
 }
 
 priv fn parse_unary_inner(mut p: Parser) -> Expr fails { JsError } {
-    if word(p.cur, "await") {
+    if p.in_async && word(p.cur, "await") {
         advance(mut p, true)?
         let arg = parse_unary(mut p)?
         return Expr.Await(arg)
     }
-    if word(p.cur, "delete") || word(p.cur, "void") || word(p.cur, "typeof") {
+    if word(p.cur, "delete") {
+        advance(mut p, true)?
+        if word(p.cur, "super") {
+            if p.super_name.is_none() {
+                syntax_at(p.cur)?
+            }
+            advance(mut p, false)?
+            if punct(p.cur, "(") {
+                syntax_at(p.cur)?
+            }
+            let ignored_key = class_super_key_from_cur(mut p)?
+            let _unused_key = ignored_key
+            return Expr.Unary { op: "__raiton_delete_super", argument: Expr.Null }
+        }
+        let arg = parse_unary(mut p)?
+        return Expr.Unary { op: "delete", argument: arg }
+    }
+    if word(p.cur, "void") || word(p.cur, "typeof") {
         let op = word_text(p.cur)
         advance(mut p, true)?
         let arg = parse_unary(mut p)?
@@ -298,6 +315,10 @@ priv fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
             advance(mut p, false)?
             Expr.Number(value)
         }
+        TokenKind.BigInt(text) => {
+            advance(mut p, false)?
+            Expr.BigInt(text)
+        }
         TokenKind.String(s) => {
             advance(mut p, false)?
             Expr.String(s)
@@ -325,7 +346,7 @@ priv fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
         TokenKind.Identifier(name) => parse_identifier_primary(mut p, name, allow_in)?
         TokenKind.Punctuator(s) => {
             if s == "(" {
-                parse_paren_or_arrow(mut p, allow_in)?
+                parse_paren_or_arrow(mut p, allow_in, false)?
             } else if s == "[" {
                 parse_array_literal(mut p)?
             } else if s == "{" {
@@ -419,7 +440,7 @@ priv fn exprs_to_params(exprs: Vec<Expr>) -> Option<Vec<Param>> {
     Option.Some(out)
 }
 
-priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
+priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool, is_async: bool) -> Expr fails { JsError } {
     let start = Token.start(p.cur)
     advance(mut p, true)?
     if punct(p.cur, ")") {
@@ -429,7 +450,7 @@ priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool) -> Expr fails { JsEr
         }
         advance(mut p, true)?
         let params = Vec.new<Param>()
-        return parse_arrow_body(mut p, params, allow_in)?
+        return parse_arrow_body(mut p, params, allow_in, is_async)?
     }
     let exprs = Vec.new<Expr>()
     let trailing_comma = false
@@ -471,7 +492,7 @@ priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool) -> Expr fails { JsEr
             Option.None => (),
         }
         advance(mut p, true)?
-        return parse_arrow_body(mut p, params, allow_in)?
+        return parse_arrow_body(mut p, params, allow_in, is_async)?
     }
     if trailing_comma || rest_param.is_some() {
         fail .SyntaxError { offset: start }
@@ -485,7 +506,11 @@ priv fn parse_paren_or_arrow(mut p: Parser, allow_in: bool) -> Expr fails { JsEr
     Expr.Sequence { expressions: exprs }
 }
 
-priv fn parse_arrow_body(mut p: Parser, params: Vec<Param>, allow_in: bool) -> Expr fails { JsError } {
+priv fn parse_arrow_body(mut p: Parser, params: Vec<Param>, allow_in: bool, is_async: bool) -> Expr fails { JsError } {
+    let old_async = p.in_async
+    let old_gen = p.in_generator
+    p.in_async = is_async
+    p.in_generator = false
     let body: ArrowBody = if punct(p.cur, "{") {
         let stmts = parse_block_body(mut p, false)?
         ArrowBody.Block(stmts)
@@ -493,6 +518,8 @@ priv fn parse_arrow_body(mut p: Parser, params: Vec<Param>, allow_in: bool) -> E
         let e = parse_assignment(mut p, allow_in)?
         ArrowBody.Expression(e)
     }
+    p.in_async = old_async
+    p.in_generator = old_gen
     match params_to_simple(params) {
         Option.Some(simple) => Expr.Arrow { params: simple, body: body },
         Option.None => Expr.ArrowPattern { params: params.clone(), body: body },

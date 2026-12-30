@@ -88,6 +88,7 @@ priv fn property_defs() -> Vec<PropDef> {
     defs.push(PropDef { name: "background-attachment", inherited: false, initial: "scroll" })
     defs.push(PropDef { name: "contain", inherited: false, initial: "none" })
     defs.push(PropDef { name: "box-shadow", inherited: false, initial: "none" })
+    defs.push(PropDef { name: "text-shadow", inherited: true, initial: "none" })
     defs.push(PropDef { name: "flex-direction", inherited: false, initial: "row" })
     defs.push(PropDef { name: "flex-wrap", inherited: false, initial: "nowrap" })
     defs.push(PropDef { name: "justify-content", inherited: false, initial: "normal" })

@@ -9,6 +9,19 @@ priv fn vm_make_native(mut vm: Vm, id: u64) -> Value fails { JsError } {
     f
 }
 
+priv fn vm_define_const_prop(mut vm: Vm, target: Value, name: str, value: Value) -> () fails { JsError } {
+    let rec = PropertyRecord {
+        value: value,
+        getter: Value.Undefined,
+        setter: Value.Undefined,
+        accessor: false,
+        writable: false,
+        enumerable: false,
+        configurable: false,
+    }
+    vm.rt.define_property(target, name, rec)?
+}
+
 priv fn vm_define_hidden_prop(mut vm: Vm, target: Value, name: str, value: Value) -> () fails { JsError } {
     let rec = PropertyRecord {
         value: value,

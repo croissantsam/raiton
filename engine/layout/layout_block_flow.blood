@@ -62,8 +62,10 @@ priv fn layout_block_element(mut b: Builder, doc: raiton.dom.Document, styles: r
             let side = float_side(styles, child)
             let outerw = float_outer_width(doc, styles, child, hz.content_width)
             let place_x = if side == "left" { float_x } else { content_x + hz.content_width - float_right - outerw }
-            let child_id = layout_block_element(mut b, doc, styles, child, place_x, float_row_top, outerw, false)
-            let h = b.boxes[child_id].rect.height
+            let fmt = v_margin_px(styles, doc, child, "margin-top", hz.content_width)
+            let fmb = v_margin_px(styles, doc, child, "margin-bottom", hz.content_width)
+            let child_id = layout_block_element(mut b, doc, styles, child, place_x, float_row_top + fmt, outerw, false)
+            let h = b.boxes[child_id].rect.height + fmt + fmb
             if side == "left" {
                 float_x = place_x + outerw
             } else {

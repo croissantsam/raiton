@@ -244,7 +244,7 @@ pub fn push_outset_shadows(mut items: Vec<PaintItem>, styles: raiton.style.Compu
                             let rt = shadow_trim(rraw)
                             let rb = std.bytes.of_str(rt)
                             if rb.len() > 1 && rb[rb.len() - 1] == 37 {
-                                let pv = shadow_len(shadow_trim(rt[0..rb.len() - 1]), em)
+                                let pv = shadow_len("${shadow_trim(rt[0..rb.len() - 1])}px", em)
                                 if pv.1 {
                                     mut_rx = r.width * pv.0 / 100
                                     mut_ry = r.height * pv.0 / 100
