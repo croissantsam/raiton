@@ -218,6 +218,18 @@ priv fn lower_text_sh(s: str) -> str {
     }
 }
 
+priv fn gs_trim_text(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let lo0 = 0
+    let hi0 = b.len()
+    while lo0 < hi0 && (b[lo0] == 32 || b[lo0] == 9 || b[lo0] == 10 || b[lo0] == 13) { lo0 = lo0 + 1 }
+    while hi0 > lo0 && (b[hi0 - 1] == 32 || b[hi0 - 1] == 9 || b[hi0 - 1] == 10 || b[hi0 - 1] == 13) { hi0 = hi0 - 1 }
+    match try std.text.from_utf8_slice(b.slice(lo0, hi0).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
 priv fn apply_background_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
     let trimmed = trim_components(decl.value)
     let raw_bg = raiton.css.serialize_components(decl.value)
@@ -228,6 +240,147 @@ priv fn apply_background_shorthand(decl: raiton.css.Declaration, key: CandidateK
     if grad_slash {
         apply_grad_slash_bg(decl, raw_bg, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
         return
+    }
+    let raw_low = lower_text_sh(raw_bg.clone())
+    if raw_low.starts_with("image(") && raw_low.ends_with(")") && raw_low.contains(",") {
+        match find_def(defs, "background-image") {
+            Option.Some(idx) => {
+                let sub = raiton.css.Declaration { name: "background-image", value: decl.value.clone(), important: decl.important }
+                consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+            }
+            Option.None => {}
+        }
+        return
+    }
+    if trimmed.len() > 1 && raw_low.starts_with("image(") && !raw_low.contains(",") {
+        let ib = std.bytes.of_str(raw_bg.clone())
+        let mut_close: u64 = 0
+        let ic: u64 = 0
+        while ic < ib.len() {
+            if ib[ic] == 41 {
+                mut_close = ic + 1
+                break
+            }
+            ic = ic + 1
+        }
+        if mut_close > 0 && mut_close < ib.len() {
+            let img_part = match try std.text.from_utf8_slice(ib.slice(0, mut_close).view_of()) {
+                Result.Ok(v) => v,
+                Result.Err(_) => "",
+            }
+            let col_part = match try std.text.from_utf8_slice(ib.slice(mut_close, ib.len()).view_of()) {
+                Result.Ok(v) => gs_trim_text(v),
+                Result.Err(_) => "",
+            }
+            match find_def(defs, "background-image") {
+                Option.Some(idx) => {
+                    let sub = raiton.css.Declaration { name: "background-image", value: initial_components(img_part), important: decl.important }
+                    consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+                }
+                Option.None => {}
+            }
+            if !col_part.is_empty() {
+                match find_def(defs, "background-color") {
+                    Option.Some(idx) => {
+                        let sub = raiton.css.Declaration { name: "background-color", value: initial_components(col_part), important: decl.important }
+                        consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+                    }
+                    Option.None => {}
+                }
+            }
+            return
+        }
+    }
+    if trimmed.len() > 1 && raw_low.contains("url(") && !raw_low.contains("gradient(") && !raw_low.contains("#") && !raw_low.contains("rgb") && !raw_low.contains("hsl") {
+        let rb = std.bytes.of_str(raw_low.clone())
+        let mut_u: u64 = 0
+        let mut_ue: u64 = rb.len()
+        while mut_u + 4 <= rb.len() {
+            if rb[mut_u] == 117 && rb[mut_u + 1] == 114 && rb[mut_u + 2] == 108 && rb[mut_u + 3] == 40 {
+                let mut_j = mut_u + 4
+                while mut_j < rb.len() {
+                    if rb[mut_j] == 41 {
+                        mut_ue = mut_j + 1
+                        break
+                    }
+                    mut_j = mut_j + 1
+                }
+                break
+            }
+            mut_u = mut_u + 1
+        }
+        if mut_ue <= mut_u || mut_ue > rb.len() {
+            return
+        }
+        let mut_u_end = mut_ue
+        let url_part = match try std.text.from_utf8_slice(std.bytes.of_str(raw_bg.clone()).slice(mut_u, mut_u_end).view_of()) {
+            Result.Ok(v) => v,
+            Result.Err(_) => "",
+        }
+        let mut_ok = true
+        let mut_has_rep = false
+        let mut_rep = ""
+        let mut_has_pos = false
+        let mut_pos = ""
+        let mut_tok_start: u64 = 0
+        let mut_k: u64 = 0
+        while mut_k <= raw_low.len() {
+            let at_e = mut_k == raw_low.len()
+            let is_sp = !at_e && (rb[mut_k] == 32 || rb[mut_k] == 9 || rb[mut_k] == 10 || rb[mut_k] == 13)
+            if at_e || is_sp {
+                if mut_k > mut_tok_start {
+                    let tk = match try std.text.from_utf8_slice(rb.slice(mut_tok_start, mut_k).view_of()) {
+                        Result.Ok(v) => v,
+                        Result.Err(_) => "",
+                    }
+                    if tk == "url(" || mut_k <= mut_u_end {
+                        let _ = tk
+                    } else if tk == "no-repeat" || tk == "repeat" || tk == "repeat-x" || tk == "repeat-y" {
+                        mut_has_rep = true
+                        mut_rep = tk.clone()
+                    } else if tk == "center" || tk == "left" || tk == "right" || tk == "top" || tk == "bottom" {
+                        if mut_has_pos {
+                            mut_pos = "${mut_pos} ${tk}"
+                        } else {
+                            mut_pos = tk.clone()
+                        }
+                        mut_has_pos = true
+                    } else if tk != "/" {
+                        mut_ok = false
+                    }
+                }
+                mut_tok_start = mut_k + 1
+            }
+            mut_k = mut_k + 1
+        }
+        if mut_ok {
+            match find_def(defs, "background-image") {
+                Option.Some(idx) => {
+                    let sub = raiton.css.Declaration { name: "background-image", value: initial_components(url_part), important: decl.important }
+                    consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+                }
+                Option.None => {}
+            }
+            if mut_has_rep {
+                match find_def(defs, "background-repeat") {
+                    Option.Some(idx) => {
+                        let sub = raiton.css.Declaration { name: "background-repeat", value: initial_components(mut_rep.clone()), important: decl.important }
+                        consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+                    }
+                    Option.None => {}
+                }
+            }
+            if mut_has_pos {
+                match find_def(defs, "background-position") {
+                    Option.Some(idx) => {
+                        let sub = raiton.css.Declaration { name: "background-position", value: initial_components(mut_pos.clone()), important: decl.important }
+                        consider(idx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+                    }
+                    Option.None => {}
+                }
+            }
+            return
+        }
     }
     if trimmed.len() == 1 {
         let is_image = match trimmed[0].clone() {
@@ -264,6 +417,10 @@ priv fn apply_named_shorthand(decl: raiton.css.Declaration, name: str, key: Cand
         apply_outline_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
         return true
     }
+    if name == "border-radius" {
+        apply_border_radius_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
+        return true
+    }
     if name == "border-color" {
         apply_border_color_shorthand(decl, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals)
         return true
@@ -286,6 +443,79 @@ priv fn apply_named_shorthand(decl: raiton.css.Declaration, name: str, key: Cand
         return true
     }
     false
+}
+
+priv fn gs_radius_tokens(s: str) -> (Vec<str>, Vec<str>) {
+    let data = std.bytes.of_str(s)
+    let h = Vec.new<str>()
+    let v = Vec.new<str>()
+    let mut_vert = false
+    let i: u64 = 0
+    while i < data.len() {
+        while i < data.len() && (data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        let st = i
+        while i < data.len() && !(data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        if i > st {
+            let tok = match try std.text.from_utf8_slice(data.slice(st, i).view_of()) {
+                Result.Ok(x) => x,
+                Result.Err(_) => "",
+            }
+            if tok == "/" {
+                mut_vert = true
+            } else if mut_vert {
+                v.push(tok)
+            } else {
+                h.push(tok)
+            }
+        }
+    }
+    (h, v)
+}
+
+priv fn gs_radius_expand(toks: Vec<str>) -> Vec<str> {
+    let out = Vec.new<str>()
+    if toks.len() == 1 {
+        let a = toks[0].clone()
+        out.push(a.clone()); out.push(a.clone()); out.push(a.clone()); out.push(a)
+    } else if toks.len() == 2 {
+        out.push(toks[0].clone()); out.push(toks[1].clone()); out.push(toks[0].clone()); out.push(toks[1].clone())
+    } else if toks.len() == 3 {
+        out.push(toks[0].clone()); out.push(toks[1].clone()); out.push(toks[2].clone()); out.push(toks[1].clone())
+    } else if toks.len() >= 4 {
+        out.push(toks[0].clone()); out.push(toks[1].clone()); out.push(toks[2].clone()); out.push(toks[3].clone())
+    }
+    out
+}
+
+priv fn apply_border_radius_shorthand(decl: raiton.css.Declaration, key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>) {
+    let raw = raiton.css.serialize_components(decl.value)
+    let pair = gs_radius_tokens(raw)
+    if pair.0.len() < 1 || pair.0.len() > 4 || pair.1.len() > 4 {
+        return
+    }
+    let hx = gs_radius_expand(pair.0)
+    let vx = if pair.1.len() == 0 { hx.clone() } else { gs_radius_expand(pair.1) }
+    let names = Vec.new<str>()
+    names.push("border-top-left-radius")
+    names.push("border-top-right-radius")
+    names.push("border-bottom-right-radius")
+    names.push("border-bottom-left-radius")
+    let ci: u64 = 0
+    while ci < 4 {
+        let val = "${hx[ci]} ${vx[ci]}"
+        match find_def(defs, names[ci].clone()) {
+            Option.Some(didx) => {
+                let sub = raiton.css.Declaration { name: names[ci].clone(), value: initial_components(val), important: decl.important }
+                consider(didx, sub, key, origin, mut best_keys, mut best_vals, mut ua_vals)
+            }
+            Option.None => {}
+        }
+        ci = ci + 1
+    }
 }
 
 priv fn border_groups(decl: raiton.css.Declaration) -> Vec<Vec<raiton.css.ComponentValue>> {

@@ -556,6 +556,33 @@ priv fn apply_origin_flats(doc: raiton.dom.Document, el: u64, flats: Vec<FlatRul
     }
 }
 
+priv fn sel_has_neg_res(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i + 2 < b.len() {
+        if b[i] == 45 {
+            let j = i + 1
+            let saw = false
+            while j < b.len() && b[j] >= 48 && b[j] <= 57 {
+                saw = true
+                j = j + 1
+            }
+            if j < b.len() && b[j] == 46 {
+                j = j + 1
+                while j < b.len() && b[j] >= 48 && b[j] <= 57 {
+                    saw = true
+                    j = j + 1
+                }
+            }
+            if saw && j < b.len() && b[j] == 120 {
+                return true
+            }
+        }
+        i = i + 1
+    }
+    false
+}
+
 priv fn apply_candidate(decl: raiton.css.Declaration, move key: CandidateKey, origin: u64, defs: Vec<PropDef>, mut best_keys: Vec<Option<CandidateKey>>, mut best_vals: Vec<Vec<raiton.css.ComponentValue>>, mut ua_vals: Vec<Option<Vec<raiton.css.ComponentValue>>>, mut custom_winners: Vec<(str, CandidateKey, Vec<raiton.css.ComponentValue>)>) {
     let raw_name = decl.name.clone()
     if raw_name.starts_with("--") {
@@ -577,6 +604,14 @@ priv fn apply_candidate(decl: raiton.css.Declaration, move key: CandidateKey, or
         return
     }
     let name = sel_lower(raw_name)
+    let raw_vals = raiton.css.serialize_components(decl.value)
+    let low_vals = sel_lower(raw_vals)
+    if name == "box-shadow" && low_vals.contains(",") && low_vals.contains("none") {
+        return
+    }
+    if name == "background-image" && low_vals.contains("image-set(") && sel_has_neg_res(low_vals.clone()) {
+        return
+    }
     if apply_named_shorthand(decl, name, key, origin, defs, mut best_keys, mut best_vals, mut ua_vals) {
         return
     }
