@@ -554,10 +554,16 @@ pub fn decode_svg_view(text: str, frag: str) -> Option<Image> {
             mut_vh = s_num(toks[3]) / 1000
         }
     }
+    if !vb_raw.is_empty() && (mut_vw <= 0 || mut_vh <= 0) {
+        return Option.None
+    }
     let mut_iw = mut_w
     let mut_ih = mut_h
     if mut_iw <= 0 && mut_ih <= 0 {
-        if mut_vw > 0 && mut_vh > 0 {
+        if mut_vw > 0 && mut_vh > 0 && mut_vw <= 4096 && mut_vh <= 4096 {
+            mut_iw = mut_vw
+            mut_ih = mut_vh
+        } else if mut_vw > 0 && mut_vh > 0 {
             if 300 * mut_vh <= 150 * mut_vw {
                 mut_iw = 300
                 mut_ih = 300 * mut_vh / mut_vw

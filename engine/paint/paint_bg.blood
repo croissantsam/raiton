@@ -209,16 +209,14 @@ priv fn bg_size(raw: str, ow: i64, oh: i64, sw: i64, sh: i64, aw: i64, ah: i64, 
         let base_h = if has_vb { sh } else if ah > 0 { ah } else if has_ratio { sh } else { oh }
         return (base_w, base_h)
     }
+    let rw_ratio = if aw > 0 && ah > 0 { aw } else if vw > 0 && vh > 0 { vw } else { 0 }
+    let rh_ratio = if aw > 0 && ah > 0 { ah } else if vw > 0 && vh > 0 { vh } else { 0 }
     if w == -999999999 {
-        let rw = if aw > 0 && ah > 0 { aw } else if has_vb { vw } else { aw }
-        let rh = if aw > 0 && ah > 0 { ah } else if has_vb { vh } else { ah }
-        let base_w = if has_vb && rw > 0 { h * rw / rh } else if aw > 0 { aw } else if has_ratio && rw > 0 { h * rw / rh } else { ow }
+        let base_w = if rw_ratio > 0 && rh_ratio > 0 { h * rw_ratio / rh_ratio } else if aw > 0 { aw } else { ow }
         return (base_w, h)
     }
     if h == -999999999 {
-        let rw = if aw > 0 && ah > 0 { aw } else if has_vb { vw } else { aw }
-        let rh = if aw > 0 && ah > 0 { ah } else if has_vb { vh } else { ah }
-        let base_h = if has_vb && rw > 0 { w * rh / rw } else if ah > 0 { ah } else if has_ratio && rw > 0 { w * rh / rw } else { oh }
+        let base_h = if rw_ratio > 0 && rh_ratio > 0 { w * rh_ratio / rw_ratio } else if ah > 0 { ah } else { oh }
         return (w, base_h)
     }
     (w, h)
