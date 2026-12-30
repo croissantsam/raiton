@@ -18,6 +18,7 @@ pub struct JitCompiler {
     pub asm: JitAsm,
     pub helpers: JitHelpers,
     pub keys: Vec<str>,
+    pub const_pool: Vec<u64>,
     pub bind_names: Vec<str>,
     pub bind_values: Vec<Value>,
     pub compiled: Vec<JitFnLabel>,
@@ -90,6 +91,22 @@ pub fn jit_resolve_call(vm: Vm, name: str) -> Option<JitCallTarget> {
         }
         Option.None => Option.None,
     }
+}
+
+pub fn jc_const_slot(mut jc: JitCompiler, bits: u64) -> i64 {
+    let i: u64 = 0
+    while i < jc.const_pool.len() {
+        if jc.const_pool[i] == bits {
+            return i.to_i64()
+        }
+        i = i + 1
+    }
+    if jc.const_pool.len() < 8 {
+        let id = jc.const_pool.len()
+        jc.const_pool.push(bits)
+        return id.to_i64()
+    }
+    -1
 }
 
 pub fn jc_string_id(mut jc: JitCompiler, s: str) -> u64 {

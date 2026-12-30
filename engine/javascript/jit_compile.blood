@@ -201,6 +201,7 @@ fn jit_jc_new() -> JitCompiler needs { JitSys } {
         asm: asm,
         helpers: helpers,
         keys: keys,
+        const_pool: Vec.new<u64>(),
         bind_names: Vec.new<str>(),
         bind_values: Vec.new<Value>(),
         compiled: Vec.new<JitFnLabel>(),
@@ -522,6 +523,16 @@ pub fn jit_compile_unit(mut vm: Vm, kind: u64, ci: u64, start: u64, end_incl: u6
     let raw_heap = JIT_OFF_SLOTS + slot_names.len() * 8
     let heap_start = ((raw_heap + 15) / 16) * 16
     let shadow = Vec.filled<u8>(heap_start + 16384, 0)
+    let ci_slot: u64 = 0
+    while ci_slot < 24 {
+        jit_put_u64(mut shadow, JIT_OFF_PROP_CACHE + ci_slot * 8, 0xFFFF)
+        ci_slot = ci_slot + 1
+    }
+    let cp_i: u64 = 0
+    while cp_i < mut_jc.const_pool.len() {
+        jit_put_u64(mut shadow, JIT_OFF_PROP_CACHE + (24 + cp_i) * 8, mut_jc.const_pool[cp_i])
+        cp_i = cp_i + 1
+    }
     Option.Some(JitPlan {
         kind: kind,
         chunk: ci,

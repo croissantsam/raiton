@@ -219,6 +219,14 @@ pub fn je_mul(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
     jit_emit(mut a, 0x9B000000 | (rm << 16) | (31 << 10) | (rn << 5) | rd)
 }
 
+pub fn je_umulh(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
+    jit_emit(mut a, 0x9BC07C00 | (rm << 16) | (rn << 5) | rd)
+}
+
+pub fn je_asr_imm(mut a: JitAsm, rd: u32, rn: u32, s: u64) {
+    jit_emit(mut a, 0x93400000 | (s.to_u32() << 16) | (63 << 10) | (rn << 5) | rd)
+}
+
 pub fn je_sdiv(mut a: JitAsm, rd: u32, rn: u32, rm: u32) {
     jit_emit(mut a, 0x9AC00C00 | (rm << 16) | (rn << 5) | rd)
 }
@@ -271,8 +279,24 @@ pub fn je_frintz(mut a: JitAsm, dd: u32, dn: u32) {
     jit_emit(mut a, 0x1E65C000 | (dn << 5) | dd)
 }
 
+pub fn je_fabs(mut a: JitAsm, dd: u32, dn: u32) {
+    jit_emit(mut a, 0x1E60C000 | (dn << 5) | dd)
+}
+
 pub fn je_fneg(mut a: JitAsm, dd: u32, dn: u32) {
     jit_emit(mut a, 0x1E614000 | (dn << 5) | dd)
+}
+
+pub fn je_ldr_d(mut a: JitAsm, rt: u32, rn: u32, imm: u64) {
+    jit_emit(mut a, 0xFD400000 | (((imm / 8) & 4095).to_u32() << 10) | (rn << 5) | rt)
+}
+
+pub fn je_fmsub(mut a: JitAsm, dd: u32, dn: u32, dm: u32, da: u32) {
+    jit_emit(mut a, 0x1F408000 | (dm << 16) | (da << 10) | (dn << 5) | dd)
+}
+
+pub fn je_fcsel(mut a: JitAsm, dd: u32, dn: u32, dm: u32, cond: u32) {
+    jit_emit(mut a, 0x1E600C00 | (dm << 16) | (cond << 12) | (dn << 5) | dd)
 }
 
 pub fn je_fcmp(mut a: JitAsm, dn: u32, dm: u32) {
