@@ -15,10 +15,12 @@ namespace raiton.paint
 
 pub enum PaintItem {
     Fill { rect: raiton.layout.Rect, color: str },
+    FillRing { rect: raiton.layout.Rect, inner: raiton.layout.Rect, color: str, r0x: i64, r0y: i64, r1x: i64, r1y: i64, r2x: i64, r2y: i64, r3x: i64, r3y: i64, q0x: i64, q0y: i64, q1x: i64, q1y: i64, q2x: i64, q2y: i64, q3x: i64, q3y: i64 },
     Gradient { rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool },
     Text { rect: raiton.layout.Rect, text: str, color: str, font_size: i64, letter_spacing: i64, bold: bool },
     Image { rect: raiton.layout.Rect, src: str, fit: str, pos: str, orient: str, view: str },
     PushClip { rect: raiton.layout.Rect },
+    PushRoundClip { rect: raiton.layout.Rect, r0x: i64, r0y: i64, r1x: i64, r1y: i64, r2x: i64, r2y: i64, r3x: i64, r3y: i64 },
     PopClip,
     PushOpacity { alpha: i64 },
     PopOpacity,
@@ -64,6 +66,19 @@ pub fn serialize_debug(list: DisplayList) -> str {
         match list.items[i].clone() {
             PaintItem.Fill { rect, color } => {
                 out.push_str("fill (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(") ")
+                out.push_str(color)
+                out.push_byte(10)
+            }
+            PaintItem.FillRing { rect, color, .. } => {
+                out.push_str("fill-ring (")
                 out.push_i64(rect.x)
                 out.push_byte(44)
                 out.push_i64(rect.y)
@@ -148,6 +163,17 @@ pub fn serialize_debug(list: DisplayList) -> str {
             }
             PaintItem.PushClip { rect } => {
                 out.push_str("push-clip (")
+                out.push_i64(rect.x)
+                out.push_byte(44)
+                out.push_i64(rect.y)
+                out.push_str(" ")
+                out.push_i64(rect.width)
+                out.push_byte(120)
+                out.push_i64(rect.height)
+                out.push_str(")\n")
+            }
+            PaintItem.PushRoundClip { rect, .. } => {
+                out.push_str("push-round-clip (")
                 out.push_i64(rect.x)
                 out.push_byte(44)
                 out.push_i64(rect.y)
@@ -272,12 +298,14 @@ pub fn clip_to_damage(list: DisplayList, damage: raiton.layout.Rect) -> DisplayL
         let item = list.items[i].clone()
         let keep = match item.clone() {
             PaintItem.Fill { rect, .. } => rect_intersects(rect, damage),
+            PaintItem.FillRing { rect, .. } => rect_intersects(rect, damage),
             PaintItem.Gradient { rect, .. } => rect_intersects(rect, damage),
             PaintItem.Text { rect, .. } => rect_intersects(rect, damage),
             PaintItem.Image { rect, .. } => rect_intersects(rect, damage),
             PaintItem.PushClip { .. } => true,
             PaintItem.PopClip => true,
             PaintItem.PushOpacity { .. } => true,
+            PaintItem.PushRoundClip { .. } => true,
             PaintItem.PopOpacity => true,
         }
         if keep {

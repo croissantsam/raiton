@@ -203,6 +203,13 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
                 out.push_str(svg_color(color))
                 out.push_str("\"/>")
             }
+            PaintItem.FillRing { rect, color, .. } => {
+                out.push_str("<rect ")
+                push_rect_attrs(mut out, rect)
+                out.push_str(" fill=\"")
+                out.push_str(svg_color(color))
+                out.push_str("\"/>")
+            }
             PaintItem.Gradient { rect, .. } => {
                 out.push_str("<rect ")
                 push_rect_attrs(mut out, rect)
@@ -259,6 +266,7 @@ pub fn to_svg(list: DisplayList, width: i64, height: i64) -> str {
                 out.push_str(")\">")
                 clip_next = clip_next + 1
             }
+            PaintItem.PushRoundClip { .. } => out.push_str("<g>"),
             PaintItem.PopClip => out.push_str("</g>"),
             PaintItem.PushOpacity { alpha } => {
                 out.push_str("<g ")

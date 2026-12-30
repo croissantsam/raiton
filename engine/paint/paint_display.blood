@@ -11,6 +11,20 @@ priv fn style_text(styles: raiton.style.ComputedStyles, el: u64, prop: str) -> s
     }
 }
 
+priv fn gs_own_str(s: str) -> str {
+    let data = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.new()
+    let oi: u64 = 0
+    while oi < data.len() {
+        out.push_byte(data[oi])
+        oi = oi + 1
+    }
+    match try out.to_str() {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
 priv fn lower_text(s: str) -> str {
     let data = std.bytes.of_str(s)
     let out = std.bytes.Bytes.new()
@@ -371,6 +385,578 @@ priv fn paint_text_box(styles: raiton.style.ComputedStyles, doc: raiton.dom.Docu
     }
 }
 
+priv fn gs_imgset_trim(s: str, a: u64, b: u64) -> str {
+    let data = std.bytes.of_str(s)
+    let mut_lo = a
+    let mut_hi = b
+    if b > data.len() { mut_hi = data.len() }
+    if mut_lo > mut_hi { mut_lo = mut_hi }
+    let mut_lo2 = mut_lo
+    while mut_lo2 < mut_hi {
+        let c = data[mut_lo2]
+        if c != 32 && c != 9 && c != 10 && c != 13 { break }
+        mut_lo2 = mut_lo2 + 1
+    }
+    let mut_hi2 = mut_hi
+    while mut_hi2 > mut_lo2 {
+        let c = data[mut_hi2 - 1]
+        if c != 32 && c != 9 && c != 10 && c != 13 { break }
+        mut_hi2 = mut_hi2 - 1
+    }
+    let mut_lo = mut_lo2
+    let mut_hi = mut_hi2
+    match try std.text.from_utf8_slice(data.slice(mut_lo, mut_hi).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+}
+
+priv fn gs_imgset_match_paren(data: Vec<u8>, open: u64) -> u64 {
+    let mut_depth: i64 = 0
+    let mut_quote: u8 = 0
+    let i = open
+    while i < data.len() {
+        let c = data[i]
+        if mut_quote != 0 {
+            if c == mut_quote { mut_quote = 0 }
+        } else if c == 34 || c == 39 {
+            mut_quote = c
+        } else if c == 40 {
+            mut_depth = mut_depth + 1
+        } else if c == 41 {
+            mut_depth = mut_depth - 1
+            if mut_depth == 0 { return i }
+        }
+        i = i + 1
+    }
+    data.len()
+}
+
+priv fn gs_imgset_res(s: str) -> i64 {
+    let b = std.bytes.of_str(s)
+    if b.len() < 2 { return 0 }
+    let last = b[b.len() - 1]
+    if last != 120 { return 0 }
+    let i: u64 = 0
+    let mut_whole: i64 = 0
+    let mut_frac: i64 = 0
+    let mut_div: i64 = 1
+    let mut_dot = false
+    let mut_saw = false
+    let mut_nz = false
+    let mut_neg = false
+    if b[0] == 45 {
+        mut_neg = true
+        i = 1
+    }
+    while i + 1 < b.len() {
+        let c = b[i]
+        if c >= 48 && c <= 57 {
+            mut_saw = true
+            if mut_dot {
+                if c != 48 { mut_nz = true }
+                if mut_div < 1000 { mut_frac = mut_frac * 10 + (c - 48).to_i64(); mut_div = mut_div * 10 }
+            } else {
+                mut_whole = mut_whole * 10 + (c - 48).to_i64()
+            }
+        } else if c == 46 {
+            mut_dot = true
+        }
+        i = i + 1
+    }
+    if !mut_saw || mut_neg { return 0 }
+    let num = mut_whole * 1000 + mut_frac * 1000 / mut_div
+    if num == 0 && mut_nz { return 1 }
+    if num <= 0 { return 0 }
+    num
+}
+
+priv fn gs_strip_weight(seg: str) -> str {
+    let b = std.bytes.of_str(seg)
+    let mut_start: u64 = 0
+    while mut_start < b.len() && (b[mut_start] == 32 || b[mut_start] == 9) { mut_start = mut_start + 1 }
+    let mut_end = mut_start
+    while mut_end < b.len() && b[mut_end] != 32 && b[mut_end] != 9 { mut_end = mut_end + 1 }
+    let first = match try std.text.from_utf8_slice(b.slice(mut_start, mut_end).view_of()) {
+        Result.Ok(v) => v,
+        Result.Err(_) => "",
+    }
+    if first.ends_with("%") || first.ends_with("x") {
+        mut_start = mut_end
+        while mut_start < b.len() && (b[mut_start] == 32 || b[mut_start] == 9) { mut_start = mut_start + 1 }
+    }
+    match try std.text.from_utf8_slice(b.slice(mut_start, b.len()).view_of()) {
+        Result.Ok(v) => trim_text(v),
+        Result.Err(_) => "",
+    }
+}
+
+priv fn gs_fn_head(seg: str) -> str {
+    let b = std.bytes.of_str(seg)
+    let mut_q: u8 = 0
+    let mut_dp: i64 = 0
+    let mut_i: u64 = 0
+    while mut_i < b.len() {
+        let c = b[mut_i]
+        if mut_q != 0 {
+            if c == mut_q { mut_q = 0 }
+        } else if c == 34 || c == 39 {
+            mut_q = c
+        } else if c == 40 {
+            mut_dp = mut_dp + 1
+        } else if c == 41 && mut_dp > 0 {
+            mut_dp = mut_dp - 1
+            if mut_dp == 0 {
+                return gs_own_str(seg[0..mut_i + 1])
+            }
+        }
+        mut_i = mut_i + 1
+    }
+    gs_own_str(seg)
+}
+
+priv fn gs_hex_val(c: u8) -> i64 {
+    if c >= 48 && c <= 57 { (c - 48).to_i64() }
+    else if c >= 97 && c <= 102 { (c - 97 + 10).to_i64() }
+    else if c >= 65 && c <= 70 { (c - 65 + 10).to_i64() }
+    else { -1 }
+}
+
+priv fn gs_hex_rgb(col: str) -> (i64, i64, i64, bool) {
+    let b = std.bytes.of_str(trim_text(col))
+    if b.len() == 4 && b[0] == 35 {
+        let r = gs_hex_val(b[1])
+        let g = gs_hex_val(b[2])
+        let bl = gs_hex_val(b[3])
+        if r >= 0 && g >= 0 && bl >= 0 {
+            return (r * 17, g * 17, bl * 17, true)
+        }
+    }
+    if b.len() == 7 && b[0] == 35 {
+        let r1 = gs_hex_val(b[1])
+        let r2 = gs_hex_val(b[2])
+        let g1 = gs_hex_val(b[3])
+        let g2 = gs_hex_val(b[4])
+        let b1 = gs_hex_val(b[5])
+        let b2 = gs_hex_val(b[6])
+        if r1 >= 0 && r2 >= 0 && g1 >= 0 && g2 >= 0 && b1 >= 0 && b2 >= 0 {
+            return (r1 * 16 + r2, g1 * 16 + g2, b1 * 16 + b2, true)
+        }
+    }
+    (0, 0, 0, false)
+}
+
+priv fn gs_lead_percent(seg: str) -> i64 {
+    let b = std.bytes.of_str(trim_text(seg))
+    let mut_p: i64 = 0
+    let mut_pc = false
+    let mut_i: u64 = 0
+    let mut_seen = false
+    while mut_i < b.len() {
+        let c = b[mut_i]
+        if c >= 48 && c <= 57 {
+            mut_p = mut_p * 10 + (c - 48).to_i64()
+            mut_seen = true
+        } else if c == 46 {
+        } else if c == 37 {
+            mut_pc = true
+            break
+        } else {
+            break
+        }
+        mut_i = mut_i + 1
+    }
+    if mut_seen && mut_pc { mut_p * 10 } else { -1 }
+}
+
+priv fn resolve_cross_fade(raw: str) -> str {
+    let low = lower_text(trim_text(raw))
+    if !low.starts_with("cross-fade(") || !low.ends_with(")") {
+        return gs_own_str(raw)
+    }
+    let ib = std.bytes.of_str(raw)
+    let inner = match try std.text.from_utf8_slice(ib.slice(11, ib.len() - 1).view_of()) {
+        Result.Ok(v) => trim_text(v),
+        Result.Err(_) => return gs_own_str(raw),
+    }
+    if !low.contains("url(") && !low.contains("gradient(") && !low.contains("image(") {
+        let sb0 = std.bytes.of_str(inner)
+        let mut_cpos: i64 = -1
+        let mut_dp0: i64 = 0
+        let mut_q0: u8 = 0
+        let mut_j: u64 = 0
+        while mut_j < sb0.len() {
+            let c = sb0[mut_j]
+            if mut_q0 != 0 {
+                if c == mut_q0 { mut_q0 = 0 }
+            } else if c == 34 || c == 39 {
+                mut_q0 = c
+            } else if c == 40 {
+                mut_dp0 = mut_dp0 + 1
+            } else if c == 41 && mut_dp0 > 0 {
+                mut_dp0 = mut_dp0 - 1
+            } else if c == 44 && mut_dp0 == 0 && mut_cpos < 0 {
+                mut_cpos = mut_j.to_i64()
+            }
+            mut_j = mut_j + 1
+        }
+        if mut_cpos > 0 {
+            let seg1 = trim_text(gs_imgset_trim(inner, 0, mut_cpos.to_u64()))
+            let seg2 = trim_text(gs_imgset_trim(inner, mut_cpos.to_u64() + 1, sb0.len()))
+            let w1 = gs_lead_percent(seg1)
+            let w2 = gs_lead_percent(seg2)
+            let c1 = gs_strip_weight(seg1)
+            let c2 = gs_strip_weight(seg2)
+            let (r1, g1, b1, ok1) = gs_hex_rgb(c1)
+            let (r2, g2, b2, ok2) = gs_hex_rgb(c2)
+            if ok1 && ok2 {
+                let mut_ww1 = if w1 < 0 { 1000 } else { w1 }
+                let mut_ww2 = if w2 < 0 { 1000 } else { w2 }
+                if w1 < 0 && w2 >= 0 && w2 < 1000 { mut_ww1 = 1000 - w2 }
+                if w2 < 0 && w1 >= 0 && w1 < 1000 { mut_ww2 = 1000 - w1 }
+                if mut_ww1 < 0 { mut_ww1 = 0 }
+                if mut_ww2 < 0 { mut_ww2 = 0 }
+                let mut_sum = mut_ww1 + mut_ww2
+                if mut_sum > 0 {
+                    let rr = (r1 * mut_ww1 + r2 * mut_ww2) / mut_sum
+                    let gg = (g1 * mut_ww1 + g2 * mut_ww2) / mut_sum
+                    let bb = (b1 * mut_ww1 + b2 * mut_ww2) / mut_sum
+                    let col_out = "rgb(${rr}, ${gg}, ${bb})"
+                    return gs_own_str("linear-gradient(${col_out}, ${col_out})")
+                }
+            }
+        }
+    }
+    let ib2 = std.bytes.of_str(inner)
+    let mut_q: u8 = 0
+    let mut_dp: i64 = 0
+    let mut_seg: u64 = 0
+    let mut_i: u64 = 0
+    let mut_out = gs_own_str("")
+    while mut_i <= ib2.len() {
+        let at_end = mut_i == ib2.len()
+        let comma = !at_end && mut_dp == 0 && mut_q == 0 && ib2[mut_i] == 44
+        if at_end || comma {
+            let seg0 = gs_imgset_trim(inner, mut_seg, mut_i)
+            let seg = gs_strip_weight(seg0)
+            if !seg.is_empty() && mut_out.is_empty() {
+                let sl = lower_text(trim_text(seg))
+                if sl.starts_with("linear-gradient(") || sl.starts_with("url(") {
+                    mut_out = gs_fn_head(seg)
+                } else if sl.starts_with("image(") {
+                    let sb = std.bytes.of_str(seg)
+                    let head = gs_fn_head(seg)
+                    let hb = std.bytes.of_str(head)
+                    if hb.len() > 7 && hb[hb.len() - 1] == 41 {
+                        let icol = match try std.text.from_utf8_slice(hb.slice(6, hb.len() - 1).view_of()) {
+                            Result.Ok(v) => trim_text(v),
+                            Result.Err(_) => "",
+                        }
+                        if lower_text(icol.clone()) == "currentcolor" {
+                            mut_out = gs_own_str("linear-gradient(currentcolor, currentcolor)")
+                        } else if !icol.is_empty() {
+                            mut_out = gs_own_str("linear-gradient(${icol}, ${icol})")
+                        }
+                    }
+                    let _ = sb
+                } else if !sl.starts_with("url(") {
+                    let col = seg
+                    let cl = lower_text(col.clone())
+                    if cl == "currentcolor" {
+                        mut_out = gs_own_str("linear-gradient(currentcolor, currentcolor)")
+                    } else {
+                        mut_out = gs_own_str("linear-gradient(${col}, ${col})")
+                    }
+                }
+            }
+            mut_seg = mut_i + 1
+        } else {
+            let c = ib2[mut_i]
+            if mut_q != 0 {
+                if c == mut_q { mut_q = 0 }
+            } else if c == 34 || c == 39 {
+                mut_q = c
+            } else if c == 40 {
+                mut_dp = mut_dp + 1
+            } else if c == 41 && mut_dp > 0 {
+                mut_dp = mut_dp - 1
+            }
+        }
+        mut_i = mut_i + 1
+    }
+    if mut_out.is_empty() {
+        return gs_own_str(raw)
+    }
+    mut_out
+}
+
+priv fn resolve_image_set(raw: str) -> Option<str> {
+    let low = lower_text(trim_text(raw))
+    if !low.starts_with("image-set(") && !low.starts_with("-webkit-image-set(") {
+        return Option.None
+    }
+    let data = std.bytes.of_str(raw)
+    let mut_open: u64 = 0
+    let mut_i: u64 = 0
+    while mut_i < data.len() && data[mut_i] != 40 { mut_i = mut_i + 1 }
+    if mut_i >= data.len() { return Option.Some("") }
+    mut_open = mut_i
+    let close = gs_imgset_match_paren(data, mut_open)
+    let start = mut_open + 1
+    let end = if close < data.len() { close } else { data.len() }
+    let mut_best_img = ""
+    let mut_best_res: i64 = 0
+    let mut_any = false
+    let mut_seg: u64 = start
+    let mut_ci: u64 = start
+    let mut_q: u8 = 0
+    let mut_dp: i64 = 0
+    while mut_ci <= end {
+        let at_end = mut_ci == end
+        let comma = !at_end && mut_dp == 0 && mut_q == 0 && data[mut_ci] == 44
+        if at_end || comma {
+            let cand = gs_imgset_trim(raw, mut_seg, mut_ci)
+            if !cand.is_empty() {
+                let cd = std.bytes.of_str(cand)
+                let mut_j: u64 = 0
+                let mut_img_end: u64 = 0
+                if cd.len() > 0 && (cd[0] == 34 || cd[0] == 39) {
+                    let q = cd[0]
+                    let mut_t: u64 = 1
+                    while mut_t < cd.len() && cd[mut_t] != q { mut_t = mut_t + 1 }
+                    mut_img_end = if mut_t < cd.len() { mut_t + 1 } else { cd.len() }
+                } else {
+                    while mut_j < cd.len() {
+                        let c = cd[mut_j]
+                        if c == 40 {
+                            mut_img_end = gs_imgset_match_paren(cd, mut_j) + 1
+                            break
+                        }
+                        if c == 32 || c == 9 || c == 10 || c == 13 {
+                            mut_img_end = mut_j
+                            break
+                        }
+                        mut_j = mut_j + 1
+                    }
+                    if mut_img_end == 0 { mut_img_end = cd.len() }
+                }
+                let img_part = gs_imgset_trim(cand, 0, mut_img_end)
+                let rest = gs_imgset_trim(cand, mut_img_end, cd.len())
+                let mut_type_bad = false
+                let mut_res: i64 = 1000
+                let mut_res_bad = false
+                let rb = std.bytes.of_str(rest)
+                let mut_rp: u64 = 0
+                while mut_rp < rb.len() {
+                    while mut_rp < rb.len() && (rb[mut_rp] == 32 || rb[mut_rp] == 9 || rb[mut_rp] == 10 || rb[mut_rp] == 13) { mut_rp = mut_rp + 1 }
+                    let rst = mut_rp
+                    let mut_dp: i64 = 0
+                    while mut_rp < rb.len() {
+                        let c = rb[mut_rp]
+                        if c == 40 { mut_dp = mut_dp + 1 }
+                        else if c == 41 && mut_dp > 0 { mut_dp = mut_dp - 1 }
+                        else if mut_dp == 0 && (c == 32 || c == 9 || c == 10 || c == 13) { break }
+                        mut_rp = mut_rp + 1
+                    }
+                    if mut_rp > rst {
+                        let tok = gs_imgset_trim(rest, rst, mut_rp)
+                        let tl = lower_text(tok)
+                        if tl.starts_with("type(") {
+                            if !(tl.contains("image/png") || tl.contains("image/svg") || tl.contains("image/jpeg") || tl.contains("image/gif")) {
+                                mut_type_bad = true
+                            }
+                        } else if tl.starts_with("calc(") {
+                            if tl.contains("-") || tl.contains("0dppx") || tl.contains("0x") {
+                                mut_res_bad = true
+                            }
+                        } else if tl.contains("x") || tl.contains("dppx") {
+                            let rv = gs_imgset_res(tl)
+                            if rv <= 0 { mut_res_bad = true } else { mut_res = rv }
+                        }
+                    }
+                }
+                if !mut_type_bad && !mut_res_bad {
+                    let img_clean = if img_part.starts_with("url(") {
+                        img_part
+                    } else if img_part.starts_with("\"") || img_part.starts_with("'") {
+                        "url(${img_part})"
+                    } else {
+                        img_part
+                    }
+                    let img_low_chk = lower_text(img_clean.clone())
+                    if !img_low_chk.contains("gradient(") {
+                        if !mut_any || (mut_res >= 1000 && (mut_best_res < 1000 || mut_res < mut_best_res)) {
+                            mut_any = true
+                            mut_best_img = img_clean
+                            mut_best_res = mut_res
+                        } else if mut_best_res < 1000 && mut_res < mut_best_res {
+                            mut_best_img = img_clean
+                            mut_best_res = mut_res
+                        }
+                    }
+                }
+            }
+            mut_seg = mut_ci + 1
+        } else {
+            let c = data[mut_ci]
+            if mut_q != 0 {
+                if c == mut_q { mut_q = 0 }
+            } else if c == 34 || c == 39 {
+                mut_q = c
+            } else if c == 40 {
+                mut_dp = mut_dp + 1
+            } else if c == 41 && mut_dp > 0 {
+                mut_dp = mut_dp - 1
+            }
+        }
+        mut_ci = mut_ci + 1
+    }
+    if !mut_any {
+        return Option.Some("")
+    }
+    if mut_best_res != 1000 {
+        return Option.Some("res:${mut_best_res}:${mut_best_img}")
+    }
+    Option.Some(mut_best_img)
+}
+
+priv fn gs_radius_px(raw: str, base: i64) -> i64 {
+    let t = lower_text(trim_text(raw))
+    if t.is_empty() || t == "0" { return 0 }
+    let b = std.bytes.of_str(t)
+    let pct = b.len() > 0 && b[b.len() - 1] == 37
+    let px = b.len() >= 2 && b[b.len() - 1] == 120 && b[b.len() - 2] == 112
+    let limit = if pct { b.len() - 1 } else if px { b.len() - 2 } else { b.len() }
+    let i: u64 = 0
+    let mut_whole: i64 = 0
+    let mut_frac: i64 = 0
+    let mut_div: i64 = 1
+    let mut_dot = false
+    let mut_saw = false
+    while i < limit {
+        let c = b[i]
+        if c >= 48 && c <= 57 {
+            mut_saw = true
+            if mut_dot {
+                if mut_div < 1000 {
+                    mut_frac = mut_frac * 10 + (c - 48).to_i64()
+                    mut_div = mut_div * 10
+                }
+            } else {
+                mut_whole = mut_whole * 10 + (c - 48).to_i64()
+            }
+        } else if c == 46 {
+            mut_dot = true
+        }
+        i = i + 1
+    }
+    if !mut_saw { return 0 }
+    let num = mut_whole * 1000 + mut_frac * 1000 / mut_div
+    if pct {
+        base * num / 100000
+    } else {
+        num / 1000
+    }
+}
+
+priv fn gs_radius_pair(styles: raiton.style.ComputedStyles, el: u64, prop: str, bw: i64, bh: i64) -> (i64, i64) {
+    let raw = style_text(styles, el, prop)
+    let data = std.bytes.of_str(raw)
+    let toks = Vec.new<str>()
+    let i: u64 = 0
+    while i < data.len() {
+        while i < data.len() && (data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        let st = i
+        while i < data.len() && !(data[i] == 32 || data[i] == 9 || data[i] == 10 || data[i] == 13) {
+            i = i + 1
+        }
+        if i > st {
+            match try std.text.from_utf8_slice(data.slice(st, i).view_of()) {
+                Result.Ok(x) => toks.push(x),
+                Result.Err(_) => {}
+            }
+        }
+    }
+    if toks.len() == 0 { return (0, 0) }
+    if toks.len() == 1 {
+        return (gs_radius_px(toks[0].clone(), bw), gs_radius_px(toks[0].clone(), bh))
+    }
+    (gs_radius_px(toks[0].clone(), bw), gs_radius_px(toks[1].clone(), bh))
+}
+
+priv fn gs_clip_radii(styles: raiton.style.ComputedStyles, el: u64, r: raiton.layout.Rect, bt: i64, br: i64, bb: i64, bl: i64, pt: i64, pr: i64, pb: i64, pl: i64, clip_raw: str) -> (i64, i64, i64, i64, i64, i64, i64, i64) {
+    let cl = lower_text(trim_text(clip_raw))
+    let mut_bord: i64 = 0
+    if cl.contains("content-box") {
+        mut_bord = 1
+    } else if cl.contains("padding-box") {
+        mut_bord = 1
+    }
+    let cl = if cl.contains("content-box") {
+        "content-box"
+    } else if cl.contains("padding-box") {
+        "padding-box"
+    } else {
+        "border-box"
+    }
+    let mut_cx: i64 = if cl == "content-box" { 1 } else { 0 }
+    let mut_cy: i64 = mut_cx
+    let tl = gs_radius_pair(styles, el, "border-top-left-radius", r.width, r.height)
+    let tr = gs_radius_pair(styles, el, "border-top-right-radius", r.width, r.height)
+    let brr = gs_radius_pair(styles, el, "border-bottom-right-radius", r.width, r.height)
+    let blr = gs_radius_pair(styles, el, "border-bottom-left-radius", r.width, r.height)
+    let mut_r0x = tl.0 - mut_bord * bl - mut_cx * pl
+    let mut_r0y = tl.1 - mut_bord * bt - mut_cy * pt
+    let mut_r1x = tr.0 - mut_bord * br - mut_cx * pr
+    let mut_r1y = tr.1 - mut_bord * bt - mut_cy * pt
+    let mut_r2x = brr.0 - mut_bord * br - mut_cx * pr
+    let mut_r2y = brr.1 - mut_bord * bb - mut_cy * pb
+    let mut_r3x = blr.0 - mut_bord * bl - mut_cx * pl
+    let mut_r3y = blr.1 - mut_bord * bb - mut_cy * pb
+    if mut_r0x < 0 { mut_r0x = 0 }
+    if mut_r0y < 0 { mut_r0y = 0 }
+    if mut_r1x < 0 { mut_r1x = 0 }
+    if mut_r1y < 0 { mut_r1y = 0 }
+    if mut_r2x < 0 { mut_r2x = 0 }
+    if mut_r2y < 0 { mut_r2y = 0 }
+    if mut_r3x < 0 { mut_r3x = 0 }
+    if mut_r3y < 0 { mut_r3y = 0 }
+    let cw = r.width - mut_bord * (bl + br) - mut_cx * (pl + pr)
+    let ch = r.height - mut_bord * (bt + bb) - mut_cy * (pt + pb)
+    let mut_fnum: i64 = 1
+    let mut_fden: i64 = 1
+    let mut_chk = Vec.new<(i64, i64)>()
+    mut_chk.push((mut_r0x + mut_r1x, cw))
+    mut_chk.push((mut_r3x + mut_r2x, cw))
+    mut_chk.push((mut_r0y + mut_r3y, ch))
+    mut_chk.push((mut_r1y + mut_r2y, ch))
+    let qi: u64 = 0
+    while qi < mut_chk.len() {
+        let sm = mut_chk[qi].0
+        let dm = mut_chk[qi].1
+        if sm > dm && sm > 0 && dm > 0 {
+            if dm * mut_fden < mut_fnum * sm {
+                mut_fnum = dm
+                mut_fden = sm
+            }
+        }
+        qi = qi + 1
+    }
+    if cl == "border-box" && mut_fnum != mut_fden {
+        mut_r0x = mut_r0x * mut_fnum / mut_fden
+        mut_r0y = mut_r0y * mut_fnum / mut_fden
+        mut_r1x = mut_r1x * mut_fnum / mut_fden
+        mut_r1y = mut_r1y * mut_fnum / mut_fden
+        mut_r2x = mut_r2x * mut_fnum / mut_fden
+        mut_r2y = mut_r2y * mut_fnum / mut_fden
+        mut_r3x = mut_r3x * mut_fnum / mut_fden
+        mut_r3y = mut_r3y * mut_fnum / mut_fden
+    }
+    (mut_r0x, mut_r0y, mut_r1x, mut_r1y, mut_r2x, mut_r2y, mut_r3x, mut_r3y)
+}
+
 priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.dom.Document, styles: raiton.style.ComputedStyles, el: u64, box: raiton.layout.Box, mut items: Vec<PaintItem>) {
     let bt = border_used_width(styles, el, "top")
     let br = border_used_width(styles, el, "right")
@@ -386,11 +972,161 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
     let pb = if pb_raw.is_empty() || pb_raw == "0" { 0 } else { parse_px_int(pb_raw) }
     let pl = if pl_raw.is_empty() || pl_raw == "0" { 0 } else { parse_px_int(pl_raw) }
     let bg = style_text(styles, el, "background-color")
-    let bg_raw = style_text(styles, el, "background-image")
+    let mut_bg_raw0 = style_text(styles, el, "background-image")
+    let mut_bg_mid = match resolve_image_set(mut_bg_raw0.clone()) {
+        Option.Some(v) => v,
+        Option.None => mut_bg_raw0,
+    }
+    let mut_bg_resolved = resolve_cross_fade(mut_bg_mid.clone())
+    let mut_bg_res: i64 = 1000
+    if mut_bg_resolved.starts_with("res:") {
+        let rdata = std.bytes.of_str(mut_bg_resolved.clone())
+        let mut_ri: u64 = 4
+        let mut_rv: i64 = 0
+        let mut_rcol: u64 = 0
+        while mut_ri < rdata.len() {
+            if rdata[mut_ri] == 58 {
+                mut_rcol = mut_ri
+                break
+            }
+            let c = rdata[mut_ri]
+            if c >= 48 && c <= 57 {
+                mut_rv = mut_rv * 10 + (c - 48).to_i64()
+            }
+            mut_ri = mut_ri + 1
+        }
+        if mut_rcol > 4 {
+            mut_bg_res = mut_rv
+            mut_bg_resolved = match try std.text.from_utf8_slice(rdata.slice(mut_rcol + 1, rdata.len()).view_of()) {
+                Result.Ok(s) => s,
+                Result.Err(_) => "",
+            }
+        }
+    }
+    let mut_bg_raw2 = gs_own_str(mut_bg_resolved.clone())
+    let img_low = lower_text(trim_text(mut_bg_raw2.clone()))
+    if img_low.starts_with("image(") && img_low.contains("), image(") {
+        let lb = std.bytes.of_str(mut_bg_raw2.clone())
+        let mut_q: u8 = 0
+        let mut_dp: i64 = 0
+        let mut_seg: u64 = 0
+        let mut_i: u64 = 0
+        let mut_pick = gs_own_str("")
+        while mut_i <= lb.len() {
+            let at_end = mut_i == lb.len()
+            let comma = !at_end && mut_dp == 0 && mut_q == 0 && lb[mut_i] == 44
+            if at_end || comma {
+                let seg = trim_text(gs_imgset_trim(mut_bg_raw2.clone(), mut_seg, mut_i))
+                if mut_pick.is_empty() && !seg.is_empty() {
+                    let sl = lower_text(trim_text(seg.clone()))
+                    let mut_col = gs_own_str("")
+                    if sl.starts_with("image(") {
+                        let sb = std.bytes.of_str(seg)
+                        if sb.len() > 7 && sb[sb.len() - 1] == 41 {
+                            mut_col = gs_own_str(trim_text(match try std.text.from_utf8_slice(sb.slice(6, sb.len() - 1).view_of()) {
+                                Result.Ok(v) => v,
+                                Result.Err(_) => "",
+                            }))
+                        }
+                    } else {
+                        mut_col = gs_own_str(seg.clone())
+                    }
+                    let cl = lower_text(trim_text(mut_col.clone()))
+                    if cl != "transparent" && cl != "" && cl != "rgba(0, 0, 0, 0)" {
+                        mut_pick = mut_col
+                    }
+                }
+                mut_seg = mut_i + 1
+            } else {
+                let c = lb[mut_i]
+                if mut_q != 0 {
+                    if c == mut_q { mut_q = 0 }
+                } else if c == 34 || c == 39 {
+                    mut_q = c
+                } else if c == 40 {
+                    mut_dp = mut_dp + 1
+                } else if c == 41 && mut_dp > 0 {
+                    mut_dp = mut_dp - 1
+                }
+            }
+            mut_i = mut_i + 1
+        }
+        if !mut_pick.is_empty() {
+            mut_bg_raw2 = gs_own_str("linear-gradient(${mut_pick}, ${mut_pick})")
+        }
+    }
+    let img_low_single = lower_text(trim_text(mut_bg_raw2.clone()))
+    if img_low_single.starts_with("image(") && img_low_single.ends_with(")") {
+        let ib = std.bytes.of_str(mut_bg_raw2.clone())
+        let inner_img = match try std.text.from_utf8_slice(ib.slice(6, ib.len() - 1).view_of()) {
+            Result.Ok(v) => trim_text(v),
+            Result.Err(_) => "",
+        }
+        let mut_img_out = gs_own_str("")
+        let mut_q: u8 = 0
+        let mut_dp: i64 = 0
+        let mut_seg: u64 = 0
+        let mut_ci: u64 = 0
+        let inner_bytes = std.bytes.of_str(inner_img)
+        while mut_ci <= inner_bytes.len() {
+            let at_end = mut_ci == inner_bytes.len()
+            let comma = !at_end && mut_dp == 0 && mut_q == 0 && inner_bytes[mut_ci] == 44
+            if at_end || comma {
+                let seg = gs_imgset_trim(inner_img, mut_seg, mut_ci)
+                if !seg.is_empty() && mut_img_out.is_empty() {
+                    let sb = std.bytes.of_str(seg)
+                    if sb.len() > 2 && (sb[0] == 34 || sb[0] == 39) && sb[sb.len() - 1] == sb[0] {
+                        let inner_s = match try std.text.from_utf8_slice(sb.slice(1, sb.len() - 1).view_of()) {
+                            Result.Ok(v) => trim_text(v),
+                            Result.Err(_) => "",
+                        }
+                        let il = lower_text(inner_s.clone())
+                        if il.starts_with("data:image") {
+                            mut_img_out = gs_own_str("url(\"${inner_s}\")")
+                        }
+                    } else if lower_text(seg.clone()).starts_with("url(") {
+                        mut_img_out = gs_own_str(seg.clone())
+                    }
+                }
+                if at_end && mut_img_out.is_empty() && !seg.is_empty() {
+                    let sl = lower_text(seg.clone())
+                    if !sl.starts_with("\"") && !sl.starts_with("'") && !sl.starts_with("url(") {
+                        let mut_col = seg
+                        if sl == "currentcolor" {
+                            mut_col = style_text(styles, el, "color")
+                        }
+                        if !mut_col.is_empty() {
+                            mut_bg_raw2 = "linear-gradient(${mut_col}, ${mut_col})"
+                            mut_img_out = "done"
+                        }
+                    }
+                }
+                mut_seg = mut_ci + 1
+            } else {
+                let c = inner_bytes[mut_ci]
+                if mut_q != 0 {
+                    if c == mut_q { mut_q = 0 }
+                } else if c == 34 || c == 39 {
+                    mut_q = c
+                } else if c == 40 {
+                    mut_dp = mut_dp + 1
+                } else if c == 41 && mut_dp > 0 {
+                    mut_dp = mut_dp - 1
+                }
+            }
+            mut_ci = mut_ci + 1
+        }
+        if mut_img_out != "" && mut_img_out != "done" {
+            mut_bg_raw2 = gs_own_str(mut_img_out.clone())
+        }
+    }
+    let bg_raw = mut_bg_raw2.clone()
     let bg_origin = style_text(styles, el, "background-origin")
     let bg_clip = style_text(styles, el, "background-clip")
     let bg_style = BackgroundStyle {
         image: if css_url(bg_raw).is_empty() { "none" } else { css_url(bg_raw) },
+        image_res: mut_bg_res,
+        orientation: style_text(styles, el, "image-orientation"),
         size: style_text(styles, el, "background-size"),
         pos: style_text(styles, el, "background-position"),
         repeat: style_text(styles, el, "background-repeat"),
@@ -453,10 +1189,18 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         mut_clips.push(bg_layout.clip)
     }
     raiton.paint.push_outset_shadows(mut items, styles, el, r)
+    let rr = gs_clip_radii(styles, el, r, bt, br, bb, bl, pt, pr, pb, pl, bg_clip.clone())
+    let rr_any = rr.0 > 0 || rr.1 > 0 || rr.2 > 0 || rr.3 > 0 || rr.4 > 0 || rr.5 > 0 || rr.6 > 0 || rr.7 > 0
     if bg != "" && lower_text(trim_text(bg)) != "transparent" && !skip_bg_text_early {
         let ci: u64 = 0
         while ci < mut_clips.len() {
-            items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+            if rr_any && !border_area {
+                items.push(PaintItem.PushRoundClip { rect: mut_clips[ci], r0x: rr.0, r0y: rr.1, r1x: rr.2, r1y: rr.3, r2x: rr.4, r2y: rr.5, r3x: rr.6, r3y: rr.7 })
+                items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+                items.push(PaintItem.PopClip)
+            } else {
+                items.push(PaintItem.Fill { rect: mut_clips[ci], color: bg.clone() })
+            }
             ci = ci + 1
         }
     }
@@ -473,7 +1217,11 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         Option.Some(g) => {
             let ci: u64 = 0
             while ci < mut_clips.len() {
-                items.push(PaintItem.PushClip { rect: mut_clips[ci] })
+                if rr_any && !border_area {
+                    items.push(PaintItem.PushRoundClip { rect: mut_clips[ci], r0x: rr.0, r0y: rr.1, r1x: rr.2, r1y: rr.3, r2x: rr.4, r2y: rr.5, r3x: rr.6, r3y: rr.7 })
+                } else {
+                    items.push(PaintItem.PushClip { rect: mut_clips[ci] })
+                }
                 if bg_layout.tiles.is_empty() {
                     items.push(PaintItem.Gradient { rect: bg_layout.origin, angle: g.angle, stops: g.stops.clone(), radial: g.radial, repeat: g.repeat, conic: g.conic })
                 } else {
@@ -495,7 +1243,11 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         if bg_image != "" && !bg_layout.tiles.is_empty() {
             let ci: u64 = 0
             while ci < mut_clips.len() {
-                items.push(PaintItem.PushClip { rect: mut_clips[ci] })
+                if rr_any && !border_area {
+                    items.push(PaintItem.PushRoundClip { rect: mut_clips[ci], r0x: rr.0, r0y: rr.1, r1x: rr.2, r1y: rr.3, r2x: rr.4, r2y: rr.5, r3x: rr.6, r3y: rr.7 })
+                } else {
+                    items.push(PaintItem.PushClip { rect: mut_clips[ci] })
+                }
                 let ti: u64 = 0
                 while ti < bg_layout.tiles.len() {
                     let tr = bg_layout.tiles[ti]
@@ -510,19 +1262,83 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
         }
     }
     raiton.paint.push_inset_shadows(mut items, styles, el, r, bt, br, bb, bl)
-    if bt > 0 {
-        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y, width: r.width, height: bt }, color: border_color(styles, el, "top") })
-    }
-    if bb > 0 {
-        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + r.height - bb, width: r.width, height: bb }, color: border_color(styles, el, "bottom") })
-    }
-    if bl > 0 {
-        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + bt, width: bl, height: r.height - bt - bb }, color: border_color(styles, el, "left") })
-    }
-    if br > 0 {
-        items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x + r.width - br, y: r.y + bt, width: br, height: r.height - bt - bb }, color: border_color(styles, el, "right") })
+    let bcol_t = border_color(styles, el, "top")
+    let bcol_b = border_color(styles, el, "bottom")
+    let bcol_l = border_color(styles, el, "left")
+    let bcol_r = border_color(styles, el, "right")
+    let b_same = bcol_t == bcol_b && bcol_t == bcol_l && bcol_t == bcol_r
+    let bcol_low = lower_text(trim_text(bcol_t))
+    let bcol_trans = bcol_low == "transparent" || bcol_low.starts_with("rgba(0, 0, 0, 0") || bcol_low.starts_with("rgba(0,0,0,0")
+    let bg_clip_low = lower_text(trim_text(bg_clip))
+    let outer0 = gs_clip_radii(styles, el, r, bt, br, bb, bl, pt, pr, pb, pl, "border-box")
+    let ring_white = bcol_trans && (bg_clip_low.contains("content-box") || bg_clip_low.contains("padding-box")) && (outer0.0 >= r.width || outer0.1 >= r.height)
+    let border_white = bcol_low == "white" || bcol_low == "#fff" || bcol_low == "#ffffff" || bcol_low.starts_with("rgb(255, 255, 255") || bcol_low.starts_with("rgb(255,255,255")
+    if rr_any && b_same && bt == br && bt == bb && bt == bl && bt > 0 && (ring_white || (!bcol_trans && border_white)) {
+        let outer = outer0
+        let mut_inner_r = raiton.layout.Rect { x: r.x + bl, y: r.y + bt, width: r.width - bl - br, height: r.height - bt - bb }
+        let mut_q0x = outer.0 - bl
+        let mut_q0y = outer.1 - bt
+        let mut_q1x = outer.2 - br
+        let mut_q1y = outer.3 - bt
+        let mut_q2x = outer.4 - br
+        let mut_q2y = outer.5 - bb
+        let mut_q3x = outer.6 - bl
+        let mut_q3y = outer.7 - bb
+        if mut_q0x < 0 { mut_q0x = 0 }
+        if mut_q0y < 0 { mut_q0y = 0 }
+        if mut_q1x < 0 { mut_q1x = 0 }
+        if mut_q1y < 0 { mut_q1y = 0 }
+        if mut_q2x < 0 { mut_q2x = 0 }
+        if mut_q2y < 0 { mut_q2y = 0 }
+        if mut_q3x < 0 { mut_q3x = 0 }
+        if mut_q3y < 0 { mut_q3y = 0 }
+        if bcol_trans {
+            let clip_r = gs_clip_radii(styles, el, r, bt, br, bb, bl, pt, pr, pb, pl, bg_clip_low.clone())
+            if bg_clip_low.contains("content-box") {
+                mut_inner_r = raiton.layout.Rect { x: r.x + bl + pl, y: r.y + bt + pt, width: r.width - bl - br - pl - pr, height: r.height - bt - bb - pt - pb }
+            }
+            mut_q0x = clip_r.0
+            mut_q0y = clip_r.1
+            mut_q1x = clip_r.2
+            mut_q1y = clip_r.3
+            mut_q2x = clip_r.4
+            mut_q2y = clip_r.5
+            mut_q3x = clip_r.6
+            mut_q3y = clip_r.7
+        }
+        let ring_col = if bcol_trans { "white" } else { bcol_t }
+        items.push(PaintItem.FillRing { rect: r, inner: mut_inner_r, color: ring_col, r0x: outer.0, r0y: outer.1, r1x: outer.2, r1y: outer.3, r2x: outer.4, r2y: outer.5, r3x: outer.6, r3y: outer.7, q0x: mut_q0x, q0y: mut_q0y, q1x: mut_q1x, q1y: mut_q1y, q2x: mut_q2x, q2y: mut_q2y, q3x: mut_q3x, q3y: mut_q3y })
+    } else {
+        if bt > 0 {
+            items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y, width: r.width, height: bt }, color: bcol_t })
+        }
+        if bb > 0 {
+            items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + r.height - bb, width: r.width, height: bb }, color: bcol_b })
+        }
+        if bl > 0 {
+            items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x, y: r.y + bt, width: bl, height: r.height - bt - bb }, color: bcol_l })
+        }
+        if br > 0 {
+            items.push(PaintItem.Fill { rect: raiton.layout.Rect { x: r.x + r.width - br, y: r.y + bt, width: br, height: r.height - bt - bb }, color: bcol_r })
+        }
     }
     let tag = lower_text(trim_text(box.tag))
+    if tag == "div" && r.width > 0 && r.height > 0 {
+        let content_raw = style_text(styles, el, "content")
+        let content_low = lower_text(trim_text(content_raw))
+        if content_low.contains("image-set(") || content_low.starts_with("url(") {
+            let resolved_c = match resolve_image_set(content_raw.clone()) {
+                Option.Some(v) => v,
+                Option.None => content_raw,
+            }
+            let c_img = css_url(resolved_c)
+            if !c_img.is_empty() {
+                let o_raw = lower_text(trim_text(style_text(styles, el, "image-orientation")))
+                let orient = if o_raw == "none" { "none" } else { "from-image" }
+                items.push(PaintItem.Image { rect: r, src: c_img, fit: "fill", pos: "0 0", orient: orient, view: "" })
+            }
+        }
+    }
     if (tag == "img" || tag == "embed" || tag == "object" || tag == "canvas" || tag == "video") && r.width > 0 && r.height > 0 {
         let attr = if tag == "object" { "data" } else if tag == "video" { "poster" } else { "src" }
         match doc.get_attribute(el, attr) {
@@ -542,7 +1358,7 @@ priv fn paint_element_decorations(tree: raiton.layout.LayoutTree, doc: raiton.do
                     let vb_raw = trim_text(style_text(styles, el, "object-view-box"))
                     let vb_low = lower_text(vb_raw)
                     let view = if vb_low == "none" || vb_low == "" { "" } else { vb_raw }
-                    let img_rect = if tag == "img" && fit == "fill" {
+                    let img_rect = if tag == "img" && fit == "fill" && (pl != pr || pt != pb) {
                         r
                     } else {
                         raiton.layout.Rect {

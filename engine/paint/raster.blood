@@ -26,7 +26,7 @@ pub fn RasterImage.new(width: u64, height: u64) -> RasterImage {
     if width == 0 || height == 0 || width > MAX_RASTER_SIDE || height > MAX_RASTER_SIDE {
         return RasterImage { width: 0, height: 0, pixels: Vec.new<u8>() }
     }
-    let pixels = Vec.filled<u8>(width * height * 4, 0)
+let pixels = Vec.filled<u8>(width * height * 4, 0)
     RasterImage { width: width, height: height, pixels: pixels }
 }
 
@@ -82,7 +82,66 @@ priv fn blend_pixel(mut img: RasterImage, x: i64, y: i64, color: u32, alpha_scal
     img.pixels[at + 3] = if out_a > 255 { 255 } else { out_a }.to_u8()
 }
 
-priv fn draw_fill(mut img: RasterImage, rect: raiton.layout.Rect, color_text: str, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+@derive(Copy)
+priv struct RoundClip {
+    x: i64,
+    y: i64,
+    w: i64,
+    h: i64,
+    x0: i64,
+    y0: i64,
+    x1: i64,
+    y1: i64,
+    x2: i64,
+    y2: i64,
+    x3: i64,
+    y3: i64,
+}
+
+priv fn round_ok(x: i64, y: i64, rc: RoundClip) -> bool {
+    if rc.x0 <= 0 && rc.y0 <= 0 && rc.x1 <= 0 && rc.y1 <= 0 && rc.x2 <= 0 && rc.y2 <= 0 && rc.x3 <= 0 && rc.y3 <= 0 {
+        return true
+    }
+    let px = x + 1
+    let py = y + 1
+    let lx = px - rc.x
+    let ly = py - rc.y
+    if lx < rc.x0 && ly < rc.y0 && rc.x0 > 0 && rc.y0 > 0 {
+        let dx = rc.x0 - lx
+        let dy = rc.y0 - ly
+        if dx * dx * rc.y0 * rc.y0 + dy * dy * rc.x0 * rc.x0 > rc.x0 * rc.x0 * rc.y0 * rc.y0 {
+            return false
+        }
+    }
+    let rxr = rc.x + rc.w
+    let ryd = rc.y + rc.h
+    if lx > rc.w - rc.x1 && ly < rc.y1 && rc.x1 > 0 && rc.y1 > 0 {
+        let dx = lx - (rc.w - rc.x1)
+        let dy = rc.y1 - ly
+        if dx * dx * rc.y1 * rc.y1 + dy * dy * rc.x1 * rc.x1 > rc.x1 * rc.x1 * rc.y1 * rc.y1 {
+            return false
+        }
+    }
+    if lx > rc.w - rc.x2 && ly > rc.h - rc.y2 && rc.x2 > 0 && rc.y2 > 0 {
+        let dx = lx - (rc.w - rc.x2)
+        let dy = ly - (rc.h - rc.y2)
+        if dx * dx * rc.y2 * rc.y2 + dy * dy * rc.x2 * rc.x2 > rc.x2 * rc.x2 * rc.y2 * rc.y2 {
+            return false
+        }
+    }
+    if lx < rc.x3 && ly > rc.h - rc.y3 && rc.x3 > 0 && rc.y3 > 0 {
+        let dx = rc.x3 - lx
+        let dy = ly - (rc.h - rc.y3)
+        if dx * dx * rc.y3 * rc.y3 + dy * dy * rc.x3 * rc.x3 > rc.x3 * rc.x3 * rc.y3 * rc.y3 {
+            return false
+        }
+    }
+    let _ = rxr
+    let _ = ryd
+    true
+}
+
+priv fn draw_ring(mut img: RasterImage, rect: raiton.layout.Rect, inner: raiton.layout.Rect, color_text: str, ro: RoundClip, ri: RoundClip, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
     let color = parse_color(color_text)
     let left = max_i64(rect.x, clip_x)
     let top = max_i64(rect.y, clip_y)
@@ -92,7 +151,29 @@ priv fn draw_fill(mut img: RasterImage, rect: raiton.layout.Rect, color_text: st
     while y < bottom {
         let x = left
         while x < right {
-            blend_pixel(mut img, x, y, color, alpha_scale)
+            let in_inner = x >= inner.x && x < inner.x + inner.width && y >= inner.y && y < inner.y + inner.height
+            if round_ok(x, y, ro) && !(in_inner && round_ok(x, y, ri)) {
+                blend_pixel(mut img, x, y, color, alpha_scale)
+            }
+            x = x + 1
+        }
+        y = y + 1
+    }
+}
+
+priv fn draw_fill(mut img: RasterImage, rect: raiton.layout.Rect, color_text: str, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64, rc: RoundClip) {
+    let color = parse_color(color_text)
+    let left = max_i64(rect.x, clip_x)
+    let top = max_i64(rect.y, clip_y)
+    let right = min_i64(rect.x + rect.width, clip_x + clip_w)
+    let bottom = min_i64(rect.y + rect.height, clip_y + clip_h)
+    let y = top
+    while y < bottom {
+        let x = left
+        while x < right {
+            if round_ok(x, y, rc) {
+                blend_pixel(mut img, x, y, color, alpha_scale)
+            }
             x = x + 1
         }
         y = y + 1
@@ -138,7 +219,7 @@ priv fn cached_image_for(mut cache: Vec<CachedImage>, src: str) -> Option<u64> {
     }
 }
 
-priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit: str, pos: str, orient: str, view: str, mut cache: Vec<CachedImage>, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit: str, pos: str, orient: str, view: str, mut cache: Vec<CachedImage>, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64, rc: RoundClip) {
     if rect.width <= 0 || rect.height <= 0 {
         return
     }
@@ -214,7 +295,7 @@ priv fn draw_image(mut img: RasterImage, rect: raiton.layout.Rect, src: str, fit
             let mut_qx = nx / iw
             if nx < 0 && nx % iw != 0 { mut_qx = mut_qx - 1 }
             let sx = vx + mut_qx
-            if sx >= 0 && sy >= 0 && sx < sw && sy < sh {
+            if sx >= 0 && sy >= 0 && sx < sw && sy < sh && round_ok(x, y, rc) {
                 let px = layer.pixel(sx, sy)
                 blend_pixel(mut img, x, y, px, alpha_scale)
             }
@@ -576,12 +657,12 @@ priv fn stop_pos_pm(tok: str, length_px: i64) -> Option<i64> {
     Option.None
 }
 
-priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64) {
+priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64, stops: Vec<str>, radial: bool, repeat: bool, conic: bool, clip_x: i64, clip_y: i64, clip_w: i64, clip_h: i64, alpha_scale: i64, rc: RoundClip) {
     if rect.width <= 0 || rect.height <= 0 || stops.len() < 1 {
         return
     }
     if stops.len() == 1 {
-        draw_fill(mut img, rect, stop_color_text(stops[0].clone()), clip_x, clip_y, clip_w, clip_h, alpha_scale)
+        draw_fill(mut img, rect, stop_color_text(stops[0].clone()), clip_x, clip_y, clip_w, clip_h, alpha_scale, rc)
         return
     }
     let colors = Vec.new<u32>()
@@ -695,6 +776,10 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
                     si = si + 1
                 }
             }
+            if !round_ok(x, y, rc) {
+                x = x + 1
+                continue
+            }
             let c0 = colors[mut_si]
             let c1 = colors[mut_si + 1]
             let r0 = ((c0 >> 24) & 255).to_i64()
@@ -705,10 +790,19 @@ priv fn draw_gradient(mut img: RasterImage, rect: raiton.layout.Rect, angle: i64
             let g1 = ((c1 >> 16) & 255).to_i64()
             let b1 = ((c1 >> 8) & 255).to_i64()
             let a1 = (c1 & 255).to_i64()
-            let rr = r0 + (r1 - r0) * mut_local / 1000
-            let gg = g0 + (g1 - g0) * mut_local / 1000
-            let bb = b0 + (b1 - b0) * mut_local / 1000
             let aa = a0 + (a1 - a0) * mut_local / 1000
+            let pr0 = r0 * a0
+            let pg0 = g0 * a0
+            let pb0 = b0 * a0
+            let pr1 = r1 * a1
+            let pg1 = g1 * a1
+            let pb1 = b1 * a1
+            let pr = pr0 + (pr1 - pr0) * mut_local / 1000
+            let pg = pg0 + (pg1 - pg0) * mut_local / 1000
+            let pb = pb0 + (pb1 - pb0) * mut_local / 1000
+            let rr = if aa > 0 { pr / aa } else { 0 }
+            let gg = if aa > 0 { pg / aa } else { 0 }
+            let bb = if aa > 0 { pb / aa } else { 0 }
             blend_pixel(mut img, x, y, rgba(rr.to_u8(), gg.to_u8(), bb.to_u8(), aa.to_u8()), alpha_scale)
             x = x + 1
         }
@@ -787,27 +881,54 @@ pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
     let saved_w = Vec.filled<i64>(64, 0)
     let saved_h = Vec.filled<i64>(64, 0)
     let saved_alpha = Vec.filled<i64>(64, 255)
+    let zero_rc = RoundClip { x: 0, y: 0, w: 0, h: 0, x0: 0, y0: 0, x1: 0, y1: 0, x2: 0, y2: 0, x3: 0, y3: 0 }
+    let saved_rc = Vec.filled<RoundClip>(64, zero_rc)
     let clip_depth: u64 = 0
     let op_depth: u64 = 0
     let clip_x: i64 = 0
     let clip_y: i64 = 0
     let clip_w: i64 = img.width.to_i64()
     let clip_h: i64 = img.height.to_i64()
+    let cur_rc = zero_rc
     let alpha_cur: i64 = 255
     let i = 0
     while i < list.items.len() {
         match list.items[i].clone() {
             PaintItem.Fill { rect, color } => {
-                draw_fill(mut img, rect, color, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+                draw_fill(mut img, rect, color, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)
+            }
+            PaintItem.FillRing { rect, inner, color, r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y, q0x, q0y, q1x, q1y, q2x, q2y, q3x, q3y } => {
+                let ro = RoundClip { x: rect.x, y: rect.y, w: rect.width, h: rect.height, x0: r0x, y0: r0y, x1: r1x, y1: r1y, x2: r2x, y2: r2y, x3: r3x, y3: r3y }
+                let ri = RoundClip { x: inner.x, y: inner.y, w: inner.width, h: inner.height, x0: q0x, y0: q0y, x1: q1x, y1: q1y, x2: q2x, y2: q2y, x3: q3x, y3: q3y }
+                draw_ring(mut img, rect, inner, color, ro, ri, clip_x, clip_y, clip_w, clip_h, alpha_cur)
             }
             PaintItem.Gradient { rect, angle, stops, radial, repeat, conic } => {
-                draw_gradient(mut img, rect, angle, stops, radial, repeat, conic, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+                draw_gradient(mut img, rect, angle, stops, radial, repeat, conic, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)
             }
             PaintItem.Text { rect, text, color, font_size, letter_spacing, bold } => {
                 draw_text(mut img, rect, text, color, font_size, letter_spacing, bold, clip_x, clip_y, clip_w, clip_h, alpha_cur)
             }
             PaintItem.Image { rect, src, fit, pos, orient, view } => {
-                draw_image(mut img, rect, src, fit, pos, orient, view, mut cache, clip_x, clip_y, clip_w, clip_h, alpha_cur)
+                draw_image(mut img, rect, src, fit, pos, orient, view, mut cache, clip_x, clip_y, clip_w, clip_h, alpha_cur, cur_rc)
+            }
+            PaintItem.PushRoundClip { rect, r0x, r0y, r1x, r1y, r2x, r2y, r3x, r3y } => {
+                if clip_depth < 64 {
+                    saved_x[clip_depth] = clip_x
+                    saved_y[clip_depth] = clip_y
+                    saved_w[clip_depth] = clip_w
+                    saved_h[clip_depth] = clip_h
+                    saved_rc[clip_depth] = cur_rc
+                    clip_depth = clip_depth + 1
+                }
+                let nx = max_i64(clip_x, rect.x)
+                let ny = max_i64(clip_y, rect.y)
+                let nr = min_i64(clip_x + clip_w, rect.x + rect.width)
+                let nb = min_i64(clip_y + clip_h, rect.y + rect.height)
+                clip_x = nx
+                clip_y = ny
+                clip_w = if nr > nx { nr - nx } else { 0 }
+                clip_h = if nb > ny { nb - ny } else { 0 }
+                cur_rc = RoundClip { x: rect.x, y: rect.y, w: rect.width, h: rect.height, x0: r0x, y0: r0y, x1: r1x, y1: r1y, x2: r2x, y2: r2y, x3: r3x, y3: r3y }
             }
             PaintItem.PushClip { rect } => {
                 if clip_depth < 64 {
@@ -815,6 +936,7 @@ pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
                     saved_y[clip_depth] = clip_y
                     saved_w[clip_depth] = clip_w
                     saved_h[clip_depth] = clip_h
+                    saved_rc[clip_depth] = cur_rc
                     clip_depth = clip_depth + 1
                 }
                 let nx = max_i64(clip_x, rect.x)
@@ -833,6 +955,7 @@ pub fn rasterize(list: DisplayList, width: u64, height: u64) -> RasterImage {
                     clip_y = saved_y[clip_depth]
                     clip_w = saved_w[clip_depth]
                     clip_h = saved_h[clip_depth]
+                    cur_rc = saved_rc[clip_depth]
                 }
             }
             PaintItem.PushOpacity { alpha } => {
