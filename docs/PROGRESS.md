@@ -1,6 +1,6 @@
 # Raiton progress score
 
-Last updated: 2026-12-29, slice 155 (measurement correction: real WPT fetch/XHR ratio). Every area
+Last updated: 2026-12-29, slice 156 (measurement: workers, storage, WebSocket, cookies, canvas, WebIDL idlharness). Every area
 score comes from a measured pass ratio of named tests. There are no rubric
 estimates. An area with no measured conformance suite scores 0 until one
 runs. The overall score is the weighted sum of the area scores.
@@ -25,16 +25,16 @@ suite is named, the score is 0.
 | Layout | 8 | 24 | 1.92 | WPT layout testharness suites: `css/css-tables` 155/644, `css/css-flexbox` 51/200 (limit 200), `css/css-grid` 1/2 (limit 200); pooled 207/846 = 24.5%, floored to 24%. |
 | Paint and raster | 12 | 32 | 3.84 | Pixel reftests `css/css-backgrounds` 175/585 and `css/css-images` 183/509; pooled 358/1094 = 32.7%, floored to 32%. |
 | JavaScript runtime | 12 | 0 | 0.00 | No Test262 runner/baseline yet; unit tests are not a conformance ratio. |
-| WebIDL bindings | 4 | 0 | 0.00 | No WPT idlharness conformance baseline yet. |
+| WebIDL bindings | 4 | 0 | 0.00 | WPT `css/css-images/idlharness.html` 0 PASS / 1 FAIL = 0%; `css/css-cascade/idlharness.html` registered 0 tests. WebIDLParser.js shim lets idlharness run. |
 | URL parsing | 6 | 100 | 6.00 | Generated URL corpus 864/864 = 100%. |
 | HTTP/Fetch transport | 4 | 12 | 0.48 | WPT `fetch/api` 217/1323 and `xhr` 42/735; pooled 259/2058 = 12.6%, floored to 12%. Extra local suite (not area score): `blood test -k fetch` 7/7. |
 | TLS and HTTPS | 4 | 0 | 0.00 | No TLS/HTTPS conformance tests; M5 TLS is planned. |
-| Cookies and cache | 3 | 0 | 0.00 | No cookie/cache conformance tests; M5 work is planned. |
-| Workers | 3 | 0 | 0.00 | No WPT workers baseline yet. |
-| Canvas 2D | 4 | 0 | 0.00 | No WPT canvas 2D baseline yet. |
+| Cookies and cache | 3 | 0 | 0.00 | WPT `cookies/` (limit 100): 8 PASS / 947 total (605 FAIL, 334 TIMEOUT) = 0.8%, floored to 0%; cache still unmeasured. |
+| Workers | 3 | 0 | 0.00 | WPT `workers/` (limit 100): 1 PASS / 117 total (106 FAIL, 10 TIMEOUT) = 0.9%, floored to 0%. |
+| Canvas 2D | 4 | 0 | 0.00 | WPT `html/canvas/` (limit 100): 0 PASS / 110 FAIL = 0%. |
 | WebGL and GPU compositor | 5 | 0 | 0.00 | No WebGL/WebGPU/compositor conformance tests yet. |
-| Storage | 2 | 0 | 0.00 | No storage conformance tests yet. |
-| WebSocket | 3 | 0 | 0.00 | No WebSocket conformance tests yet. |
+| Storage | 2 | 0 | 0.00 | WPT `storage/` (limit 100): 0 PASS / 60 total (50 FAIL, 10 TIMEOUT) = 0%. |
+| WebSocket | 3 | 0 | 0.00 | WPT `websockets/` (limit 100): 0 PASS / 193 FAIL = 0%. |
 | Conformance breadth (full WPT + Test262) | 8 | 0 | 0.00 | Full WPT and Test262 runners/baselines do not exist yet. |
 
 Weighted sum: `8.00 + 7.92 + 1.20 + 1.92 + 3.84 + 0.00 + 0.00 + 6.00 + 0.48
@@ -113,3 +113,12 @@ compositor, storage, WebSocket, and full WPT/Test262 conformance breadth.
   overall 32% -> 29% (weighted sum 32.88 -> 29.36). Paint unchanged at
   358/1094 = 32.7%. Test262, WebIDL idlharness, workers/storage/canvas/cookies/
   WebSocket/TLS measurements and paint work remain.
+
+- Slice 156: more measurement baselines. Added a `WebIDLParser.js` skip shim
+  in run_testharness so idlharness pages run: `css/css-images/idlharness.html`
+  0 PASS / 1 FAIL = 0%, `css/css-cascade/idlharness.html` 0 tests.
+  WPT testharness limits: workers 1/117 (0.9%, floored 0), storage 0/60,
+  websockets 0/193, cookies 8/947 (0.8%, floored 0), html/canvas 0/110.
+  Area scores remain 0 by the floor rule; baselines saved. TLS/HTTPS and
+  Test262 still unmeasured. Overall stays 29% (weighted 29.36). Next:
+  Test262 subset runner, TLS measurement, SVG intrinsic sizing.
