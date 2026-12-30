@@ -34,6 +34,7 @@ pub const DEFAULT_SOURCE_LIMIT: u64 = 16777216
 pub enum TokenKind {
     Identifier(str),
     Number { value: f64, raw: str },
+    BigInt(str),
     String(str),
     TemplateNoSubstitution { raw: str, cooked: Option<str> },
     TemplateHead { raw: str, cooked: Option<str> },
@@ -327,6 +328,12 @@ priv fn scan_number(mut l: Lexer) -> Token fails { JsError } {
                 }
                 i = i + 1
             }
+            if end < len && data[end] == 110 {
+                let bend = end + 1
+                l.pos = bend
+                let braw = slice_str(data, start, bend)
+                return Token { kind: TokenKind.BigInt(bi_canon_literal(braw)), start: start, end: bend, line_terminator_before: false }
+            }
             l.pos = end
             let raw = slice_str(data, start, end)
             return Token { kind: TokenKind.Number { value: value, raw: raw }, start: start, end: end, line_terminator_before: false }
@@ -363,9 +370,11 @@ priv fn scan_number(mut l: Lexer) -> Token fails { JsError } {
         l.pos = exp.0
         is_float = true
     }
-    // BigInt suffix is not supported in M4 (documented limitation).
     if !is_float && l.pos < len && data[l.pos] == 110 {
-        fail .SyntaxError { offset: l.pos }
+        let bend = l.pos + 1
+        l.pos = bend
+        let braw = slice_str(data, start, bend)
+        return Token { kind: TokenKind.BigInt(bi_canon_literal(braw)), start: start, end: bend, line_terminator_before: false }
     }
     let raw = slice_str(data, start, l.pos)
     let clean = strip_underscores(raw)

@@ -298,6 +298,10 @@ priv fn parse_primary(mut p: Parser, allow_in: bool) -> Expr fails { JsError } {
             advance(mut p, false)?
             Expr.Number(value)
         }
+        TokenKind.BigInt(text) => {
+            advance(mut p, false)?
+            Expr.BigInt(text)
+        }
         TokenKind.String(s) => {
             advance(mut p, false)?
             Expr.String(s)

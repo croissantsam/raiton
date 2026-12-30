@@ -6,13 +6,17 @@ namespace raiton.javascript
 
 priv fn vm_primitive_is(vm: Vm, v: Value) -> bool fails { JsError } {
     match v {
-        Value.Object(_) => vm_symbol_is(vm, v)?,
+        Value.Object(_) => vm_symbol_is(vm, v)? || vm_bigint_is(vm, v)?,
         Value.Function(_) => false,
         _ => true,
     }
 }
 
 priv fn vm_to_primitive(mut vm: Vm, v: Value, hint: str) -> Value fails { JsError } {
+    match vm_bigint_to_primitive(mut vm, v)? {
+        Option.Some(bv) => return bv,
+        Option.None => {}
+    }
     match v {
         Value.Object(_) | Value.Function(_) => {
             if vm_symbol_is(vm, v)? {
@@ -20,14 +24,20 @@ priv fn vm_to_primitive(mut vm: Vm, v: Value, hint: str) -> Value fails { JsErro
             }
             let symkey = vm.rt.alloc_string("@@toPrimitive")?
             let exotic = vm_get_property(mut vm, v, symkey)?
-            if vm_is_callable(exotic) {
-                let args = Vec.new<Value>()
-                args.push(vm.rt.alloc_string(hint)?)
-                let r = vm_call_sync(mut vm, exotic, v, args)?
-                if !vm_primitive_is(vm, r)? {
-                    fail .TypeError
+            match exotic {
+                Value.Undefined | Value.Null => {}
+                _ => {
+                    if !vm_is_callable(exotic) {
+                        fail .TypeError
+                    }
+                    let args = Vec.new<Value>()
+                    args.push(vm.rt.alloc_string(hint)?)
+                    let r = vm_call_sync(mut vm, exotic, v, args)?
+                    if !vm_primitive_is(vm, r)? {
+                        fail .TypeError
+                    }
+                    return r
                 }
-                return r
             }
             let first = if hint == "string" { "toString" } else { "valueOf" }
             let second = if hint == "string" { "valueOf" } else { "toString" }
@@ -63,6 +73,10 @@ priv fn vm_primitive_to_string(mut vm: Vm, p: Value, symbol_throws: bool) -> str
         Value.Number(n) => vm_num_str(n),
         Value.String(_) => vm.rt.string_value(p)?,
         Value.Object(_) | Value.Function(_) => {
+            match vm_bigint_string_text(vm, p)? {
+                Option.Some(text) => return text,
+                Option.None => {}
+            }
             if vm_symbol_is(vm, p)? {
                 if symbol_throws {
                     fail .TypeError

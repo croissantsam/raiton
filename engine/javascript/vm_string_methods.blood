@@ -7,8 +7,8 @@ namespace raiton.javascript
 
 priv fn vm_str_slice(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsError } {
     let len = raiton.dom.utf16_len_of_str(s).to_i64()
-    let start = vm_slice_bound(vm, args, 0, 0.0, len)?.to_i64()
-    let end = vm_slice_bound(vm, args, 1, len.to_f64(), len)?.to_i64()
+    let start = vm_slice_bound(mut vm, args, 0, 0.0, len)?.to_i64()
+    let end = vm_slice_bound(mut vm, args, 1, len.to_f64(), len)?.to_i64()
     if start >= end {
         return vm.rt.alloc_string("")?
     }
@@ -16,7 +16,7 @@ priv fn vm_str_slice(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { JsEr
     vm.rt.alloc_string(part)?
 }
 
-priv fn vm_str_split(mut vm: Vm, s: str, sep_opt: Option<str>) -> Value fails { JsError } {
+priv fn vm_str_split(mut vm: Vm, s: str, sep_opt: Option<str>, limit: u64) -> Value fails { JsError } {
     let out = vm_new_array(mut vm)?
     let out_idx: u64 = 0
     match sep_opt {
@@ -29,7 +29,7 @@ priv fn vm_str_split(mut vm: Vm, s: str, sep_opt: Option<str>) -> Value fails { 
             if sep == "" {
                 let total = raiton.dom.utf16_len_of_str(s)
                 let i: u64 = 0
-                while i < total {
+                while i < total && out_idx < limit {
                     let piece = raiton.dom.slice_utf16(s, i, i + 1)
                     let pv = vm.rt.alloc_string(piece)?
                     vm.rt.array_set(out, out_idx, pv)?
@@ -41,7 +41,7 @@ priv fn vm_str_split(mut vm: Vm, s: str, sep_opt: Option<str>) -> Value fails { 
             let seplen = std.bytes.of_str(sep).len()
             let pos: u64 = 0
             let done = false
-            while !done {
+            while !done && out_idx < limit {
                 match vm_find_bytes(s, sep, pos) {
                     Option.Some(idx) => {
                         let piece = s[pos..idx].clone()
@@ -68,7 +68,7 @@ priv fn vm_str_indexof(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails { Js
     let needle = vm_arg_string(mut vm, args, 0)?
     let slen = raiton.dom.utf16_len_of_str(s)
     let start_i: i64 = if args.len() > 1 {
-        vm_slice_bound(vm, args, 1, 0.0, slen.to_i64())?.to_i64()
+        vm_slice_bound(mut vm, args, 1, 0.0, slen.to_i64())?.to_i64()
     } else {
         0
     }
@@ -94,7 +94,8 @@ priv fn vm_str_lastindexof(mut vm: Vm, s: str, args: Vec<Value>) -> Value fails 
         match args[1] {
             Value.Undefined => slen.to_i64(),
             _ => {
-                let n = vm_to_number(vm, args[1])?
+                let pp = vm_to_primitive(mut vm, args[1], "number")?
+                let n = vm_to_number(vm, pp)?
                 if std.f64.is_nan(n) || n <= 0.0 {
                     0
                 } else if n >= slen.to_f64() {
@@ -280,7 +281,7 @@ priv fn vm_str_includes_kind(mut vm: Vm, s: str, args: Vec<Value>, id: u64) -> V
     let nlen = raiton.dom.utf16_len_of_str(needle)
     if id == NID_STRING_INCLUDES {
         let pos_i: i64 = if args.len() > 1 {
-            vm_slice_bound(vm, args, 1, 0.0, slen.to_i64())?.to_i64()
+            vm_slice_bound(mut vm, args, 1, 0.0, slen.to_i64())?.to_i64()
         } else {
             0
         }
@@ -293,7 +294,7 @@ priv fn vm_str_includes_kind(mut vm: Vm, s: str, args: Vec<Value>, id: u64) -> V
     }
     if id == NID_STRING_STARTSWITH {
         let pos_i: i64 = if args.len() > 1 {
-            vm_slice_bound(vm, args, 1, 0.0, slen.to_i64())?.to_i64()
+            vm_slice_bound(mut vm, args, 1, 0.0, slen.to_i64())?.to_i64()
         } else {
             0
         }
@@ -307,7 +308,7 @@ priv fn vm_str_includes_kind(mut vm: Vm, s: str, args: Vec<Value>, id: u64) -> V
     let end_i: i64 = if args.len() > 1 {
         match args[1] {
             Value.Undefined => slen.to_i64(),
-            _ => vm_slice_bound(vm, args, 1, slen.to_f64(), slen.to_i64())?.to_i64(),
+            _ => vm_slice_bound(mut vm, args, 1, slen.to_f64(), slen.to_i64())?.to_i64(),
         }
     } else {
         slen.to_i64()

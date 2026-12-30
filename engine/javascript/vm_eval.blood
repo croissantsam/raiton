@@ -17,6 +17,7 @@ priv fn vm_eval_append_chunks(mut vm: Vm, compiled: Bytecode) -> u64 {
         while k < consts.len() {
             let c = match consts[k] {
                 Constant.Number(nv) => Constant.Number(nv),
+                Constant.BigInt(bv) => Constant.BigInt(bv.clone()),
                 Constant.String(sv) => Constant.String(sv.clone()),
                 Constant.RegExp { pattern, flags } => Constant.RegExp { pattern: pattern.clone(), flags: flags.clone() },
                 Constant.Function(idx) => Constant.Function(idx + offset),

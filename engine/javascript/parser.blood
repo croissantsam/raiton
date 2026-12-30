@@ -305,6 +305,10 @@ priv fn parse_binding_pattern(mut p: Parser, allow_in: bool, allow_default: bool
                             advance(mut p, false)?
                             PropertyKey.Number(raw)
                         }
+                        TokenKind.BigInt(text) => {
+                            advance(mut p, false)?
+                            PropertyKey.Number(text)
+                        }
                         TokenKind.Identifier(n) => {
                             advance(mut p, false)?
                             shorthand_name = Option.Some(n.clone())

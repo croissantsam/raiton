@@ -121,9 +121,25 @@ test "numeric literals and separators" {
     assert bad3.is_none()
     let bad4: Option<Vec<Token>> = try lex_all("1e", false)
     assert bad4.is_none()
-    // BigInt literals are unsupported and rejected.
-    let bad5: Option<Vec<Token>> = try lex_all("1n", false)
-    assert bad5.is_none()
+    // BigInt literals lex as canonical decimal strings.
+    let bi = kinds("1n 0xFFn 0b1010n 0o17n", false)?
+    assert bi.len() == 5
+    match bi[0].kind() {
+        TokenKind.BigInt(v) => assert v == "1",
+        _ => assert false,
+    }
+    match bi[1].kind() {
+        TokenKind.BigInt(v) => assert v == "255",
+        _ => assert false,
+    }
+    match bi[2].kind() {
+        TokenKind.BigInt(v) => assert v == "10",
+        _ => assert false,
+    }
+    match bi[3].kind() {
+        TokenKind.BigInt(v) => assert v == "15",
+        _ => assert false,
+    }
 }
 
 test "string literals and escapes" {

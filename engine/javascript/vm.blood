@@ -328,6 +328,10 @@ priv fn vm_to_key(vm: Vm, v: Value) -> str fails { JsError } {
         Value.Number(n) => vm_num_str(n),
         Value.String(_) => vm.rt.string_value(v)?,
         Value.Object(_) => {
+            match vm_bigint_string_text(vm, v)? {
+                Option.Some(text) => return text,
+                Option.None => {}
+            }
             match vm_symbol_key(vm, v)? {
                 Option.Some(k) => return k,
                 Option.None => {}
@@ -373,6 +377,10 @@ priv fn vm_to_string_value(mut vm: Vm, v: Value) -> Value fails { JsError } {
     match v {
         Value.String(_) => v,
         Value.Object(_) => {
+            match vm_bigint_string_text(vm, v)? {
+                Option.Some(text) => return vm.rt.alloc_string(text)?,
+                Option.None => {}
+            }
             if vm.rt.is_boxed(v) {
                 let bv = vm.rt.boxed_value(v)?
                 return vm_to_string_value(mut vm, bv)?
@@ -405,6 +413,10 @@ priv fn vm_to_string_value(mut vm: Vm, v: Value) -> Value fails { JsError } {
 }
 
 priv fn vm_to_number(vm: Vm, v: Value) -> f64 fails { JsError } {
+    match vm_bigint_string_text(vm, v)? {
+        Option.Some(_) => fail .TypeError,
+        Option.None => {}
+    }
     match v {
         Value.Undefined => std.f64.NAN,
         Value.Null => 0.0,
@@ -415,6 +427,9 @@ priv fn vm_to_number(vm: Vm, v: Value) -> f64 fails { JsError } {
             vm_str_to_num(s)
         }
         Value.Object(_) => {
+            if vm_symbol_is(vm, v)? {
+                fail .TypeError
+            }
             if vm.rt.is_boxed(v) {
                 let bv = vm.rt.boxed_value(v)?
                 return vm_to_number(vm, bv)?
@@ -426,6 +441,10 @@ priv fn vm_to_number(vm: Vm, v: Value) -> f64 fails { JsError } {
 }
 
 priv fn vm_truthy(vm: Vm, v: Value) -> bool fails { JsError } {
+    match vm_bigint_truthy(vm, v)? {
+        Option.Some(b) => return b,
+        Option.None => {}
+    }
     match v {
         Value.Undefined => false,
         Value.Null => false,
@@ -448,7 +467,7 @@ priv fn vm_typeof(mut vm: Vm, v: Value) -> Value fails { JsError } {
         Value.Number(_) => "number",
         Value.String(_) => "string",
         Value.Function(_) => "function",
-        Value.Object(_) => if vm_symbol_is(vm, v)? { "symbol" } else { "object" },
+        Value.Object(_) => if vm_bigint_is(vm, v)? { "bigint" } else if vm_symbol_is(vm, v)? { "symbol" } else { "object" },
     }
     vm.rt.alloc_string(name)?
 }
@@ -456,6 +475,10 @@ priv fn vm_typeof(mut vm: Vm, v: Value) -> Value fails { JsError } {
 // ---------- equality and comparison ----------
 
 priv fn vm_strict_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
+    match vm_bigint_equal(vm, a, b)? {
+        Option.Some(eq) => return eq,
+        Option.None => {}
+    }
     match (a, b) {
         (Value.Undefined, Value.Undefined) => true,
         (Value.Null, Value.Null) => true,
@@ -537,7 +560,7 @@ priv fn vm_loose_eq(vm: Vm, a: Value, b: Value) -> bool fails { JsError } {
     na == nb && !std.f64.is_nan(na)
 }
 
-priv fn vm_compare(vm: Vm, op: str, a: Value, b: Value) -> bool fails { JsError } {
+priv fn vm_compare(mut vm: Vm, op: str, a: Value, b: Value) -> bool fails { JsError } {
     let both_strings = match (a, b) {
         (Value.String(_), Value.String(_)) => true,
         _ => false,
@@ -555,8 +578,13 @@ priv fn vm_compare(vm: Vm, op: str, a: Value, b: Value) -> bool fails { JsError 
             return sa >= sb
         }
     }
-    let na = vm_to_number(vm, a)?
-    let nb = vm_to_number(vm, b)?
+    let lp = vm_to_primitive(mut vm, a, "number")?
+    let rp = vm_to_primitive(mut vm, b, "number")?
+    if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
+        return vm_bigint_compare_prim(mut vm, op, lp, rp)?
+    }
+    let na = vm_to_number(vm, lp)?
+    let nb = vm_to_number(vm, rp)?
     if std.f64.is_nan(na) || std.f64.is_nan(nb) {
         return false
     }
@@ -1642,34 +1670,46 @@ priv fn vm_promise_combine(mut vm: Vm, args: Vec<Value>, mode: u64) -> Value fai
 
 priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails { JsError } {
     if op == "+" {
-        let string_add = match (left, right) {
+        let lp = vm_to_primitive(mut vm, left, "default")?
+        let rp = vm_to_primitive(mut vm, right, "default")?
+        let string_add = match (lp, rp) {
             (Value.String(_), _) => true,
             (_, Value.String(_)) => true,
             _ => false,
         }
         if string_add {
-            let lv = vm_to_string_value(mut vm, left)?
-            let rv = vm_to_string_value(mut vm, right)?
+            let lv = vm_to_string_value(mut vm, lp)?
+            let rv = vm_to_string_value(mut vm, rp)?
             return vm.rt.alloc_concat(lv, rv)?
         }
-        let a = vm_to_number(vm, left)?
-        let b = vm_to_number(vm, right)?
+        if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
+            return vm_bigint_binary_op(mut vm, "+", lp, rp)?
+        }
+        let a = vm_to_number(vm, lp)?
+        let b = vm_to_number(vm, rp)?
         return Value.Number(a + b)
     }
-    if op == "-" {
-        return Value.Number(vm_to_number(vm, left)? - vm_to_number(vm, right)?)
-    }
-    if op == "*" {
-        return Value.Number(vm_to_number(vm, left)? * vm_to_number(vm, right)?)
-    }
-    if op == "/" {
-        return Value.Number(vm_to_number(vm, left)? / vm_to_number(vm, right)?)
-    }
-    if op == "%" {
-        return Value.Number(vm_rem(vm_to_number(vm, left)?, vm_to_number(vm, right)?))
-    }
-    if op == "**" {
-        return Value.Number(vm_pow(vm_to_number(vm, left)?, vm_to_number(vm, right)?))
+    if op == "-" || op == "*" || op == "/" || op == "%" || op == "**" {
+        let lp = vm_to_primitive(mut vm, left, "number")?
+        let rp = vm_to_primitive(mut vm, right, "number")?
+        if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
+            return vm_bigint_binary_op(mut vm, op, lp, rp)?
+        }
+        let a = vm_to_number(vm, lp)?
+        let b = vm_to_number(vm, rp)?
+        if op == "-" {
+            return Value.Number(a - b)
+        }
+        if op == "*" {
+            return Value.Number(a * b)
+        }
+        if op == "/" {
+            return Value.Number(a / b)
+        }
+        if op == "%" {
+            return Value.Number(vm_rem(a, b))
+        }
+        return Value.Number(vm_pow(a, b))
     }
     if op == "==" {
         return Value.Boolean(vm_loose_eq(vm, left, right)?)
@@ -1684,14 +1724,19 @@ priv fn vm_binary(mut vm: Vm, op: str, left: Value, right: Value) -> Value fails
         return Value.Boolean(!vm_strict_eq(vm, left, right)?)
     }
     if op == "<" || op == "<=" || op == ">" || op == ">=" {
-        return Value.Boolean(vm_compare(vm, op, left, right)?)
+        return Value.Boolean(vm_compare(mut vm, op, left, right)?)
     }
     if op == "<<<" {
         return Value.Number(0.0)
     }
     if op == "&" || op == "|" || op == "^" || op == "<<" || op == ">>" || op == ">>>" {
-        let ua = vm_to_uint32(vm_to_number(vm, left)?)
-        let ub = vm_to_uint32(vm_to_number(vm, right)?)
+        let lp = vm_to_primitive(mut vm, left, "number")?
+        let rp = vm_to_primitive(mut vm, right, "number")?
+        if vm_bigint_is(vm, lp)? || vm_bigint_is(vm, rp)? {
+            return vm_bigint_binary_op(mut vm, op, lp, rp)?
+        }
+        let ua = vm_to_uint32(vm_to_number(vm, lp)?)
+        let ub = vm_to_uint32(vm_to_number(vm, rp)?)
         if op == "&" {
             return Value.Number(vm_sign32(ua & ub).to_f64())
         }
@@ -1728,10 +1773,20 @@ priv fn vm_unary(mut vm: Vm, op: str, arg: Value) -> Value fails { JsError } {
         return Value.Number(vm_to_number(vm, arg)?)
     }
     if op == "-" {
-        return Value.Number(-vm_to_number(vm, arg)?)
+        let p = vm_to_primitive(mut vm, arg, "number")?
+        match vm_bigint_string_text(vm, p)? {
+            Option.Some(text) => return vm_bi_from_text(mut vm, bi_neg(text))?,
+            Option.None => {}
+        }
+        return Value.Number(-vm_to_number(vm, p)?)
     }
     if op == "~" {
-        let u = vm_to_uint32(vm_to_number(vm, arg)?)
+        let p = vm_to_primitive(mut vm, arg, "number")?
+        match vm_bigint_string_text(vm, p)? {
+            Option.Some(text) => return vm_bi_from_text(mut vm, bi_not(text))?,
+            Option.None => {}
+        }
+        let u = vm_to_uint32(vm_to_number(vm, p)?)
         return Value.Number(vm_sign32((u ^ 4294967295) & 4294967295).to_f64())
     }
     if op == "typeof" {
@@ -2279,6 +2334,10 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     let glob_parsefloat = vm.rt.get_property(number_ctor, "parseFloat")?
     vm_define_hidden_prop(mut vm, vm.global, "parseInt", glob_parseint)?
     vm_define_hidden_prop(mut vm, vm.global, "parseFloat", glob_parsefloat)?
+    if vm.rt.config().heap_limit_bytes > 65536 {
+        vm.rt.set_property(number_ctor, "MAX_VALUE", Value.Number(std.f64.from_bits(9218868437227405311)))?
+        vm.rt.set_property(number_ctor, "MIN_VALUE", Value.Number(std.f64.from_bits(1)))?
+    }
     vm.rt.set_property(number_ctor, "MAX_SAFE_INTEGER", Value.Number(9007199254740991.0))?
     vm.rt.set_property(number_ctor, "MIN_SAFE_INTEGER", Value.Number(-9007199254740991.0))?
     vm.rt.set_property(number_ctor, "NaN", Value.Number(std.f64.NAN))?
@@ -2423,6 +2482,9 @@ priv fn vm_init_builtins(mut vm: Vm) -> () fails { JsError } {
     vm_define_method(mut vm, vm.global, "clearTimeout", NID_CLEAR_TIMEOUT)?
     vm_define_method(mut vm, vm.global, "setInterval", NID_SET_INTERVAL)?
     vm_define_method(mut vm, vm.global, "clearInterval", NID_CLEAR_INTERVAL)?
+    if vm.rt.config().heap_limit_bytes > 65536 {
+        vm_init_bigint(mut vm)?
+    }
     vm_init_extra_builtins(mut vm, object_proto)?
     let math_obj = vm.rt.alloc_object()?
     vm.rt.set_prototype(math_obj, object_proto)?
@@ -2926,7 +2988,7 @@ priv fn vm_ascii_case(s: str, upper: bool) -> str {
     out.to_str() ?? s.clone()
 }
 
-priv fn vm_slice_bound(vm: Vm, args: Vec<Value>, idx: u64, default: f64, len: i64) -> f64 fails { JsError } {
+priv fn vm_slice_bound(mut vm: Vm, args: Vec<Value>, idx: u64, default: f64, len: i64) -> f64 fails { JsError } {
     let raw = if idx < args.len() {
         match args[idx] {
             Value.Undefined => Value.Number(default),
@@ -2935,7 +2997,8 @@ priv fn vm_slice_bound(vm: Vm, args: Vec<Value>, idx: u64, default: f64, len: i6
     } else {
         Value.Number(default)
     }
-    let n = vm_to_number(vm, raw)?
+    let prim = vm_to_primitive(mut vm, raw, "number")?
+    let n = vm_to_number(vm, prim)?
     if std.f64.is_nan(n) {
         return 0.0
     }
@@ -3727,6 +3790,7 @@ priv fn vm_function_ctor(mut vm: Vm, args: Vec<Value>) -> Value fails { JsError 
         while k < consts.len() {
             let c = match consts[k] {
                 Constant.Number(nv) => Constant.Number(nv),
+                Constant.BigInt(bv) => Constant.BigInt(bv.clone()),
                 Constant.String(sv) => Constant.String(sv.clone()),
                 Constant.RegExp { pattern, flags } => Constant.RegExp { pattern: pattern.clone(), flags: flags.clone() },
                 Constant.Function(idx) => Constant.Function(idx + offset),
@@ -4737,14 +4801,35 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     if id >= 4100 && id < 5000 {
         return vm_extra_native_call(mut vm, id, this_val, args, construct_obj)?
     }
+    if id >= NID_BIGINT_CTOR && id <= NID_BIGINT_VALUEOF {
+        return vm_bigint_native_call(mut vm, id, this_val, args, construct_obj)?
+    }
     if id == NID_EVAL {
         return vm_eval_native(mut vm, args)?
     }
     if id == NID_OBJECT_CTOR {
         if args.len() > 0 {
+            if vm_bigint_is(vm, args[0])? {
+                return vm_bigint_box(mut vm, args[0])?
+            }
             match args[0] {
                 Value.Object(_) => return args[0],
                 Value.Function(_) => return args[0],
+                Value.Number(n) => {
+                    let bx = vm.rt.alloc_boxed(Value.Number(n))?
+                    vm.rt.set_prototype(bx, vm.number_proto)?
+                    return bx
+                }
+                Value.String(_) => {
+                    let bx = vm.rt.alloc_boxed(args[0])?
+                    vm.rt.set_prototype(bx, vm.string_proto)?
+                    return bx
+                }
+                Value.Boolean(b) => {
+                    let bx = vm.rt.alloc_boxed(Value.Boolean(b))?
+                    vm.rt.set_prototype(bx, vm.boolean_proto)?
+                    return bx
+                }
                 _ => (),
             }
         }
@@ -4940,17 +5025,33 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     }
     if id == NID_STRING_SPLIT {
         let s = vm_this_string(mut vm, this_val)?
+        let lim: u64 = if args.len() > 1 {
+            let p = vm_to_primitive(mut vm, args[1], "number")?
+            let n = vm_to_number(vm, p)?
+            if std.f64.is_nan(n) || n <= 0.0 {
+                0
+            } else if n >= 4294967295.0 {
+                4294967295
+            } else {
+                std.f64.trunc(n).to_u64()
+            }
+        } else {
+            4294967295
+        }
+        if lim == 0 {
+            return vm_new_array(mut vm)?
+        }
         if args.len() > 0 && vm.rt.is_regexp(args[0]) {
             return vm_string_split_regexp(mut vm, s, args[0])?
         }
         if args.len() == 0 {
-            return vm_str_split(mut vm, s, Option.None)?
+            return vm_str_split(mut vm, s, Option.None, lim)?
         }
         match args[0] {
-            Value.Undefined => return vm_str_split(mut vm, s, Option.None)?,
+            Value.Undefined => return vm_str_split(mut vm, s, Option.None, lim)?,
             _ => {
                 let sep = vm_to_key(vm, args[0])?
-                return vm_str_split(mut vm, s, Option.Some(sep))?
+                return vm_str_split(mut vm, s, Option.Some(sep), lim)?
             }
         }
     }
@@ -5586,7 +5687,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
         let needle = if args.len() > 0 { args[0] } else { Value.Undefined }
         let len_n = vm_arraylike_length(mut vm, arr)?
         let len = len_n.to_i64()
-        let start = vm_slice_bound(vm, args, 1, 0.0, len)?.to_i64()
+        let start = vm_slice_bound(mut vm, args, 1, 0.0, len)?.to_i64()
         let i = start
         while i < len {
             let elem = vm_arraylike_get(mut vm, arr, i.to_u64())?
@@ -5734,7 +5835,7 @@ priv fn vm_native_call(mut vm: Vm, id: u64, this_val: Value, args: Vec<Value>, c
     if id == NID_ARRAY_SPLICE {
         let arr = vm_this_array(vm, this_val)?
         let len = vm.rt.array_length(arr)?
-        let start_i = vm_slice_bound(vm, args, 0, 0.0, len.to_i64())?.to_i64()
+        let start_i = vm_slice_bound(mut vm, args, 0, 0.0, len.to_i64())?.to_i64()
         let start: u64 = if start_i < 0 { 0 } else if start_i > len.to_i64() { len } else { start_i.to_u64() }
         let del_count: u64 = if args.len() < 2 {
             len - start
@@ -6974,6 +7075,10 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
             let c = vm.bc.chunks[chunk_i].constants[idx].clone()
             match c {
                 Constant.Number(n) => vm.stack.push(Value.Number(n)),
+                Constant.BigInt(bv) => {
+                    let big = vm_bi_from_text(mut vm, bv)?
+                    vm.stack.push(big)
+                },
                 Constant.String(s) => {
                     let chunk_i = vm.frames[fi].chunk
                     while vm.const_strings.len() <= chunk_i {
@@ -7142,7 +7247,7 @@ priv fn vm_exec(mut vm: Vm, ins: Instr) -> Option<Value> fails { JsError } {
                         a >= b
                     }
                 }
-                _ => vm_compare(vm, op, l, r)?,
+                _ => vm_compare(mut vm, op, l, r)?,
             }
             if !res {
                 vm.frames[fi].ip = target
