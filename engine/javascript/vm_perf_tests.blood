@@ -38,3 +38,18 @@ test "cached string constants render and compare" {
     let js = "var a = 'abc'; var b = 'abc'; return a + b + ':' + (a === b) + ':' + a.length;"
     assert vm_eval_str(js)? == "abcabc:true:3"
 }
+
+test "fused comparison branch keeps loop and NaN semantics" {
+    let js = "var s = 0; var i = 0; while (i < 100) { if (i <= 3) s += i; else if (i > 95) s += 1; i++; } var n = 0; if (NaN < 1) n += 1; if (NaN >= 1) n += 1; if (1 < 2) n += 10; return s + ':' + n;"
+    assert vm_eval_str(js)? == "10:10"
+}
+
+test "call frames keep parameters, arguments and closures" {
+    let js = "function make(x) { return function(y) { return x + y; }; } function f(a, b) { return a + b; } function g() { return arguments.length + ':' + arguments[1]; } var add = make(10); return f(2, 3) + ',' + add(5) + ',' + g('x', 'y');"
+    assert vm_eval_str(js)? == "5,15,2:y"
+}
+
+test "JSON fast string and number parsing keeps escapes and edge values" {
+    let js = r#"var o = JSON.parse('{\"a\":-0,\"b\":123456789012345,\"c\":\"x\\n\\u0041\",\"d\":[1.5e2,-2]}'); var t = JSON.stringify(o); var b = JSON.parse(t); return (1 / o.a === -Infinity) + '|' + o.b + '|' + o.c.length + '|' + o.c.charCodeAt(1) + '|' + (b.c === o.c) + '|' + (b.b === o.b) + '|' + b.d[0];"#
+    assert vm_eval_str(js)? == "true|123456789012345|3|10|true|true|150"
+}

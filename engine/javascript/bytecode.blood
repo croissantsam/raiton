@@ -58,6 +58,7 @@ pub enum Instr {
     ToString,                            // [v] -> [string]
     Unary(str),                          // [v] -> [result]
     Binary(str),                         // [l, r] -> [result]
+    BinaryJumpIfFalse { op: str, target: u64 }, // fused compare + branch; skips following Nop
     UpdateName { op: str, prefix: bool, name: str }, // [] -> [result]
     UpdateMember { op: str, prefix: bool },          // [obj, key] -> [result]
     NewArray,                            // [] -> [array]
@@ -326,6 +327,7 @@ priv fn comp_instr_size(ins: Instr) -> u64 {
         Instr.DeclareFunction { name, chunk: _ } => 24 + comp_str_bytes(name),
         Instr.Unary(op) => 16 + comp_str_bytes(op),
         Instr.Binary(op) => 16 + comp_str_bytes(op),
+        Instr.BinaryJumpIfFalse { op, target: _ } => 24 + comp_str_bytes(op),
         Instr.UpdateName { op, prefix: _, name } => 24 + comp_str_bytes(op) + comp_str_bytes(name),
         Instr.UpdateMember { op, prefix: _ } => 24 + comp_str_bytes(op),
         Instr.PushCatch { catch_ip: _ } => 24,
@@ -435,6 +437,7 @@ priv fn comp_pop_chunk(mut c: Compiler) -> Chunk fails { JsError } {
         Result.Ok(x) => x,
         Result.Err(_) => fail .Unsupported { feature: "compiler chunk stack" },
     }
+    comp_fuse_compare_jumps(mut b.code)
     let chunk = Chunk {
         code: b.code,
         constants: b.constants,

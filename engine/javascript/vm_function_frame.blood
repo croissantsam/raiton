@@ -16,18 +16,16 @@ priv fn vm_arguments_object(mut vm: Vm, args: Vec<Value>) -> Value fails { JsErr
     o
 }
 
-priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
-    let chunk_idx = vm.rt.function_code(callee)?
+priv fn vm_push_function_frame(mut vm: Vm, callee: Value, chunk_idx: u64, closure_env: Value, this_val: Value, args: Vec<Value>, construct_obj: Option<Value>) -> () fails { JsError } {
     let max_depth = vm.rt.config().max_stack_depth
     if vm.frames.len() >= max_depth {
         fail .ResourceLimit { kind: "stack", limit: max_depth }
     }
-    let closure_env = vm.rt.function_env(callee)?
     let env = vm.rt.alloc_env(closure_env)?
     let params_len = vm.bc.chunks[chunk_idx].params.len()
     let pi: u64 = 0
     while pi < params_len {
-        let pname = vm.bc.chunks[chunk_idx].params[pi].clone()
+        let pname = vm.bc.chunks[chunk_idx].params[pi]
         let av = if pi < args.len() {
             args[pi]
         } else {
@@ -51,13 +49,15 @@ priv fn vm_push_function_frame(mut vm: Vm, callee: Value, this_val: Value, args:
         Option.None => (),
     }
     let is_arrow = vm.bc.chunks[chunk_idx].kind == "arrow" || vm.bc.chunks[chunk_idx].kind == "async-arrow"
-    let has_arguments_binding = match vm.rt.env_get_own_data(env, "arguments") {
-        Option.Some(_) => true,
-        Option.None => false,
-    }
-    if vm.bc.chunks[chunk_idx].uses_arguments && !is_arrow && !has_arguments_binding {
-        let arguments_obj = vm_arguments_object(mut vm, args)?
-        vm.rt.env_define_fast(env, "arguments", arguments_obj)?
+    if vm.bc.chunks[chunk_idx].uses_arguments && !is_arrow {
+        let has_arguments_binding = match vm.rt.env_get_own_data(env, "arguments") {
+            Option.Some(_) => true,
+            Option.None => false,
+        }
+        if !has_arguments_binding {
+            let arguments_obj = vm_arguments_object(mut vm, args)?
+            vm.rt.env_define_fast(env, "arguments", arguments_obj)?
+        }
     }
     let chunk_strict = vm.bc.chunks[chunk_idx].strict
     let frame_this = if is_arrow {

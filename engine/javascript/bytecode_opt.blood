@@ -1,0 +1,64 @@
+namespace raiton.javascript
+
+// Bytecode peephole pass: fuse a comparison Binary directly followed by
+// JumpIfFalse into one superinstruction. The second slot becomes Nop so jump
+// target indices stay valid; the fused handler skips that Nop when it falls
+// through. Fusion is skipped when the JumpIfFalse slot itself is a jump or
+// catch target.
+
+priv fn comp_opt_is_target(targets: Vec<u64>, idx: u64) -> bool {
+    let i: u64 = 0
+    while i < targets.len() {
+        if targets[i] == idx {
+            return true
+        }
+        i = i + 1
+    }
+    false
+}
+
+priv fn comp_fuse_compare_jumps(mut code: Vec<Instr>) {
+    let n = code.len()
+    if n < 2 {
+        return ()
+    }
+    let targets = Vec.new<u64>()
+    let tj: u64 = 0
+    while tj < n {
+        match code[tj].clone() {
+            Instr.Jump(t) => targets.push(t),
+            Instr.JumpIfFalse(t) => targets.push(t),
+            Instr.JumpIfTrue(t) => targets.push(t),
+            Instr.JumpIfFalsy(t) => targets.push(t),
+            Instr.JumpIfTruthy(t) => targets.push(t),
+            Instr.JumpIfNullish(t) => targets.push(t),
+            Instr.JumpIfNotNullish(t) => targets.push(t),
+            Instr.PushCatch { catch_ip } => targets.push(catch_ip),
+            Instr.IteratorNext(t) => targets.push(t),
+            _ => (),
+        }
+        tj = tj + 1
+    }
+    let i: u64 = 0
+    while i + 1 < n {
+        let opname = match code[i].clone() {
+            Instr.Binary(op) => op,
+            _ => "",
+        }
+        if opname == "<" || opname == "<=" || opname == ">" || opname == ">=" {
+            let jump = match code[i + 1].clone() {
+                Instr.JumpIfFalse(t) => t,
+                _ => n + 1,
+            }
+            if jump <= n && !comp_opt_is_target(targets, i + 1) {
+                code[i] = Instr.BinaryJumpIfFalse { op: opname.clone(), target: jump }
+                code[i + 1] = Instr.Nop
+                i = i + 2
+            } else {
+                i = i + 1
+            }
+        } else {
+            i = i + 1
+        }
+    }
+}
